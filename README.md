@@ -1024,6 +1024,42 @@ con **IP dedicada** que responde a un peer se pierde: `mangle PREROUTING -i wani
 que entra por `wanip`, `fwmark 0x1` lo manda a la tabla 100 y ahí el único route es
 `default dev wg0`. Se corrige desde la tabla 100 y no desde `mangle`, para no tocar `ip mangle`.
 
+### `FwMark = 0x2`: sin esto no cierra un solo handshake
+
+`wg2.conf` lleva además una marca propia y su tabla de ruteo:
+
+```ini
+FwMark = 0x2
+PostUp = ip rule list | grep -q 'fwmark 0x2 lookup 101' || ip rule add fwmark 0x2 lookup 101
+PostUp = ip route replace default dev wg0 table 101 src 38.180.185.97 mtu 1400 advmss 1360
+```
+
+**El síntoma engaña.** El paquete del cliente *entra* —`wg show wg2` cuenta el tráfico y muestra el
+peer con su endpoint real—, pero `latest handshake` queda en `0` y el cliente informa **«0 B
+recibido»** y «Nunca se conectó». Parece un problema de firewall o de MTU, y no es ninguno de los
+dos: la respuesta sale con origen `192.168.15.2` por `enp1s0f0`, en vez de `38.180.185.97` por
+`wg0`. El cliente le habló a la IP pública y le contesta otra —privada, encima—, así que la
+descarta.
+
+La causa es un círculo entre dos mecanismos que por separado están bien. El reruteo por el túnel lo
+dispara `mangle OUTPUT -s 38.180.185.97 -j MARK --set-xmark 0x1`, que matchea **por origen**; pero
+`wg2` elige el origen **antes**, con la tabla `main`, cuyo default es `via 192.168.15.1 dev
+enp1s0f0`. Como `38.180.185.97` vive en `wanip` y no en `enp1s0f0`, el kernel nunca la elige solo, y
+sin ese origen la regla no matchea nunca.
+
+**La marca sola no alcanza**: manda el paquete por `wg0`, pero el origen pasa a ser `10.0.0.2`, la IP
+interna del túnel. Hacen falta las dos mitades — la marca *y* el `src` de la ruta. Se puede
+comprobar sin conectar a nadie:
+
+```bash
+ip route get <ip-del-cliente> mark 0x2      # debe decir: dev wg0 table 101 src 38.180.185.97
+```
+
+Marca y tabla **propias** (`0x2` / `101`) a propósito: la tabla 100 sostiene la IP pública del panel
+y la salida a internet de todas las VMs, y no hay motivo para tocarla por esto. El `ip rule add` va
+guardado con un `grep -q` porque **no es idempotente**: sin la guarda, cada `wg-quick up wg2` suma
+una regla duplicada y nadie se entera.
+
 ## Próximos pasos
 
 - El cutover a deny-by-default no tiene botón en el panel, y ya **tampoco** está expuesto en
