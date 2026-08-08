@@ -143,9 +143,44 @@ túnel (`fwmark 1` → tabla 100 → `wg0`) sin romper el tráfico local del pro
 El `BIND_ADDR` del backend (`.env`) sigue en `192.168.15.2` (LAN) — nginx le hace proxy a esa misma
 IP:puerto, no a `127.0.0.1`, porque el backend no escucha en loopback.
 
+### Cloudflare
+
+Los dos nombres van **proxeados** por Cloudflare (nube naranja). El origen sigue siendo alcanzable
+por IP: el proxy es por el CDN y por no publicar el panel a un escaneo de puertos, **no** para
+esconder `38.180.185.97`, que queda expuesta igual por el endpoint de la VPN wg2 (UDP 29000, escrito
+en el `.conf` de cada cliente) y por los puertos publicados de las VMs. Cloudflare solo cubre
+HTTP/HTTPS; TCP/UDP arbitrario es Spectrum, de pago.
+
+Lo que hay que sostener del lado del panel:
+
+- **SSL/TLS en Full (strict)**. En *Flexible*, Cloudflare habla al origen por el 80, nginx responde
+  `301 → https` y se arma un bucle de redirección infinito.
+- **Ninguna respuesta puede tardar más de 100 s**: Cloudflare la corta con un `524` y ese plazo no se
+  configura en el plan gratuito. Por eso `ensureNetwork` (Windows y Linux) trata su `timeoutMs` como
+  presupuesto **total**, y `waitUntilReady` no deja que un llamador se cuelgue del plazo, más largo,
+  de una espera en vuelo.
+- **Las consolas se sostienen con el ping de `server.js`** (`CONSOLE_SWEEP_MS`, 30 s): Cloudflare
+  cierra los WebSocket inactivos al ~100 s y mirar una pantalla VNC quieta no genera tráfico. Si
+  alguna vez las consolas se cortan solas detrás del proxy, ese intervalo es la perilla.
+- **Rocket Loader y la minificación de JS, apagados** (reescriben el bundle de la SPA), y una regla
+  de *skip* de seguridad para `api-vms.luchoxyz97.com/*`, para que Bot Fight Mode no le conteste HTML
+  de desafío a un `fetch` que espera JSON ni rechace el upgrade a WebSocket.
+
+Publicar frontend ahora lleva un paso más: **purgar el caché** (ver `docs/instalacion.md`).
+
+### La IP del cliente no llega al backend (pendiente)
+
 `app.set('trust proxy', 'loopback')` en `app.js` confía el `X-Forwarded-For` solo cuando el proxy
-inmediato es `127.0.0.1` (nginx local) — así `req.ip`/`audit_log.source_ip` siguen siendo la IP
-real del cliente y no la del proxy.
+inmediato es `127.0.0.1`, pero nginx hace `proxy_pass` a `192.168.15.2:8080` — o sea que **el XFF
+nunca se confía** y `req.ip` es siempre la IP privada del host. Se comprueba en la base: todas las
+filas de `audit_log` tienen `source_ip = 192.168.15.2`.
+
+Lo que importa de esto no es la bitácora sino el **rate limit**: `express-rate-limit` cuenta por
+`req.ip`, así que los 20 logins por 15 minutos son un cupo **global compartido** y veinte intentos
+fallidos dejan afuera a todos. Arreglarlo es `set_real_ip_from` (rangos de Cloudflare) +
+`real_ip_header CF-Connecting-IP` en nginx y `trust proxy` confiando el hop `192.168.15.2` — pero
+completo: confiar el XFF sin restringir el origen deja que cualquiera falsee su IP y saltee el
+límite, que es peor que hoy.
 
 ## Infraestructura de este host
 

@@ -153,15 +153,23 @@ async function hasExpectedIp (domain, ipAddress) {
 /**
  * Espera al agente, comprueba la IP y la aplica si falta.
  *
+ * `timeoutMs` es el presupuesto TOTAL, igual que en `windowsNetwork.ensureNetwork`
+ * y por el mismo motivo: hoy no lo llama ninguna ruta interactiva, pero dejar las
+ * dos con la misma forma evita que el proximo que lo cablee herede un endpoint
+ * que puede tardar el plazo de la espera MAS el del script.
+ *
  * @returns {Promise<{status:'ok'|'reparada'|'sin-agente'|'fallo', detail?:string}>}
  */
 async function ensureNetwork (domain, params, { timeoutMs = 420_000 } = {}) {
+  const vence = Date.now() + timeoutMs
+
   const ready = await guestAgent.waitUntilReady(domain, { timeoutMs })
   if (!ready) return { status: 'sin-agente', detail: 'el qemu-guest-agent no respondio a tiempo' }
 
   if (await hasExpectedIp(domain, params.ipAddress)) return { status: 'ok' }
 
-  const result = await guestAgent.guestExec(domain, '/bin/sh', ['-c', buildConfigScript(params)])
+  const restante = Math.max(5_000, vence - Date.now())
+  const result = await guestAgent.guestExec(domain, '/bin/sh', ['-c', buildConfigScript(params)], { timeoutMs: restante })
   if (!result) return { status: 'fallo', detail: 'no se pudo ejecutar el script en el huesped (¿guest-exec deshabilitado?)' }
 
   const out = (result.out || '').trim()
@@ -174,9 +182,12 @@ async function ensureNetwork (domain, params, { timeoutMs = 420_000 } = {}) {
 /**
  * Version no bloqueante, para cuando el usuario no debe esperar a que la VM
  * termine de arrancar. Los errores se registran, nunca se propagan.
+ *
+ * 540 s = los 420 de espera MAS los 120 del script, el margen que este camino
+ * tenia antes; no corre dentro de una peticion HTTP (ver `windowsNetwork`).
  */
 function ensureNetworkInBackground (domain, params) {
-  ensureNetwork(domain, params)
+  ensureNetwork(domain, params, { timeoutMs: 540_000 })
     .then((r) => {
       if (r.status === 'reparada') console.log(`[linux-net] ${domain}: red aplicada por el panel (${params.ipAddress})`)
       else if (r.status !== 'ok') console.warn(`[linux-net] ${domain}: ${r.status} -- ${r.detail}`)

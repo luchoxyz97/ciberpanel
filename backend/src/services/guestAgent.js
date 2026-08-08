@@ -145,14 +145,32 @@ const esperasEnVuelo = new Map()
  */
 async function waitUntilReady (domain, { timeoutMs = 300_000, intervalMs = 5000, maxIntervalMs = 40_000 } = {}) {
   const enVuelo = esperasEnVuelo.get(domain)
-  if (enVuelo) return enVuelo
+  if (enVuelo) {
+    // Colgarse de la espera en vuelo NO puede ignorar el plazo de este llamador:
+    // el alta de una VM Windows deja corriendo una espera de 420 s en segundo
+    // plano, y el boton "Reparar red" -- que pide 45 s por ser interactivo--
+    // caia dentro de esa y bloqueaba el request HTTP siete minutos. Con
+    // Cloudflare adelante eso es un 524 seguro (corta a los 100 s). Se comparte
+    // el sondeo, pero cada llamador se rinde a su propio plazo.
+    let plazo
+    const porPlazo = new Promise((resolve) => { plazo = setTimeout(() => resolve(false), timeoutMs) })
+    return Promise.race([enVuelo, porPlazo]).finally(() => clearTimeout(plazo))
+  }
 
   const espera = (async () => {
     const deadline = Date.now() + timeoutMs
     let espaciado = intervalMs
     while (Date.now() < deadline) {
       if (await isResponsive(domain)) return true
-      await new Promise((r) => setTimeout(r, espaciado))
+
+      // La pausa NO puede pasarse del plazo. El bucle solo lo comprobaba al
+      // empezar cada vuelta, asi que un espaciado de 40 s arrancado justo antes
+      // del vencimiento lo desbordaba por casi ese mismo tiempo: medido, el
+      // endpoint interactivo de 45 s tardaba 75 s y su peor caso rozaba los
+      // 93 s -- demasiado cerca del corte de 100 s de Cloudflare.
+      const resta = deadline - Date.now()
+      if (resta <= 0) break
+      await new Promise((r) => setTimeout(r, Math.min(espaciado, resta)))
       espaciado = Math.min(espaciado * 2, maxIntervalMs)
     }
     return false

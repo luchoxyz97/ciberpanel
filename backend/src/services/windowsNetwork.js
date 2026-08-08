@@ -68,15 +68,26 @@ async function hasExpectedIp (domain, ipAddress) {
 /**
  * Espera al agente, comprueba la IP y la aplica si falta.
  *
+ * `timeoutMs` es el presupuesto TOTAL, no solo el de la espera del agente. Antes
+ * cubria unicamente `waitUntilReady` y el script de PowerShell caia en el default
+ * de `guestExec` (120 s), asi que el peor caso del endpoint interactivo -- que
+ * pide 45 s-- eran 165 s. Es justo el caso de la VM que hay que reparar, la que
+ * tarda, y detras de Cloudflare pasarse de 100 s es un 524.
+ *
  * @returns {Promise<{status:'ok'|'reparada'|'sin-agente'|'fallo', detail?:string}>}
  */
 async function ensureNetwork (domain, params, { timeoutMs = 420_000 } = {}) {
+  const vence = Date.now() + timeoutMs
+
   const ready = await guestAgent.waitUntilReady(domain, { timeoutMs })
   if (!ready) return { status: 'sin-agente', detail: 'el qemu-guest-agent no respondio a tiempo' }
 
   if (await hasExpectedIp(domain, params.ipAddress)) return { status: 'ok' }
 
-  const result = await guestAgent.powershell(domain, buildConfigScript(params))
+  // Piso de 5 s: si el agente contesto sobre la hora, aplicar la red igual vale
+  // el intento. `guestExec` sondea cada 2 s, con menos no llegaria a un ciclo.
+  const restante = Math.max(5_000, vence - Date.now())
+  const result = await guestAgent.powershell(domain, buildConfigScript(params), { timeoutMs: restante })
   if (!result) return { status: 'fallo', detail: 'no se pudo ejecutar el script en el huesped' }
 
   const out = (result.out || '').trim()
@@ -90,9 +101,15 @@ async function ensureNetwork (domain, params, { timeoutMs = 420_000 } = {}) {
  * Version no bloqueante para el alta de VMs: el usuario no debe esperar a que
  * Windows termine de arrancar. Los errores se registran, nunca se propagan --
  * la VM ya quedo creada y esto es una reparacion oportunista.
+ *
+ * Presupuesto explicito de 540 s = los 420 de espera al agente MAS los 120 del
+ * script, que es lo que este camino tenia antes de que `timeoutMs` pasara a ser
+ * el total. No corre dentro de una peticion HTTP, asi que el techo de 100 s de
+ * Cloudflare no lo alcanza y no hay por que recortarle margen: un Windows que
+ * arranca lento es exactamente el caso que esto existe para reparar.
  */
 function ensureNetworkInBackground (domain, params) {
-  ensureNetwork(domain, params)
+  ensureNetwork(domain, params, { timeoutMs: 540_000 })
     .then((r) => {
       if (r.status === 'reparada') console.log(`[windows-net] ${domain}: red reparada por el panel (${params.ipAddress})`)
       else if (r.status !== 'ok') console.warn(`[windows-net] ${domain}: ${r.status} -- ${r.detail}`)
