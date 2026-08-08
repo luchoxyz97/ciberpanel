@@ -134,7 +134,7 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
             internet. La IP privada se muestra igual —le sirve para configurar
             sus propios servicios y para que la encuentren sus vecinas— pero
             aclarando qué alcance tiene. */}
-        {creds.mode === 'nat_shared' && (
+        {!creds.tienePublica && (
           <>
             {creds.host && (
               <Box sx={{ mb: 1 }}>

@@ -477,11 +477,17 @@ export function VmDetailPage () {
                     <TableRow>
                       <TableCell>Red</TableCell>
                       <TableCell>
+                        {/* Tres estados, no dos. Con el binario viejo una VM NAT
+                            CON publica se anunciaba como "sin exposición a
+                            internet" estando publicada: la peor forma de
+                            equivocarse en esta fila. */}
                         <Chip size="small" variant="outlined"
-                          color={dedicated ? 'primary' : 'default'}
-                          label={dedicated ? 'IP pública dedicada' : 'IP privada (NAT)'} />
+                          color={tienePublica ? 'primary' : 'default'}
+                          label={dedicated
+                            ? 'IP pública dedicada'
+                            : tienePublica ? 'IP pública (NAT 1:1)' : 'IP privada'} />
                         <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                          {dedicated
+                          {tienePublica
                             ? <>{vm.network.ip_address} · alcanzable desde internet</>
                             : <>{vm.network.private_ip} · sin exposición a internet</>}
                         </Typography>
@@ -502,9 +508,9 @@ export function VmDetailPage () {
                               <Typography variant="caption" color="text.secondary" display="block">
                                 {porMinuto(vm.hourly_rate)} por minuto · tarifa fijada al crearla
                               </Typography>
-                              {dedicated && (
+                              {tienePublica && (
                                 <Typography variant="caption" color="text.secondary" display="block">
-                                  incluye el cargo de la IP pública dedicada
+                                  incluye el cargo de la IP pública
                                 </Typography>
                               )}
                             </>}
@@ -707,8 +713,10 @@ export function VmDetailPage () {
               {netQuery.data && (
                 <Stack direction="row" spacing={3} sx={{ mt: 2 }} flexWrap="wrap" useFlexGap>
                   <Typography variant="caption" color="text.secondary">
-                    Modo: <b>{netQuery.data.mode === 'dedicated_ip' ? 'IP pública dedicada' : 'IP privada (NAT compartida)'}</b>
-                    {netQuery.data.mode !== 'dedicated_ip' && ' — sale a internet compartiendo IP y no recibe conexiones desde afuera'}
+                    Modo: <b>{dedicated
+                      ? 'IP pública dedicada'
+                      : tienePublica ? 'IP privada + pública con NAT 1:1' : 'IP privada (NAT compartida)'}</b>
+                    {!dedicated && !tienePublica && ' — sale a internet compartiendo IP y no recibe conexiones desde afuera'}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">DNS: <b>{netQuery.data.dns_servers.join(', ')}</b></Typography>
                   {!netQuery.data.guest_agent && (
@@ -735,10 +743,8 @@ export function VmDetailPage () {
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }} alignItems={{ sm: 'center' }}>
                 <TextField size="small" label="Puerto en la VM" type="number" required
                   value={newPort.private_port} onChange={(e) => setNewPort({ ...newPort, private_port: e.target.value })} />
-                {dedicated && (
-                  <TextField size="small" label="Puerto público" type="number" helperText="opcional"
-                    value={newPort.public_port} onChange={(e) => setNewPort({ ...newPort, public_port: e.target.value })} />
-                )}
+                <TextField size="small" label="Puerto público" type="number" helperText="opcional"
+                  value={newPort.public_port} onChange={(e) => setNewPort({ ...newPort, public_port: e.target.value })} />
                 <TextField size="small" select label="Protocolo" value={newPort.protocol} sx={{ minWidth: 110 }}
                   onChange={(e) => setNewPort({ ...newPort, protocol: e.target.value })}>
                   <MenuItem value="tcp">TCP</MenuItem>
@@ -754,8 +760,8 @@ export function VmDetailPage () {
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    <TableCell>{dedicated ? 'Público' : 'Puerto'}</TableCell>
-                    <TableCell>{dedicated ? 'En la VM' : 'Alcanzable desde'}</TableCell>
+                    <TableCell>Público</TableCell>
+                    <TableCell>En la VM</TableCell>
                     <TableCell>Protocolo</TableCell>
                     <TableCell>Etiqueta</TableCell>
                     <TableCell align="right" />
@@ -765,13 +771,14 @@ export function VmDetailPage () {
                   {(portsQuery.data || []).map((p) => (
                     <TableRow key={p.id}>
                       <TableCell>
-                        <code>
-                          {dedicated
-                            ? `${vm.network.ip_address}:${p.public_port}`
-                            : `${vm.network.private_ip}:${p.private_port}`}
-                        </code>
+                        {/* Siempre el lado publico: esta solapa solo existe con IP
+                            publica, y con NAT 1:1 el puerto de afuera NO es el de
+                            adentro. Mostrar `private_ip:private_port` escondia el
+                            puerto sorteado y hacia parecer que no se habia
+                            publicado nada. */}
+                        <code>{`${vm.network.ip_address}:${p.public_port}`}</code>
                       </TableCell>
-                      <TableCell>{dedicated ? p.private_port : 'red interna'}</TableCell>
+                      <TableCell>{p.private_port}</TableCell>
                       <TableCell>{p.protocol.toUpperCase()}</TableCell>
                       <TableCell>
                         {p.label || '—'}

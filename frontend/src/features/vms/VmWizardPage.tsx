@@ -127,14 +127,15 @@ export function VmWizardPage () {
         osFamily: vm.template?.os_family || 'unknown',
         password: vm.initial_password,
         username: vm.initial_user || 'vpscp',
-        // El modo viaja junto con el host: en NAT el cartel muestra la IP
-        // privada como dato informativo, pero NO arma un comando de acceso
-        // contra ella -- no es alcanzable desde ningún lado donde el usuario
-        // esté. De eso se encargan `sshCommand`/`rdpTarget` del store.
-        // `mode` puede venir null en una VM adoptada sin bridge asociado. Se cae
-        // al lado conservador: sin modo conocido no se ofrece un comando de
-        // acceso externo, que es lo que hace `nat_shared` en los helpers.
-        mode: vm.network.mode ?? 'nat_shared',
+        // Sin IP pública el cartel muestra la privada como dato informativo,
+        // pero NO arma un comando de acceso contra ella: no es alcanzable desde
+        // ningún lado donde el usuario esté. De eso se encargan
+        // `sshCommand`/`rdpTarget` del store.
+        //
+        // La condición es tener pública y NO el modo del bridge: toda VM nace
+        // en la NAT compartida, así que mirar el bridge daba "inalcanzable"
+        // para una VM recién publicada.
+        tienePublica: Boolean(vm.network.ip_address),
         host: vm.network.effective_ip,
         port: vm.obfuscated_ssh_port ?? null,
         notes: vm.provisioning_notes

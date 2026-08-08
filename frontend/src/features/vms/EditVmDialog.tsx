@@ -46,7 +46,7 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
     vcpus: String(vm.vcpus),
     memory_mb: String(vm.memory_mb),
     disk_gb: String(vm.disk_gb),
-    public_ip: vm.network.mode === 'dedicated_ip',
+    public_ip: Boolean(vm.network.ip_address),
     name: vm.name
   })
 
@@ -61,7 +61,7 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
       vcpus: String(vm.vcpus),
       memory_mb: String(vm.memory_mb),
       disk_gb: String(vm.disk_gb),
-      public_ip: vm.network.mode === 'dedicated_ip',
+      public_ip: Boolean(vm.network.ip_address),
       name: vm.name
     })
   }, [open, vm])
@@ -80,7 +80,9 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
       if (Number(form.memory_mb) !== vm.memory_mb) p.memory_mb = Number(form.memory_mb)
       if (Number(form.disk_gb) !== vm.disk_gb) p.disk_gb = Number(form.disk_gb)
     }
-    if (form.public_ip !== (vm.network.mode === 'dedicated_ip')) p.public_ip = form.public_ip
+    // Tener pública, no el modo del bridge: con el binario viejo el check
+    // aparecía DESMARCADO en una VM que sí la tenía.
+    if (form.public_ip !== Boolean(vm.network.ip_address)) p.public_ip = form.public_ip
     if (form.name !== vm.name) p.name = form.name
     return p
   }

@@ -22,11 +22,17 @@ export interface OneTimeCredentials {
   /** Ausente cuando el alta fue con clave SSH: en ese caso no se genera contraseña. */
   password?: string
   username: string
-  /** Cómo está conectada la VM: define si hay un acceso desde afuera o no. */
-  mode: 'dedicated_ip' | 'nat_shared'
-  /** IP efectiva: la pública si tiene dedicada, la privada si está en NAT. */
+  /**
+   * Si la VM publica a internet, que es lo único que decide si hay un acceso
+   * desde afuera. Antes acá viajaba el modo del bridge, y desde que toda VM
+   * nace en la NAT compartida —también las que piden IP pública— ese modo dejó
+   * de responder la pregunta: una VM con pública se anunciaba como inalcanzable
+   * y el cartel escondía el puerto que se le acababa de sortear.
+   */
+  tienePublica: boolean
+  /** IP efectiva: la pública si tiene, la privada si no. */
   host: string | null
-  /** Puerto público ofuscado que mapea al 22/3389 interno. `null` en NAT. */
+  /** Puerto público ofuscado que mapea al 22/3389 interno. `null` sin pública. */
   port: number | null
   notes?: string
 }
@@ -104,7 +110,7 @@ export function useForgetCredentialsOnLeave () {
  * consolas del panel, que el cartel muestra en su lugar.
  */
 export function sshCommand (c: OneTimeCredentials): string | null {
-  if (c.mode === 'nat_shared' || c.osFamily === 'windows' || !c.host) return null
+  if (!c.tienePublica || c.osFamily === 'windows' || !c.host) return null
   return c.port && c.port !== 22
     ? `ssh ${c.username}@${c.host} -p ${c.port}`
     : `ssh ${c.username}@${c.host}`
@@ -112,6 +118,6 @@ export function sshCommand (c: OneTimeCredentials): string | null {
 
 /** Destino RDP listo para pegar, o null si el medio no es RDP alcanzable. */
 export function rdpTarget (c: OneTimeCredentials): string | null {
-  if (c.mode === 'nat_shared' || c.osFamily !== 'windows' || !c.host) return null
+  if (!c.tienePublica || c.osFamily !== 'windows' || !c.host) return null
   return c.port ? `${c.host}:${c.port}` : c.host
 }
