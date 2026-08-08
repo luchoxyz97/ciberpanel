@@ -217,6 +217,38 @@ del firewall del host (`ip filter`/`ip mangle`) que usa este README para el acce
 orígenes de confianza, así que pedirle además una lista de puertos para su propia red interna sería
 una segunda lista que dice lo mismo y que se olvida de actualizar.
 
+### Deshabilitar internet: la pública muere entera, la privada queda solo entrante
+
+El toggle de salida a internet corta **dos cosas distintas**, y la diferencia importa:
+
+| | con internet deshabilitado |
+|---|---|
+| IP pública | **sin conectividad ninguna**, en los dos sentidos |
+| IP privada | **solo entrante**: se la alcanza, pero no inicia nada |
+
+La VM sigue siendo alcanzable desde los orígenes de confianza de su dueño —sus otras máquinas y las
+redes VPN que la autoricen— porque es justamente por ahí por donde se entra a arreglarla. Lo que
+pierde es la capacidad de **iniciar**: ni a internet, ni a sus vecinas, ni a los peers de la VPN.
+Antes la regla llevaba `ip daddr != @internos` y la VM podía seguir abriendo conexiones hacia
+adentro; quedó afuera a propósito, porque «solo entrante» no admite excepciones y el caso en que se
+apaga el egress es el de una VM en la que ya no se confía.
+
+Tres detalles de implementación que no son opcionales:
+
+- **El corte de la pública se matchea con `ct original ip daddr`**, no con `ip daddr`. La cadena
+  `forward` corre después del DNAT, así que cuando el paquete llega el destino ya es la privada —
+  el mismo motivo por el que los puertos publicados usan `ct original proto-dst`. Como el tuple
+  original define al **flujo** y no al paquete, una sola línea alcanza los dos sentidos.
+- **Va antes del `accept` de `established`**; el corte saliente va después y con `ct state new`.
+  Si el de la pública fuera después, cualquier conexión ya abierta lo esquivaría; si el saliente
+  fuera antes o sin `ct state new`, se llevaría puestas las respuestas de la VM a lo que le entra y
+  «conectividad entrante» no significaría nada.
+- **Las conexiones ya establecidas se cortan aparte**, con `conntrack -D` (`dropEstablishedEgress`):
+  el ruleset solo decide sobre lo nuevo. Se borra todo lo que la VM originó (`-s <ip del huésped>`)
+  y todo lo que entró por la pública (`-d <pública>`), y **no** se toca lo que entró por la privada.
+  En conntrack los flujos que origina una VM NAT aparecen con su **privada** como origen: el SNAT
+  1:1 corre en `postrouting`, después de que la entrada ya quedó creada.
+
 Eso último **no funcionaría solo con reglas de nftables**: dos VMs del mismo bridge con `/24` son
 on-link entre sí y su tráfico nunca pasa por el host (`br_netfilter` tampoco está cargado acá). Por
 eso cada VM NAT lleva `<port isolated='yes'/>` en su interfaz libvirt **y** prefijo `/32` en el

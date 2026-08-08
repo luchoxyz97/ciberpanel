@@ -269,9 +269,10 @@ function buildRulesetText ({
   // sobre una VM sana, seria la señal de que algo si dependia de esos paquetes.
   lines.push('        ct state invalid counter drop comment "invalid"')
 
-  // --- Corte TOTAL: VMs CON IP publica dedicada ------------------------------
-  // Una VM con IP publica esta expuesta directamente a internet, asi que
-  // deshabilitar su salida tiene que aislarla del todo: entrante y saliente.
+  // --- Corte TOTAL: la IP publica de cualquier VM ----------------------------
+  // Regla de negocio: deshabilitar internet tiene que dejar a la IP PUBLICA sin
+  // conectividad ninguna, en los dos sentidos. La privada es otra cosa y se
+  // trata mas abajo: ahi solo sobrevive lo ENTRANTE.
   //
   // Van ANTES del accept de established a proposito: si fueran despues, las
   // conexiones ya abiertas lo esquivarian y el bloqueo no se notaria.
@@ -283,6 +284,21 @@ function buildRulesetText ({
     if (!v.internet_egress) {
       lines.push(`        ip saddr ${v.ip_address} counter drop comment "vm:${v.id} egress-disabled (saliente)"`)
       lines.push(`        ip daddr ${v.ip_address} counter drop comment "vm:${v.id} egress-disabled (entrante)"`)
+    }
+  }
+
+  // Las VMs NAT CON publica quedaban afuera del corte: su parte saliente moria
+  // con la regla de mas abajo, pero lo que ENTRABA por la publica seguia
+  // llegando, o sea que la IP publica no perdia conectividad del todo.
+  //
+  // Se matchea por `ct original ip daddr` y no por `ip daddr` porque la cadena
+  // `forward` corre DESPUES del DNAT: cuando el paquete llega aca su destino ya
+  // es la privada. Es el mismo motivo por el que los puertos publicados se
+  // matchean con `ct original proto-dst`. Como el tuple original define al FLUJO
+  // y no al paquete, una sola linea alcanza los dos sentidos.
+  for (const v of natVms) {
+    if (!v.internet_egress && v.ip_address) {
+      lines.push(`        ct original ip daddr ${v.ip_address} counter drop comment "vm:${v.id} egress-disabled (publica)"`)
     }
   }
 
@@ -331,16 +347,26 @@ function buildRulesetText ({
   // hay nada legacy que romper y el deny-by-default entre VMs tiene que valer
   // desde la primera VM que se cree, no desde una operacion manual futura.
 
-  // Corte de egress: SOLO saliente y solo hacia afuera. `ip daddr != @internos`
-  // porque deshabilitar la SALIDA A INTERNET no debe aislar a la VM de sus
-  // pares -- el vecino de al lado no es internet, y el toggle dice "internet".
-  // Sin esa condicion, apagarle el egress a una VM le cortaria tambien el acceso
-  // al servicio de la otra VM del mismo proyecto, que es lo unico que el usuario
-  // NO pidio apagar. El corte de lo ya establecido lo hace `conntrack -D -s` en
-  // networkEngine.setEgress.
+  // Corte de egress del lado PRIVADO: solo saliente.
+  //
+  // Regla de negocio: con internet deshabilitado, la red privada conserva
+  // UNICAMENTE la conectividad entrante. La VM se sigue pudiendo alcanzar desde
+  // los origenes de confianza de su dueño -- que es lo que permite entrar a
+  // arreglarla -- pero no inicia nada, ni siquiera contra sus vecinas.
+  //
+  // Antes esto llevaba `ip daddr != @internos`, o sea que la VM podia seguir
+  // abriendo conexiones hacia las otras maquinas del dueño y hacia los peers de
+  // la VPN. Quedo afuera a proposito: "solo entrante" no admite excepciones,
+  // porque el caso en que se apaga el egress es justamente el de una VM en la
+  // que ya no se confia.
+  //
+  // `ct state new` y no un drop a secas: las respuestas de la VM a lo que le
+  // entro son `established` y tienen que seguir pasando, o "conectividad
+  // entrante" no significaria nada. El corte de lo ya establecido lo hace
+  // `dropEstablishedEgress` en networkEngine.setEgress.
   for (const v of natVms) {
     if (!v.internet_egress) {
-      lines.push(`        ip saddr ${v.private_ip} ip daddr != @internos ct state new counter drop comment "vm:${v.id} egress-disabled (saliente)"`)
+      lines.push(`        ip saddr ${v.private_ip} ct state new counter drop comment "vm:${v.id} egress-disabled (saliente)"`)
     }
   }
 

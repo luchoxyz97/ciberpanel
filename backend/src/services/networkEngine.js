@@ -8,7 +8,6 @@ const config = require('../config')
 const nftGenerator = require('./nftGenerator')
 const nftApply = require('./nftApply')
 const libvirtDomain = require('./libvirtDomain')
-const { ipToInt } = require('./privateIpAllocator')
 const { ApiError } = require('../utils/errors')
 
 const exec = promisify(execFile)
@@ -286,73 +285,34 @@ async function flushConntrack (...selectores) {
 }
 
 /**
- * Corta las conexiones YA establecidas de una VM al deshabilitar su egress.
+ * Corta las conexiones YA establecidas al deshabilitar el egress de una VM.
  *
  * Sin esto el toggle "parece que no hace nada": lo que ya estaba abierto (una
- * descarga en curso, una sesion SSH) seguia funcionando porque el ruleset lo
- * dejaba pasar por `ct state established`.
+ * descarga en curso, una sesion SSH) seguia funcionando porque el ruleset solo
+ * descarta lo `new` y el resto lo deja pasar por `ct state established`.
  *
- * El alcance espeja al del ruleset (ver nftGenerator):
- *  - CON IP publica: los dos sentidos. La VM esta expuesta directo a internet,
- *    asi que cortarle la salida la aisla del todo.
- *  - SIN IP publica: solo `-s`, los flujos que ORIGINO la VM. Lo que entra a una
- *    VM NAT desde la red interna no lo toca el toggle de internet.
+ * Espeja EXACTAMENTE lo que hace el ruleset (ver nftGenerator), que son dos
+ * cortes distintos y no uno:
  *
- * En NAT el borrado es SELECTIVO. La regla de nftables solo descarta lo nuevo
- * hacia destinos NO internos (`ip daddr != @internos`), asi que un
- * `conntrack -D -s <ip>` a secas cortaria de mas: se llevaria puestas las
- * conexiones que la VM tenia abiertas contra sus vecinas, que son justo las que
- * el toggle NO tiene que tocar. Por eso se listan los flujos, se descartan los
- * que van a la red interna y se borra destino por destino.
+ *  - Todo lo que la VM ORIGINO (`-s <ip del huesped>`), sin importar el destino.
+ *    Con internet deshabilitado la VM no inicia nada, ni siquiera contra sus
+ *    vecinas.
+ *  - Todo lo que entro POR LA IP PUBLICA (`-d <publica>`), porque esa direccion
+ *    tiene que quedar sin conectividad ninguna.
+ *
+ * Lo que NO se toca -- y es la mitad que le da sentido al toggle -- es lo que
+ * entro por la PRIVADA: la VM sigue alcanzable desde los origenes de confianza
+ * de su dueño, que es por donde se entra a arreglarla.
+ *
+ * La IP del huesped es la privada cuando la tiene: en conntrack los flujos que
+ * origina una VM NAT aparecen con su privada como origen, porque el SNAT 1:1
+ * corre en `postrouting`, despues de que la entrada ya quedo creada. Borrar por
+ * la publica no los encontraria.
  */
-async function dropEstablishedEgress (vm, internalNets = []) {
-  const hasPublicIp = Boolean(vm.ip_address)
-  const address = vm.ip_address || vm.private_ip
-  if (!address) return
-
-  if (hasPublicIp) {
-    // Con IP publica el corte es total -- entrante y saliente-- asi que no hay
-    // nada que preservar y el borrado masivo es el correcto.
-    await flushConntrack('-s', address)
-    await flushConntrack('-d', address)
-    return
-  }
-
-  for (const destino of await externalPeers(address, internalNets)) {
-    await flushConntrack('-s', address, '-d', destino)
-  }
-}
-
-/**
- * Destinos externos con los que la VM tiene conexiones abiertas.
- *
- * Se parsea `conntrack -L -s <ip>` en vez de usar `-D` directo porque conntrack
- * no sabe expresar "todos los destinos MENOS estos": solo acepta un destino
- * exacto. La lista es corta (las conexiones vivas de una VM) y esto corre en una
- * accion manual del usuario, no en un camino caliente.
- */
-async function externalPeers (address, internalNets) {
-  let salida
-  try {
-    const { stdout } = await exec('conntrack', ['-L', '-s', address])
-    salida = stdout
-  } catch (err) {
-    // Sin la lista no se puede ser selectivo. Se degrada al borrado masivo: es
-    // preferible cortar de mas -- el toggle tiene que NOTARSE-- a que un egress
-    // "bloqueado" siga dejando pasar todo lo que ya estaba abierto.
-    console.warn(`[network] no se pudo listar conntrack de ${address}, se borra en bloque: ${err.message}`)
-    await flushConntrack('-s', address)
-    return []
-  }
-
-  const destinos = new Set()
-  for (const linea of salida.split('\n')) {
-    const m = linea.match(/\bdst=(\d+\.\d+\.\d+\.\d+)/)
-    if (!m) continue
-    if (isInternal(m[1], internalNets)) continue
-    destinos.add(m[1])
-  }
-  return [...destinos]
+async function dropEstablishedEgress (vm) {
+  const ipHuesped = vm.private_ip || vm.ip_address
+  if (ipHuesped) await flushConntrack('-s', ipHuesped)
+  if (vm.ip_address) await flushConntrack('-d', vm.ip_address)
 }
 
 /**
@@ -366,8 +326,8 @@ async function externalPeers (address, internalNets) {
  * cambio y el permiso "parece que no se aplico" hasta que el integrante se
  * desconecta.
  *
- * No se puede resolver en el ruleset como los dos cortes totales de la VPN, que
- * van ANTES del accept de established (ver nftGenerator): aquellos son reglas de
+ * No se puede resolver en el ruleset como los cortes totales de la VPN, que van
+ * ANTES del accept de established (ver nftGenerator): aquellos son reglas de
  * `drop` explicitas y esto es la AUSENCIA de una regla de `accept`, que no tiene
  * donde adelantarse.
  *
@@ -382,30 +342,13 @@ async function cortarAccesoVpn (subnetCidr, ips) {
   }
 }
 
-/** True si la IP cae dentro de alguno de los CIDR internos. */
-function isInternal (ip, internalNets) {
-  const dir = ipToInt(ip)
-  return internalNets.some((cidr) => {
-    const [base, prefixStr] = String(cidr).split('/')
-    const prefix = Number(prefixStr)
-    if (!Number.isFinite(prefix) || prefix < 0 || prefix > 32) return false
-    // `>>> 0` en las dos puntas: los operadores bitwise de JS trabajan sobre
-    // int32 CON SIGNO, y sin normalizar cualquier red 172.x/192.168.x sale
-    // negativa y la comparacion falla en silencio (ver privateIpAllocator).
-    const mascara = prefix === 0 ? 0 : ((~0 << (32 - prefix)) >>> 0)
-    return ((dir & mascara) >>> 0) === ((ipToInt(base) & mascara) >>> 0)
-  })
-}
-
 async function setEgress (vmId, enabled) {
   const vm = await loadVmForNetwork(vmId) // 404 si no existe
   await db('vms').where({ id: vmId }).update({ internet_egress: enabled, updated_at: db.fn.now() })
-  // `syncAllRules` devuelve el estado que uso para generar: de ahi salen las
-  // redes internas, sin volver a consultarlas.
-  const state = await syncAllRules()
+  await syncAllRules()
 
   // Al deshabilitar, el corte tiene que notarse en el acto.
-  if (!enabled) await dropEstablishedEgress(vm, internalNetsFrom(state))
+  if (!enabled) await dropEstablishedEgress(vm)
 }
 
 /**
@@ -446,13 +389,6 @@ async function auditIsolation () {
 }
 
 /** Los CIDR que cuentan como "red interna", derivados del mismo estado que el ruleset. */
-function internalNetsFrom (state) {
-  const subredes = state.bridges
-    .filter((b) => b.mode === 'nat_shared' && b.enabled && b.subnet_cidr)
-    .map((b) => b.subnet_cidr)
-  return [...new Set([...subredes, ...(state.internalSources || [])])]
-}
-
 /**
  * Registra el puerto de acceso al terminar de aprovisionar una VM. Fase 2
  * (`vmProvisioning.createVm`) llama esto -- Fase 2 no toca nftables

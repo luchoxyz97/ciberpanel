@@ -626,9 +626,9 @@ export function VmDetailPage () {
                 <Box>
                   <Typography variant="subtitle2">Salida a internet</Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {dedicated
-                      ? 'Controla si el firewall del host deja salir tráfico de esta VM. Con la IP pública dedicada, bloquearla también corta lo entrante: la aísla del todo.'
-                      : 'Controla si el firewall del host deja salir tráfico de esta VM a internet. Bloquearla NO la aísla de tu red interna: sus vecinas la siguen alcanzando en los puertos abiertos.'}
+                    {tienePublica
+                      ? 'Bloquearla deja la IP pública sin conectividad ninguna, en los dos sentidos. Por la privada la VM sigue siendo alcanzable desde tus otras máquinas y tus redes VPN —por ahí entrás a arreglarla—, pero deja de poder iniciar conexiones.'
+                      : 'Bloquearla no te impide alcanzarla: sigue accesible desde tus otras máquinas y tus redes VPN. Lo que deja de poder es iniciar conexiones, incluso hacia tu red interna.'}
                   </Typography>
                 </Box>
                 <FormControlLabel
