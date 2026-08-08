@@ -27,7 +27,61 @@ module.exports = {
     accessTtl: process.env.JWT_ACCESS_TTL || '15m',
     refreshTtlDays: Number(process.env.JWT_REFRESH_TTL_DAYS || 30)
   },
+  auth: {
+    // Plazos de los tokens que viajan por correo. El de verificacion es largo
+    // porque un correo puede quedar sin abrir un dia entero; el de reset es
+    // corto porque es el que da acceso a la cuenta.
+    verifyTtlHours: Number(process.env.AUTH_VERIFY_TTL_HOURS || 24),
+    resetTtlMinutes: Number(process.env.AUTH_RESET_TTL_MINUTES || 60),
+    // Cuantos tokens del mismo proposito puede pedir una cuenta por hora. Es un
+    // limite POR CUENTA y va aparte del rate limit por IP, que no frena a quien
+    // rota direcciones para inundar el buzon de una victima.
+    maxTokensPerHour: Number(process.env.AUTH_MAX_TOKENS_PER_HOUR || 3)
+  },
   corsOrigins: (process.env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean),
+  /**
+   * Correo saliente.
+   *
+   * NINGUNA es obligatoria, con el mismo criterio que `VPN_KEY_SECRET`: un
+   * despliegue que ya existe tiene que poder arrancar sin tocar el .env, y la
+   * falta se manifiesta al USARLO, con un 400 que dice exactamente que variable
+   * falta. Un `required()` aca dejaria el panel entero sin levantar por una
+   * funcionalidad que quiza ni se use.
+   *
+   * `panelPublicUrl` merece su parrafo. Es la base con la que se arman los
+   * enlaces de verificacion y de reset, y sale SIEMPRE de la configuracion,
+   * NUNCA de `req.get('host')` ni de `req.get('origin')`. Tomarla del
+   * encabezado es el ataque clasico de host header poisoning sobre el reset de
+   * contraseña: el atacante pide un reset del correo de la victima mandando
+   * `Host: atacante.com`, la victima hace clic y el token viaja al atacante.
+   * Tampoco sirve `corsOrigins[0]`: es una lista sin orden semantico que
+   * incluye la IP de la LAN, y produciria enlaces que nadie puede abrir.
+   */
+  mail: {
+    host: process.env.SMTP_HOST || null,
+    port: Number(process.env.SMTP_PORT || 587),
+    // `true` = TLS implicito (puerto 465). En 587 va `false` y se negocia
+    // STARTTLS, que es lo que hace la mayoria de los proveedores.
+    secure: process.env.SMTP_SECURE === 'true',
+    user: process.env.SMTP_USER || null,
+    password: process.env.SMTP_PASSWORD || null,
+    // Solo se baja para un servidor con certificado propio, y queda escrito en
+    // el .env para que se vea que fue una decision y no un descuido.
+    tlsRejectUnauthorized: process.env.SMTP_TLS_REJECT_UNAUTHORIZED !== 'false',
+    from: process.env.MAIL_FROM || null,
+    // Si es null se usa `app_settings.support_email` en el momento del envio.
+    replyTo: process.env.MAIL_REPLY_TO || null,
+    panelPublicUrl: (process.env.PANEL_PUBLIC_URL || '').replace(/\/+$/, '') || null,
+    sendTimeoutMs: Number(process.env.MAIL_SEND_TIMEOUT_MS || 20_000),
+    queueIntervalMs: Number(process.env.MAIL_QUEUE_INTERVAL_MS ?? 20_000),
+    queueMaxAttempts: Number(process.env.MAIL_QUEUE_MAX_ATTEMPTS || 5),
+    // Tope de correos por destinatario y por hora. Es el unico freno que acota
+    // el radio de explosion de un bug ajeno: el ciclo de cobro corre cada
+    // minuto, y si algun dia un refactor hiciera que reintente un aviso, sin
+    // esto serian 1440 correos por usuario por dia y el dominio en una lista
+    // negra de la que no se vuelve rapido.
+    maxPerUserPerHour: Number(process.env.MAIL_MAX_PER_USER_PER_HOUR || 20)
+  },
   // Datos de infraestructura relevados del host. El gateway 10.0.0.3 vive en el
   // bridge `wanip` y el MTU 1400 viene impuesto por el tunel WireGuard wg0.
   infra: {

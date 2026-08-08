@@ -66,6 +66,23 @@ function limiter (max) {
 app.use('/api/auth/login', limiter(20))
 app.use('/api/auth/refresh', limiter(120))
 
+// Los que emiten correo o crean cuentas, con topes bajos.
+//
+// El limite por IP no alcanza por si solo y por eso hay un segundo tope POR
+// CUENTA en `authTokens.issue`: quien rota direcciones puede inundar el buzon de
+// una victima con correos de "recuperá tu contraseña" sin repetir IP nunca.
+// Este freno acota el volumen; aquel acota el daño a una persona concreta.
+app.use('/api/auth/register', limiter(5))
+app.use('/api/auth/verify/resend', limiter(5))
+app.use('/api/auth/forgot', limiter(5))
+// Mas holgados: consumen un token que ya tienen, no lo piden. Un tope bajo acá
+// castigaria a quien se equivoca de contraseña al elegir la nueva.
+app.use('/api/auth/reset', limiter(20))
+app.use('/api/auth/password', limiter(20))
+// Manda un correo de verdad, de forma sincrona y con el servidor SMTP del otro
+// lado. Cinco por ventana es de sobra para diagnosticar.
+app.use('/api/settings/smtp/test', limiter(5))
+
 app.get('/api/health', asyncHandler(async (req, res) => {
   await db.raw('SELECT 1')
   return ok(res, { status: 'ok', env: config.env, database: 'up' })

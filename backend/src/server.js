@@ -14,6 +14,8 @@ const libvirtDomain = require('./services/libvirtDomain')
 const networkEngine = require('./services/networkEngine')
 const wgEngine = require('./services/wgEngine')
 const vpnEligibility = require('./services/vpnEligibility')
+const mailQueue = require('./services/mailQueue')
+const authTokens = require('./services/authTokens')
 
 const server = app.listen(config.server.port, config.server.bindAddr, () => {
   console.log(`[vpscp] API escuchando en http://${config.server.bindAddr}:${config.server.port} (${config.env})`)
@@ -273,11 +275,58 @@ async function runTokenPrune () {
   } catch (err) {
     console.error(`[tokens] la poda fallo: ${err.message}`)
   }
+
+  // Los tokens de correo y la cola se podan por el MISMO camino y no con timers
+  // propios: son las tres tablas que crecen sin techo por su cuenta, corren con
+  // la misma frecuencia y ninguna es urgente. Tres `setInterval` para lo mismo
+  // son tres lugares donde acordarse de limpiar en el `shutdown`.
+  try {
+    const borrados = await authTokens.pruneExpired()
+    if (borrados) console.log(`[auth] ${borrados} token(s) de correo vencidos borrados`)
+  } catch (err) {
+    console.error(`[auth] la poda de tokens de correo fallo: ${err.message}`)
+  }
+
+  try {
+    const { enviados, terminados } = await mailQueue.pruneOld()
+    if (enviados || terminados) console.log(`[mail] poda de la cola: ${enviados} enviados, ${terminados} terminados`)
+  } catch (err) {
+    console.error(`[mail] la poda de la cola fallo: ${err.message}`)
+  }
 }
 
 setTimeout(runTokenPrune, 60_000).unref()
 const tokenPruneTimer = setInterval(runTokenPrune, TOKEN_PRUNE_MS)
 tokenPruneTimer.unref()
+
+/**
+ * Worker de la cola de correo.
+ *
+ * `setTimeout` encadenado y no `setInterval`, por el mismo motivo que el ciclo de
+ * cobro: un SMTP lento puede hacer que una pasada dure mas que el intervalo, y
+ * con `setInterval` se encimarian dos workers mandando las mismas filas. La
+ * marca `sending` los protegeria igual, pero es mejor no depender de eso.
+ *
+ * Si el SMTP no esta configurado, `drainOnce` corta enseguida: el timer sigue
+ * andando y el dia que se carguen las credenciales empieza a drenar solo, sin
+ * reiniciar el servicio.
+ */
+let mailTimer = null
+
+async function runMailQueue () {
+  try {
+    const r = await mailQueue.drainOnce()
+    if (!r.skipped && (r.enviados || r.fallados || r.vencidos)) {
+      console.log(`[mail] ${r.enviados} enviado(s), ${r.fallados} con error, ${r.vencidos} vencido(s)`)
+    }
+  } catch (err) {
+    console.error(`[mail] el worker de la cola fallo: ${err.message}`)
+  } finally {
+    mailTimer = setTimeout(runMailQueue, config.mail.queueIntervalMs)
+  }
+}
+
+mailTimer = setTimeout(runMailQueue, config.mail.queueIntervalMs)
 
 const consoleSweep = setInterval(async () => {
   if (!wss.clients.size) return
@@ -327,6 +376,7 @@ async function shutdown (signal) {
   // Sin esto, un ciclo agendado mantiene vivo el event loop y el proceso no sale.
   if (billingTimer) clearTimeout(billingTimer)
   if (networkTimer) clearTimeout(networkTimer)
+  if (mailTimer) clearTimeout(mailTimer)
   clearInterval(consoleSweep)
   clearInterval(tokenPruneTimer)
 
