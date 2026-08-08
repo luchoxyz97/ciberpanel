@@ -298,8 +298,14 @@ async function createVm ({ ownerId, body }) {
   })
 
   const diskPath = diskImage.vmDiskPath(body.name)
-  const ipAddress = ipPoolRow ? ipPoolRow.ip_address : privateIp
-  const gatewayIp = ipPoolRow ? ipPoolRow.gateway : bridge.gateway_ip
+  // Lo que se le escribe ADENTRO al huesped: la privada si la tiene, y la
+  // publica solo en el modo legacy `dedicated_ip`, que es el unico donde vive
+  // adentro. Antes esto era `ipPoolRow ? publica : privada`, o sea que pedir una
+  // IP publica dejaba al huesped configurado con ella -- justo lo que el modelo
+  // nuevo elimino, porque es lo que obligaba a reconfigurar la VM para poner o
+  // sacar la publica.
+  const ipAddress = privateIp || (ipPoolRow ? ipPoolRow.ip_address : null)
+  const gatewayIp = privateIp ? bridge.gateway_ip : (ipPoolRow ? ipPoolRow.gateway : bridge.gateway_ip)
   // /32 tambien en NAT, no el /24 de la subred del bridge. No es cosmetico: con
   // /24 dos VMs del mismo bridge son on-link entre si, el switch las conecta en
   // L2 y el paquete NUNCA pasa por el hook `forward` del host (y `br_netfilter`

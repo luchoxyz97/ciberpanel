@@ -136,6 +136,21 @@ function shape (row) {
   } = row
 
   const effectiveIp = ip || privateIp || null
+
+  // Lo que el HUESPED tiene que tener configurado adentro. NO es `effective_ip`:
+  // con NAT 1:1 la publica vive en el HOST y adentro va siempre la privada.
+  //
+  // La invariante que lo hace tan simple: una VM `nat_shared` SIEMPRE tiene
+  // privada ("su direccion estable, la que conoce el huesped") y una legacy
+  // `dedicated_ip` NUNCA la tiene, asi que alcanza con dar vuelta la precedencia
+  // de `effective_ip`.
+  //
+  // Escribirle la publica a una VM NAT la deja SIN RED y de la peor manera: el
+  // huesped responde ARP por una IP que el host rutea a otro bridge, nadie
+  // contesta por la privada, y el DNAT entrega a una direccion que ya no existe.
+  // El panel sigue mostrando todo bien.
+  const guestIp = privateIp || ip || null
+  const guestGateway = privateIp ? (bridgeGateway || gateway) : (gateway || bridgeGateway)
   // /32 en los dos modos. En NAT no es el prefijo de la subred del bridge sino
   // el que se le inyecta al huesped: con /24 las VMs quedarian on-link entre si
   // y el firewall este-oeste no llegaria a evaluarse (ver vmProvisioning).
@@ -168,6 +183,8 @@ function shape (row) {
       mtu: effectiveMtu,
       private_ip: privateIp || null,
       effective_ip: effectiveIp,
+      guest_ip: guestIp,
+      guest_gateway: guestGateway,
       bridge: rest.bridge
     }
   }
@@ -513,11 +530,11 @@ router.post('/:id/start', authorizeAny('vms.power.own', 'vms.power.all'), asyncH
   // En segundo plano a proposito: encender tiene que responder ya, y esto
   // espera a que arranque el sistema operativo.
   const net = shape(vm).network
-  if (net.effective_ip) {
+  if (net.guest_ip) {
     guestNetwork.ensureNetworkInBackground(vm.name, vm.os_family, {
-      ipAddress: net.effective_ip,
+      ipAddress: net.guest_ip,
       prefixLen: net.prefix_len,
-      gatewayIp: net.gateway,
+      gatewayIp: net.guest_gateway,
       mtu: net.mtu || config.infra.mtu,
       dnsServers: config.infra.dnsServers
     })
@@ -727,14 +744,14 @@ router.get('/:id/network', authorizeAny('vms.read.own', 'vms.read.all'), asyncHa
         }
       })
   } else {
-    adapters = net.effective_ip
+    adapters = net.guest_ip
       ? [{
           name: 'eth0',
           mac: vm.mac_address,
-          ip_address: net.effective_ip,
+          ip_address: net.guest_ip,
           prefix_len: net.prefix_len,
           netmask: net.netmask,
-          gateway: net.gateway,
+          gateway: net.guest_gateway,
           mtu: net.mtu,
           bridge: net.bridge_name,
           ipv6: [],
@@ -766,16 +783,16 @@ router.post('/:id/network/reapply', authorizeAny('vms.update.own', 'vms.update.a
   assertVmAccess(req.user, vm, 'vms.update.own', 'vms.update.all')
 
   const net = shape(vm).network
-  if (!net.effective_ip) throw ApiError.badRequest('La VM no tiene una IP asignada')
+  if (!net.guest_ip) throw ApiError.badRequest('La VM no tiene una IP asignada')
   if (vm.os_family !== 'windows') {
     throw ApiError.badRequest('Solo aplica a VMs Windows: en Linux la red la reconfigura cloud-init')
   }
 
   // Plazo corto: es una accion interactiva, la VM ya deberia estar arrancada.
   const result = await windowsNetwork.ensureNetwork(vm.name, {
-    ipAddress: net.effective_ip,
+    ipAddress: net.guest_ip,
     prefixLen: net.prefix_len,
-    gatewayIp: net.gateway,
+    gatewayIp: net.guest_gateway,
     mtu: net.mtu || config.infra.mtu,
     dnsServers: config.infra.dnsServers
   }, { timeoutMs: 45_000 })
