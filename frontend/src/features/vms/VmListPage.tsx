@@ -1,0 +1,321 @@
+import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Box, Typography, Button, Stack, IconButton, Tooltip, useMediaQuery, useTheme,
+  Alert, Menu, MenuItem, ListItemIcon, TextField, InputAdornment, Paper, Divider, Chip
+} from '@mui/material'
+import { DataGrid, type GridColDef, type GridRowSelectionModel } from '@mui/x-data-grid'
+import AddIcon from '@mui/icons-material/Add'
+import SearchIcon from '@mui/icons-material/SearchOutlined'
+import MoreVertIcon from '@mui/icons-material/MoreVert'
+import TerminalIcon from '@mui/icons-material/TerminalOutlined'
+import PlayIcon from '@mui/icons-material/PlayArrowOutlined'
+import StopIcon from '@mui/icons-material/StopOutlined'
+import RestartIcon from '@mui/icons-material/RestartAltOutlined'
+import DeleteIcon from '@mui/icons-material/DeleteOutline'
+import PauseIcon from '@mui/icons-material/PauseCircleOutlined'
+import ResumeIcon from '@mui/icons-material/PlayCircleOutlined'
+import HubIcon from '@mui/icons-material/HubOutlined'
+import HistoryIcon from '@mui/icons-material/HistoryOutlined'
+import RefreshIcon from '@mui/icons-material/RefreshOutlined'
+import { vmsApi, type Vm } from '../../api/endpoints'
+import { useAuthStore } from '../../auth/store'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { VmStateIcon } from '../dashboard/VmStateIcon'
+import { forgetVm } from '../dashboard/recentVms'
+import { conCola } from '../../shared/conCola'
+import { OS_LABEL } from '../../shared/constants'
+import { openConsoleWindow } from './consoleWindow'
+import { errorMessage } from '../../shared/errorMessage'
+import { useToast } from '../../shared/useToast'
+import { ErrorAlert } from '../../shared/ErrorAlert'
+import { PageHeader } from '../../shared/PageHeader'
+import { gb } from '../../shared/format'
+
+
+export function VmListPage () {
+  const navigate = useNavigate()
+  const theme = useTheme()
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'))
+  const hasPermission = useAuthStore((s) => s.hasPermission)
+  const qc = useQueryClient()
+
+  const [search, setSearch] = useState('')
+  const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null)
+  const [menuVm, setMenuVm] = useState<Vm | null>(null)
+  const [deleteVm, setDeleteVm] = useState<Vm | null>(null)
+  const [suspendVm, setSuspendVm] = useState<Vm | null>(null)
+  const [selection, setSelection] = useState<GridRowSelectionModel>([])
+  const { setToast, toast } = useToast()
+  const [error, setError] = useState<string | null>(null)
+
+  const query = useQuery({ queryKey: ['vms'], queryFn: () => vmsApi.list({ limit: 100 }) })
+
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['vms'] })
+  const onError = (e: unknown) => setError(errorMessage(e, 'No se pudo ejecutar la acción'))
+
+  const power = useMutation({
+    mutationFn: ({ id, action }: { id: number, action: 'start' | 'shutdown' | 'reboot' }) => {
+      if (action === 'start') return vmsApi.start(id)
+      if (action === 'shutdown') return vmsApi.shutdown(id)
+      return vmsApi.reboot(id)
+    },
+    onSuccess: () => { setError(null); invalidate(); setToast('Acción ejecutada') },
+    onError
+  })
+  const remove = useMutation({
+    mutationFn: (id: number) => vmsApi.remove(id),
+    // El segundo argumento son las variables de la mutación: el id que se borró.
+    onSuccess: (_data, id) => { forgetVm(id); setDeleteVm(null); invalidate(); setToast('VM eliminada') },
+    onError
+  })
+  const suspend = useMutation({
+    mutationFn: ({ id, suspended }: { id: number, suspended: boolean }) =>
+      suspended ? vmsApi.resume(id) : vmsApi.suspend(id),
+    onSuccess: (_d, v) => { setSuspendVm(null); invalidate(); setToast(v.suspended ? 'VM reanudada' : 'VM suspendida') },
+    onError
+  })
+
+  const canCreate = hasPermission('vms.create')
+  const canPower = hasPermission('vms.power.own') || hasPermission('vms.power.all')
+  const canDelete = hasPermission('vms.delete.own') || hasPermission('vms.delete.all')
+  const canSuspend = hasPermission('vms.suspend')
+  const canAudit = hasPermission('audit.read')
+
+  const rows = useMemo(() => {
+    const all = query.data?.data || []
+    if (!search.trim()) return all
+    const q = search.toLowerCase()
+    return all.filter((v) =>
+      v.name.toLowerCase().includes(q) ||
+      (v.network.effective_ip || '').includes(q) ||
+      (v.os_name || '').toLowerCase().includes(q) ||
+      v.owner.email.toLowerCase().includes(q)
+    )
+  }, [query.data, search])
+
+  const columns: GridColDef<Vm>[] = useMemo(() => [
+    {
+      field: 'last_known_state',
+      headerName: 'Estado',
+      width: 80,
+      align: 'center',
+      headerAlign: 'center',
+      sortable: false,
+      renderCell: (p) => (
+        <Stack alignItems="center" justifyContent="center" sx={{ height: '100%' }}>
+          <VmStateIcon vm={p.row} />
+        </Stack>
+      )
+    },
+    {
+      field: 'name',
+      headerName: 'Nombre',
+      flex: 1,
+      minWidth: 150,
+      renderCell: (p) => (
+        <Box sx={{ lineHeight: 1.3, py: 0.5 }}>
+          <Typography variant="body2" color="primary" fontWeight={500}>{p.row.name}</Typography>
+          <Typography variant="caption" color="text.secondary">{p.row.template?.name || 'sin plantilla'}</Typography>
+        </Box>
+      )
+    },
+    {
+      field: 'os_family',
+      headerName: 'Sistema',
+      width: 160,
+      valueGetter: (_v, row) => row.os_name || OS_LABEL[row.os_family] || row.os_family
+    },
+    {
+      field: 'ip',
+      headerName: 'Dirección IP',
+      width: 150,
+      valueGetter: (_v, row) => row.network.effective_ip || '—',
+      renderCell: (p) => <code style={{ fontSize: 12 }}>{p.value}</code>
+    },
+    {
+      field: 'specs',
+      headerName: 'Recursos',
+      width: 170,
+      valueGetter: (_v, row) => `${row.vcpus} vCPU · ${gb(row.memory_mb)} GB · ${row.disk_gb} GB`
+    },
+    { field: 'owner', headerName: 'Dueño', width: 200, valueGetter: (_v, row) => row.owner.email },
+    {
+      field: 'hourly_rate',
+      headerName: 'Costo',
+      width: 130,
+      // Por mes y no por hora: la tarifa real es horaria, pero nadie razona en
+      // esa escala. 730 h es el mes promedio, igual que en el resto del panel.
+      valueGetter: (_v, row) => (row.billing_exempt ? -1 : row.hourly_rate * 730),
+      renderCell: (p) => (p.row.billing_exempt
+        ? <Chip size="small" variant="outlined" color="success" label="sin cargo" />
+        : <Typography variant="body2">{(p.row.hourly_rate * 730).toFixed(2)}<Typography component="span" variant="caption" color="text.secondary">/mes</Typography></Typography>)
+    },
+    {
+      field: 'actions',
+      headerName: '',
+      width: 110,
+      sortable: false,
+      filterable: false,
+      align: 'right',
+      headerAlign: 'right',
+      renderCell: (p) => {
+        const running = (p.row.live_state || p.row.last_known_state) === 'running'
+        return (
+          <Stack direction="row" spacing={0}>
+            <Tooltip title={running ? 'Abrir consola' : 'La VM está apagada'}>
+              <span>
+                <IconButton size="small" disabled={!running}
+                  onClick={(e) => { e.stopPropagation(); openConsoleWindow(p.row.id, 'vnc') }}>
+                  <TerminalIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+            <IconButton size="small" onClick={(e) => { e.stopPropagation(); setMenuVm(p.row); setMenuAnchor(e.currentTarget) }}>
+              <MoreVertIcon fontSize="small" />
+            </IconButton>
+          </Stack>
+        )
+      }
+    }
+  ], [])
+
+  const menuRunning = menuVm ? (menuVm.live_state || menuVm.last_known_state) === 'running' : false
+
+  /**
+   * Acciones en lote. Se disparan una mutación por VM en vez de un endpoint de
+   * lote porque no existe: el backend expone las acciones de a una, y con el
+   * volumen que maneja el panel (decenas de VMs, no miles) no vale inventarlo.
+   *
+   * De a cuatro y no todas juntas: cada arranque encadena procesos `virsh` y una
+   * espera al agente del huésped, así que «seleccionar todo» era una avalancha
+   * contra el host por un solo clic.
+   */
+  function bulk (action: 'start' | 'shutdown' | 'reboot') {
+    const ids = selection.map(Number)
+    setSelection([])
+    void conCola(ids.map((id) => () => power.mutateAsync({ id, action })))
+  }
+
+  return (
+    <Box>
+      <PageHeader title="Máquinas virtuales">
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          <TextField
+            placeholder="Buscar por nombre, IP, SO…"
+            value={search} onChange={(e) => setSearch(e.target.value)}
+            slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
+          />
+          <Tooltip title="Actualizar">
+            <IconButton onClick={() => invalidate()} aria-label="actualizar"><RefreshIcon /></IconButton>
+          </Tooltip>
+          {canCreate && (
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/vms/new')}>Crear VM</Button>
+          )}
+        </Stack>
+      </PageHeader>
+
+      <ErrorAlert error={error} onClose={() => setError(null)} />
+
+      {/* Barra de acciones en lote: aparece sólo con algo seleccionado, como la
+          de la consola de Google Cloud. */}
+      {selection.length > 0 && canPower && (
+        <Paper variant="outlined" sx={{ mb: 1, px: 2, py: 1, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <Typography variant="body2" sx={{ mr: 1 }}>
+            {selection.length} seleccionada{selection.length === 1 ? '' : 's'}
+          </Typography>
+          <Divider orientation="vertical" flexItem />
+          <Button size="small" startIcon={<PlayIcon />} onClick={() => bulk('start')}>Iniciar</Button>
+          <Button size="small" startIcon={<StopIcon />} onClick={() => bulk('shutdown')}>Apagar</Button>
+          <Button size="small" startIcon={<RestartIcon />} onClick={() => bulk('reboot')}>Reiniciar</Button>
+        </Paper>
+      )}
+
+      <DataGrid
+        rows={rows}
+        columns={columns}
+        loading={query.isLoading}
+        autoHeight
+        rowHeight={58}
+        checkboxSelection={canPower}
+        disableRowSelectionOnClick
+        rowSelectionModel={selection}
+        onRowSelectionModelChange={setSelection}
+        onRowClick={(p) => navigate(`/vms/${p.row.id}`)}
+        columnVisibilityModel={isMobile ? { specs: false, owner: false, os_family: false, hourly_rate: false } : {}}
+        initialState={{ pagination: { paginationModel: { pageSize: 25 } } }}
+        sx={{ bgcolor: 'background.paper', '& .MuiDataGrid-row': { cursor: 'pointer' } }}
+        localeText={{ noRowsLabel: 'Todavía no hay máquinas virtuales' }}
+      />
+
+      <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
+        <MenuItem onClick={() => { navigate(`/vms/${menuVm!.id}`); setMenuAnchor(null) }}>Ver detalle</MenuItem>
+        {canPower && !menuRunning && (
+          <MenuItem disabled={menuVm?.admin_suspended}
+            onClick={() => { power.mutate({ id: menuVm!.id, action: 'start' }); setMenuAnchor(null) }}>
+            <ListItemIcon><PlayIcon fontSize="small" /></ListItemIcon> Iniciar
+          </MenuItem>
+        )}
+        {canPower && menuRunning && [
+          <MenuItem key="stop" onClick={() => { power.mutate({ id: menuVm!.id, action: 'shutdown' }); setMenuAnchor(null) }}>
+            <ListItemIcon><StopIcon fontSize="small" /></ListItemIcon> Apagar
+          </MenuItem>,
+          <MenuItem key="reboot" onClick={() => { power.mutate({ id: menuVm!.id, action: 'reboot' }); setMenuAnchor(null) }}>
+            <ListItemIcon><RestartIcon fontSize="small" /></ListItemIcon> Reiniciar
+          </MenuItem>
+        ]}
+        {canSuspend && (
+          <MenuItem onClick={() => { setSuspendVm(menuVm); setMenuAnchor(null) }}>
+            <ListItemIcon>
+              {menuVm?.admin_suspended ? <ResumeIcon fontSize="small" /> : <PauseIcon fontSize="small" />}
+            </ListItemIcon>
+            {menuVm?.admin_suspended ? 'Reanudar' : 'Suspender'}
+          </MenuItem>
+        )}
+        <Divider />
+        <MenuItem onClick={() => { navigate(`/vms/${menuVm!.id}?tab=network`); setMenuAnchor(null) }}>
+          <ListItemIcon><HubIcon fontSize="small" /></ListItemIcon> Ver detalles de red
+        </MenuItem>
+        {canAudit && (
+          <MenuItem onClick={() => { navigate(`/admin/audit?target=vm&id=${menuVm!.id}`); setMenuAnchor(null) }}>
+            <ListItemIcon><HistoryIcon fontSize="small" /></ListItemIcon> Ver registros
+          </MenuItem>
+        )}
+        {canDelete && [
+          <Divider key="div" />,
+          <MenuItem key="del" onClick={() => { setDeleteVm(menuVm); setMenuAnchor(null) }} sx={{ color: 'error.main' }}>
+            <ListItemIcon><DeleteIcon fontSize="small" color="error" /></ListItemIcon> Eliminar
+          </MenuItem>
+        ]}
+      </Menu>
+
+      <ConfirmDialog
+        open={Boolean(deleteVm)}
+        title="Eliminar VM"
+        confirmText={deleteVm?.name}
+        confirmLabel="Eliminar definitivamente"
+        loading={remove.isPending}
+        message={<>Se borra el dominio, su disco y su configuración. <b>El disco no se puede recuperar.</b> La IP vuelve al pool.</>}
+        onConfirm={() => remove.mutate(deleteVm!.id)}
+        onClose={() => setDeleteVm(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(suspendVm)}
+        title={suspendVm?.admin_suspended ? 'Reanudar VM' : 'Suspender VM'}
+        confirmLabel={suspendVm?.admin_suspended ? 'Reanudar' : 'Suspender'}
+        // Reanudar no destruye nada: no corresponde el botón rojo.
+        destructive={!suspendVm?.admin_suspended}
+        loading={suspend.isPending}
+        message={suspendVm?.admin_suspended
+          ? <>«{suspendVm?.name}» vuelve a poder encenderse.</>
+          : <>«{suspendVm?.name}» queda bloqueada: no se puede encender hasta que un administrador la reanude. Si está corriendo, se apaga.</>}
+        onConfirm={() => suspend.mutate({ id: suspendVm!.id, suspended: Boolean(suspendVm!.admin_suspended) })}
+        onClose={() => setSuspendVm(null)}
+      />
+
+      {toast}
+    </Box>
+  )
+}

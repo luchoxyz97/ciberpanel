@@ -1,0 +1,232 @@
+import { useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Box, Typography, Stack, Chip, TextField, MenuItem, Button, Dialog, DialogTitle,
+  DialogContent, DialogActions, Alert, IconButton, Tooltip, Grid2 as Grid, Card, CardContent
+} from '@mui/material'
+import { DataGrid, type GridColDef } from '@mui/x-data-grid'
+import AddIcon from '@mui/icons-material/Add'
+import EditIcon from '@mui/icons-material/EditOutlined'
+import DeleteIcon from '@mui/icons-material/DeleteOutline'
+import { ipPoolApi, type IpPoolEntry } from '../../../api/endpoints'
+import { useAuthStore } from '../../../auth/store'
+import { ConfirmDialog } from '../../../components/ConfirmDialog'
+import { errorMessage } from '../../../shared/errorMessage'
+import { useToast } from '../../../shared/useToast'
+import { ErrorAlert } from '../../../shared/ErrorAlert'
+import { PageHeader } from '../../../shared/PageHeader'
+
+const STATUS_LABEL: Record<string, string> = { free: 'libre', assigned: 'asignada', reserved: 'reservada' }
+const STATUS_COLOR: Record<string, 'success' | 'info' | 'warning'> = {
+  free: 'success', assigned: 'info', reserved: 'warning'
+}
+
+export function IpPoolPage () {
+  const qc = useQueryClient()
+  const hasPermission = useAuthStore((s) => s.hasPermission)
+  const canWrite = hasPermission('ippool.write')
+
+  const [filter, setFilter] = useState('')
+  const [createOpen, setCreateOpen] = useState(false)
+  const [createForm, setCreateForm] = useState({ ip_address: '', prefix_len: '32', gateway: '', mtu: '1400', status: 'free', notes: '' })
+  const [editing, setEditing] = useState<IpPoolEntry | null>(null)
+  const [editForm, setEditForm] = useState({ gateway: '', mtu: '', status: 'free', notes: '' })
+  const [toDelete, setToDelete] = useState<IpPoolEntry | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const { setToast, toast } = useToast()
+
+  const query = useQuery({ queryKey: ['ip-pool', filter], queryFn: () => ipPoolApi.list(filter || undefined) })
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['ip-pool'] })
+  const onError = (e: unknown) => setError(errorMessage(e))
+
+  const createMutation = useMutation({
+    mutationFn: () => ipPoolApi.create({
+      ip_address: createForm.ip_address,
+      prefix_len: Number(createForm.prefix_len),
+      gateway: createForm.gateway || undefined,
+      mtu: createForm.mtu ? Number(createForm.mtu) : undefined,
+      status: createForm.status,
+      notes: createForm.notes || undefined
+    }),
+    onSuccess: () => {
+      invalidate(); setCreateOpen(false)
+      setCreateForm({ ip_address: '', prefix_len: '32', gateway: '', mtu: '1400', status: 'free', notes: '' })
+      setToast('IP agregada al pool')
+    },
+    onError
+  })
+  const updateMutation = useMutation({
+    mutationFn: () => ipPoolApi.update(editing!.id, {
+      gateway: editForm.gateway || undefined,
+      mtu: editForm.mtu ? Number(editForm.mtu) : undefined,
+      // Una IP asignada a una VM no se puede reetiquetar a mano: la libera el
+      // borrado de la VM. El backend solo acepta free/reserved.
+      status: editing!.status === 'assigned' ? undefined : editForm.status,
+      notes: editForm.notes || undefined
+    }),
+    onSuccess: () => { invalidate(); setEditing(null); setToast('IP actualizada') },
+    onError
+  })
+  const deleteMutation = useMutation({
+    mutationFn: () => ipPoolApi.remove(toDelete!.id),
+    onSuccess: () => { invalidate(); setToDelete(null); setToast('IP eliminada del pool') },
+    onError
+  })
+
+  function openEdit (row: IpPoolEntry) {
+    setEditForm({
+      gateway: row.gateway || '', mtu: String(row.mtu || ''),
+      status: row.status === 'assigned' ? 'free' : row.status, notes: row.notes || ''
+    })
+    setError(null)
+    setEditing(row)
+  }
+
+  const rows = query.data?.data || []
+  const counts = useMemo(() => {
+    const c = { free: 0, assigned: 0, reserved: 0 }
+    for (const r of rows) c[r.status] = (c[r.status] || 0) + 1
+    return c
+  }, [rows])
+
+  const columns: GridColDef<IpPoolEntry>[] = useMemo(() => [
+    {
+      field: 'ip_address', headerName: 'Dirección IP', flex: 1, minWidth: 150,
+      renderCell: (p) => <code>{p.row.ip_address}/{p.row.prefix_len}</code>
+    },
+    {
+      field: 'status', headerName: 'Estado', width: 130,
+      renderCell: (p) => (
+        <Chip size="small" variant="outlined" label={STATUS_LABEL[p.row.status]} color={STATUS_COLOR[p.row.status]} />
+      )
+    },
+    { field: 'vm_name', headerName: 'VM', width: 160, valueGetter: (_v, row) => row.vm_name || '—' },
+    { field: 'gateway', headerName: 'Puerta de enlace', width: 150 },
+    { field: 'mtu', headerName: 'MTU', width: 90 },
+    { field: 'notes', headerName: 'Notas', flex: 1, minWidth: 160, valueGetter: (_v, row) => row.notes || '' },
+    {
+      field: 'actions', headerName: '', width: 100, sortable: false, filterable: false,
+      align: 'right', headerAlign: 'right',
+      renderCell: (p) => canWrite
+        ? (
+          <Stack direction="row">
+            <IconButton size="small" onClick={() => openEdit(p.row)}><EditIcon fontSize="small" /></IconButton>
+            <Tooltip title={p.row.status === 'assigned' ? 'Está en uso por una VM' : 'Quitar del pool'}>
+              <span>
+                <IconButton size="small" disabled={p.row.status === 'assigned'} onClick={() => setToDelete(p.row)}>
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+          </Stack>
+          )
+        : null
+    }
+  ], [canWrite])
+
+  return (
+    <Box>
+      <PageHeader title="Pool de IPs públicas" subtitle="Direcciones que el panel asigna a las VMs con IP dedicada.">
+        <Stack direction="row" spacing={1}>
+          <TextField select size="small" label="Estado" value={filter} sx={{ minWidth: 140 }}
+            onChange={(e) => setFilter(e.target.value)}>
+            <MenuItem value="">Todas</MenuItem>
+            <MenuItem value="free">Libres</MenuItem>
+            <MenuItem value="assigned">Asignadas</MenuItem>
+            <MenuItem value="reserved">Reservadas</MenuItem>
+          </TextField>
+          {canWrite && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>Agregar IP</Button>}
+        </Stack>
+      </PageHeader>
+
+      <ErrorAlert error={error} onClose={() => setError(null)} />
+
+      <Grid container spacing={2} sx={{ mb: 2 }}>
+        {(['free', 'assigned', 'reserved'] as const).map((s) => (
+          <Grid size={{ xs: 4 }} key={s}>
+            <Card variant="outlined">
+              <CardContent sx={{ py: 1.5 }}>
+                <Typography variant="h5" fontWeight={600}>{counts[s]}</Typography>
+                <Typography variant="caption" color="text.secondary">{STATUS_LABEL[s]}</Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+        ))}
+      </Grid>
+
+      <DataGrid
+        rows={rows} columns={columns} loading={query.isLoading} autoHeight disableRowSelectionOnClick
+        sx={{ bgcolor: 'background.paper' }} localeText={{ noRowsLabel: 'Sin direcciones en el pool' }}
+      />
+
+      <Dialog open={createOpen} onClose={() => setCreateOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle>Agregar IP al pool</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <TextField label="Dirección IP" fullWidth value={createForm.ip_address}
+              onChange={(e) => setCreateForm({ ...createForm, ip_address: e.target.value })} />
+            <TextField label="Prefijo" type="number" fullWidth value={createForm.prefix_len}
+              helperText="32 para una IP suelta ruteada" onChange={(e) => setCreateForm({ ...createForm, prefix_len: e.target.value })} />
+            <TextField label="Puerta de enlace" fullWidth value={createForm.gateway}
+              onChange={(e) => setCreateForm({ ...createForm, gateway: e.target.value })} />
+            <TextField label="MTU" type="number" fullWidth value={createForm.mtu}
+              helperText="1400 por el túnel WireGuard" onChange={(e) => setCreateForm({ ...createForm, mtu: e.target.value })} />
+            <TextField select label="Estado" fullWidth value={createForm.status}
+              onChange={(e) => setCreateForm({ ...createForm, status: e.target.value })}>
+              <MenuItem value="free">Libre</MenuItem>
+              <MenuItem value="reserved">Reservada</MenuItem>
+            </TextField>
+            <TextField label="Notas" fullWidth value={createForm.notes}
+              onChange={(e) => setCreateForm({ ...createForm, notes: e.target.value })} />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setCreateOpen(false)}>Cancelar</Button>
+          <Button variant="contained" disabled={!createForm.ip_address || createMutation.isPending}
+            onClick={() => { setError(null); createMutation.mutate() }}>Agregar</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(editing)} onClose={() => setEditing(null)} fullWidth maxWidth="xs">
+        <DialogTitle>Editar {editing?.ip_address}</DialogTitle>
+        <DialogContent>
+          {editing?.status === 'assigned' && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              Está asignada a <b>{editing.vm_name}</b>: se libera sola al borrar esa VM.
+            </Alert>
+          )}
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <TextField label="Puerta de enlace" fullWidth value={editForm.gateway}
+              onChange={(e) => setEditForm({ ...editForm, gateway: e.target.value })} />
+            <TextField label="MTU" type="number" fullWidth value={editForm.mtu}
+              onChange={(e) => setEditForm({ ...editForm, mtu: e.target.value })} />
+            <TextField select label="Estado" fullWidth value={editForm.status}
+              disabled={editing?.status === 'assigned'}
+              onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}>
+              <MenuItem value="free">Libre</MenuItem>
+              <MenuItem value="reserved">Reservada</MenuItem>
+            </TextField>
+            <TextField label="Notas" fullWidth value={editForm.notes}
+              onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setEditing(null)}>Cancelar</Button>
+          <Button variant="contained" disabled={updateMutation.isPending}
+            onClick={() => { setError(null); updateMutation.mutate() }}>Guardar</Button>
+        </DialogActions>
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(toDelete)}
+        title="Quitar IP del pool"
+        loading={deleteMutation.isPending}
+        message={<>Se quita <b>{toDelete?.ip_address}</b> del pool. La ruta en el host no se toca.</>}
+        onConfirm={() => deleteMutation.mutate()}
+        onClose={() => setToDelete(null)}
+      />
+
+      {toast}
+    </Box>
+  )
+}

@@ -1,0 +1,304 @@
+'use strict'
+
+const { WebSocketServer } = require('ws')
+const app = require('./app')
+const config = require('./config')
+const db = require('./db/knex')
+const consoleTickets = require('./services/consoleTickets')
+const userContext = require('./services/userContext')
+const tokens = require('./services/tokens')
+const vncProxy = require('./services/vncProxy')
+const serialConsole = require('./services/serialConsole')
+const billing = require('./services/billing')
+const libvirtDomain = require('./services/libvirtDomain')
+const networkEngine = require('./services/networkEngine')
+
+const server = app.listen(config.server.port, config.server.bindAddr, () => {
+  console.log(`[vpscp] API escuchando en http://${config.server.bindAddr}:${config.server.port} (${config.env})`)
+})
+
+/**
+ * Ciclo de cobro de creditos.
+ *
+ * Se agenda con `setTimeout` encadenado y no con `setInterval` a proposito: si
+ * un ciclo tarda mas que el intervalo -muchas VMs, base lenta-, `setInterval`
+ * encolaria el siguiente encima y dos ciclos concurrentes se pisarian
+ * cobrandole dos veces a la misma VM. Encadenado, el proximo se agenda recien
+ * cuando el anterior termino.
+ *
+ * El cobro no depende del intervalo: se prorratea por segundos transcurridos,
+ * asi que un ciclo que se atrasa cobra igual, solo que mas tarde.
+ */
+let billingTimer = null
+
+async function runBillingCycle () {
+  try {
+    const { charges, suspended } = await billing.chargeCycle()
+    if (charges.length) {
+      const total = charges.reduce((a, c) => a + c.amount, 0)
+      console.log(`[billing] ${charges.length} VM(s) cobradas, total ${total.toFixed(6)}`)
+    }
+    for (const vm of suspended) {
+      console.warn(`[billing] ${vm.name} (usuario ${vm.email}) suspendida por falta de creditos`)
+      // El apagado va por fuera del servicio de facturacion, que no habla con
+      // libvirt. Si falla, la VM queda marcada como suspendida igual: no puede
+      // volver a encenderse y el proximo ciclo reintenta.
+      try {
+        await libvirtDomain.stopForSuspension(vm.name)
+        // `last_known_state` se actualiza DESPUES de apagar de verdad, no junto
+        // con la marca de suspension: si el apagado falla, dejar la fila
+        // diciendo "shut off" mentiria sobre una VM que sigue corriendo. La
+        // suspension manual hace lo mismo, y sin esto la automatica dejaba la
+        // columna en `running` con el dominio ya apagado.
+        await db('vms').where({ id: vm.id }).update({
+          last_known_state: 'shut off',
+          state_synced_at: db.fn.now(),
+          updated_at: db.fn.now()
+        })
+      } catch (err) {
+        console.error(`[billing] no se pudo apagar ${vm.name}: ${err.message}`)
+      }
+    }
+  } catch (err) {
+    // Un ciclo que falla no debe tumbar el proceso: se reintenta en el
+    // siguiente y, como el cobro se prorratea, no se pierde tiempo facturable.
+    console.error(`[billing] el ciclo de cobro fallo: ${err.message}`)
+  } finally {
+    billingTimer = setTimeout(runBillingCycle, config.billing.cycleIntervalMs)
+  }
+}
+
+billingTimer = setTimeout(runBillingCycle, config.billing.cycleIntervalMs)
+
+/**
+ * Reconcilia el firewall contra la base cada `network.reconcileIntervalMs`.
+ *
+ * El intervalo ya estaba en la configuracion y el runbook lo daba por existente
+ * -- "dura hasta el proximo syncAllRules(): cualquier cambio de red desde el
+ * panel, o el reconcile periodico"-- pero nadie lo agendaba. La consecuencia
+ * practica: un `nft flush chain` de emergencia se quedaba puesto hasta que
+ * alguien tocara la red desde el panel, que puede ser nunca.
+ *
+ * De paso comprueba el aislamiento de puerto de las VMs NAT. Ese atributo es lo
+ * que hace REAL al firewall entre VMs (ver docs/runbook-network.md) y vive en el
+ * XML del dominio: un `virsh edit` a mano puede sacarlo sin que nada avise y el
+ * filtrado se volveria evadible en silencio. Se AVISA, no se corrige solo:
+ * reescribir el XML de una VM por decision propia es peor que el problema.
+ */
+let networkTimer = null
+
+async function runNetworkReconcile () {
+  try {
+    await networkEngine.syncAllRules()
+    for (const aviso of await networkEngine.auditIsolation()) console.warn(`[network] ${aviso}`)
+  } catch (err) {
+    console.error(`[network] el reconcile periodico fallo: ${err.message}`)
+  } finally {
+    networkTimer = setTimeout(runNetworkReconcile, config.network.reconcileIntervalMs)
+  }
+}
+
+if (config.network.reconcileIntervalMs > 0) {
+  networkTimer = setTimeout(runNetworkReconcile, config.network.reconcileIntervalMs)
+}
+
+/**
+ * Consolas de VM (`/ws/vnc/:id`, `/ws/ssh/:id`): fuera de Express a proposito,
+ * el upgrade de WebSocket no pasa por el pipeline HTTP normal. La
+ * autenticacion es el ticket de un solo uso (no el JWT, que no viaja bien en
+ * una URL de WS) emitido por `POST /vms/:id/console/ticket`.
+ *
+ * Como el pipeline de Express no corre aca, TODO lo que ese pipeline garantiza
+ * hay que garantizarlo a mano: que el usuario del ticket siga existiendo, siga
+ * activo y siga teniendo acceso a esa VM. Antes no se verificaba nada de eso
+ * -- el claim ni siquiera decia de quien era-- asi que una cuenta suspendida
+ * seguia entrando con un ticket emitido segundos antes.
+ */
+const wss = new WebSocketServer({ noServer: true })
+
+/** El equivalente de `assertVmAccess` para el canje del ticket. */
+async function claimAllowed (claim) {
+  const user = await userContext.loadUserWithPermissions(claim.userId)
+  if (!user || user.status !== 'active') return false
+
+  const vm = await db('vms').where({ id: claim.vmId }).select('owner_user_id').first()
+  if (!vm) return false
+
+  if (user.permissions.includes('console.all')) return true
+  return user.permissions.includes('console.own') && vm.owner_user_id === user.id
+}
+
+server.on('upgrade', (req, socket, head) => {
+  let url
+  try {
+    url = new URL(req.url, 'http://internal')
+  } catch {
+    socket.destroy()
+    return
+  }
+
+  const match = url.pathname.match(/^\/ws\/(vnc|ssh)\/(\d+)$/)
+  if (!match) {
+    socket.write('HTTP/1.1 404 Not Found\r\n\r\n')
+    socket.destroy()
+    return
+  }
+
+  const [, kind, vmIdRaw] = match
+  const claim = consoleTickets.consume(url.searchParams.get('ticket'))
+  if (!claim || claim.kind !== kind || claim.vmId !== Number(vmIdRaw)) {
+    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n')
+    socket.destroy()
+    return
+  }
+
+  // El ticket dura 30 s: en esa ventana la cuenta pudo quedar suspendida o la
+  // VM pudo cambiar de dueno. Se revalida contra la base antes de conectar.
+  claimAllowed(claim).then((permitido) => {
+    if (!permitido) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n')
+      socket.destroy()
+      return
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, claim)
+    })
+  }).catch(() => {
+    socket.write('HTTP/1.1 500 Internal Server Error\r\n\r\n')
+    socket.destroy()
+  })
+})
+
+wss.on('connection', (ws, claim) => {
+  // De quien es esta consola. Es lo que permite cortarla cuando lo suspenden.
+  ws.vpscpUserId = claim.userId
+  ws.vpscpAlive = true
+  ws.on('pong', () => { ws.vpscpAlive = true })
+
+  const handler = claim.kind === 'vnc' ? vncProxy : serialConsole
+  handler.attach(ws, claim.vmId).catch(() => ws.close(1011, 'Error interno de la consola'))
+})
+
+/**
+ * Barrido de consolas abiertas. Hace dos cosas que no se hacian:
+ *
+ * 1. **Latido.** Sin ping/pong, un cliente que desaparece sin cerrar (se corto
+ *    el wifi, se cerro la laptop) dejaba el socket, el `virsh` y el pty colgados
+ *    hasta que nginx cortara por su `proxy_read_timeout` de una hora -- y mirar
+ *    una pantalla VNC sin tocar nada no genera trafico, asi que ese timeout
+ *    tampoco era confiable.
+ *
+ * 2. **Corte por suspension.** Una consola abierta no vuelve a pasar nunca por
+ *    el middleware de autenticacion: suspender a alguien le cortaba la API pero
+ *    lo dejaba mirando -- y usando-- la pantalla de la VM indefinidamente. Una
+ *    sola consulta por barrido para todos los usuarios conectados.
+ */
+const CONSOLE_SWEEP_MS = 30_000
+
+/**
+ * Poda diaria de refresh tokens vencidos o revocados.
+ *
+ * Es la unica tabla del panel que crecia sin techo: la rotacion inserta una fila
+ * cada quince minutos por pestana abierta y nada las borraba nunca. El primer
+ * barrido se demora un minuto para no competir con el arranque.
+ */
+const TOKEN_PRUNE_MS = 24 * 60 * 60_000
+
+async function runTokenPrune () {
+  try {
+    const borrados = await tokens.pruneExpired()
+    if (borrados) console.log(`[tokens] ${borrados} refresh token(s) vencidos borrados`)
+  } catch (err) {
+    console.error(`[tokens] la poda fallo: ${err.message}`)
+  }
+}
+
+setTimeout(runTokenPrune, 60_000).unref()
+const tokenPruneTimer = setInterval(runTokenPrune, TOKEN_PRUNE_MS)
+tokenPruneTimer.unref()
+
+const consoleSweep = setInterval(async () => {
+  if (!wss.clients.size) return
+
+  const porUsuario = new Map()
+  for (const ws of wss.clients) {
+    if (ws.vpscpAlive === false) {
+      // No contesto el ping del barrido anterior.
+      try { ws.terminate() } catch { /* ya cerrado */ }
+      continue
+    }
+    ws.vpscpAlive = false
+    try { ws.ping() } catch { /* ya cerrado */ }
+
+    if (ws.vpscpUserId) {
+      if (!porUsuario.has(ws.vpscpUserId)) porUsuario.set(ws.vpscpUserId, [])
+      porUsuario.get(ws.vpscpUserId).push(ws)
+    }
+  }
+
+  if (!porUsuario.size) return
+
+  try {
+    const inactivos = await db('users')
+      .whereIn('id', [...porUsuario.keys()])
+      .andWhereNot('status', 'active')
+      .pluck('id')
+
+    for (const id of inactivos) {
+      for (const ws of porUsuario.get(id) || []) {
+        console.warn(`[console] cerrando consola del usuario ${id}: la cuenta ya no esta activa`)
+        // 1008 = violacion de politica. El navegador lo muestra como corte
+        // limpio, no como error de red.
+        try { ws.close(1008, 'La cuenta esta suspendida') } catch { /* ya cerrado */ }
+      }
+    }
+  } catch (err) {
+    console.error(`[console] el barrido de consolas fallo: ${err.message}`)
+  }
+}, CONSOLE_SWEEP_MS)
+
+consoleSweep.unref()
+
+async function shutdown (signal) {
+  console.log(`[vpscp] ${signal} recibido, cerrando...`)
+
+  // Sin esto, un ciclo agendado mantiene vivo el event loop y el proceso no sale.
+  if (billingTimer) clearTimeout(billingTimer)
+  if (networkTimer) clearTimeout(networkTimer)
+  clearInterval(consoleSweep)
+  clearInterval(tokenPruneTimer)
+
+  // Cerrar las consolas primero. `server.close()` solo deja de aceptar
+  // conexiones nuevas: NO corta las abiertas, y un WebSocket de consola VNC
+  // queda abierto indefinidamente. Sin esto el callback de close() no se
+  // dispara nunca, systemd espera su TimeoutStopSec completo y recien ahi manda
+  // SIGKILL -- se midieron 90s de caida en cada reinicio, durante los cuales
+  // nginx devuelve 502 a todo el panel.
+  for (const client of wss.clients) {
+    try { client.terminate() } catch { /* ya cerrado */ }
+  }
+  wss.close()
+
+  server.close(async () => {
+    await db.destroy()
+    process.exit(0)
+  })
+
+  // nginx mantiene conexiones keep-alive contra el upstream, y `server.close()`
+  // espera a que se cierren solas. Cortarlas explicitamente es lo que permite
+  // que el callback de arriba corra en el acto y el proceso salga con codigo 0
+  // en vez de por el timeout de abajo.
+  server.closeIdleConnections()
+  setTimeout(() => server.closeAllConnections(), 1_000)
+
+  // Red de seguridad si alguna conexion igual queda colgada. SIN `.unref()`:
+  // un timer unref'd no mantiene vivo el proceso y puede no llegar a dispararse,
+  // que es justamente lo que hacia falta que ocurriera aca.
+  setTimeout(() => {
+    console.log('[vpscp] cierre forzado tras 8s de espera')
+    process.exit(1)
+  }, 8_000)
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'))
+process.on('SIGINT', () => shutdown('SIGINT'))

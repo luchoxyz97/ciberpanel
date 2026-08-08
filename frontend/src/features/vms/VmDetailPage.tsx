@@ -1,0 +1,877 @@
+import { useEffect, useState } from 'react'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Box, Typography, Tabs, Tab, Card, CardContent, Chip, Button, Stack, Grid2 as Grid,
+  Table, TableBody, TableCell, TableHead, TableRow, TextField, MenuItem, IconButton,
+  Alert, CircularProgress, Tooltip, Dialog, DialogTitle, DialogContent, DialogActions,
+  Switch, FormControlLabel, LinearProgress
+} from '@mui/material'
+import DeleteIcon from '@mui/icons-material/DeleteOutline'
+import TerminalIcon from '@mui/icons-material/TerminalOutlined'
+import PlayIcon from '@mui/icons-material/PlayArrowOutlined'
+import StopIcon from '@mui/icons-material/StopOutlined'
+import PowerIcon from '@mui/icons-material/PowerSettingsNewOutlined'
+import RestartIcon from '@mui/icons-material/RestartAltOutlined'
+import PauseIcon from '@mui/icons-material/PauseCircleOutlined'
+import SwapIcon from '@mui/icons-material/SwapHorizOutlined'
+import TuneIcon from '@mui/icons-material/TuneOutlined'
+import SearchIcon from '@mui/icons-material/ManageSearchOutlined'
+import ContentCopyIcon from '@mui/icons-material/ContentCopyOutlined'
+import CpuIcon from '@mui/icons-material/MemoryOutlined'
+import RamIcon from '@mui/icons-material/DeveloperBoardOutlined'
+import DiskIcon from '@mui/icons-material/StorageOutlined'
+import { vmsApi, usersApi, ipPoolApi, MAX_PAGE_LIMIT } from '../../api/endpoints'
+import { ApiError } from '../../api/client'
+import { useAuthStore } from '../../auth/store'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { CredentialsBanner } from './CredentialsBanner'
+import { EditVmDialog } from './EditVmDialog'
+import { useProvisioningStore } from './provisioningStore'
+import { rememberVm, forgetVm } from '../dashboard/recentVms'
+import { HORAS_MES, OS_LABEL } from '../../shared/constants'
+import { openConsoleWindow } from './consoleWindow'
+import { useWindowFocused } from '../../shared/useWindowFocused'
+import { errorMessage } from '../../shared/errorMessage'
+import { useToast } from '../../shared/useToast'
+import { porMes, porMinuto } from '../../shared/format'
+
+const TABS = ['overview', 'access', 'network', 'ports'] as const
+type TabKey = typeof TABS[number]
+
+/**
+ * Indicador de consumo: cuánto de lo asignado está usando la VM ahora.
+ *
+ * El porcentaje va dos veces —en el título y en grande abajo— porque cumplen
+ * funciones distintas: arriba acompaña a los valores absolutos, que son los que
+ * dejan decidir (5 de 8 GB), y abajo es el número que se lee de un vistazo al
+ * barrer los tres recuadros.
+ *
+ * `value === null` es «no se sabe», y se dice: una VM apagada o sin guest agent
+ * tiene que mostrar eso y no un 0%, que se leería como «no consume nada».
+ */
+function ConsumoTile ({ icon, label, detail, percent }: {
+  icon: React.ReactNode
+  label: string
+  detail: string | null
+  percent: number | null
+}) {
+  const sinDatos = percent === null
+  return (
+    <Card variant="outlined" sx={{ height: '100%', bgcolor: sinDatos ? 'background.paper' : '#E8F0FE', borderColor: sinDatos ? 'divider' : '#D2E3FC' }}>
+      <CardContent>
+        <Stack direction="row" spacing={2} alignItems="center">
+          <Box sx={{
+            width: 56, height: 56, borderRadius: 2, flexShrink: 0,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            bgcolor: sinDatos ? 'action.hover' : '#D2E3FC',
+            color: sinDatos ? 'text.disabled' : 'primary.main'
+          }}>
+            {icon}
+          </Box>
+          <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+            <Typography variant="body2" sx={{ color: 'text.primary' }}>
+              {label}{detail ? `: ${detail}` : ''}
+              {!sinDatos && ` (${percent}%)`}
+            </Typography>
+            {/* Siempre `determinate`: una barra indeterminada animada estaría
+                diciendo "esperá, ya viene", y acá el sin-datos suele ser
+                permanente (VM apagada, guest agent que no responde). Se oculta
+                pero ocupa su lugar, para que los tres recuadros no queden de
+                alturas distintas. */}
+            <LinearProgress
+              variant="determinate"
+              value={sinDatos ? 0 : Math.min(100, percent)}
+              sx={{
+                mt: 1, height: 6, borderRadius: 3,
+                bgcolor: 'rgba(26,115,232,0.15)',
+                visibility: sinDatos ? 'hidden' : 'visible'
+              }}
+            />
+            {sinDatos
+              ? <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>sin datos</Typography>
+              : <Typography variant="h6" sx={{ mt: 0.5, fontWeight: 400 }}>{percent}%</Typography>}
+          </Box>
+        </Stack>
+      </CardContent>
+    </Card>
+  )
+}
+
+
+
+export function VmDetailPage () {
+  const { id } = useParams()
+  const vmId = Number(id)
+  const navigate = useNavigate()
+  // La pestaña sale de la URL para que el menú de la lista pueda apuntar
+  // directo a la de red ("Ver detalles de red") y para que el enlace se pueda
+  // compartir. Sin esto habría que entrar y hacer un clic más.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const paramTab = searchParams.get('tab') as TabKey | null
+  const tab: TabKey = paramTab && TABS.includes(paramTab) ? paramTab : 'overview'
+  const setTab = (next: TabKey) => setSearchParams(next === 'overview' ? {} : { tab: next }, { replace: true })
+  const hasPermission = useAuthStore((s) => s.hasPermission)
+  const qc = useQueryClient()
+  const ventanaEnfocada = useWindowFocused()
+
+  const { setToast, toast } = useToast()
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  // Credenciales del alta recién hecha, si las hay y son de ESTA VM. Viven solo
+  // en memoria: al irse de esta ruta (lo maneja `useForgetCredentialsOnLeave`
+  // en el AppShell) o al refrescar, se pierden para siempre.
+  const creds = useProvisioningStore((s) => s.creds)
+  const freshCreds = creds && creds.vmId === vmId ? creds : null
+
+  const vmQuery = useQuery({ queryKey: ['vm', vmId], queryFn: () => vmsApi.get(vmId) })
+  // Solo se pinta en la pestaña de Acceso, igual que `netQuery` y `portsQuery`:
+  // pedirlo siempre le agregaba una consulta a cada apertura de VM, y el caso
+  // mayoritario es quedarse en Resumen y no abrir esta pestaña nunca.
+  const connQuery = useQuery({
+    queryKey: ['vm', vmId, 'connection'],
+    queryFn: () => vmsApi.connection(vmId),
+    enabled: tab === 'access'
+  })
+  const netQuery = useQuery({
+    queryKey: ['vm', vmId, 'netinfo'],
+    queryFn: () => vmsApi.networkInfo(vmId),
+    enabled: tab === 'network'
+  })
+  const portsQuery = useQuery({
+    queryKey: ['vm', vmId, 'ports'],
+    queryFn: () => vmsApi.listPorts(vmId),
+    enabled: tab === 'ports'
+  })
+  // El consumo cuesta un proceso externo en el host, así que se pide SOLO en la
+  // pestaña que lo muestra. Los 5 s son lo que hace que el porcentaje de CPU
+  // exista: sale de la diferencia entre dos lecturas, y con una sola el backend
+  // devuelve `null`. Con 5 s la primera muestra útil llega enseguida y el
+  // promedio sigue siendo representativo (a 30 s aplanaría los picos).
+  //
+  // Se corta con la ventana en segundo plano (ver `useWindowFocused`) y con la
+  // VM apagada, que devuelve `null` en todo y no tiene nada que refrescar.
+  const usageQuery = useQuery({
+    queryKey: ['vm', vmId, 'usage'],
+    queryFn: () => vmsApi.usage(vmId),
+    enabled: tab === 'overview',
+    refetchInterval: (query) => {
+      if (!ventanaEnfocada) return false
+      if (query.state.data && !query.state.data.running) return false
+      return 5000
+    }
+  })
+
+  // Alimenta el "Acceso rápido" del panel. Se registra recién cuando la VM
+  // cargó, así se guarda el nombre junto al id y la tarjeta se dibuja sin
+  // esperar a la API.
+  const vmName = vmQuery.data?.name
+  useEffect(() => {
+    if (vmName) rememberVm(vmId, vmName)
+  }, [vmId, vmName])
+
+  // El otro lado: si la VM ya no existe, se cae de la lista. Cierra el círculo
+  // para la tarjeta que quedó de un borrado hecho en otro navegador -- entrar
+  // en ella es lo que la limpia.
+  const vmMissing = vmQuery.error instanceof ApiError && vmQuery.error.status === 404
+  useEffect(() => {
+    if (vmMissing) forgetVm(vmId)
+  }, [vmId, vmMissing])
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ['vm', vmId] })
+    qc.invalidateQueries({ queryKey: ['vms'] })
+  }
+  const onError = (e: unknown) => setActionError(errorMessage(e, 'No se pudo ejecutar la acción'))
+
+  const powerAction = useMutation({
+    mutationFn: (action: 'start' | 'shutdown' | 'poweroff' | 'reboot') => {
+      if (action === 'start') return vmsApi.start(vmId)
+      if (action === 'shutdown') return vmsApi.shutdown(vmId)
+      if (action === 'poweroff') return vmsApi.poweroff(vmId)
+      return vmsApi.reboot(vmId)
+    },
+    onSuccess: () => { setActionError(null); invalidate() },
+    onError
+  })
+
+  const suspendMutation = useMutation({
+    mutationFn: (reason: string) => vmsApi.suspend(vmId, reason || undefined),
+    onSuccess: () => { setSuspendOpen(false); setActionError(null); invalidate(); setToast('VM suspendida') },
+    onError
+  })
+  const resumeMutation = useMutation({
+    mutationFn: () => vmsApi.resume(vmId),
+    onSuccess: () => { setActionError(null); invalidate(); setToast('Suspensión levantada') },
+    onError
+  })
+  const deleteMutation = useMutation({
+    mutationFn: () => vmsApi.remove(vmId),
+    onSuccess: () => {
+      // Invalidar la caché no alcanza: el acceso rápido del panel vive en
+      // `localStorage` y no se entera de nada por su cuenta.
+      forgetVm(vmId)
+      qc.invalidateQueries({ queryKey: ['vms'] })
+      navigate('/vms')
+    },
+    onError
+  })
+  const transferMutation = useMutation({
+    mutationFn: (toUserId: number) => vmsApi.transfer(vmId, toUserId),
+    onSuccess: () => { setTransferOpen(false); invalidate(); setToast('VM transferida') },
+    onError
+  })
+  const egressMutation = useMutation({
+    mutationFn: (enabled: boolean) => vmsApi.setEgress(vmId, enabled),
+    onSuccess: () => { invalidate(); setToast('Salida a internet actualizada') },
+    onError
+  })
+  const detectOsMutation = useMutation({
+    mutationFn: () => vmsApi.detectOs(vmId),
+    onSuccess: (r) => {
+      invalidate()
+      qc.invalidateQueries({ queryKey: ['vm', vmId, 'connection'] })
+      setToast(r.family === 'unknown' ? 'No se pudo detectar el SO (¿la VM está encendida?)' : `SO detectado: ${r.name || r.family}`)
+    },
+    onError
+  })
+  const reapplyNetMutation = useMutation({
+    mutationFn: () => vmsApi.reapplyNetwork(vmId),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ['vm', vmId, 'netinfo'] })
+      setToast(r.status === 'reparada'
+        ? 'Red reconfigurada dentro de la VM'
+        : 'La red ya estaba bien configurada')
+    },
+    onError
+  })
+  const reassignIpMutation = useMutation({
+    mutationFn: (ipPoolId: number) => vmsApi.reassignIp(vmId, ipPoolId),
+    onSuccess: (r) => { setIpOpen(false); invalidate(); setToast(r.warning || 'IP reasignada') },
+    onError
+  })
+
+  const [suspendOpen, setSuspendOpen] = useState(false)
+  const [suspendReason, setSuspendReason] = useState('')
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [transferOpen, setTransferOpen] = useState(false)
+  const [transferTo, setTransferTo] = useState('')
+  const [editOpen, setEditOpen] = useState(false)
+  const [ipOpen, setIpOpen] = useState(false)
+  const [newIpId, setNewIpId] = useState('')
+  const [newPort, setNewPort] = useState({ private_port: '', public_port: '', protocol: 'tcp', label: '' })
+
+  const usersQuery = useQuery({ queryKey: ['users'], queryFn: () => usersApi.list({ limit: MAX_PAGE_LIMIT }), enabled: transferOpen })
+  const freeIpsQuery = useQuery({ queryKey: ['ip-pool', 'free'], queryFn: () => ipPoolApi.list('free'), enabled: ipOpen })
+
+  const openPort = useMutation({
+    mutationFn: () => vmsApi.openPort(vmId, {
+      private_port: Number(newPort.private_port),
+      public_port: newPort.public_port ? Number(newPort.public_port) : undefined,
+      protocol: newPort.protocol,
+      label: newPort.label || undefined
+    }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['vm', vmId, 'ports'] })
+      setNewPort({ private_port: '', public_port: '', protocol: 'tcp', label: '' })
+    },
+    onError
+  })
+  const closePort = useMutation({
+    mutationFn: (portId: number) => vmsApi.closePort(vmId, portId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['vm', vmId, 'ports'] }),
+    onError
+  })
+
+  if (vmQuery.isLoading) return <CircularProgress />
+  if (vmQuery.isError || !vmQuery.data) return <Alert severity="error">No se pudo cargar la VM</Alert>
+
+  const vm = vmQuery.data
+  const conn = connQuery.data
+  const running = (vm.live_state || vm.last_known_state) === 'running'
+
+  const canPower = hasPermission('vms.power.own') || hasPermission('vms.power.all')
+  const canDelete = hasPermission('vms.delete.own') || hasPermission('vms.delete.all')
+  const canUpdate = hasPermission('vms.update.own') || hasPermission('vms.update.all')
+  const canPorts = hasPermission('network.ports.manage.own') || hasPermission('network.ports.manage.all')
+  const canEgress = hasPermission('network.egress.toggle.own') || hasPermission('network.egress.toggle.all')
+  const canSuspend = hasPermission('vms.suspend')
+  const canTransfer = hasPermission('vms.transfer')
+  const canEditIp = hasPermission('ippool.write')
+  const dedicated = vm.network.mode === 'dedicated_ip'
+
+  function copy (v: string) { navigator.clipboard.writeText(v).then(() => setToast('Copiado')).catch(() => {}) }
+
+  return (
+    <Box>
+      <Stack direction="row" alignItems="center" spacing={1.5} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
+        <Typography variant="h5">{vm.name}</Typography>
+        <Chip size="small" variant="outlined" label={vm.live_state || vm.last_known_state}
+          color={running ? 'success' : 'default'} />
+        <Chip size="small" variant="outlined"
+          label={vm.os_name || OS_LABEL[vm.os_family] || vm.os_family}
+          color={vm.os_family === 'unknown' ? 'warning' : 'default'} />
+        {vm.admin_suspended && (
+          <Tooltip title={vm.suspend_reason || 'Suspendida por un administrador'}>
+            <Chip size="small" color="error" label="Suspendida" />
+          </Tooltip>
+        )}
+      </Stack>
+
+      {/* Credenciales del alta: arriba de todo y una sola vez. */}
+      {freshCreds && <CredentialsBanner creds={freshCreds} />}
+
+      {vm.admin_suspended && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          Esta VM está suspendida administrativamente y no se puede encender.
+          {vm.suspend_reason ? ` Motivo: ${vm.suspend_reason}` : ''}
+        </Alert>
+      )}
+      {actionError && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setActionError(null)}>{actionError}</Alert>}
+
+      {/* Barra de acciones: todo lo que se puede hacer sobre la VM, siempre
+          visible. Botones PLANOS (`variant="text"`) y del mismo peso, como la
+          barra de acciones de la consola de Google Cloud: con `contained` y
+          `outlined` mezclados, el relleno y el color competían entre sí y la
+          jerarquía visual terminaba diciendo que "Forzar apagado" era tan
+          importante como "Iniciar". El color queda para lo destructivo, que es
+          donde de verdad hace falta frenar al ojo. */}
+      <Card variant="outlined" sx={{ mb: 2 }}>
+        {/* El `&:last-child` es necesario: MUI le mete a `CardContent` una regla
+            propia `&:last-child { padding-bottom: 24px }` pensada para tarjetas
+            de contenido, y esa regla le gana en especificidad al `py` del `sx`.
+            Sin anularla, la barra queda con el doble de aire abajo que arriba. */}
+        <CardContent sx={{ py: 1, '&:last-child': { pb: 1 } }}>
+          <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap alignItems="center">
+            <Button variant="text" color="inherit" startIcon={<PlayIcon />}
+              disabled={!canPower || running || vm.admin_suspended || powerAction.isPending}
+              onClick={() => powerAction.mutate('start')}>Iniciar</Button>
+            <Button variant="text" color="inherit" startIcon={<StopIcon />}
+              disabled={!canPower || !running || powerAction.isPending}
+              onClick={() => powerAction.mutate('shutdown')}>Apagar</Button>
+            <Button variant="text" color="inherit" startIcon={<RestartIcon />}
+              disabled={!canPower || !running || powerAction.isPending}
+              onClick={() => powerAction.mutate('reboot')}>Reiniciar</Button>
+            <Button variant="text" color="inherit" startIcon={<PowerIcon />}
+              disabled={!canPower || !running || powerAction.isPending}
+              onClick={() => powerAction.mutate('poweroff')}>Forzar apagado</Button>
+
+            <Button variant="text" color="inherit" startIcon={<TerminalIcon />}
+              disabled={!running} onClick={() => openConsoleWindow(vm.id, 'vnc')}>Consola</Button>
+
+            {canSuspend && (vm.admin_suspended
+              ? <Button variant="text" color="success"
+                  disabled={resumeMutation.isPending} onClick={() => resumeMutation.mutate()}>Reanudar</Button>
+              : <Button variant="text" color="inherit" startIcon={<PauseIcon />}
+                  onClick={() => setSuspendOpen(true)}>Suspender</Button>
+            )}
+            {canUpdate && (
+              <Button variant="text" color="inherit" startIcon={<TuneIcon />}
+                onClick={() => setEditOpen(true)}>
+                Editar
+              </Button>
+            )}
+            {canTransfer && (
+              <Button variant="text" color="inherit" startIcon={<SwapIcon />}
+                onClick={() => setTransferOpen(true)}>Transferir</Button>
+            )}
+            {canDelete && (
+              <Button variant="text" color="error" startIcon={<DeleteIcon />}
+                onClick={() => setDeleteOpen(true)}>Eliminar</Button>
+            )}
+          </Stack>
+        </CardContent>
+      </Card>
+
+      <Tabs value={tab} onChange={(_e, v) => setTab(v)} variant="scrollable" scrollButtons="auto"
+        sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+        <Tab value="overview" label="Resumen" />
+        <Tab value="access" label="Acceso" />
+        <Tab value="network" label="Red" />
+        <Tab value="ports" label="Puertos" />
+      </Tabs>
+
+      {tab === 'overview' && (
+        <Grid container spacing={2}>
+          {/* Consumo real, no lo asignado: las tarjetas de abajo ya dicen cuánto
+              tiene la VM, y repetirlo acá con una barra al 100% no informaría
+              nada. Lo que falta saber es cuánto de eso está usando. */}
+          <Grid size={{ xs: 12, md: 4 }}>
+            <ConsumoTile
+              icon={<CpuIcon />}
+              label="vCPUs"
+              detail={usageQuery.data?.cpu
+                ? `${usageQuery.data.cpu.used_vcpus} / ${usageQuery.data.cpu.total_vcpus}`
+                : `${vm.vcpus} asignadas`}
+              percent={usageQuery.data?.cpu?.percent ?? null}
+            />
+          </Grid>
+          <Grid size={{ xs: 12, md: 4 }}>
+            <ConsumoTile
+              icon={<RamIcon />}
+              label="Memoria"
+              detail={usageQuery.data?.memory
+                ? `${usageQuery.data.memory.used_mb} / ${usageQuery.data.memory.total_mb} MB`
+                : `${vm.memory_mb} MB asignados`}
+              percent={usageQuery.data?.memory?.percent ?? null}
+            />
+          </Grid>
+          <Grid size={{ xs: 12, md: 4 }}>
+            <ConsumoTile
+              icon={<DiskIcon />}
+              label="Disco"
+              detail={usageQuery.data?.disk
+                ? `${usageQuery.data.disk.used_gb} / ${usageQuery.data.disk.total_gb} GB`
+                : `${vm.disk_gb} GB asignados`}
+              percent={usageQuery.data?.disk?.percent ?? null}
+            />
+          </Grid>
+
+          {/* El disco que ve el huésped puede ser MENOR que el que se le vendió
+              si no extendió la partición al arrancar. Sin este aviso el usuario
+              ve "288 GB" donde pagó 300 y parece un error de facturación. */}
+          {usageQuery.data?.disk && usageQuery.data.disk.total_gb < usageQuery.data.disk.allocated_gb * 0.95 && (
+            <Grid size={12}>
+              <Alert severity="warning">
+                La VM tiene <b>{usageQuery.data.disk.allocated_gb} GB</b> asignados pero adentro solo
+                ve <b>{usageQuery.data.disk.total_gb} GB</b>: la partición no se extendió al arrancar.
+                Se puede agrandar desde adentro sin apagar la VM.
+              </Alert>
+            </Grid>
+          )}
+
+          <Grid size={{ xs: 12, md: 6 }}>
+            <Card variant="outlined">
+              <CardContent>
+                <Typography variant="subtitle2" gutterBottom>Recursos</Typography>
+                <Table size="small">
+                  <TableBody>
+                    <TableRow><TableCell>vCPUs</TableCell><TableCell>{vm.vcpus}</TableCell></TableRow>
+                    <TableRow><TableCell>Memoria</TableCell><TableCell>{vm.memory_mb} MB</TableCell></TableRow>
+                    <TableRow><TableCell>Disco</TableCell><TableCell>{vm.disk_gb} GB</TableCell></TableRow>
+                    <TableRow><TableCell>Plantilla</TableCell><TableCell>{vm.template?.name || '—'}</TableCell></TableRow>
+                    <TableRow><TableCell>Dueño</TableCell><TableCell>{vm.owner.email}</TableCell></TableRow>
+                    <TableRow>
+                      <TableCell>Plan</TableCell>
+                      <TableCell>{vm.plan?.name || 'A medida'}</TableCell>
+                    </TableRow>
+                    {/* La red es lo primero que hay que poder mirar de un
+                        vistazo: define si la VM es alcanzable desde internet y
+                        es la única elección del alta que se cobra aparte. Sin
+                        esta fila había que ir a la pestaña Red para saberlo. */}
+                    <TableRow>
+                      <TableCell>Red</TableCell>
+                      <TableCell>
+                        <Chip size="small" variant="outlined"
+                          color={dedicated ? 'primary' : 'default'}
+                          label={dedicated ? 'IP pública dedicada' : 'IP privada (NAT)'} />
+                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                          {dedicated
+                            ? <>{vm.network.ip_address} · alcanzable desde internet</>
+                            : <>{vm.network.private_ip} · sin exposición a internet</>}
+                        </Typography>
+                      </TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell>Costo</TableCell>
+                      <TableCell>
+                        {vm.billing_exempt
+                          ? <Chip size="small" variant="outlined" color="success" label="sin cargo" />
+                          : <>
+                              {porMes(vm.hourly_rate)} por mes
+                              {/* Por minuto porque es la cadencia real del cobro:
+                                  el ciclo corre cada minuto y prorratea por
+                                  segundo. La tarifa se congela al crear la VM,
+                                  así que no tiene por qué coincidir con el
+                                  precio actual del plan. */}
+                              <Typography variant="caption" color="text.secondary" display="block">
+                                {porMinuto(vm.hourly_rate)} por minuto · tarifa fijada al crearla
+                              </Typography>
+                              {dedicated && (
+                                <Typography variant="caption" color="text.secondary" display="block">
+                                  incluye el cargo de la IP pública dedicada
+                                </Typography>
+                              )}
+                            </>}
+                      </TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </Grid>
+          <Grid size={{ xs: 12, md: 6 }}>
+            <Card variant="outlined">
+              <CardContent>
+                <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
+                  <Typography variant="subtitle2">Sistema</Typography>
+                  <Tooltip title="Volver a detectar el sistema operativo">
+                    <span>
+                      <IconButton size="small" disabled={detectOsMutation.isPending}
+                        onClick={() => detectOsMutation.mutate()}><SearchIcon fontSize="small" /></IconButton>
+                    </span>
+                  </Tooltip>
+                </Stack>
+                <Table size="small">
+                  <TableBody>
+                    <TableRow><TableCell>Sistema operativo</TableCell><TableCell>{vm.os_name || OS_LABEL[vm.os_family]}</TableCell></TableRow>
+                    <TableRow><TableCell>Acceso remoto</TableCell><TableCell>{vm.remote_port ? `puerto ${vm.remote_port} (${vm.os_family === 'windows' ? 'RDP' : 'SSH'})` : '—'}</TableCell></TableRow>
+                    <TableRow><TableCell>Estado</TableCell><TableCell>{vm.live_state || vm.last_known_state}</TableCell></TableRow>
+                    <TableRow><TableCell>MAC</TableCell><TableCell><code>{vm.mac_address || '—'}</code></TableCell></TableRow>
+                    <TableRow><TableCell>UUID</TableCell><TableCell><code style={{ fontSize: 11 }}>{vm.libvirt_uuid}</code></TableCell></TableRow>
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </Grid>
+        </Grid>
+      )}
+
+      {tab === 'access' && (
+        <Card variant="outlined">
+          <CardContent>
+            {vm.os_family === 'unknown' && (
+              <Alert severity="warning" sx={{ mb: 2 }}
+                action={<Button size="small" onClick={() => detectOsMutation.mutate()}>Detectar</Button>}>
+                Todavía no se detectó el sistema operativo, así que se muestran todas las vías de acceso.
+                Encendé la VM y volvé a detectar para que el panel elija la correcta.
+              </Alert>
+            )}
+            <Stack spacing={2}>
+              {(conn?.methods || []).map((m) => (
+                <Card key={m.type} variant="outlined" sx={{ bgcolor: m.recommended ? 'action.hover' : undefined }}>
+                  <CardContent>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} justifyContent="space-between" alignItems={{ sm: 'center' }}>
+                      <Box>
+                        <Stack direction="row" spacing={1} alignItems="center">
+                          <Typography variant="subtitle1" fontWeight={600}>{m.label}</Typography>
+                          {m.recommended && <Chip size="small" color="primary" label="recomendado" />}
+                        </Stack>
+                        {m.host && (
+                          <Typography variant="body2" color="text.secondary">
+                            {m.type === 'ssh'
+                              ? <code>ssh {m.username}@{m.host} -p {m.port}</code>
+                              : <code>{m.host}:{m.port}</code>}
+                            <IconButton size="small" onClick={() => copy(m.type === 'ssh' ? `ssh ${m.username}@${m.host} -p ${m.port}` : `${m.host}:${m.port}`)}>
+                              <ContentCopyIcon sx={{ fontSize: 13 }} />
+                            </IconButton>
+                          </Typography>
+                        )}
+                        {m.type === 'vnc' && (
+                          <Typography variant="body2" color="text.secondary">
+                            Consola gráfica out-of-band: funciona aunque la red de la VM esté caída.
+                          </Typography>
+                        )}
+                        {/* Lo manda el backend cuando no hay destino externo que
+                            mostrar, que es el caso de las VMs en NAT: sin esto,
+                            la tarjeta quedaba sin explicar por qué no hay un
+                            comando para copiar. */}
+                        {m.note && (
+                          <Typography variant="body2" color="text.secondary">{m.note}</Typography>
+                        )}
+                      </Box>
+                      <Stack direction="row" spacing={1}>
+                        {m.in_browser && (
+                          <Button variant="contained" size="small" disabled={!m.available}
+                            onClick={() => openConsoleWindow(vm.id, m.type as 'vnc' | 'ssh')}>
+                            Abrir
+                          </Button>
+                        )}
+                        {m.type === 'rdp' && (
+                          <>
+                            <Button variant="outlined" size="small" disabled={!m.available}
+                              onClick={() => openConsoleWindow(vm.id, 'rdp')}>Ver datos</Button>
+                            <Button variant="contained" size="small" disabled={!m.available}
+                              onClick={() => vmsApi.downloadRdp(vm.id, vm.name).catch(onError)}>
+                              Descargar .rdp
+                            </Button>
+                          </>
+                        )}
+                      </Stack>
+                    </Stack>
+                  </CardContent>
+                </Card>
+              ))}
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
+
+      {tab === 'network' && (
+        <Stack spacing={2}>
+          <Card variant="outlined">
+            <CardContent>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} justifyContent="space-between">
+                <Box>
+                  <Typography variant="subtitle2">Salida a internet</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {dedicated
+                      ? 'Controla si el firewall del host deja salir tráfico de esta VM. Con la IP pública dedicada, bloquearla también corta lo entrante: la aísla del todo.'
+                      : 'Controla si el firewall del host deja salir tráfico de esta VM a internet. Bloquearla NO la aísla de tu red interna: sus vecinas la siguen alcanzando en los puertos abiertos.'}
+                  </Typography>
+                </Box>
+                <FormControlLabel
+                  control={
+                    <Switch checked={vm.internet_egress} disabled={!canEgress || egressMutation.isPending}
+                      onChange={(e) => egressMutation.mutate(e.target.checked)} />
+                  }
+                  label={vm.internet_egress ? 'Habilitada' : 'Bloqueada'}
+                />
+              </Stack>
+            </CardContent>
+          </Card>
+
+          <Card variant="outlined">
+            <CardContent>
+              <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
+                <Typography variant="subtitle2">Adaptadores de red</Typography>
+                <Stack direction="row" spacing={1} alignItems="center">
+                  {netQuery.data && (
+                    <Chip size="small" variant="outlined"
+                      label={netQuery.data.source === 'guest-agent' ? 'leído de la VM' : 'según el panel'} />
+                  )}
+                  {/* Windows: cloudbase-init a veces no aplica la red en el
+                      primer arranque y la VM queda con una APIPA 169.254.x.x.
+                      Esto la reconfigura por el guest agent, que funciona
+                      aunque la VM no tenga red. */}
+                  {vm.os_family === 'windows' && canUpdate && (
+                    <Tooltip title="Vuelve a aplicar IP, máscara, gateway y MTU dentro de la VM">
+                      <span>
+                        <Button size="small" variant="outlined" disabled={reapplyNetMutation.isPending}
+                          onClick={() => reapplyNetMutation.mutate()}>
+                          {reapplyNetMutation.isPending ? 'Aplicando…' : 'Reparar red'}
+                        </Button>
+                      </span>
+                    </Tooltip>
+                  )}
+                  {canEditIp && dedicated && (
+                    <Button size="small" variant="outlined" onClick={() => setIpOpen(true)}>Cambiar IP</Button>
+                  )}
+                </Stack>
+              </Stack>
+
+              {netQuery.isLoading && <CircularProgress size={20} />}
+              {netQuery.data && netQuery.data.adapters.length === 0 && (
+                <Alert severity="info">Esta VM todavía no tiene una dirección IP asignada.</Alert>
+              )}
+              {netQuery.data && netQuery.data.adapters.length > 0 && (
+                <Box sx={{ overflowX: 'auto' }}>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Adaptador</TableCell>
+                        <TableCell>Dirección IP</TableCell>
+                        <TableCell>Máscara de subred</TableCell>
+                        <TableCell>Puerta de enlace</TableCell>
+                        <TableCell>MTU</TableCell>
+                        <TableCell>MAC</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {netQuery.data.adapters.map((a) => (
+                        <TableRow key={a.name}>
+                          <TableCell>
+                            <Stack direction="row" spacing={1} alignItems="center">
+                              <code>{a.name}</code>
+                              {a.primary && <Chip size="small" label="principal" variant="outlined" />}
+                            </Stack>
+                            {a.bridge && <Typography variant="caption" color="text.secondary">bridge {a.bridge}</Typography>}
+                          </TableCell>
+                          <TableCell><code>{a.ip_address || '—'}</code></TableCell>
+                          <TableCell><code>{a.netmask || '—'}</code>{a.prefix_len != null && <Typography variant="caption" color="text.secondary"> /{a.prefix_len}</Typography>}</TableCell>
+                          <TableCell><code>{a.gateway || '—'}</code></TableCell>
+                          <TableCell>{a.mtu || '—'}</TableCell>
+                          <TableCell><code style={{ fontSize: 11 }}>{a.mac || '—'}</code></TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Box>
+              )}
+
+              {netQuery.data && (
+                <Stack direction="row" spacing={3} sx={{ mt: 2 }} flexWrap="wrap" useFlexGap>
+                  <Typography variant="caption" color="text.secondary">
+                    Modo: <b>{netQuery.data.mode === 'dedicated_ip' ? 'IP pública dedicada' : 'IP privada (NAT compartida)'}</b>
+                    {netQuery.data.mode !== 'dedicated_ip' && ' — sale a internet compartiendo IP y no recibe conexiones desde afuera'}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">DNS: <b>{netQuery.data.dns_servers.join(', ')}</b></Typography>
+                  {!netQuery.data.guest_agent && (
+                    <Typography variant="caption" color="warning.main">
+                      El agente invitado no responde: los datos salen de la configuración del panel.
+                    </Typography>
+                  )}
+                </Stack>
+              )}
+            </CardContent>
+          </Card>
+        </Stack>
+      )}
+
+      {tab === 'ports' && (
+        <Card variant="outlined">
+          <CardContent>
+            {/* La pestaña ya no se bloquea en NAT. Los dos modos administran
+                puertos; lo que cambia es contra qué. En dedicada define qué
+                llega desde internet (con DNAT, así que hay dos números); en NAT
+                define qué la alcanza desde la red interna, sin traducción, así
+                que el puerto es uno solo y el campo «público» sobra. */}
+            <Alert severity="info" sx={{ mb: 2 }}>
+              {dedicated
+                ? <>Estos puertos definen qué llega a la VM <b>desde internet</b>. Lo que no esté acá se rechaza.</>
+                : <>Esta VM no es alcanzable desde internet. Estos puertos definen qué la alcanza <b>desde
+                  tu red interna</b> (hoy, las otras VMs privadas). Lo que no esté acá se rechaza,
+                  también entre VMs.</>}
+            </Alert>
+            {canPorts && (
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }} alignItems={{ sm: 'center' }}>
+                <TextField size="small" label="Puerto en la VM" type="number" required
+                  value={newPort.private_port} onChange={(e) => setNewPort({ ...newPort, private_port: e.target.value })} />
+                {dedicated && (
+                  <TextField size="small" label="Puerto público" type="number" helperText="opcional"
+                    value={newPort.public_port} onChange={(e) => setNewPort({ ...newPort, public_port: e.target.value })} />
+                )}
+                <TextField size="small" select label="Protocolo" value={newPort.protocol} sx={{ minWidth: 110 }}
+                  onChange={(e) => setNewPort({ ...newPort, protocol: e.target.value })}>
+                  <MenuItem value="tcp">TCP</MenuItem>
+                  <MenuItem value="udp">UDP</MenuItem>
+                </TextField>
+                <TextField size="small" label="Etiqueta" value={newPort.label}
+                  onChange={(e) => setNewPort({ ...newPort, label: e.target.value })} />
+                <Button variant="contained" disabled={!newPort.private_port || openPort.isPending}
+                  onClick={() => openPort.mutate()}>Abrir</Button>
+              </Stack>
+            )}
+            <Box sx={{ overflowX: 'auto' }}>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>{dedicated ? 'Público' : 'Puerto'}</TableCell>
+                    <TableCell>{dedicated ? 'En la VM' : 'Alcanzable desde'}</TableCell>
+                    <TableCell>Protocolo</TableCell>
+                    <TableCell>Etiqueta</TableCell>
+                    <TableCell align="right" />
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {(portsQuery.data || []).map((p) => (
+                    <TableRow key={p.id}>
+                      <TableCell>
+                        <code>
+                          {dedicated
+                            ? `${vm.network.ip_address}:${p.public_port}`
+                            : `${vm.network.private_ip}:${p.private_port}`}
+                        </code>
+                      </TableCell>
+                      <TableCell>{dedicated ? p.private_port : 'red interna'}</TableCell>
+                      <TableCell>{p.protocol.toUpperCase()}</TableCell>
+                      <TableCell>
+                        {p.label || '—'}
+                        {p.kind === 'system' && <Chip size="small" sx={{ ml: 1 }} label="sistema" variant="outlined" />}
+                      </TableCell>
+                      <TableCell align="right">
+                        {canPorts && (
+                          <IconButton size="small" disabled={closePort.isPending} onClick={() => closePort.mutate(p.id)}>
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {portsQuery.data?.length === 0 && (
+                    <TableRow><TableCell colSpan={5}>Sin puertos abiertos</TableCell></TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </Box>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* --- Diálogos --- */}
+
+      <Dialog open={suspendOpen} onClose={() => setSuspendOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle>Suspender VM</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            La VM se apaga y no se va a poder encender hasta que un administrador la reanude.
+          </Typography>
+          <TextField autoFocus fullWidth size="small" label="Motivo (opcional)"
+            value={suspendReason} onChange={(e) => setSuspendReason(e.target.value)} />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setSuspendOpen(false)}>Cancelar</Button>
+          <Button variant="contained" color="warning" disabled={suspendMutation.isPending}
+            onClick={() => suspendMutation.mutate(suspendReason)}>Suspender</Button>
+        </DialogActions>
+      </Dialog>
+
+      <ConfirmDialog
+        open={deleteOpen}
+        title="Eliminar VM"
+        confirmText={vm.name}
+        confirmLabel="Eliminar definitivamente"
+        loading={deleteMutation.isPending}
+        error={deleteMutation.isError ? errorMessage(deleteMutation.error, 'No se pudo eliminar') : null}
+        message={<>Se borra el dominio, su disco y su seed de configuración. <b>El disco no se puede recuperar.</b> La IP pública vuelve al pool.</>}
+        onConfirm={() => deleteMutation.mutate()}
+        onClose={() => setDeleteOpen(false)}
+      />
+
+      <Dialog open={transferOpen} onClose={() => setTransferOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle>Transferir VM</DialogTitle>
+        <DialogContent>
+          <TextField select fullWidth size="small" sx={{ mt: 1 }} label="Nuevo dueño"
+            value={transferTo} onChange={(e) => setTransferTo(e.target.value)}>
+            {(usersQuery.data?.data || []).filter((u) => u.id !== vm.owner.id).map((u) => (
+              <MenuItem key={u.id} value={String(u.id)}>{u.email}</MenuItem>
+            ))}
+          </TextField>
+          <Typography variant="caption" color="text.secondary">
+            Los recursos de la VM pasan a contar contra la cuota del nuevo dueño.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setTransferOpen(false)}>Cancelar</Button>
+          <Button variant="contained" disabled={!transferTo || transferMutation.isPending}
+            onClick={() => transferMutation.mutate(Number(transferTo))}>Transferir</Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* El viejo diálogo «Recursos» vivía acá y solo movía vCPU/RAM/disco.
+          Ahora es un componente propio: la edición pasó a incluir el plan, la
+          red y el nombre, y con la previsualización de consecuencias no entraba
+          en un `maxWidth="xs"` ni en esta página, que ya es larga. */}
+      <EditVmDialog
+        vm={vm}
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        onDone={(mensaje) => { setEditOpen(false); invalidate(); setToast(mensaje) }}
+      />
+
+      <Dialog open={ipOpen} onClose={() => setIpOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle>Cambiar IP pública</DialogTitle>
+        <DialogContent>
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            La IP está fija dentro de la VM (se inyectó al crearla). El panel actualiza el ruteo y
+            el firewall, pero vas a tener que reconfigurarla adentro o recrear la VM.
+          </Alert>
+          <Typography variant="body2" sx={{ mb: 1 }}>Actual: <code>{vm.network.ip_address || '—'}</code></Typography>
+          <TextField select fullWidth size="small" label="Nueva IP" value={newIpId}
+            onChange={(e) => setNewIpId(e.target.value)}>
+            {(freeIpsQuery.data?.data || []).map((ip) => (
+              <MenuItem key={ip.id} value={String(ip.id)}>{ip.ip_address}</MenuItem>
+            ))}
+          </TextField>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setIpOpen(false)}>Cancelar</Button>
+          <Button variant="contained" disabled={!newIpId || reassignIpMutation.isPending}
+            onClick={() => reassignIpMutation.mutate(Number(newIpId))}>Cambiar</Button>
+        </DialogActions>
+      </Dialog>
+
+      {toast}
+    </Box>
+  )
+}

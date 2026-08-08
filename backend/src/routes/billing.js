@@ -1,0 +1,160 @@
+'use strict'
+
+const express = require('express')
+const { z } = require('zod')
+
+const db = require('../db/knex')
+const audit = require('../middleware/audit')
+const billing = require('../services/billing')
+const libvirtDomain = require('../services/libvirtDomain')
+const { authenticate, authorize } = require('../middleware/auth')
+const { validate } = require('../middleware/validate')
+const { ok, asyncHandler, pagination, pageMeta } = require('../utils/http')
+const { ApiError } = require('../utils/errors')
+
+/**
+ * Creditos, movimientos y precios base.
+ *
+ * El saldo de un usuario (`users.credits`) solo cambia por
+ * `services/billing.js`, que ademas deja la fila correspondiente en
+ * `credit_transactions`. Ninguna ruta escribe esa columna directamente: si el
+ * saldo no cuadra con la suma del libro mayor, es que alguien se salteo el
+ * servicio.
+ */
+
+const router = express.Router()
+router.use(authenticate)
+
+/** Ver el saldo ajeno requiere `credits.read.all`; el propio alcanza con `.own`. */
+function assertCanReadCredits (req, targetUserId) {
+  if (req.user.id === targetUserId && req.user.permissions.includes('credits.read.own')) return
+  if (req.user.permissions.includes('credits.read.all')) return
+  throw ApiError.forbidden('No podés ver los créditos de otro usuario')
+}
+
+// --- Resumen y movimientos propios o de un tercero -------------------------
+
+router.get('/me', asyncHandler(async (req, res) => {
+  assertCanReadCredits(req, req.user.id)
+  return ok(res, await billing.getSummary(req.user.id))
+}))
+
+router.get('/users/:id', asyncHandler(async (req, res) => {
+  const id = Number(req.params.id)
+  assertCanReadCredits(req, id)
+  return ok(res, await billing.getSummary(id))
+}))
+
+router.get('/users/:id/transactions', asyncHandler(async (req, res) => {
+  const id = Number(req.params.id)
+  assertCanReadCredits(req, id)
+  const page = pagination(req.query, { defaultLimit: 50 })
+  const { rows, total } = await billing.getLedger(id, page)
+  return ok(res, rows.map((r) => ({
+    ...r,
+    amount: Number(r.amount),
+    balance_after: Number(r.balance_after)
+  })), pageMeta(page, total))
+}))
+
+// --- Movimientos de saldo (personal) ---------------------------------------
+
+const creditSchema = z.object({
+  amount: z.coerce.number().refine((n) => n !== 0, 'El monto no puede ser cero'),
+  kind: z.enum(['topup', 'adjustment', 'refund']).optional(),
+  description: z.string().max(255).nullish()
+})
+
+router.post('/users/:id/credits', authorize('credits.manage'), validate(creditSchema), asyncHandler(async (req, res) => {
+  const id = Number(req.params.id)
+  const user = await db('users').where({ id }).first()
+  if (!user) throw ApiError.notFound(`No existe el usuario ${id}`)
+
+  // Un monto negativo no es una recarga: se exige nombrarlo `adjustment` para
+  // que quitar saldo sea un acto deliberado y no un signo mal tipeado.
+  const kind = req.body.kind || (req.body.amount > 0 ? 'topup' : 'adjustment')
+  const balance = await billing.topUp(id, req.body.amount, {
+    kind,
+    description: req.body.description || null,
+    actorId: req.user.id
+  })
+
+  await audit.record(req, {
+    action: 'credits.movement',
+    targetType: 'user',
+    targetId: id,
+    details: { amount: req.body.amount, kind, balance }
+  })
+
+  // Recargar puede haber levantado la suspension por deuda (lo hace
+  // `billing.topUp`). Las VMs quedan habilitadas para encenderse, pero NO se
+  // encienden solas: el panel no decide por el usuario que estaba prendido
+  // antes del corte.
+  return ok(res, await billing.getSummary(id))
+}))
+
+// --- Precios base (superadmin) ---------------------------------------------
+
+const settingsSchema = z.object({
+  price_per_vcpu_hour: z.coerce.number().min(0).optional(),
+  price_per_gb_ram_hour: z.coerce.number().min(0).optional(),
+  price_per_gb_disk_hour: z.coerce.number().min(0).optional(),
+  price_per_public_ip_hour: z.coerce.number().min(0).optional(),
+  currency: z.string().min(1).max(8).optional(),
+  suspend_below: z.coerce.number().optional()
+})
+
+function serializeSettings (row) {
+  return {
+    ...row,
+    price_per_vcpu_hour: Number(row.price_per_vcpu_hour),
+    price_per_gb_ram_hour: Number(row.price_per_gb_ram_hour),
+    price_per_gb_disk_hour: Number(row.price_per_gb_disk_hour),
+    price_per_public_ip_hour: Number(row.price_per_public_ip_hour),
+    suspend_below: Number(row.suspend_below)
+  }
+}
+
+router.get('/settings', authorize('plans.read'), asyncHandler(async (req, res) => {
+  // Lo lee cualquiera que pueda ver planes: el alta a medida necesita los
+  // precios por unidad para estimar el costo antes de confirmar.
+  return ok(res, serializeSettings(await billing.getSettings()))
+}))
+
+router.put('/settings', authorize('billing.manage'), validate(settingsSchema), asyncHandler(async (req, res) => {
+  await db('billing_settings').where({ id: 1 }).update({ ...req.body, updated_at: db.fn.now() })
+  // El servicio los cachea un minuto: sin esto, el precio nuevo tardaría en
+  // regir y la propia respuesta de este PUT devolvería el viejo.
+  billing.invalidateSettings()
+  await audit.record(req, { action: 'billing.settings.update', targetType: 'billing', details: req.body })
+  return ok(res, serializeSettings(await billing.getSettings()))
+}))
+
+// --- Cobro manual (soporte) ------------------------------------------------
+
+router.post('/run-cycle', authorize('billing.manage'), asyncHandler(async (req, res) => {
+  const result = await billing.chargeCycle()
+  // Igual que el ciclo automatico: apagar los dominios de lo que se suspendio,
+  // por el mismo camino que la suspension manual, y recien despues marcar el
+  // estado (ver el comentario en server.js).
+  for (const vm of result.suspended) {
+    try {
+      await libvirtDomain.stopForSuspension(vm.name)
+      await db('vms').where({ id: vm.id }).update({
+        last_known_state: 'shut off', state_synced_at: db.fn.now(), updated_at: db.fn.now()
+      })
+    } catch { /* la marca de suspension ya quedo; el proximo ciclo reintenta */ }
+  }
+  await audit.record(req, {
+    action: 'billing.cycle.manual',
+    targetType: 'billing',
+    details: { charges: result.charges.length, suspended: result.suspended.length }
+  })
+  return ok(res, {
+    charged_vms: result.charges.length,
+    total: result.charges.reduce((a, c) => a + c.amount, 0),
+    suspended: result.suspended.map((v) => v.name)
+  })
+}))
+
+module.exports = router

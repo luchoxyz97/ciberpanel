@@ -1,0 +1,231 @@
+'use strict'
+
+const express = require('express')
+const bcrypt = require('bcrypt')
+const { z } = require('zod')
+
+const db = require('../db/knex')
+const billing = require('../services/billing')
+const tokens = require('../services/tokens')
+const consoleTickets = require('../services/consoleTickets')
+const audit = require('../middleware/audit')
+const { authenticate, authorize, hasPermission } = require('../middleware/auth')
+const { validate } = require('../middleware/validate')
+const { ApiError } = require('../utils/errors')
+const { ok, created, noContent, asyncHandler, pagination, pageMeta } = require('../utils/http')
+const { paginationSchema, nonEmptyPatch } = require('../utils/schemas')
+
+const router = express.Router()
+router.use(authenticate)
+
+const USER_COLUMNS = [
+  'users.id', 'users.email', 'users.full_name', 'users.status', 'users.credits',
+  'users.last_login_at', 'users.created_at', 'users.updated_at',
+  'users.role_id', 'roles.slug as role_slug', 'roles.name as role_name', 'roles.level as role_level'
+]
+
+function shape (row) {
+  if (!row) return null
+  const { role_id: roleId, role_slug: roleSlug, role_name: roleName, role_level: roleLevel, credits, ...rest } = row
+  return { ...rest, credits: Number(credits), role: { id: roleId, slug: roleSlug, name: roleName, level: roleLevel } }
+}
+
+const createSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(10, 'La contrasena debe tener al menos 10 caracteres'),
+  full_name: z.string().min(1).max(128),
+  role: z.enum(['user', 'admin', 'superadmin']).default('user'),
+  status: z.enum(['active', 'suspended']).default('active'),
+  credits: z.number().min(0).optional()
+})
+
+const updateSchema = nonEmptyPatch(z.object({
+  email: z.string().email().optional(),
+  password: z.string().min(10).optional(),
+  full_name: z.string().min(1).max(128).optional(),
+  role: z.enum(['user', 'admin', 'superadmin']).optional(),
+  status: z.enum(['active', 'suspended']).optional()
+  // `credits` NO se edita por aca a proposito: el saldo solo cambia por
+  // `POST /api/billing/users/:id/credits`, que ademas deja el movimiento en el
+  // libro mayor. Escribir la columna directo dejaria un saldo sin explicacion.
+}))
+
+const listQuerySchema = z.object({
+  status: z.enum(['active', 'suspended']).optional(),
+  role: z.enum(['user', 'admin', 'superadmin']).optional(),
+  q: z.string().max(190).optional()
+}).merge(paginationSchema)
+
+/**
+ * Nadie puede crear ni promover a un rol de nivel mayor o igual al propio, con
+ * la excepcion del superadmin. Evita que un Administrador se autopromueva o
+ * fabrique otro Super Administrador.
+ */
+async function assertCanAssignRole (actor, roleSlug) {
+  const role = await db('roles').where({ slug: roleSlug }).first()
+  if (!role) throw ApiError.badRequest(`El rol "${roleSlug}" no existe`)
+
+  if (actor.role_slug !== 'superadmin' && role.level >= actor.role_level) {
+    throw ApiError.forbidden(`No podes asignar el rol "${roleSlug}", es de nivel igual o superior al tuyo`)
+  }
+  if (role.slug === 'admin' && !hasPermission(actor, 'roles.assign.admin') && actor.role_slug !== 'superadmin') {
+    throw ApiError.forbidden('Solo un Super Administrador puede crear Administradores')
+  }
+  return role
+}
+
+/** Un actor solo puede modificar usuarios de nivel estrictamente menor (o a si mismo). */
+function assertCanActOn (actor, target) {
+  if (actor.id === target.id) return
+  if (actor.role_slug === 'superadmin') return
+  if (target.role_level >= actor.role_level) {
+    throw ApiError.forbidden('No podes operar sobre un usuario de nivel igual o superior al tuyo')
+  }
+}
+
+async function findUser (id) {
+  const row = await db('users').join('roles', 'roles.id', 'users.role_id').where('users.id', id).select(USER_COLUMNS).first()
+  if (!row) throw ApiError.notFound(`No existe el usuario ${id}`)
+  return row
+}
+
+// --- Listado -----------------------------------------------------------------
+
+router.get('/', authorize('users.read'), validate(listQuerySchema, 'query'), asyncHandler(async (req, res) => {
+  const q = req.validatedQuery
+  const page = pagination(q)
+
+  const filtered = () => {
+    const query = db('users').join('roles', 'roles.id', 'users.role_id')
+    if (q.status) query.where('users.status', q.status)
+    if (q.role) query.where('roles.slug', q.role)
+    if (q.q) query.where(b => b.where('users.email', 'like', `%${q.q}%`).orWhere('users.full_name', 'like', `%${q.q}%`))
+    return query
+  }
+
+  const [{ total }] = await filtered().count({ total: 'users.id' })
+  const rows = await filtered().select(USER_COLUMNS).orderBy('users.id').limit(page.limit).offset(page.offset)
+
+  return ok(res, rows.map(shape), pageMeta(page, Number(total)))
+}))
+
+// --- Alta --------------------------------------------------------------------
+
+router.post('/', authorize('users.write'), validate(createSchema), asyncHandler(async (req, res) => {
+  const body = req.body
+  const role = await assertCanAssignRole(req.user, body.role)
+
+  if (await db('users').where({ email: body.email }).first()) {
+    throw ApiError.conflict(`Ya existe un usuario con el email ${body.email}`)
+  }
+
+  const userId = await db.transaction(async (trx) => {
+    const [id] = await trx('users').insert({
+      email: body.email,
+      password_hash: await bcrypt.hash(body.password, 12),
+      full_name: body.full_name,
+      role_id: role.id,
+      status: body.status,
+      credits: 0
+    })
+
+    // El saldo inicial entra como movimiento, no como columna: asi el libro
+    // mayor arranca explicando de donde salio el primer credito en vez de
+    // mostrar un saldo aparecido de la nada.
+    if (body.credits) {
+      await billing.record(id, {
+        amount: body.credits,
+        kind: 'topup',
+        description: 'Saldo inicial al crear la cuenta',
+        actorId: req.user.id
+      }, trx)
+    }
+
+    return id
+  })
+
+  await audit.record(req, { action: 'user.create', targetType: 'user', targetId: userId, details: { email: body.email, role: body.role } })
+  return created(res, shape(await findUser(userId)))
+}))
+
+// --- Detalle -----------------------------------------------------------------
+
+router.get('/:id', asyncHandler(async (req, res) => {
+  const id = Number(req.params.id)
+  // Cualquiera puede ver su propio perfil; para el resto hace falta users.read.
+  if (id !== req.user.id && !hasPermission(req.user, 'users.read')) throw ApiError.forbidden()
+  return ok(res, shape(await findUser(id)))
+}))
+
+// --- Modificacion ------------------------------------------------------------
+
+router.patch('/:id', authorize('users.write'), validate(updateSchema), asyncHandler(async (req, res) => {
+  const id = Number(req.params.id)
+  const target = await findUser(id)
+  assertCanActOn(req.user, target)
+
+  const patch = {}
+  if (req.body.email !== undefined) {
+    const dup = await db('users').where({ email: req.body.email }).whereNot({ id }).first()
+    if (dup) throw ApiError.conflict(`Ya existe un usuario con el email ${req.body.email}`)
+    patch.email = req.body.email
+  }
+  if (req.body.full_name !== undefined) patch.full_name = req.body.full_name
+  if (req.body.status !== undefined) patch.status = req.body.status
+  if (req.body.password !== undefined) patch.password_hash = await bcrypt.hash(req.body.password, 12)
+  if (req.body.role !== undefined) {
+    const role = await assertCanAssignRole(req.user, req.body.role)
+    patch.role_id = role.id
+  }
+
+  patch.updated_at = db.fn.now()
+  await db('users').where({ id }).update(patch)
+
+  // Cambiar contrasena, suspender o cambiar de rol invalida las sesiones activas.
+  // Los tickets de consola van aparte: viven en memoria, no en `refresh_tokens`,
+  // y sin revocarlos quedaba una ventana de 30 s en la que una cuenta recien
+  // suspendida todavia podia abrir la pantalla de una VM.
+  if (patch.password_hash || patch.role_id || patch.status === 'suspended') {
+    await tokens.revokeAllForUser(id)
+    consoleTickets.revokeForUser(id)
+  }
+
+  await audit.record(req, { action: 'user.update', targetType: 'user', targetId: id, details: req.body })
+  return ok(res, shape(await findUser(id)))
+}))
+
+// --- Baja --------------------------------------------------------------------
+
+router.delete('/:id', authorize('users.delete'), asyncHandler(async (req, res) => {
+  const id = Number(req.params.id)
+  if (id === req.user.id) throw ApiError.badRequest('No podes eliminar tu propio usuario')
+
+  const target = await findUser(id)
+  assertCanActOn(req.user, target)
+
+  const vms = await db('vms').where({ owner_user_id: id }).count({ total: 'id' }).first()
+  if (Number(vms.total) > 0) {
+    throw ApiError.conflict(`El usuario tiene ${vms.total} VM(s) asignadas: transferilas o eliminalas primero`)
+  }
+
+  await db('users').where({ id }).del()
+  await audit.record(req, { action: 'user.delete', targetType: 'user', targetId: id, details: { email: target.email } })
+  return noContent(res)
+}))
+
+// --- Uso y facturacion -------------------------------------------------------
+
+/**
+ * Se mantiene la ruta `/usage` aunque las cuotas ya no existan: es la que el
+ * panel viene consultando y ahora devuelve el resumen de creditos (saldo,
+ * consumo por hora, autonomia). Acreditar y ver los movimientos vive en
+ * `/api/billing`.
+ */
+router.get('/:id/usage', asyncHandler(async (req, res) => {
+  const id = Number(req.params.id)
+  if (id !== req.user.id && !hasPermission(req.user, 'users.read')) throw ApiError.forbidden()
+  await findUser(id)
+  return ok(res, await billing.getSummary(id))
+}))
+
+module.exports = router

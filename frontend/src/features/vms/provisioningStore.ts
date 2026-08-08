@@ -1,0 +1,117 @@
+import { useEffect, useRef } from 'react'
+import { useLocation } from 'react-router-dom'
+import { create } from 'zustand'
+import type { OsFamily } from '../../api/endpoints'
+
+/**
+ * Estado del alta de VM en curso y de sus credenciales de una sola vista.
+ *
+ * Vive SOLO en memoria: no toca `localStorage` ni `sessionStorage`. Esa
+ * decisión es la que da la semántica pedida —la contraseña sobrevive al salto
+ * del asistente a la página de detalle, pero desaparece con un F5— y además
+ * evita dejar la contraseña escrita en el disco del cliente, que es lo que
+ * pasaría con cualquiera de los dos storages.
+ *
+ * El backend tampoco puede volver a mostrarla: guarda solo el hash.
+ */
+
+export interface OneTimeCredentials {
+  vmId: number
+  vmName: string
+  osFamily: OsFamily
+  /** Ausente cuando el alta fue con clave SSH: en ese caso no se genera contraseña. */
+  password?: string
+  username: string
+  /** Cómo está conectada la VM: define si hay un acceso desde afuera o no. */
+  mode: 'dedicated_ip' | 'nat_shared'
+  /** IP efectiva: la pública si tiene dedicada, la privada si está en NAT. */
+  host: string | null
+  /** Puerto público ofuscado que mapea al 22/3389 interno. `null` en NAT. */
+  port: number | null
+  notes?: string
+}
+
+interface ProvisioningState {
+  /** Alta en curso. `vmId` queda en null mientras el POST está en vuelo. */
+  job: { vmId: number | null, vmName: string } | null
+  /** Credenciales a mostrar una única vez. */
+  creds: OneTimeCredentials | null
+  /** El diálogo de progreso se puede cerrar sin cancelar nada. */
+  modalOpen: boolean
+
+  /** El asistente envió el POST: abre el diálogo antes de tener el id. */
+  start: (vmName: string) => void
+  /** Llegó la respuesta: ya hay id y credenciales. */
+  attach: (creds: OneTimeCredentials) => void
+  /** El alta falló: se cierra todo (el error lo muestra el asistente). */
+  fail: () => void
+  closeModal: () => void
+  /**
+   * Se abandonó la página de la VM (o el usuario acusó recibo): las
+   * credenciales se pierden para siempre. El progreso NO se toca — que el alta
+   * siga informándose es independiente de haber visto la contraseña.
+   */
+  forgetCredentials: () => void
+  /** Reinicio total del estado. */
+  clear: () => void
+}
+
+export const useProvisioningStore = create<ProvisioningState>((set) => ({
+  job: null,
+  creds: null,
+  modalOpen: false,
+
+  start: (vmName) => set({ job: { vmId: null, vmName }, creds: null, modalOpen: true }),
+  attach: (creds) => set({ job: { vmId: creds.vmId, vmName: creds.vmName }, creds }),
+  fail: () => set({ job: null, creds: null, modalOpen: false }),
+  closeModal: () => set({ modalOpen: false }),
+  forgetCredentials: () => set({ creds: null }),
+  clear: () => set({ job: null, creds: null, modalOpen: false })
+}))
+
+/**
+ * Borra las credenciales cuando el usuario se va de la página de la VM.
+ *
+ * Va atado a la RUTA y no al desmontaje del componente a propósito. Con el
+ * cleanup de un `useEffect` en la página de detalle, React en StrictMode
+ * (desarrollo) monta, desmonta y vuelve a montar: el cleanup se dispararía en
+ * ese desmontaje simulado y la contraseña se perdería antes de verse.
+ *
+ * El `seen` evita la carrera del otro extremo: el asistente hace `attach()` y
+ * `navigate()` juntos, y sin ese guardia un render intermedio con la ruta vieja
+ * borraría las credenciales apenas creadas. Solo se olvida algo que ya se llegó
+ * a mostrar.
+ */
+export function useForgetCredentialsOnLeave () {
+  const location = useLocation()
+  const creds = useProvisioningStore((s) => s.creds)
+  const forget = useProvisioningStore((s) => s.forgetCredentials)
+  const seen = useRef(false)
+
+  useEffect(() => {
+    if (!creds) { seen.current = false; return }
+    if (location.pathname === `/vms/${creds.vmId}`) { seen.current = true; return }
+    if (seen.current) forget()
+  }, [location.pathname, creds, forget])
+}
+
+/**
+ * Comando de acceso listo para pegar, o null si no hay ninguno que dar.
+ *
+ * Una VM en NAT compartida no es alcanzable desde internet: un
+ * `ssh usuario@172.20.0.5` no andaría desde ningún lado donde el usuario esté, y
+ * ofrecerlo sería peor que no ofrecer nada. Para esas VMs el acceso son las dos
+ * consolas del panel, que el cartel muestra en su lugar.
+ */
+export function sshCommand (c: OneTimeCredentials): string | null {
+  if (c.mode === 'nat_shared' || c.osFamily === 'windows' || !c.host) return null
+  return c.port && c.port !== 22
+    ? `ssh ${c.username}@${c.host} -p ${c.port}`
+    : `ssh ${c.username}@${c.host}`
+}
+
+/** Destino RDP listo para pegar, o null si el medio no es RDP alcanzable. */
+export function rdpTarget (c: OneTimeCredentials): string | null {
+  if (c.mode === 'nat_shared' || c.osFamily !== 'windows' || !c.host) return null
+  return c.port ? `${c.host}:${c.port}` : c.host
+}

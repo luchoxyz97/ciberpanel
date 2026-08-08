@@ -1,0 +1,63 @@
+'use strict'
+
+const tokens = require('../services/tokens')
+const userContext = require('../services/userContext')
+const { ApiError } = require('../utils/errors')
+
+/**
+ * Valida el access token y carga el usuario con su rol y permisos efectivos en
+ * `req.user`. El usuario se lee de la base en cada request para que un cambio
+ * de rol o una suspension tengan efecto sin esperar a que expire el JWT; los
+ * permisos del rol salen de un cache de cinco minutos (ver `userContext`).
+ */
+async function authenticate (req, res, next) {
+  try {
+    const header = req.get('authorization') || ''
+    const [scheme, token] = header.split(' ')
+    if (scheme !== 'Bearer' || !token) throw ApiError.unauthorized('Falta el header Authorization: Bearer <token>')
+
+    let payload
+    try {
+      payload = tokens.verifyAccessToken(token)
+    } catch (err) {
+      throw ApiError.unauthorized(err.name === 'TokenExpiredError' ? 'El token expiro' : 'Token invalido')
+    }
+
+    const user = await userContext.loadUserWithPermissions(payload.sub)
+
+    if (!user) throw ApiError.unauthorized('El usuario ya no existe')
+    if (user.status !== 'active') throw ApiError.accountSuspended()
+
+    req.user = user
+    next()
+  } catch (err) {
+    next(err)
+  }
+}
+
+/** Exige TODOS los permisos indicados. */
+function authorize (...required) {
+  return (req, res, next) => {
+    if (!req.user) return next(ApiError.unauthorized())
+    const faltantes = required.filter(p => !req.user.permissions.includes(p))
+    if (faltantes.length) {
+      return next(ApiError.forbidden(`Faltan permisos: ${faltantes.join(', ')}`))
+    }
+    next()
+  }
+}
+
+/** Exige AL MENOS UNO de los permisos indicados (ej. `vms.read.own` o `vms.read.all`). */
+function authorizeAny (...options) {
+  return (req, res, next) => {
+    if (!req.user) return next(ApiError.unauthorized())
+    if (options.some(p => req.user.permissions.includes(p))) return next()
+    next(ApiError.forbidden(`Se requiere alguno de estos permisos: ${options.join(', ')}`))
+  }
+}
+
+function hasPermission (user, slug) {
+  return Boolean(user && user.permissions && user.permissions.includes(slug))
+}
+
+module.exports = { authenticate, authorize, authorizeAny, hasPermission }

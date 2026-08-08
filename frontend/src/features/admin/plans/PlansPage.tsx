@@ -1,0 +1,368 @@
+import { useEffect, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Box, Typography, Button, Stack, Card, CardContent, Table, TableBody, TableCell,
+  TableHead, TableRow, IconButton, Dialog, DialogTitle, DialogContent, DialogActions,
+  TextField, Grid2 as Grid, Alert, Chip, Switch, FormControlLabel, Tooltip, Divider
+} from '@mui/material'
+import AddIcon from '@mui/icons-material/Add'
+import EditIcon from '@mui/icons-material/EditOutlined'
+import DeleteIcon from '@mui/icons-material/DeleteOutline'
+import { plansApi, billingApi, settingsApi, type Plan, type BillingSettings } from '../../../api/endpoints'
+import { useAuthStore } from '../../../auth/store'
+import { ConfirmDialog } from '../../../components/ConfirmDialog'
+import { usePanelName, usePublicSettings, PANEL_NAME_QUERY_KEY } from '../../../app/usePanelName'
+// El backend usa el mismo número para derivar `price_per_month`; si acá se
+// usaran 720, el precio que se escribe y el que devuelve la API no coincidirían
+// y parecería un bug de redondeo.
+import { HORAS_MES, MINUTOS_MES } from '../../../shared/constants'
+import { CATALOGO_STALE_MS } from '../../../app/queryClient'
+import { errorMessage } from '../../../shared/errorMessage'
+import { useToast } from '../../../shared/useToast'
+import { ErrorAlert } from '../../../shared/ErrorAlert'
+import { PageHeader } from '../../../shared/PageHeader'
+import { gb, porMes, porMinuto } from '../../../shared/format'
+
+/**
+ * `price_per_public_ip_month` es string y arranca vacío porque tiene TRES
+ * estados, no dos: vacío = «este plan no opina, seguí el precio global» (se
+ * guarda `null`), y `0` = «en este plan la IP va incluida». Con un número a
+ * secas las dos cosas serían el mismo 0 y subir el precio global no alcanzaría a
+ * ningún plan.
+ */
+const EMPTY = {
+  name: '', description: '', vcpus: 2, memory_mb: 4096, disk_gb: 40,
+  price_per_month: 10, price_per_public_ip_month: '' as string | number,
+  enabled: true, sort_order: 0
+}
+
+export function PlansPage () {
+  const qc = useQueryClient()
+  const hasPermission = useAuthStore((s) => s.hasPermission)
+  const canManage = hasPermission('plans.manage')
+  const canPrice = hasPermission('billing.manage')
+
+  const [editing, setEditing] = useState<Plan | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [form, setForm] = useState(EMPTY)
+  const [deleting, setDeleting] = useState<Plan | null>(null)
+  const { setToast, toast } = useToast()
+  const [error, setError] = useState<string | null>(null)
+
+  const plans = useQuery({ queryKey: ['plans'], queryFn: plansApi.list, staleTime: CATALOGO_STALE_MS })
+  const settings = useQuery({ queryKey: ['billing-settings'], queryFn: billingApi.settings, staleTime: CATALOGO_STALE_MS })
+
+  const [priceForm, setPriceForm] = useState<Partial<BillingSettings>>({})
+  useEffect(() => { if (settings.data) setPriceForm(settings.data) }, [settings.data])
+
+  const panelName = usePanelName()
+  const publicSettings = usePublicSettings()
+  const [panelForm, setPanelForm] = useState(panelName)
+  useEffect(() => { setPanelForm(panelName) }, [panelName])
+  const [emailForm, setEmailForm] = useState('')
+  useEffect(() => { setEmailForm(publicSettings.data?.support_email || '') }, [publicSettings.data])
+
+  const onError = (e: unknown) => setError(errorMessage(e))
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['plans'] })
+
+  const save = useMutation({
+    mutationFn: () => {
+      // Se escribe en mensual porque es como se piensa un plan, pero lo que se
+      // guarda es el precio por hora, que es la unidad real de cobro.
+      const body = {
+        name: form.name,
+        description: form.description || null,
+        vcpus: form.vcpus,
+        memory_mb: form.memory_mb,
+        disk_gb: form.disk_gb,
+        price_per_hour: Number((form.price_per_month / HORAS_MES).toFixed(6)),
+        // Vacío va como `null`, no como 0: el backend distingue «seguí al
+        // global» de «la IP va incluida» y el formulario tiene que hacer lo
+        // mismo, o mandar 0 dejaría al plan regalando la IP sin que nadie lo
+        // haya pedido.
+        price_per_public_ip_hour: form.price_per_public_ip_month === ''
+          ? null
+          : Number((Number(form.price_per_public_ip_month) / HORAS_MES).toFixed(6)),
+        enabled: form.enabled,
+        sort_order: form.sort_order
+      }
+      return editing ? plansApi.update(editing.id, body) : plansApi.create(body)
+    },
+    onSuccess: () => {
+      setEditing(null); setCreating(false); invalidate()
+      setToast(editing ? 'Plan actualizado' : 'Plan creado')
+    },
+    onError
+  })
+
+  const remove = useMutation({
+    mutationFn: (id: number) => plansApi.remove(id),
+    onSuccess: () => { setDeleting(null); invalidate(); setToast('Plan eliminado') },
+    onError
+  })
+
+  // El nombre del panel. Al guardarlo se invalida `panel-name`, que tiene
+  // `staleTime: Infinity` (ver usePanelName): sin esa invalidación explícita, la
+  // barra superior seguiría mostrando el nombre viejo hasta recargar la página.
+  const savePanelName = useMutation({
+    mutationFn: () => settingsApi.update({
+      panel_name: panelForm.trim(),
+      // Vacío se manda como `null`: es lo que hace que la pantalla de cuenta
+      // suspendida muestre el texto genérico en vez de un enlace a la nada.
+      support_email: emailForm.trim() || null
+    }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: PANEL_NAME_QUERY_KEY }); setToast('Ajustes del panel actualizados') },
+    onError
+  })
+
+  const savePrices = useMutation({
+    mutationFn: () => billingApi.updateSettings(priceForm),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['billing-settings'] }); setToast('Precios actualizados') },
+    onError
+  })
+
+  function openEdit (plan: Plan) {
+    setEditing(plan)
+    setForm({
+      name: plan.name,
+      description: plan.description || '',
+      vcpus: plan.vcpus,
+      memory_mb: plan.memory_mb,
+      disk_gb: plan.disk_gb,
+      price_per_month: Number(plan.price_per_month.toFixed(2)),
+      // El camino inverso del guardado: `null` vuelve a ser el campo vacío, o
+      // sea «sigue al global».
+      price_per_public_ip_month: plan.price_per_public_ip_hour === null
+        ? ''
+        : Number(porMes(plan.price_per_public_ip_hour)),
+      enabled: plan.enabled,
+      sort_order: plan.sort_order
+    })
+  }
+
+  const globalIpMonthly = (settings.data?.price_per_public_ip_hour ?? 0) * HORAS_MES
+
+  const dialogOpen = creating || Boolean(editing)
+
+  return (
+    <Box>
+      <PageHeader title="Planes">
+        {canManage && (
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setForm(EMPTY); setCreating(true) }}>
+            Crear plan
+          </Button>
+        )}
+      </PageHeader>
+
+      <ErrorAlert error={error} onClose={() => setError(null)} />
+
+      <Alert severity="info" sx={{ mb: 2 }}>
+        Cambiar el precio de un plan <b>no</b> altera lo que pagan las VMs que ya existen: cada una
+        lleva su tarifa congelada desde que se creó. El precio nuevo rige para las próximas.
+      </Alert>
+
+      <Card sx={{ mb: 3 }}>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>Plan</TableCell>
+              <TableCell>Recursos</TableCell>
+              <TableCell align="right">Por minuto</TableCell>
+              <TableCell align="right">Por mes</TableCell>
+              <TableCell align="right">IP pública</TableCell>
+              <TableCell>Estado</TableCell>
+              {canManage && <TableCell align="right" />}
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {(plans.data || []).map((p) => (
+              <TableRow key={p.id} hover>
+                <TableCell>
+                  <Typography variant="body2" fontWeight={500}>{p.name}</Typography>
+                  <Typography variant="caption" color="text.secondary">{p.description}</Typography>
+                </TableCell>
+                <TableCell>
+                  {p.vcpus} vCPU · {gb(p.memory_mb)} GB RAM · {p.disk_gb} GB
+                </TableCell>
+                {/* Por minuto y no por hora: es la cadencia real del cobro
+                    (el ciclo corre cada minuto y prorratea por segundo). */}
+                <TableCell align="right"><code style={{ fontSize: 12 }}>{porMinuto(p.price_per_hour)}</code></TableCell>
+                <TableCell align="right"><b>{p.price_per_month.toFixed(2)}</b></TableCell>
+                <TableCell align="right">
+                  {p.price_per_public_ip_hour === null
+                    ? <Typography variant="caption" color="text.secondary">global ({p.effective_public_ip_price_per_month.toFixed(2)})</Typography>
+                    : <b>{p.effective_public_ip_price_per_month.toFixed(2)}</b>}
+                </TableCell>
+                <TableCell>
+                  <Chip size="small" variant="outlined" label={p.enabled ? 'activo' : 'deshabilitado'}
+                    color={p.enabled ? 'success' : 'default'} />
+                </TableCell>
+                {canManage && (
+                  <TableCell align="right">
+                    <IconButton size="small" onClick={() => openEdit(p)} aria-label="editar"><EditIcon fontSize="small" /></IconButton>
+                    <Tooltip title="Si el plan está en uso, deshabilitalo en vez de borrarlo">
+                      <IconButton size="small" onClick={() => setDeleting(p)} aria-label="eliminar">
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  </TableCell>
+                )}
+              </TableRow>
+            ))}
+            {plans.data?.length === 0 && (
+              <TableRow><TableCell colSpan={6}>
+                <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>Todavía no hay planes.</Typography>
+              </TableCell></TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </Card>
+
+      {/* Comparte pantalla con los precios porque comparte permiso y naturaleza:
+          son los ajustes globales que solo el superadmin toca. Una página propia
+          para un único campo sería un ítem más en el menú por un texto. */}
+      {canPrice && (
+        <Card sx={{ mb: 3 }}>
+          <CardContent>
+            <Typography variant="subtitle1" fontWeight={500}>Identidad del panel</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              El nombre se muestra en la barra superior, en la pantalla de inicio de sesión y en la
+              pestaña del navegador. El correo es a dónde se le dice que escriba a una cuenta
+              suspendida: sin él, esa pantalla solo puede decirle que contacte «a un administrador».
+              Los dos se guardan en la base, así que cambian sin recompilar nada.
+            </Typography>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
+              <TextField size="small" label="Nombre del panel" sx={{ minWidth: 260 }}
+                value={panelForm} onChange={(e) => setPanelForm(e.target.value)} />
+              <TextField size="small" label="Correo de contacto" type="email" sx={{ minWidth: 260 }}
+                placeholder="soporte@ejemplo.com" value={emailForm}
+                onChange={(e) => setEmailForm(e.target.value)} />
+              <Button variant="contained" disabled={!panelForm.trim() || savePanelName.isPending}
+                onClick={() => savePanelName.mutate()} sx={{ mt: { sm: 0.25 } }}>Guardar</Button>
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
+
+      {canPrice && (
+        <Card>
+          <CardContent>
+            <Typography variant="subtitle1" fontWeight={500}>Precios por unidad</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              vCPU, RAM y disco solo se aplican a las VMs <b>a medida</b> (las que arma un
+              administrador con recursos fuera del catálogo). La <b>IP pública</b> es la excepción:
+              se cobra <b>además del plan</b>, porque es un recurso escaso e independiente y una VM
+              en NAT compartida no la usa. Todo se escribe por hora.
+            </Typography>
+            <Grid container spacing={2}>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <TextField fullWidth type="number" label="Por vCPU / hora" value={priceForm.price_per_vcpu_hour ?? ''}
+                  onChange={(e) => setPriceForm({ ...priceForm, price_per_vcpu_hour: Number(e.target.value) })} />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <TextField fullWidth type="number" label="Por GB de RAM / hora" value={priceForm.price_per_gb_ram_hour ?? ''}
+                  onChange={(e) => setPriceForm({ ...priceForm, price_per_gb_ram_hour: Number(e.target.value) })} />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <TextField fullWidth type="number" label="Por GB de disco / hora" value={priceForm.price_per_gb_disk_hour ?? ''}
+                  onChange={(e) => setPriceForm({ ...priceForm, price_per_gb_disk_hour: Number(e.target.value) })} />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <TextField fullWidth type="number" label="Por IP pública / hora"
+                  helperText={`= ${porMes(priceForm.price_per_public_ip_hour ?? 0)} por mes · se suma al plan`}
+                  value={priceForm.price_per_public_ip_hour ?? ''}
+                  onChange={(e) => setPriceForm({ ...priceForm, price_per_public_ip_hour: Number(e.target.value) })} />
+              </Grid>
+            </Grid>
+
+            <Divider sx={{ my: 2.5 }} />
+
+            <Grid container spacing={2}>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <TextField fullWidth label="Nombre de la moneda" value={priceForm.currency ?? ''}
+                  onChange={(e) => setPriceForm({ ...priceForm, currency: e.target.value })} />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <TextField fullWidth type="number" label="Suspender por debajo de"
+                  helperText="0 = al quedarse sin saldo. Negativo permite deuda."
+                  value={priceForm.suspend_below ?? ''}
+                  onChange={(e) => setPriceForm({ ...priceForm, suspend_below: Number(e.target.value) })} />
+              </Grid>
+            </Grid>
+
+            <Button variant="contained" sx={{ mt: 2 }} disabled={savePrices.isPending}
+              onClick={() => savePrices.mutate()}>
+              Guardar precios
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      <Dialog open={dialogOpen} onClose={() => { setCreating(false); setEditing(null) }} fullWidth maxWidth="sm">
+        <DialogTitle>{editing ? `Editar «${editing.name}»` : 'Nuevo plan'}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2.5} sx={{ pt: 1 }}>
+            <TextField fullWidth label="Nombre" value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <TextField fullWidth label="Descripción" value={form.description}
+              helperText="Se muestra debajo del nombre al elegir el plan"
+              onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            <Grid container spacing={2}>
+              <Grid size={4}>
+                <TextField fullWidth type="number" label="vCPUs" value={form.vcpus}
+                  onChange={(e) => setForm({ ...form, vcpus: Number(e.target.value) })} />
+              </Grid>
+              <Grid size={4}>
+                <TextField fullWidth type="number" label="RAM (MB)" value={form.memory_mb}
+                  onChange={(e) => setForm({ ...form, memory_mb: Number(e.target.value) })} />
+              </Grid>
+              <Grid size={4}>
+                <TextField fullWidth type="number" label="Disco (GB)" value={form.disk_gb}
+                  onChange={(e) => setForm({ ...form, disk_gb: Number(e.target.value) })} />
+              </Grid>
+            </Grid>
+            <TextField fullWidth type="number" label="Precio por mes" value={form.price_per_month}
+              helperText={`Se guarda como ${(form.price_per_month / HORAS_MES).toFixed(6)} por hora, o ${(form.price_per_month / MINUTOS_MES).toFixed(6)} por minuto (mes de 730 h)`}
+              onChange={(e) => setForm({ ...form, price_per_month: Number(e.target.value) })} />
+            {/* La IP pública se cobra APARTE del plan: el plan pone el cómputo y
+                la IPv4 es un recurso escaso e independiente. Este campo solo
+                existe para pisar el precio global en este plan; dejarlo vacío
+                es lo normal. */}
+            <TextField fullWidth type="number" label="IP pública (por mes)"
+              placeholder={globalIpMonthly.toFixed(2)}
+              value={form.price_per_public_ip_month}
+              helperText={form.price_per_public_ip_month === ''
+                ? `Vacío = usa el precio global (${globalIpMonthly.toFixed(2)} por mes) y lo sigue si cambia`
+                : `Pisa el global solo para este plan. Se guarda como ${(Number(form.price_per_public_ip_month) / HORAS_MES).toFixed(6)} por hora`}
+              onChange={(e) => setForm({ ...form, price_per_public_ip_month: e.target.value })} />
+            <TextField fullWidth type="number" label="Orden" value={form.sort_order}
+              helperText="Menor primero, para ordenar el catálogo"
+              onChange={(e) => setForm({ ...form, sort_order: Number(e.target.value) })} />
+            <FormControlLabel
+              control={<Switch checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />}
+              label="Disponible para elegir"
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => { setCreating(false); setEditing(null) }}>Cancelar</Button>
+          <Button variant="contained" disabled={!form.name || save.isPending} onClick={() => save.mutate()}>
+            {editing ? 'Guardar' : 'Crear'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        title="Eliminar plan"
+        confirmLabel="Eliminar"
+        loading={remove.isPending}
+        message={<>Se elimina «{deleting?.name}» del catálogo. Si alguna VM lo usa, el servidor lo va a rechazar: en ese caso deshabilitalo.</>}
+        onConfirm={() => remove.mutate(deleting!.id)}
+        onClose={() => setDeleting(null)}
+      />
+
+      {toast}
+    </Box>
+  )
+}

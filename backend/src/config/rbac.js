@@ -1,0 +1,132 @@
+'use strict'
+
+/**
+ * Catalogo de permisos y su asignacion por rol (seccion 4.1 de vpscp.md).
+ *
+ * Los permisos con sufijo `.own` aplican solo sobre recursos propios del
+ * usuario; los `.all` habilitan operar sobre los de cualquiera. La distincion
+ * se resuelve en los handlers, no en el middleware.
+ */
+
+const PERMISSIONS = {
+  'users.read': 'Ver el listado y el detalle de usuarios',
+  'users.write': 'Crear y editar usuarios',
+  'users.delete': 'Eliminar usuarios',
+  // Creditos y planes: reemplazan al viejo sistema de cuotas de recursos.
+  'credits.read.own': 'Ver el saldo y los movimientos de creditos propios',
+  'credits.read.all': 'Ver el saldo y los movimientos de cualquier usuario',
+  'credits.manage': 'Acreditar, ajustar y reembolsar creditos a un usuario',
+  'plans.read': 'Ver el catalogo de planes y sus precios',
+  'plans.manage': 'Crear, editar y eliminar planes',
+  'billing.manage': 'Configurar los precios por unidad y el umbral de suspension',
+  'settings.manage': 'Cambiar los ajustes de presentacion del panel (nombre)',
+  'roles.read': 'Ver roles y permisos disponibles',
+  'roles.assign.admin': 'Crear o promover usuarios con rol Administrador',
+  'templates.read': 'Ver el catalogo de plantillas',
+  'templates.write': 'Alta, baja y modificacion de plantillas qcow2',
+  'ippool.read': 'Ver el pool de IPs publicas',
+  'ippool.write': 'Alta, baja y modificacion de IPs del pool',
+  'vms.read.own': 'Ver las VMs propias',
+  'vms.read.all': 'Ver las VMs de cualquier usuario',
+  'vms.create': 'Aprovisionar VMs nuevas',
+  'vms.update.own': 'Editar las VMs propias',
+  'vms.update.all': 'Editar las VMs de cualquier usuario',
+  'vms.delete.own': 'Eliminar las VMs propias',
+  'vms.delete.all': 'Eliminar las VMs de cualquier usuario',
+  'vms.power.own': 'Encender, apagar y reiniciar las VMs propias',
+  'vms.power.all': 'Encender, apagar y reiniciar cualquier VM',
+  // No hay permiso de "reinstalar": por decision de producto, cambiar el SO de
+  // una VM se hace borrandola y creandola de nuevo (ver vmProvisioning.js).
+  'vms.suspend': 'Suspender o reanudar cualquier VM de forma administrativa',
+  'vms.transfer': 'Transferir la propiedad de una VM a otro usuario',
+  'console.own': 'Acceder a la consola VNC/SSH/RDP de las VMs propias',
+  'console.all': 'Acceder a la consola de cualquier VM',
+  'audit.read': 'Consultar la bitacora de auditoria',
+  // Infraestructura del host: exclusivo de Super Administrador (ver rbac abajo).
+  'network.bridges.read': 'Ver los bridges de red configurados',
+  'network.bridges.manage': 'Crear, editar y eliminar bridges de red (infraestructura del host)',
+  // Ya no dice "(con IP dedicada)": una VM en NAT compartida tambien administra
+  // puertos, solo que definen que la alcanza desde la red interna en vez de
+  // desde internet. Ver networkEngine.resolvePortMode.
+  'network.ports.manage.own': 'Abrir y cerrar puertos de las VMs propias',
+  'network.ports.manage.all': 'Abrir y cerrar puertos publicos de cualquier VM',
+  'network.ports.manage.system': 'Editar o borrar forwards de sistema (SSH/RDP ofuscados)',
+  'network.egress.toggle.own': 'Habilitar o deshabilitar la salida a internet de las VMs propias',
+  'network.egress.toggle.all': 'Habilitar o deshabilitar la salida a internet de cualquier VM',
+  'network.resync': 'Forzar la reconciliacion completa de reglas de red (soporte/debug)',
+  'network.cutover': 'Ejecutar el corte a deny-by-default del firewall (operacion critica, una vez)'
+}
+
+const USER_PERMISSIONS = [
+  'templates.read',
+  'credits.read.own',
+  // El usuario ve el catalogo y los precios: sin eso no puede elegir un plan al
+  // crear una VM ni saber cuanto le va a costar.
+  'plans.read',
+  'vms.read.own',
+  'vms.create',
+  'vms.update.own',
+  'vms.delete.own',
+  'vms.power.own',
+  'console.own',
+  'network.ports.manage.own',
+  'network.egress.toggle.own'
+]
+
+const ADMIN_PERMISSIONS = [
+  ...USER_PERMISSIONS,
+  'users.read',
+  'users.write',
+  'credits.read.all',
+  'credits.manage',
+  'plans.manage',
+  'roles.read',
+  'templates.write',
+  'ippool.read',
+  'vms.read.all',
+  'vms.update.all',
+  'vms.delete.all',
+  'vms.power.all',
+  'vms.suspend',
+  'vms.transfer',
+  'console.all',
+  'audit.read',
+  'network.bridges.read',
+  'network.ports.manage.all',
+  'network.ports.manage.system',
+  'network.egress.toggle.all',
+  'network.resync'
+  // network.bridges.manage, network.cutover, billing.manage y settings.manage
+  // quedan deliberadamente afuera: la infraestructura del host, el corte a
+  // deny-by-default, los precios base y la identidad del panel son exclusivos de
+  // Super Administrador. Un Administrador administra planes y acredita saldo,
+  // pero no fija cuanto vale una vCPU ni como se llama el producto.
+]
+
+const SUPERADMIN_PERMISSIONS = Object.keys(PERMISSIONS)
+
+const ROLES = [
+  {
+    slug: 'user',
+    name: 'Usuario',
+    level: 10,
+    description: 'Aprovisiona y gestiona sus propias VMs mientras tenga creditos',
+    permissions: USER_PERMISSIONS
+  },
+  {
+    slug: 'admin',
+    name: 'Administrador',
+    level: 50,
+    description: 'Hereda al Usuario y ademas gestiona usuarios, creditos, planes, plantillas y VMs ajenas',
+    permissions: ADMIN_PERMISSIONS
+  },
+  {
+    slug: 'superadmin',
+    name: 'Super Administrador',
+    level: 100,
+    description: 'Control total del sistema, incluida la creacion de Administradores',
+    permissions: SUPERADMIN_PERMISSIONS
+  }
+]
+
+module.exports = { PERMISSIONS, ROLES }

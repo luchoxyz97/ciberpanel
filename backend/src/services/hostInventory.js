@@ -1,0 +1,130 @@
+'use strict'
+
+/**
+ * Lectura **read-only** del estado real del host: dominios libvirt, tamano de
+ * los discos qcow2 y tabla de vecinos del bridge.
+ *
+ * Se usa para adoptar las VMs que ya existian antes del panel. No define, no
+ * modifica ni arranca nada; la escritura sobre libvirt llega en la Fase 2.
+ */
+
+const { execFile } = require('node:child_process')
+const { promisify } = require('node:util')
+const config = require('../config')
+
+const exec = promisify(execFile)
+
+async function run (cmd, args) {
+  const { stdout } = await exec(cmd, args, { maxBuffer: 16 * 1024 * 1024 })
+  return stdout
+}
+
+function firstMatch (xml, regex) {
+  const m = xml.match(regex)
+  return m ? m[1] : null
+}
+
+/** Nombres de todos los dominios definidos en el host. */
+async function listDomainNames () {
+  const out = await run('virsh', ['-c', config.infra.libvirtUri, 'list', '--all', '--name'])
+  return out.split('\n').map(s => s.trim()).filter(Boolean)
+}
+
+/** Estado actual de un dominio segun libvirt ('running', 'shut off', ...). */
+async function domainState (name) {
+  try {
+    const out = await run('virsh', ['-c', config.infra.libvirtUri, 'domstate', name])
+    return out.trim()
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Tamano virtual del qcow2 en GiB, redondeado hacia arriba.
+ * `-U` evita pedir el lock de escritura, que qemu ya tiene tomado si la VM
+ * esta encendida; sin eso el comando falla en toda VM corriendo.
+ */
+async function diskSizeGb (path) {
+  try {
+    const out = await run('qemu-img', ['info', '-U', '--output=json', path])
+    const info = JSON.parse(out)
+    const bytes = info['virtual-size']
+    return bytes ? Math.ceil(bytes / 1024 ** 3) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Mapa MAC -> IP leido de la tabla de vecinos del bridge de VMs. Es la unica
+ * forma de saber que IP publica usa una VM adoptada, porque la configuracion
+ * vive dentro del huesped (no hay DHCP que consultar).
+ */
+async function neighborsByMac (bridge = config.infra.bridge) {
+  const map = new Map()
+  try {
+    const out = await run('ip', ['neigh', 'show', 'dev', bridge])
+    for (const line of out.split('\n')) {
+      const m = line.match(/^(\S+)\s+lladdr\s+(\S+)/)
+      if (!m) continue
+      const [, ip, mac] = m
+      // Ignorar link-local (169.254.x) y quedarse con la primera IP por MAC.
+      if (ip.startsWith('169.254.') || ip.includes(':')) continue
+      if (!map.has(mac)) map.set(mac, ip)
+    }
+  } catch { /* el bridge puede no existir en un host de desarrollo */ }
+  return map
+}
+
+/** Datos de un dominio parseados de su XML, mas el tamano real del disco. */
+async function describeDomain (name) {
+  const xml = await run('virsh', ['-c', config.infra.libvirtUri, 'dumpxml', name])
+
+  const memKib = Number(firstMatch(xml, /<memory unit='KiB'>(\d+)<\/memory>/) || 0)
+  const vncPort = Number(firstMatch(xml, /<graphics type='vnc' port='(-?\d+)'/) || -1)
+  const diskPath = firstMatch(xml, /<source file='([^']+\.qcow2)'/)
+
+  return {
+    name,
+    libvirt_uuid: firstMatch(xml, /<uuid>([^<]+)<\/uuid>/),
+    vcpus: Number(firstMatch(xml, /<vcpu[^>]*>(\d+)<\/vcpu>/) || 0),
+    memory_mb: Math.round(memKib / 1024),
+    disk_path: diskPath,
+    disk_gb: diskPath ? await diskSizeGb(diskPath) : null,
+    mac_address: firstMatch(xml, /<mac address='([^']+)'/),
+    bridge: firstMatch(xml, /<source bridge='([^']+)'/),
+    vnc_port: vncPort > 0 ? vncPort : null,
+    state: await domainState(name)
+  }
+}
+
+/** Inventario completo del host, listo para adoptar. */
+async function inventory () {
+  const names = await listDomainNames()
+  const [domains, macToIp] = await Promise.all([
+    Promise.all(names.map(describeDomain)),
+    neighborsByMac()
+  ])
+  return domains.map(d => ({ ...d, observed_ip: d.mac_address ? macToIp.get(d.mac_address) || null : null }))
+}
+
+/** True si existe una interfaz de red con ese nombre en el host (bridge activado con `ifup`). */
+async function linkExists (name) {
+  try {
+    await run('ip', ['link', 'show', name])
+    return true
+  } catch {
+    return false
+  }
+}
+
+module.exports = {
+  listDomainNames,
+  domainState,
+  diskSizeGb,
+  neighborsByMac,
+  describeDomain,
+  inventory,
+  linkExists
+}

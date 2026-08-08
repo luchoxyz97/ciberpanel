@@ -1,0 +1,34 @@
+/**
+ * Las claves de react-query del panel, en un solo lugar.
+ *
+ * No es orden por el orden: las claves escritas a mano en cada página ya
+ * causaron un bug real. El buscador global consultaba las mismas colecciones
+ * bajo `['search','vms']`, `['search','users']`… mientras el resto del panel
+ * invalidaba `['vms']`, `['users']`… Como react-query hace el match por
+ * prefijo, esa invalidación **nunca** alcanzaba al buscador: crear o borrar una
+ * VM no actualizaba el índice, que seguía ofreciendo la VM borrada hasta que
+ * vencieran sus 60 segundos de caché.
+ *
+ * Con una clave por colección, compartir la caché es el comportamiento por
+ * defecto en vez de una coincidencia: abrir el buscador después de haber
+ * visitado una página no vuelve a pedir nada.
+ *
+ * Regla: la misma clave tiene que traer **lo mismo**. Si dos pantallas piden la
+ * colección con distintos parámetros, eso va en la clave (como el estado del
+ * pool de IPs), no en una clave nueva.
+ */
+
+export const qk = {
+  vms: ['vms'] as const,
+  vm: (id: number) => ['vm', id] as const,
+  users: ['users'] as const,
+  templates: ['templates'] as const,
+  plans: ['plans'] as const,
+  bridges: ['bridges'] as const,
+  networkOptions: ['network-options'] as const,
+  billingSettings: ['billing-settings'] as const,
+  /** El saldo del usuario de la sesión. Antes convivía con `['usage', id]`, que traía lo mismo. */
+  billingMe: ['billing', 'me'] as const,
+  /** `status` vacío = el pool entero, que es lo que muestra la página por defecto. */
+  ipPool: (status?: string) => ['ip-pool', status || ''] as const
+}

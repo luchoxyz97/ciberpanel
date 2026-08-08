@@ -1,0 +1,325 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useParams, useSearchParams } from 'react-router-dom'
+import {
+  Box, Stack, Typography, Chip, Button, ToggleButtonGroup, ToggleButton, Alert,
+  IconButton, Tooltip, Card, CardContent, Table, TableBody, TableCell, TableRow,
+  CircularProgress, Snackbar
+} from '@mui/material'
+import KeyboardIcon from '@mui/icons-material/KeyboardOutlined'
+import RefreshIcon from '@mui/icons-material/RefreshOutlined'
+import FullscreenIcon from '@mui/icons-material/FullscreenOutlined'
+import DownloadIcon from '@mui/icons-material/DownloadOutlined'
+import ContentCopyIcon from '@mui/icons-material/ContentCopyOutlined'
+import { useQuery } from '@tanstack/react-query'
+// Sin esta hoja de estilos xterm renderiza las filas superpuestas y la consola
+// de texto queda ilegible.
+import '@xterm/xterm/css/xterm.css'
+import { vmsApi, type ConnectionInfo } from '../../api/endpoints'
+import { OnScreenKeyboard, type KeyboardTarget } from './OnScreenKeyboard'
+import { errorMessage } from '../../shared/errorMessage'
+
+type Mode = 'vnc' | 'ssh' | 'rdp'
+
+/**
+ * Consola de la VM. Se abre en una ventana aparte (`window.open` desde el
+ * detalle de la VM) y no dentro del layout del panel: una consola remota
+ * necesita toda la pantalla, se la quiere dejar abierta mientras se navega el
+ * panel, y el teclado fisico tiene que ir a la VM y no a la aplicacion.
+ *
+ * Detalle critico de implementacion: el contenedor donde monta noVNC/xterm NO
+ * puede tener hijos manejados por React. Antes el mismo <Box> llevaba el canvas
+ * de noVNC y un <Typography> de "sin conexion" como hijo JSX; al terminar de
+ * conectar, el re-render de React reconciliaba ese subarbol y borraba el canvas
+ * recien creado -> la consola quedaba en negro. Por eso el cartel de estado va
+ * como hermano superpuesto y el div de montaje queda siempre vacio para React.
+ */
+export function ConsolePage () {
+  const { id } = useParams()
+  const vmId = Number(id)
+  const [params] = useSearchParams()
+
+  const [mode, setMode] = useState<Mode>((params.get('kind') as Mode) || 'vnc')
+  const [status, setStatus] = useState<'idle' | 'connecting' | 'connected' | 'error'>('idle')
+  const [error, setError] = useState<string | null>(null)
+  const [showKeyboard, setShowKeyboard] = useState(false)
+  const [copied, setCopied] = useState(false)
+
+  // Refs y no estado: cambiarlos no debe disparar un re-render que remonte el
+  // contenedor y mate la sesion.
+  const mountRef = useRef<HTMLDivElement>(null)
+  const rfbRef = useRef<KeyboardTarget & { disconnect(): void, scaleViewport: boolean } | null>(null)
+  const cleanupRef = useRef<(() => void) | null>(null)
+
+  const vmQuery = useQuery({ queryKey: ['vm', vmId], queryFn: () => vmsApi.get(vmId) })
+  const connQuery = useQuery({ queryKey: ['vm', vmId, 'connection'], queryFn: () => vmsApi.connection(vmId) })
+
+  const vm = vmQuery.data
+  const conn: ConnectionInfo | undefined = connQuery.data
+
+  useEffect(() => {
+    if (vm) document.title = `${vm.name} — consola`
+  }, [vm])
+
+  /** Corta la sesion actual y deja el contenedor limpio para la siguiente. */
+  const teardown = useCallback(() => {
+    cleanupRef.current?.()
+    cleanupRef.current = null
+    rfbRef.current = null
+    if (mountRef.current) mountRef.current.innerHTML = ''
+    setStatus('idle')
+  }, [])
+
+  const connect = useCallback(async () => {
+    if (mode === 'rdp') return
+    teardown()
+    setError(null)
+    setStatus('connecting')
+
+    try {
+      const { ws_url: wsUrl } = await vmsApi.consoleTicket(vmId, mode)
+      const container = mountRef.current
+      if (!container) return
+
+      if (mode === 'vnc') {
+        const { default: RFB } = await import('@novnc/novnc')
+        const rfb = new RFB(container, wsUrl)
+        rfb.scaleViewport = true
+        rfb.focusOnClick = true
+        rfb.background = '#000'
+
+        rfb.addEventListener('connect', () => { setStatus('connected'); rfb.focus() })
+        rfb.addEventListener('disconnect', (ev) => {
+          const detail = (ev as CustomEvent).detail
+          setStatus('idle')
+          if (detail && detail.clean === false) setError('La conexión VNC se cortó de forma inesperada')
+        })
+        rfb.addEventListener('securityfailure', () => {
+          setStatus('error')
+          setError('El servidor VNC rechazó la conexión')
+        })
+
+        rfbRef.current = rfb
+        cleanupRef.current = () => { try { rfb.disconnect() } catch { /* ya cerrada */ } }
+      } else {
+        const [{ Terminal }, { FitAddon }] = await Promise.all([
+          import('@xterm/xterm'),
+          import('@xterm/addon-fit')
+        ])
+        const term = new Terminal({
+          convertEol: true,
+          cursorBlink: true,
+          fontSize: 14,
+          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+          theme: { background: '#0b0b0b' }
+        })
+        const fit = new FitAddon()
+        term.loadAddon(fit)
+        term.open(container)
+        fit.fit()
+
+        const socket = new WebSocket(wsUrl)
+        socket.onopen = () => {
+          setStatus('connected')
+          term.focus()
+          // Un Enter inicial fuerza al getty a redibujar el prompt: si no, la
+          // consola serie queda en blanco hasta que el usuario toque una tecla
+          // y parece que no conecto.
+          socket.send('\r')
+        }
+        socket.onmessage = (ev) => term.write(typeof ev.data === 'string' ? ev.data : '')
+        socket.onerror = () => { setStatus('error'); setError('No se pudo abrir la consola de texto') }
+        socket.onclose = () => setStatus('idle')
+        term.onData((data) => { if (socket.readyState === WebSocket.OPEN) socket.send(data) })
+
+        const onResize = () => { try { fit.fit() } catch { /* contenedor oculto */ } }
+        window.addEventListener('resize', onResize)
+
+        cleanupRef.current = () => {
+          window.removeEventListener('resize', onResize)
+          try { socket.close() } catch { /* ya cerrado */ }
+          term.dispose()
+        }
+      }
+    } catch (e) {
+      setStatus('error')
+      setError(errorMessage(e, 'No se pudo abrir la consola'))
+    }
+  }, [mode, vmId, teardown])
+
+  // Conecta al entrar y cada vez que se cambia de pestana. El cleanup del
+  // efecto es lo que garantiza que no queden dos sesiones vivas a la vez.
+  useEffect(() => {
+    if (mode !== 'rdp') connect()
+    return () => { cleanupRef.current?.(); cleanupRef.current = null }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, vmId])
+
+  const rdpMethod = conn?.methods.find((m) => m.type === 'rdp')
+  const sshMethod = conn?.methods.find((m) => m.type === 'ssh')
+  const availableModes: Mode[] = ['vnc', ...(conn?.methods.some((m) => m.type === 'ssh') ? ['ssh' as Mode] : []),
+    ...(conn?.methods.some((m) => m.type === 'rdp') ? ['rdp' as Mode] : [])]
+
+  // Si el SO detectado no ofrece el modo activo (ej. RDP en una VM Linux), se
+  // vuelve a VNC en vez de mostrar una pestana rota.
+  useEffect(() => {
+    if (conn && !availableModes.includes(mode)) setMode('vnc')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conn])
+
+  const statusChip = {
+    idle: { label: 'Desconectado', color: 'default' as const },
+    connecting: { label: 'Conectando…', color: 'info' as const },
+    connected: { label: 'Conectado', color: 'success' as const },
+    error: { label: 'Error', color: 'error' as const }
+  }[status]
+
+  function copy (value: string) {
+    navigator.clipboard.writeText(value).then(() => setCopied(true)).catch(() => {})
+  }
+
+  return (
+    <Box sx={{ height: '100vh', display: 'flex', flexDirection: 'column', bgcolor: '#202124' }}>
+      {/* Barra superior */}
+      <Stack
+        direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap
+        sx={{ px: 2, py: 1, bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider' }}
+      >
+        <Typography variant="subtitle1" fontWeight={600} noWrap>
+          {vm?.name || `VM ${vmId}`}
+        </Typography>
+        {conn?.os_name && <Chip size="small" variant="outlined" label={conn.os_name} />}
+        <Chip size="small" color={statusChip.color} label={statusChip.label} variant="outlined" />
+
+        <Box sx={{ flexGrow: 1 }} />
+
+        <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_e, v) => v && setMode(v)}>
+          <ToggleButton value="vnc">VNC</ToggleButton>
+          {availableModes.includes('ssh') && <ToggleButton value="ssh">SSH</ToggleButton>}
+          {availableModes.includes('rdp') && <ToggleButton value="rdp">RDP</ToggleButton>}
+        </ToggleButtonGroup>
+
+        {mode === 'vnc' && (
+          <Tooltip title="Teclado en pantalla (Ctrl+Alt+Supr, teclas de función…)">
+            <IconButton
+              size="small"
+              color={showKeyboard ? 'primary' : 'default'}
+              onClick={() => setShowKeyboard((v) => !v)}
+              aria-label="teclado en pantalla"
+            >
+              <KeyboardIcon />
+            </IconButton>
+          </Tooltip>
+        )}
+        {mode !== 'rdp' && (
+          <Tooltip title="Reconectar">
+            <IconButton size="small" onClick={connect} aria-label="reconectar"><RefreshIcon /></IconButton>
+          </Tooltip>
+        )}
+        <Tooltip title="Pantalla completa">
+          <IconButton size="small" onClick={() => document.documentElement.requestFullscreen?.()} aria-label="pantalla completa">
+            <FullscreenIcon />
+          </IconButton>
+        </Tooltip>
+      </Stack>
+
+      {error && <Alert severity="warning" onClose={() => setError(null)} sx={{ borderRadius: 0 }}>{error}</Alert>}
+
+      {/* Cuerpo */}
+      <Box sx={{ flexGrow: 1, position: 'relative', minHeight: 0, overflow: 'hidden' }}>
+        {mode === 'rdp' ? (
+          <Box sx={{ p: 3, overflow: 'auto', height: '100%' }}>
+            <Card variant="outlined" sx={{ maxWidth: 640 }}>
+              <CardContent>
+                <Typography variant="h6" gutterBottom>Escritorio remoto (RDP)</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  RDP no corre dentro del navegador: descargá el archivo <code>.rdp</code> —
+                  ya viene con la dirección, el puerto y el usuario correctos— o usá estos datos
+                  en tu cliente de Escritorio Remoto.
+                </Typography>
+                <Table size="small">
+                  <TableBody>
+                    <TableRow>
+                      <TableCell>Dirección</TableCell>
+                      <TableCell>
+                        <code>{rdpMethod?.host}:{rdpMethod?.port}</code>
+                        <IconButton size="small" onClick={() => copy(`${rdpMethod?.host}:${rdpMethod?.port}`)}>
+                          <ContentCopyIcon sx={{ fontSize: 14 }} />
+                        </IconButton>
+                      </TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell>Usuario</TableCell>
+                      <TableCell>
+                        <code>{rdpMethod?.username}</code>
+                        <IconButton size="small" onClick={() => copy(rdpMethod?.username || '')}>
+                          <ContentCopyIcon sx={{ fontSize: 14 }} />
+                        </IconButton>
+                      </TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell>Contraseña</TableCell>
+                      <TableCell>La que se mostró al crear la VM (el panel no la guarda)</TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
+                <Button
+                  sx={{ mt: 2 }} variant="contained" startIcon={<DownloadIcon />}
+                  onClick={() => vmsApi.downloadRdp(vmId, vm?.name || `vm-${vmId}`)}
+                >
+                  Descargar .rdp
+                </Button>
+              </CardContent>
+            </Card>
+          </Box>
+        ) : (
+          <>
+            {/* Contenedor de montaje: SIEMPRE sin hijos JSX (ver comentario del
+                encabezado). noVNC y xterm escriben acá directamente. */}
+            <Box
+              ref={mountRef}
+              sx={{
+                position: 'absolute', inset: 0,
+                bgcolor: mode === 'vnc' ? '#000' : '#0b0b0b',
+                '& canvas': { display: 'block' }
+              }}
+            />
+            {status !== 'connected' && (
+              <Box sx={{
+                position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column',
+                alignItems: 'center', justifyContent: 'center', gap: 2, pointerEvents: 'none', color: '#9aa0a6'
+              }}>
+                {status === 'connecting' && <CircularProgress size={28} />}
+                <Typography variant="body2">
+                  {status === 'connecting' ? 'Conectando…' : 'Sin conexión activa'}
+                </Typography>
+                {status !== 'connecting' && (
+                  <Button variant="contained" size="small" sx={{ pointerEvents: 'auto' }} onClick={connect}>
+                    Conectar
+                  </Button>
+                )}
+              </Box>
+            )}
+          </>
+        )}
+      </Box>
+
+      {mode === 'ssh' && sshMethod?.host && (
+        <Box sx={{ px: 2, py: 0.75, bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider' }}>
+          <Typography variant="caption" color="text.secondary">
+            Consola serie de la VM (funciona aunque su red esté caída). Para un SSH real desde tu
+            equipo: <code>ssh {sshMethod.username}@{sshMethod.host} -p {sshMethod.port}</code>
+            <IconButton size="small" onClick={() => copy(`ssh ${sshMethod.username}@${sshMethod.host} -p ${sshMethod.port}`)}>
+              <ContentCopyIcon sx={{ fontSize: 13 }} />
+            </IconButton>
+          </Typography>
+        </Box>
+      )}
+
+      {mode === 'vnc' && showKeyboard && (
+        <OnScreenKeyboard target={rfbRef.current} disabled={status !== 'connected'} />
+      )}
+
+      <Snackbar open={copied} autoHideDuration={1800} onClose={() => setCopied(false)} message="Copiado" />
+    </Box>
+  )
+}

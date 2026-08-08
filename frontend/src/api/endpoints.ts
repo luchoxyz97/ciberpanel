@@ -1,0 +1,485 @@
+import { apiRequest, apiRequestWithMeta, apiDownload } from './client'
+import type { AuthUser } from '../auth/store'
+
+// --- Auth ---------------------------------------------------------------
+
+export interface LoginResponse {
+  access_token: string
+  refresh_token: string
+  refresh_expires_at: string
+  user: AuthUser
+}
+
+export const authApi = {
+  login: (email: string, password: string) =>
+    apiRequest<LoginResponse>('/auth/login', { method: 'POST', body: { email, password } }),
+  logout: (refresh_token: string) =>
+    apiRequest('/auth/logout', { method: 'POST', body: { refresh_token } }),
+  me: () => apiRequest<AuthUser>('/auth/me')
+}
+
+// --- VMs ------------------------------------------------------------------
+
+export interface VmNetwork {
+  bridge_id: number | null
+  bridge_name: string | null
+  mode: 'dedicated_ip' | 'nat_shared' | null
+  ip_pool_id: number | null
+  ip_address: string | null
+  prefix_len: number | null
+  netmask: string | null
+  gateway: string | null
+  mtu: number | null
+  private_ip: string | null
+  /** IP pública si la tiene; si no, la privada del bridge NAT. */
+  effective_ip: string | null
+  bridge: string | null
+}
+
+export type OsFamily = 'linux' | 'windows' | 'unknown'
+
+export interface Vm {
+  id: number
+  libvirt_uuid: string
+  name: string
+  vcpus: number
+  memory_mb: number
+  disk_gb: number
+  mac_address: string | null
+  os_family: OsFamily
+  os_name: string | null
+  remote_port: number | null
+  os_detected_at: string | null
+  internet_egress: boolean
+  admin_suspended: boolean
+  suspend_reason: string | null
+  vnc_port: number | null
+  managed: boolean
+  last_known_state: string
+  live_state?: string | null
+  owner: { id: number, email: string }
+  template: { id: number, name: string, os_family: OsFamily } | null
+  network: VmNetwork
+  /** `null` = VM a medida (recursos que no salen de ningún plan del catálogo). */
+  plan: { id: number, name: string } | null
+  /** Tarifa congelada al crear la VM: no cambia aunque cambie el precio del plan. */
+  hourly_rate: number
+  /** VM sin cargo (infraestructura propia). Sobrevive a los cambios de tamaño. */
+  billing_exempt: boolean
+  created_at: string
+  updated_at: string
+}
+
+/** Adaptador de red tal como lo ve el huésped (vía qemu-guest-agent). */
+export interface NetworkAdapter {
+  name: string
+  mac: string | null
+  ip_address: string | null
+  prefix_len: number | null
+  netmask: string | null
+  gateway: string | null
+  mtu: number | null
+  bridge: string | null
+  ipv6: string[]
+  primary: boolean
+}
+
+export interface VmNetworkInfo {
+  source: 'guest-agent' | 'panel'
+  guest_agent: boolean
+  mode: 'dedicated_ip' | 'nat_shared' | null
+  bridge: string | null
+  gateway: string | null
+  mtu: number | null
+  dns_servers: string[]
+  adapters: NetworkAdapter[]
+}
+
+export interface ConnectionMethod {
+  type: 'vnc' | 'ssh' | 'rdp'
+  label: string
+  available: boolean
+  host?: string
+  port?: number
+  username?: string
+  in_browser?: boolean
+  /** Aclaración del método cuando no hay un destino externo que mostrar. */
+  note?: string
+  recommended?: boolean
+}
+
+export interface ConnectionInfo {
+  os_family: OsFamily
+  os_name: string | null
+  os_detected_at: string | null
+  methods: ConnectionMethod[]
+}
+
+/**
+ * Consumo real de una VM. Cada métrica es `null` por separado cuando no se pudo
+ * medir (VM apagada, sin guest agent, primera lectura de CPU): eso es «no se
+ * sabe» y hay que mostrarlo así, no como 0.
+ */
+export interface VmUsage {
+  running: boolean
+  cpu: { percent: number, used_vcpus: number, total_vcpus: number } | null
+  memory: { percent: number, used_mb: number, total_mb: number } | null
+  disk: { percent: number, used_gb: number, total_gb: number, allocated_gb: number } | null
+}
+
+/**
+ * Qué pasaría al aplicar una edición, sin aplicarla.
+ *
+ * Lo calcula el servidor y no el panel a propósito: las consecuencias salen de
+ * las reglas de facturación y del cambio de red, y replicarlas acá sería
+ * duplicar justo donde una copia se desincroniza.
+ */
+export interface EditPreview {
+  aplicable: boolean
+  /** Impedimentos: mientras haya alguno, no se puede confirmar. */
+  problemas: string[]
+  /** Consecuencias que conviene conocer pero no bloquean. */
+  avisos: string[]
+  plan: { id: number, name: string } | null
+  a_medida: boolean
+  recursos: { vcpus: number, memory_mb: number, disk_gb: number }
+  red: { antes: string, despues: string, cambia: boolean }
+  puertos: Array<{
+    id?: number
+    public_port?: number
+    private_port: number
+    protocol: string
+    kind: string
+    label?: string | null
+    nuevo_puerto?: number
+    efecto: string
+  }>
+  tarifa: {
+    antes_por_hora: number
+    despues_por_hora: number
+    antes_por_mes: number
+    despues_por_mes: number
+  }
+  renombra: { de: string, a: string } | null
+}
+
+/** Fase real del aprovisionamiento (la calcula el backend mirando el sistema). */
+export interface ProvisioningStatus {
+  phase: 'creando' | 'arrancando' | 'configurando' | 'lista' | 'detenida'
+  percent: number
+  detail: string
+  ready: boolean
+  /**
+   * Si el qemu-guest-agent responde. Cuando es `false` el panel no puede mirar
+   * dentro del huésped y el progreso no se puede confirmar automáticamente
+   * (el host no alcanza los puertos de sus propias VMs).
+   */
+  guest_agent: boolean
+}
+
+export interface PortForward {
+  id: number
+  vm_id: number
+  public_port: number
+  private_port: number
+  protocol: 'tcp' | 'udp'
+  label: string | null
+  kind: 'user' | 'system'
+}
+
+export const vmsApi = {
+  list: (params: { page?: number, limit?: number, owner_id?: number, managed?: boolean } = {}) =>
+    apiRequestWithMeta<Vm[]>('/vms', { query: { ...params, managed: params.managed === undefined ? undefined : String(params.managed) } }),
+  get: (id: number) => apiRequest<Vm>(`/vms/${id}`),
+  create: (body: Record<string, unknown>) =>
+    apiRequest<Vm & {
+      /** Se devuelve una única vez, al crear: el panel no la persiste. */
+      initial_password?: string
+      /** Usuario administrador de la plantilla (`vpscp`, `Administrator`…). */
+      initial_user?: string | null
+      provisioning_notes?: string
+      /**
+       * Puerto público ofuscado que mapea al 22/3389 interno. Solo con IP
+       * dedicada: en NAT no hay nada que ofuscar y viene `null`.
+       */
+      obfuscated_ssh_port?: number | null
+      /**
+       * Puerto de acceso en cualquiera de los dos modos. En NAT es el 22/3389
+       * real, alcanzable solo desde la red interna.
+       */
+      access_port?: number | null
+    }>('/vms', { method: 'POST', body }),
+  resize: (id: number, body: Record<string, unknown>) => apiRequest<Vm>(`/vms/${id}`, { method: 'PATCH', body }),
+  remove: (id: number) => apiRequest<void>(`/vms/${id}`, { method: 'DELETE' }),
+  start: (id: number) => apiRequest<Vm>(`/vms/${id}/start`, { method: 'POST' }),
+  shutdown: (id: number) => apiRequest<Vm>(`/vms/${id}/shutdown`, { method: 'POST' }),
+  poweroff: (id: number) => apiRequest<Vm>(`/vms/${id}/poweroff`, { method: 'POST' }),
+  reboot: (id: number) => apiRequest<Vm>(`/vms/${id}/reboot`, { method: 'POST' }),
+  suspend: (id: number, reason?: string) => apiRequest<Vm>(`/vms/${id}/suspend`, { method: 'POST', body: { reason } }),
+  resume: (id: number) => apiRequest<Vm>(`/vms/${id}/resume`, { method: 'POST' }),
+  // No hay `reinstall`: cambiar el SO de una VM es borrarla y crearla de nuevo.
+  transfer: (id: number, to_user_id: number) => apiRequest<Vm>(`/vms/${id}/transfer`, { method: 'POST', body: { to_user_id } }),
+  reassignIp: (id: number, ip_pool_id: number) =>
+    apiRequest<Vm & { warning?: string }>(`/vms/${id}/ip`, { method: 'PATCH', body: { ip_pool_id } }),
+  networkInfo: (id: number) => apiRequest<VmNetworkInfo>(`/vms/${id}/network`),
+  /** Progreso real del alta: alimenta la barra del diálogo de aprovisionamiento. */
+  provisioning: (id: number) => apiRequest<ProvisioningStatus>(`/vms/${id}/provisioning`),
+  /** Reaplica la config de red dentro del huésped (Windows) vía guest agent. */
+  reapplyNetwork: (id: number) =>
+    apiRequest<{ status: 'ok' | 'reparada', detail?: string }>(`/vms/${id}/network/reapply`, { method: 'POST' }),
+  connection: (id: number) => apiRequest<ConnectionInfo>(`/vms/${id}/connection`),
+  detectOs: (id: number) => apiRequest<{ family: OsFamily, name: string | null, source: string, vm: Vm }>(`/vms/${id}/detect-os`, { method: 'POST' }),
+  usage: (id: number) => apiRequest<VmUsage>(`/vms/${id}/usage`),
+  editPreview: (id: number, body: Record<string, unknown>) =>
+    apiRequest<EditPreview>(`/vms/${id}/edit-preview`, { method: 'POST', body }),
+  listPorts: (id: number) => apiRequest<PortForward[]>(`/vms/${id}/ports`),
+  openPort: (id: number, body: Record<string, unknown>) => apiRequest<PortForward>(`/vms/${id}/ports`, { method: 'POST', body }),
+  closePort: (id: number, portId: number) => apiRequest<void>(`/vms/${id}/ports/${portId}`, { method: 'DELETE' }),
+  setEgress: (id: number, enabled: boolean) => apiRequest<Vm>(`/vms/${id}/egress`, { method: 'PATCH', body: { enabled } }),
+  consoleTicket: (id: number, kind: 'vnc' | 'ssh') => apiRequest<{ ticket: string, ws_url: string }>(`/vms/${id}/console/ticket`, { method: 'POST', body: { kind } }),
+  /**
+   * El .rdp requiere el header Authorization, así que no puede bajarse con un
+   * `<a href>` pelado (así estaba antes y devolvía 401): se baja por fetch y se
+   * entrega como blob.
+   */
+  downloadRdp: (id: number, vmName: string) => apiDownload(`/vms/${id}/rdp`, `${vmName}.rdp`)
+}
+
+// --- Templates --------------------------------------------------------------
+
+export interface OsTemplate {
+  id: number
+  name: string
+  os_family: 'linux' | 'windows'
+  os_variant: string
+  logo_url: string | null
+  image_path: string
+  min_disk_gb: number
+  min_memory_mb: number
+  default_user: string | null
+  provisioner: string
+  enabled: boolean
+  image_exists?: boolean
+}
+
+export const templatesApi = {
+  list: () => apiRequest<OsTemplate[]>('/templates'),
+  create: (body: Record<string, unknown>) => apiRequest<OsTemplate>('/templates', { method: 'POST', body }),
+  update: (id: number, body: Record<string, unknown>) => apiRequest<OsTemplate>(`/templates/${id}`, { method: 'PATCH', body }),
+  remove: (id: number) => apiRequest<void>(`/templates/${id}`, { method: 'DELETE' })
+}
+
+// --- IP pool ------------------------------------------------------------
+
+export interface IpPoolEntry {
+  id: number
+  ip_address: string
+  prefix_len: number
+  gateway: string
+  mtu: number
+  status: 'free' | 'assigned' | 'reserved'
+  assigned_vm_id: number | null
+  vm_name?: string
+  notes?: string | null
+}
+
+export const ipPoolApi = {
+  list: (status?: string) => apiRequestWithMeta<IpPoolEntry[]>('/ip-pool', { query: { status } }),
+  create: (body: Record<string, unknown>) => apiRequest<IpPoolEntry>('/ip-pool', { method: 'POST', body }),
+  update: (id: number, body: Record<string, unknown>) => apiRequest<IpPoolEntry>(`/ip-pool/${id}`, { method: 'PATCH', body }),
+  remove: (id: number) => apiRequest<void>(`/ip-pool/${id}`, { method: 'DELETE' })
+}
+
+// --- Users ----------------------------------------------------------------
+
+export interface UserRow {
+  id: number
+  email: string
+  full_name: string
+  status: 'active' | 'suspended'
+  credits: number
+  role: { id: number, slug: string, name: string }
+}
+
+/**
+ * Resumen de facturación de un usuario. Reemplazó al viejo informe de cuota:
+ * lo que limita a alguien ya no es un tope de recursos sino su saldo.
+ */
+export interface BillingSummary {
+  balance: number
+  currency: string
+  suspend_below: number
+  hourly_burn: number
+  daily_burn: number
+  monthly_burn: number
+  /** `null` = sin consumo, o sea autonomía indefinida. */
+  runway_hours: number | null
+  usage: { vms: number, vcpus: number, memory_mb: number, disk_gb: number }
+}
+
+/**
+ * Techo de `?limit` que acepta la API. Pedir más devuelve **400**, no una lista
+ * recortada: los listados que pedían 200 no cargaban nunca, y con pocos
+ * registros una lista vacía no se distingue de "todavía no hay nada".
+ *
+ * Vive acá para que backend y frontend no puedan volver a desincronizarse sin
+ * que se note (ver `listQuerySchema` en `backend/src/routes/users.js`).
+ */
+export const MAX_PAGE_LIMIT = 100
+
+export const usersApi = {
+  list: (params: { status?: string, role?: string, q?: string, page?: number, limit?: number } = {}) =>
+    apiRequestWithMeta<UserRow[]>('/users', { query: params }),
+  create: (body: Record<string, unknown>) => apiRequest<UserRow>('/users', { method: 'POST', body }),
+  update: (id: number, body: Record<string, unknown>) => apiRequest<UserRow>(`/users/${id}`, { method: 'PATCH', body }),
+  remove: (id: number) => apiRequest<void>(`/users/${id}`, { method: 'DELETE' }),
+  usage: (id: number) => apiRequest<BillingSummary>(`/users/${id}/usage`)
+}
+
+// --- Planes y facturación --------------------------------------------------
+
+export interface Plan {
+  id: number
+  name: string
+  description: string | null
+  vcpus: number
+  memory_mb: number
+  disk_gb: number
+  price_per_hour: number
+  /** Derivado en el servidor con 730 h (el mes promedio), no 720. */
+  price_per_month: number
+  /**
+   * Precio de la IP pública SOLO para este plan. `null` = el plan no opina y
+   * sigue al global de facturación, que no es lo mismo que 0 ("la IP va
+   * incluida"). Para mostrar un precio usá siempre `effective_*`: la regla de
+   * herencia la resuelve el servidor.
+   */
+  price_per_public_ip_hour: number | null
+  effective_public_ip_price_per_hour: number
+  effective_public_ip_price_per_month: number
+  enabled: boolean
+  sort_order: number
+}
+
+export interface BillingSettings {
+  price_per_vcpu_hour: number
+  price_per_gb_ram_hour: number
+  price_per_gb_disk_hour: number
+  price_per_public_ip_hour: number
+  currency: string
+  suspend_below: number
+}
+
+export interface CreditTransaction {
+  id: number
+  amount: number
+  balance_after: number
+  kind: 'topup' | 'charge' | 'adjustment' | 'refund'
+  vm_id: number | null
+  vm_name: string | null
+  description: string | null
+  created_at: string
+}
+
+export const plansApi = {
+  list: () => apiRequest<Plan[]>('/plans'),
+  create: (body: Record<string, unknown>) => apiRequest<Plan>('/plans', { method: 'POST', body }),
+  update: (id: number, body: Record<string, unknown>) => apiRequest<Plan>(`/plans/${id}`, { method: 'PATCH', body }),
+  remove: (id: number) => apiRequest<{ deleted: boolean }>(`/plans/${id}`, { method: 'DELETE' })
+}
+
+export const billingApi = {
+  me: () => apiRequest<BillingSummary>('/billing/me'),
+  transactions: (id: number, params: { page?: number, limit?: number } = {}) =>
+    apiRequestWithMeta<CreditTransaction[]>(`/billing/users/${id}/transactions`, { query: params }),
+  addCredits: (id: number, body: { amount: number, kind?: string, description?: string }) =>
+    apiRequest<BillingSummary>(`/billing/users/${id}/credits`, { method: 'POST', body }),
+  settings: () => apiRequest<BillingSettings>('/billing/settings'),
+  updateSettings: (body: Partial<BillingSettings>) =>
+    apiRequest<BillingSettings>('/billing/settings', { method: 'PUT', body })
+}
+
+// --- Audit ----------------------------------------------------------------
+
+export interface AuditEntry {
+  id: number
+  actor_user_id: number | null
+  action: string
+  target_type: string | null
+  target_id: number | null
+  details: unknown
+  source_ip: string | null
+  created_at: string
+}
+
+export const auditApi = {
+  list: (params: { action?: string, target_type?: string, target_id?: number, actor_id?: number, page?: number, limit?: number } = {}) =>
+    apiRequestWithMeta<AuditEntry[]>('/audit', { query: params })
+}
+
+// --- Network bridges ------------------------------------------------------
+
+export interface NetworkBridge {
+  id: number
+  name: string
+  mode: 'dedicated_ip' | 'nat_shared'
+  subnet_cidr: string | null
+  gateway_ip: string
+  mtu: number
+  nat_gateway_ip: string | null
+  is_default: boolean
+  enabled: boolean
+  notes: string | null
+  link_exists: boolean
+}
+
+export const bridgesApi = {
+  list: (enabled?: boolean) => apiRequest<NetworkBridge[]>('/network/bridges', { query: { enabled: enabled === undefined ? undefined : String(enabled) } }),
+  create: (body: Record<string, unknown>) => apiRequest<NetworkBridge>('/network/bridges', { method: 'POST', body }),
+  update: (id: number, body: Record<string, unknown>) => apiRequest<NetworkBridge>(`/network/bridges/${id}`, { method: 'PATCH', body }),
+  remove: (id: number) => apiRequest<void>(`/network/bridges/${id}`, { method: 'DELETE' })
+}
+
+/**
+ * Lo que el asistente de alta necesita saber de la red. NO es un `NetworkBridge`
+ * recortado: es otro recurso, y a propósito. Al usuario no le interesa qué
+ * bridges hay —ni tiene por qué saber que existe un `vmlan`—, le interesa si
+ * puede pedir una IP pública y cuánto cuesta. Así la topología (subredes,
+ * gateways, la IP de salida compartida) nunca sale del backend, y el asistente
+ * no necesita `network.bridges.read`, que es un permiso de infraestructura.
+ */
+export interface NetworkOptions {
+  public_ip: {
+    available: boolean
+    price_per_hour: number
+    price_per_month: number
+    /** Solo para quien administra el pool: al usuario le alcanza `available`. */
+    free_ips?: number
+  }
+  private: { available: boolean }
+}
+
+/** Ajustes de presentación del panel. */
+export interface AppSettings {
+  panel_name: string
+  /** A dónde escribir. `null` si no hay ninguna dirección cargada. */
+  support_email: string | null
+}
+
+export const settingsApi = {
+  /**
+   * Sin autenticar a propósito: la pantalla de login muestra el nombre del
+   * panel y la de cuenta suspendida el correo de contacto — hacen falta antes
+   * de que exista un token, o justo cuando ya dejó de existir.
+   */
+  public: () => apiRequest<AppSettings>('/settings/public'),
+  update: (body: AppSettings) => apiRequest<AppSettings>('/settings', { method: 'PUT', body })
+}
+
+export const networkApi = {
+  options: () => apiRequest<NetworkOptions>('/network/options'),
+  resync: () => apiRequest<{ synced: boolean }>('/network/resync', { method: 'POST' })
+  // `POST /network/cutover` existe en el backend pero no se expone acá: es una
+  // operación de una sola vez, ya ejecutada, y se corre con `curl` según el
+  // runbook. Tenerla a un import de distancia de un botón era el riesgo.
+}

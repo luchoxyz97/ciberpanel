@@ -1,0 +1,613 @@
+import { useEffect, useState } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
+import {
+  Box, Typography, Card, CardContent, CardActionArea, Button, Grid2 as Grid, TextField,
+  MenuItem, Stack, Alert, Checkbox, FormControlLabel, Chip, Divider, Collapse, Switch
+} from '@mui/material'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import ExpandLessIcon from '@mui/icons-material/ExpandLess'
+import {
+  templatesApi, networkApi, vmsApi, usersApi, ipPoolApi, plansApi, billingApi, MAX_PAGE_LIMIT,
+  type OsTemplate
+} from '../../api/endpoints'
+import { useAuthStore } from '../../auth/store'
+import { useProvisioningStore } from './provisioningStore'
+import { HORAS_MES } from '../../shared/constants'
+import { CATALOGO_STALE_MS } from '../../app/queryClient'
+import { qk } from '../../shared/queryKeys'
+import { errorMessage } from '../../shared/errorMessage'
+import { ErrorAlert } from '../../shared/ErrorAlert'
+import { gb, porMes, porMinuto } from '../../shared/format'
+
+/** Presets de recursos: la mayoría de los usuarios no quiere pensar números. */
+const PRESETS = [
+  { label: 'Básico', vcpus: 1, memory_mb: 2048, disk_gb: 20 },
+  { label: 'Estándar', vcpus: 2, memory_mb: 4096, disk_gb: 40 },
+  { label: 'Avanzado', vcpus: 4, memory_mb: 8192, disk_gb: 80 },
+  { label: 'Alto rendimiento', vcpus: 8, memory_mb: 16384, disk_gb: 160 }
+]
+
+const OS_ICON: Record<string, string> = {
+  ubuntu: '🟠', debian: '🔴', almalinux: '🔵', win2k22: '🪟', win10: '🪟'
+}
+
+
+/**
+ * Un precio, en las dos escalas que le sirven al usuario: el mensual para
+ * comparar y el por minuto porque es la cadencia real del cobro (el ciclo corre
+ * cada minuto y prorratea por segundo). El mensual va grande porque es el único
+ * de los dos que se puede tener en la cabeza.
+ */
+function PorMinuto ({ hourly }: { hourly: number }) {
+  return (
+    <Typography variant="caption" color="text.secondary" display="block">
+      {porMinuto(hourly)} por minuto
+    </Typography>
+  )
+}
+
+/** Título de sección del formulario, al estilo de la consola de Google Cloud. */
+function Section ({ title, children }: { title: string, children: React.ReactNode }) {
+  return (
+    <Box sx={{ mb: 4 }}>
+      <Typography variant="subtitle1" fontWeight={500} sx={{ mb: 2 }}>{title}</Typography>
+      {children}
+    </Box>
+  )
+}
+
+export function VmWizardPage () {
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+  const user = useAuthStore((s) => s.user)
+  const hasPermission = useAuthStore((s) => s.hasPermission)
+  const provisioning = useProvisioningStore()
+
+  // Elegir una IP puntual del pool es atribución de administrador; el usuario
+  // común recibe la primera libre automáticamente (lo resuelve el backend).
+  const canChooseIp = hasPermission('ippool.read')
+  const canAssignOwner = hasPermission('vms.update.all')
+  // Salirse del catálogo es atribución de quien lo administra: el precio de una
+  // VM a medida no sale de un plan sino de los precios por unidad. El backend
+  // lo vuelve a comprobar, esto solo evita mostrar un camino que va a fallar.
+  const canCustom = hasPermission('plans.manage')
+
+  // `custom` es explícito y no se deduce de `plan_id === ''`: si se dedujera,
+  // el estado inicial (sin plan elegido todavía) se leería como "a medida" y el
+  // formulario mostraría los campos de recursos apenas se abre.
+  const [advanced, setAdvanced] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [form, setForm] = useState({
+    name: '', template_id: '', plan_id: '', custom: false, billing_exempt: false,
+    vcpus: 2, memory_mb: 4096, disk_gb: 40,
+    // Sin tildar = IP privada con NAT compartida, el modo por defecto.
+    public_ip: false, ip_pool_id: '', ssh_public_key: '', owner_user_id: ''
+  })
+
+  const templates = useQuery({ queryKey: ['templates'], queryFn: templatesApi.list, staleTime: CATALOGO_STALE_MS })
+  const plans = useQuery({ queryKey: ['plans'], queryFn: plansApi.list, staleTime: CATALOGO_STALE_MS })
+  // `/network/options` y no `/network/bridges`: aquel exige
+  // `network.bridges.read`, un permiso de infraestructura que el rol Usuario no
+  // tiene, así que la query devolvía 403, `bridges.data` quedaba undefined y la
+  // sección Red se renderizaba vacía. Ese era el bug de "opciones en blanco".
+  const netOptions = useQuery({ queryKey: ['network-options'], queryFn: networkApi.options, staleTime: CATALOGO_STALE_MS })
+  // El mismo saldo que muestra la barra superior y el panel de inicio, bajo la
+  // misma clave: son el mismo `BillingSummary` del mismo usuario.
+  const summary = useQuery({ queryKey: qk.billingMe, queryFn: billingApi.me, enabled: Boolean(user) })
+  const settings = useQuery({ queryKey: ['billing-settings'], queryFn: billingApi.settings, staleTime: CATALOGO_STALE_MS })
+  const freeIps = useQuery({ queryKey: ['ip-pool', 'free'], queryFn: () => ipPoolApi.list('free'), enabled: canChooseIp })
+  const users = useQuery({ queryKey: ['users'], queryFn: () => usersApi.list({ limit: MAX_PAGE_LIMIT }), enabled: canAssignOwner })
+
+  const createMutation = useMutation({
+    // El diálogo de progreso se abre ANTES de tener el id: el alta tarda unos
+    // segundos y dejar el botón "cargando" sin más no cuenta lo que pasa.
+    onMutate: () => provisioning.start(form.name),
+    mutationFn: () => vmsApi.create({
+      name: form.name,
+      template_id: Number(form.template_id),
+      // Con plan, los recursos NO se mandan: los pone el servidor desde el plan.
+      // Mandarlos igual abriría la puerta a pedir un plan barato con recursos
+      // de uno caro.
+      ...(form.custom
+        ? { vcpus: form.vcpus, memory_mb: form.memory_mb, disk_gb: form.disk_gb }
+        : { plan_id: Number(form.plan_id) }),
+      billing_exempt: form.billing_exempt || undefined,
+      // Un booleano y no un id de bridge: el backend resuelve el bridge a partir
+      // del modo pedido. El usuario no conoce -ni tiene por qué- la topología.
+      public_ip: form.public_ip,
+      ip_pool_id: form.public_ip && form.ip_pool_id ? Number(form.ip_pool_id) : undefined,
+      ssh_public_key: form.ssh_public_key || undefined,
+      owner_user_id: form.owner_user_id ? Number(form.owner_user_id) : undefined
+    }),
+    onSuccess: (vm) => {
+      qc.invalidateQueries({ queryKey: ['vms'] })
+      provisioning.attach({
+        vmId: vm.id,
+        vmName: vm.name,
+        osFamily: vm.template?.os_family || 'unknown',
+        password: vm.initial_password,
+        username: vm.initial_user || 'vpscp',
+        // El modo viaja junto con el host: en NAT el cartel muestra la IP
+        // privada como dato informativo, pero NO arma un comando de acceso
+        // contra ella -- no es alcanzable desde ningún lado donde el usuario
+        // esté. De eso se encargan `sshCommand`/`rdpTarget` del store.
+        // `mode` puede venir null en una VM adoptada sin bridge asociado. Se cae
+        // al lado conservador: sin modo conocido no se ofrece un comando de
+        // acceso externo, que es lo que hace `nat_shared` en los helpers.
+        mode: vm.network.mode ?? 'nat_shared',
+        host: vm.network.effective_ip,
+        port: vm.obfuscated_ssh_port ?? null,
+        notes: vm.provisioning_notes
+      })
+      // El diálogo de progreso vive en el AppShell, así que sobrevive a esto y
+      // sigue mostrándose sobre la página de detalle.
+      navigate(`/vms/${vm.id}`, { replace: true })
+    },
+    onError: (e) => {
+      provisioning.fail()
+      setError(errorMessage(e, 'No se pudo crear la VM'))
+    }
+  })
+
+  const selectedTemplate = templates.data?.find((t) => String(t.id) === form.template_id)
+  const publicIpAvailable = netOptions.data?.public_ip.available ?? false
+
+  // Al elegir plantilla, subir los recursos al mínimo que exige (Windows pide
+  // 40 GB y 2 GB de RAM): evita que el alta falle recién al confirmar.
+  useEffect(() => {
+    if (!selectedTemplate) return
+    setForm((f) => ({
+      ...f,
+      disk_gb: Math.max(f.disk_gb, selectedTemplate.min_disk_gb),
+      memory_mb: Math.max(f.memory_mb, selectedTemplate.min_memory_mb)
+    }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.template_id])
+
+  const selectedPlan = plans.data?.find((p) => String(p.id) === form.plan_id)
+
+  // La IP pública dedicada se cobra aparte del plan: es un recurso escaso e
+  // independiente, y una VM en NAT compartida no la usa. Se replica acá la
+  // misma fórmula del backend (`billing.rateFor`) para poder mostrar el costo
+  // antes de confirmar; la cifra que vale es la que calcula el servidor.
+  //
+  // El precio sale del PLAN elegido (`effective_*` ya trae resuelta la herencia
+  // del global) y no del global a secas, porque un plan puede fijar el suyo. Las
+  // VMs a medida no tienen plan del cual heredar y usan siempre el global.
+  const globalIpRate = netOptions.data?.public_ip.price_per_hour ?? settings.data?.price_per_public_ip_hour ?? 0
+  const ipRate = !form.public_ip
+    ? 0
+    : (form.custom ? globalIpRate : (selectedPlan?.effective_public_ip_price_per_hour ?? globalIpRate))
+  // El del rótulo del check, que se muestra antes de haber elegido plan.
+  const ipRateLabel = selectedPlan?.effective_public_ip_price_per_hour ?? globalIpRate
+
+  const computeRate = form.custom
+    ? (settings.data
+        ? settings.data.price_per_vcpu_hour * form.vcpus +
+          settings.data.price_per_gb_ram_hour * (form.memory_mb / 1024) +
+          settings.data.price_per_gb_disk_hour * form.disk_gb
+        : 0)
+    : (selectedPlan?.price_per_hour ?? 0)
+
+  const hourlyRate = form.billing_exempt ? 0 : computeRate + ipRate
+
+  const afford = !summary.data || hourlyRate === 0 ||
+    (summary.data.balance - summary.data.suspend_below) >= hourlyRate
+
+  // Qué hay realmente adentro de «opciones avanzadas» para ESTE usuario y ESTE
+  // formulario. Cuatro de los cinco campos son de administrador y el quinto solo
+  // aplica a Linux: sin este cálculo, un usuario común con plantilla Windows
+  // abría un panel vacío, que es el bug que se reportó.
+  const canPickIp = canChooseIp && form.public_ip
+  const showsSshKey = selectedTemplate?.os_family === 'linux'
+  const hasAdvanced = canCustom || canPickIp || showsSshKey || canAssignOwner
+
+  const nameValid = /^[a-z0-9-]{3,64}$/.test(form.name)
+  // La validación de los cuatro pasos viejos, ahora junta: el formulario es uno
+  // solo, así que la condición para crear también.
+  const canCreate = nameValid && Boolean(form.template_id) && afford &&
+    (form.custom
+      ? form.vcpus > 0 && form.memory_mb > 0 && form.disk_gb > 0
+      : Boolean(form.plan_id))
+
+  return (
+    <Box>
+      <Typography variant="h5" sx={{ mb: 3 }}>Crear una instancia</Typography>
+
+      <ErrorAlert error={error} onClose={() => setError(null)} />
+
+      <Grid container spacing={3}>
+        <Grid size={{ xs: 12, lg: 8 }}>
+          <Card>
+            <CardContent sx={{ p: 3 }}>
+              <Section title="Nombre">
+                <TextField
+                  fullWidth label="Nombre" value={form.name}
+                  error={Boolean(form.name) && !nameValid}
+                  helperText={form.name && !nameValid
+                    ? 'Solo minúsculas, dígitos y guiones (3 a 64 caracteres)'
+                    : 'Se usa como nombre de host. Ej: web-produccion'}
+                  onChange={(e) => setForm({ ...form, name: e.target.value.toLowerCase() })}
+                />
+              </Section>
+
+              <Section title="Sistema operativo">
+                {templates.data?.length === 0 && (
+                  <Alert severity="warning">
+                    No hay plantillas en el catálogo. Un administrador tiene que cargarlas primero.
+                  </Alert>
+                )}
+                <Grid container spacing={1.5}>
+                  {(templates.data || []).filter((t) => t.enabled).map((t: OsTemplate) => {
+                    const selected = String(t.id) === form.template_id
+                    return (
+                      <Grid size={{ xs: 12, sm: 6 }} key={t.id}>
+                        <Card sx={{ borderColor: selected ? 'primary.main' : undefined, borderWidth: selected ? 2 : 1 }}>
+                          <CardActionArea onClick={() => setForm({ ...form, template_id: String(t.id) })}>
+                            <CardContent sx={{ py: 1.5 }}>
+                              <Stack direction="row" spacing={1.5} alignItems="center">
+                                <Typography sx={{ fontSize: 26 }}>{OS_ICON[t.os_variant || ''] || '💿'}</Typography>
+                                <Box sx={{ minWidth: 0 }}>
+                                  <Typography variant="body2" fontWeight={500} noWrap>{t.name}</Typography>
+                                  <Typography variant="caption" color="text.secondary">
+                                    mín. {t.min_disk_gb} GB disco · {gb(t.min_memory_mb)} GB RAM
+                                  </Typography>
+                                </Box>
+                              </Stack>
+                            </CardContent>
+                          </CardActionArea>
+                        </Card>
+                      </Grid>
+                    )
+                  })}
+                </Grid>
+              </Section>
+
+              <Section title="Plan">
+                {plans.data?.length === 0 && (
+                  <Alert severity="warning">
+                    No hay planes disponibles. Un administrador tiene que crearlos en «Planes y precios».
+                  </Alert>
+                )}
+                <Grid container spacing={1.5}>
+                  {(plans.data || []).map((p) => {
+                    const selected = String(p.id) === form.plan_id
+                    // Un plan que no llega a los mínimos de la plantilla elegida
+                    // se muestra deshabilitado y con el motivo: es mejor que
+                    // dejarlo elegir y fallar al confirmar.
+                    const tooSmall = Boolean(selectedTemplate) &&
+                      (p.disk_gb < selectedTemplate!.min_disk_gb || p.memory_mb < selectedTemplate!.min_memory_mb)
+                    return (
+                      <Grid size={{ xs: 12, sm: 6 }} key={p.id}>
+                        <Card sx={{
+                          borderColor: selected ? 'primary.main' : undefined,
+                          borderWidth: selected ? 2 : 1,
+                          opacity: tooSmall ? 0.5 : 1
+                        }}>
+                          <CardActionArea
+                            disabled={tooSmall}
+                            onClick={() => setForm({ ...form, plan_id: String(p.id), custom: false })}
+                          >
+                            <CardContent>
+                              <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+                                <Box sx={{ minWidth: 0 }}>
+                                  <Typography variant="body2" fontWeight={500}>{p.name}</Typography>
+                                  <Typography variant="caption" color="text.secondary" display="block">
+                                    {p.vcpus} vCPU · {gb(p.memory_mb)} GB RAM · {p.disk_gb} GB
+                                  </Typography>
+                                  {tooSmall && (
+                                    <Typography variant="caption" color="error">
+                                      No alcanza para {selectedTemplate!.name}
+                                    </Typography>
+                                  )}
+                                </Box>
+                                <Box sx={{ textAlign: 'right', flexShrink: 0, pl: 1 }}>
+                                  <Typography variant="body2" fontWeight={500}>
+                                    {p.price_per_month.toFixed(2)}
+                                  </Typography>
+                                  <Typography variant="caption" color="text.secondary" display="block">por mes</Typography>
+                                  {/* El mensual es el que se puede tener en la
+                                      cabeza; el por minuto es la cadencia real
+                                      del cobro. Los dos, en ese orden. */}
+                                  <PorMinuto hourly={p.price_per_hour} />
+                                </Box>
+                              </Stack>
+                            </CardContent>
+                          </CardActionArea>
+                        </Card>
+                      </Grid>
+                    )
+                  })}
+                </Grid>
+
+                {form.billing_exempt ? (
+                  <Alert severity="success" sx={{ mt: 2 }}>
+                    Esta VM se va a crear <b>sin cargo</b>: el plan define su tamaño, no su precio.
+                  </Alert>
+                ) : summary.data && (
+                  <Alert severity={afford ? 'info' : 'warning'} sx={{ mt: 2 }}>
+                    Saldo: <b>{summary.data.balance.toFixed(2)} {summary.data.currency}</b>
+                    {hourlyRate > 0 && (
+                      <> · esta VM cuesta <b>{porMes(hourlyRate)} por mes</b> ({porMinuto(hourlyRate)} por minuto)</>
+                    )}
+                    {ipRate > 0 && computeRate > 0 && (
+                      <> ({porMes(computeRate)} el plan + {porMes(ipRate)} la IP pública)</>
+                    )}
+                    {!afford && <> — no alcanza ni para una hora.</>}
+                  </Alert>
+                )}
+              </Section>
+
+              <Section title="Red">
+                {/* Un checkbox y no el RadioGroup sobre bridges que estaba antes.
+                    Aquel se le renderizaba VACÍO al usuario común: se alimentaba
+                    de `GET /network/bridges`, que exige `network.bridges.read`
+                    —un permiso de infraestructura que el rol Usuario no tiene—,
+                    así que la query devolvía 403 y la lista quedaba `undefined`.
+                    Y la pregunta correcta tampoco era «qué bridge querés»: el
+                    usuario no sabe ni tiene por qué saber que existe un `vmlan`.
+                    Lo que decide es si quiere una IP pública; el bridge lo elige
+                    el backend a partir de ese booleano. */}
+                <FormControlLabel
+                  sx={{ alignItems: 'flex-start', ml: 0 }}
+                  control={
+                    <Checkbox
+                      checked={form.public_ip}
+                      disabled={!publicIpAvailable}
+                      onChange={(e) => setForm({ ...form, public_ip: e.target.checked, ip_pool_id: '' })}
+                    />
+                  }
+                  label={
+                    <Box sx={{ pt: 1 }}>
+                      <Typography variant="body2">
+                        IP pública dedicada
+                        {ipRateLabel > 0 && <> — <b>+{porMes(ipRateLabel)} por mes</b></>}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Una IPv4 propia, alcanzable desde internet: podés publicar puertos y apuntarle un dominio.
+                      </Typography>
+                    </Box>
+                  }
+                />
+
+                {!publicIpAvailable && (
+                  <Alert severity="warning" sx={{ mt: 1 }}>
+                    No hay IPs públicas libres en el pool. La VM se va a crear con IP privada;
+                    pedile a un administrador que libere o agregue una si necesitás IP propia.
+                  </Alert>
+                )}
+
+                {form.public_ip
+                  ? !canChooseIp && (
+                    <Alert severity="info" sx={{ mt: 1 }}>
+                      Se te asigna una IP pública automáticamente del pool disponible.
+                    </Alert>
+                    )
+                  : (
+                    <Alert severity="info" sx={{ mt: 1 }}>
+                      Sin IP pública, la VM recibe una <b>IP privada</b> y sale a internet compartiendo
+                      la dirección del panel. <b>No es alcanzable desde internet</b>: entrás por la
+                      consola del panel (VNC o terminal). Sus puertos definen qué la alcanza desde
+                      <b> tu red interna</b>, no desde afuera.
+                    </Alert>
+                    )}
+
+                <Alert severity="info" sx={{ mt: 2 }}>
+                  La IP, la máscara, la puerta de enlace y el <b>MTU 1400</b> se configuran de forma
+                  estática dentro de la VM durante la instalación
+                  ({selectedTemplate?.os_family === 'windows' ? 'cloudbase-init' : 'cloud-init'}). No hay DHCP.
+                </Alert>
+              </Section>
+
+              {/* El botón solo aparece si hay algo adentro. El bug reportado no
+                  fue únicamente la sección Red vacía: el `Collapse` tiene cinco
+                  hijos y cuatro están detrás de permisos de administrador, así
+                  que a un usuario común con plantilla Windows el botón le abría
+                  un panel en blanco. Ofrecer abrir algo que no tiene contenido
+                  es peor que no ofrecerlo. */}
+              {hasAdvanced && (
+              <>
+              <Divider sx={{ mb: 2 }} />
+
+              <Button
+                onClick={() => setAdvanced((a) => !a)}
+                startIcon={advanced ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+                sx={{ mb: 1 }}
+              >
+                {advanced ? 'Ocultar opciones avanzadas' : 'Mostrar opciones avanzadas'}
+              </Button>
+
+              <Collapse in={advanced} unmountOnExit>
+                <Stack spacing={3} sx={{ pt: 2 }}>
+                  {canCustom && (
+                    <Box>
+                      <FormControlLabel
+                        control={
+                          <Switch
+                            checked={form.billing_exempt}
+                            onChange={(e) => setForm({ ...form, billing_exempt: e.target.checked })}
+                          />
+                        }
+                        label="Sin cargo (infraestructura propia)"
+                      />
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        No consume créditos ni se suspende por saldo, como las VMs que ya existían
+                        antes del panel. La exención se conserva aunque después la redimensiones.
+                      </Typography>
+                    </Box>
+                  )}
+
+                  {canCustom && (
+                    <Box>
+                      <FormControlLabel
+                        control={
+                          <Switch
+                            checked={form.custom}
+                            onChange={(e) => setForm({ ...form, custom: e.target.checked, plan_id: '' })}
+                          />
+                        }
+                        label="Recursos a medida (fuera del catálogo)"
+                      />
+                      <Collapse in={form.custom}>
+                        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ my: 2 }}>
+                          {PRESETS.map((p) => {
+                            const ok = !selectedTemplate ||
+                              (p.disk_gb >= selectedTemplate.min_disk_gb && p.memory_mb >= selectedTemplate.min_memory_mb)
+                            const active = form.vcpus === p.vcpus && form.memory_mb === p.memory_mb && form.disk_gb === p.disk_gb
+                            return (
+                              <Chip
+                                key={p.label} label={`${p.label} · ${p.vcpus} vCPU / ${p.memory_mb / 1024} GB / ${p.disk_gb} GB`}
+                                color={active ? 'primary' : 'default'} variant={active ? 'filled' : 'outlined'}
+                                disabled={!ok}
+                                onClick={() => setForm({ ...form, vcpus: p.vcpus, memory_mb: p.memory_mb, disk_gb: p.disk_gb })}
+                              />
+                            )
+                          })}
+                        </Stack>
+                        <Grid container spacing={2}>
+                          <Grid size={{ xs: 12, sm: 4 }}>
+                            <TextField fullWidth type="number" label="vCPUs" value={form.vcpus}
+                              onChange={(e) => setForm({ ...form, vcpus: Number(e.target.value) })} />
+                          </Grid>
+                          <Grid size={{ xs: 12, sm: 4 }}>
+                            <TextField fullWidth type="number" label="Memoria (MB)" value={form.memory_mb}
+                              helperText={selectedTemplate ? `mín. ${selectedTemplate.min_memory_mb}` : ' '}
+                              onChange={(e) => setForm({ ...form, memory_mb: Number(e.target.value) })} />
+                          </Grid>
+                          <Grid size={{ xs: 12, sm: 4 }}>
+                            <TextField fullWidth type="number" label="Disco (GB)" value={form.disk_gb}
+                              helperText={selectedTemplate ? `mín. ${selectedTemplate.min_disk_gb}` : ' '}
+                              onChange={(e) => setForm({ ...form, disk_gb: Number(e.target.value) })} />
+                          </Grid>
+                        </Grid>
+                        <Alert severity="info" sx={{ mt: 2 }}>
+                          Se cobra con los precios por unidad: <b>{(hourlyRate * 730).toFixed(2)}</b> por mes
+                          ({hourlyRate.toFixed(6)} por hora).
+                        </Alert>
+                      </Collapse>
+                    </Box>
+                  )}
+
+                  {canPickIp && (
+                    <TextField select fullWidth label="Dirección IP" value={form.ip_pool_id}
+                      helperText="Dejalo en automático para tomar la primera libre del pool"
+                      onChange={(e) => setForm({ ...form, ip_pool_id: e.target.value })}>
+                      <MenuItem value="">— asignar automáticamente —</MenuItem>
+                      {(freeIps.data?.data || []).map((ip) => (
+                        <MenuItem key={ip.id} value={String(ip.id)}>{ip.ip_address}</MenuItem>
+                      ))}
+                    </TextField>
+                  )}
+
+                  {selectedTemplate?.os_family === 'linux' && (
+                    <TextField fullWidth multiline minRows={2} label="Clave pública SSH (opcional)"
+                      helperText="Si la cargás, no se genera contraseña y el acceso queda solo por clave"
+                      value={form.ssh_public_key} onChange={(e) => setForm({ ...form, ssh_public_key: e.target.value })} />
+                  )}
+
+                  {canAssignOwner && (
+                    <TextField select fullWidth label="Dueño" value={form.owner_user_id}
+                      helperText="Dejalo vacío para que la VM quede a tu nombre"
+                      onChange={(e) => setForm({ ...form, owner_user_id: e.target.value })}>
+                      <MenuItem value="">— yo mismo —</MenuItem>
+                      {(users.data?.data || []).map((u) => (
+                        <MenuItem key={u.id} value={String(u.id)}>{u.email}</MenuItem>
+                      ))}
+                    </TextField>
+                  )}
+                </Stack>
+              </Collapse>
+              </>
+              )}
+            </CardContent>
+          </Card>
+
+          <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
+            <Button variant="contained" disabled={!canCreate || createMutation.isPending}
+              onClick={() => { setError(null); createMutation.mutate() }}>
+              Crear
+            </Button>
+            <Button disabled={createMutation.isPending} onClick={() => navigate('/vms')}>Cancelar</Button>
+          </Stack>
+        </Grid>
+
+        {/* Resumen: lo que antes era el paso "Confirmar". Como panel lateral se
+            ve mientras se completa el formulario, en vez de recién al final. */}
+        <Grid size={{ xs: 12, lg: 4 }}>
+          <Card sx={{ position: { lg: 'sticky' }, top: { lg: 88 } }}>
+            <CardContent>
+              <Typography variant="subtitle1" fontWeight={500} sx={{ mb: 2 }}>Resumen</Typography>
+              <Stack spacing={1.5}>
+                <Box>
+                  <Typography variant="caption" color="text.secondary">Nombre</Typography>
+                  <Typography variant="body2">{form.name || '—'}</Typography>
+                </Box>
+                <Box>
+                  <Typography variant="caption" color="text.secondary">Sistema operativo</Typography>
+                  <Typography variant="body2">{selectedTemplate?.name || '—'}</Typography>
+                </Box>
+                <Box>
+                  <Typography variant="caption" color="text.secondary">Plan</Typography>
+                  <Typography variant="body2">
+                    {form.custom ? 'A medida' : (selectedPlan?.name || '—')}
+                  </Typography>
+                </Box>
+                <Box>
+                  <Typography variant="caption" color="text.secondary">Recursos</Typography>
+                  <Typography variant="body2">
+                    {form.custom
+                      ? `${form.vcpus} vCPU · ${form.memory_mb} MB RAM · ${form.disk_gb} GB disco`
+                      : (selectedPlan
+                          ? `${selectedPlan.vcpus} vCPU · ${selectedPlan.memory_mb} MB RAM · ${selectedPlan.disk_gb} GB disco`
+                          : '—')}
+                  </Typography>
+                </Box>
+                <Box>
+                  <Typography variant="caption" color="text.secondary">Costo</Typography>
+                  {form.billing_exempt ? (
+                    <Typography variant="body2" color="success.main" fontWeight={500}>Sin cargo</Typography>
+                  ) : (
+                    <>
+                      <Typography variant="body2">
+                        {hourlyRate > 0
+                          ? `${porMes(hourlyRate)} ${summary.data?.currency || ''} por mes`
+                          : '—'}
+                      </Typography>
+                      {hourlyRate > 0 && <PorMinuto hourly={hourlyRate} />}
+                      {/* El desglose importa: la IP pública cuesta casi como un
+                          plan chico, y sin verlo separado parece que el plan
+                          subió de precio. */}
+                      {ipRate > 0 && computeRate > 0 && (
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          {porMes(computeRate)} el {form.custom ? 'cómputo' : 'plan'}
+                          {' '}+ {porMes(ipRate)} la IP pública
+                        </Typography>
+                      )}
+                    </>
+                  )}
+                </Box>
+                <Box>
+                  <Typography variant="caption" color="text.secondary">Red</Typography>
+                  <Typography variant="body2">
+                    {form.public_ip ? 'IP pública dedicada' : 'IP privada (NAT compartida)'}
+                    {form.public_ip && form.ip_pool_id && ` — ${freeIps.data?.data.find((i) => String(i.id) === form.ip_pool_id)?.ip_address}`}
+                    {form.public_ip && !form.ip_pool_id && ' — IP automática'}
+                  </Typography>
+                </Box>
+                {form.owner_user_id && (
+                  <Box>
+                    <Typography variant="caption" color="text.secondary">Dueño</Typography>
+                    <Typography variant="body2">
+                      {users.data?.data.find((u) => String(u.id) === form.owner_user_id)?.email}
+                    </Typography>
+                  </Box>
+                )}
+              </Stack>
+            </CardContent>
+          </Card>
+        </Grid>
+      </Grid>
+    </Box>
+  )
+}

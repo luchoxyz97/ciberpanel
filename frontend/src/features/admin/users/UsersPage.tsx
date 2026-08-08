@@ -1,0 +1,391 @@
+import { useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Box, Typography, Button, Stack, Dialog, DialogTitle, DialogContent, DialogActions,
+  TextField, MenuItem, Chip, useMediaQuery, useTheme, Alert, IconButton, Menu,
+  ListItemIcon, Grid2 as Grid, InputAdornment, Table, TableBody, TableCell, TableRow
+} from '@mui/material'
+import { DataGrid, type GridColDef } from '@mui/x-data-grid'
+import AddIcon from '@mui/icons-material/Add'
+import MoreVertIcon from '@mui/icons-material/MoreVert'
+import EditIcon from '@mui/icons-material/EditOutlined'
+import DeleteIcon from '@mui/icons-material/DeleteOutline'
+import PaymentsIcon from '@mui/icons-material/PaymentsOutlined'
+import BlockIcon from '@mui/icons-material/BlockOutlined'
+import CheckIcon from '@mui/icons-material/CheckCircleOutlined'
+import SearchIcon from '@mui/icons-material/SearchOutlined'
+import { usersApi, billingApi, MAX_PAGE_LIMIT, type UserRow, type CreditTransaction } from '../../../api/endpoints'
+import { useAuthStore } from '../../../auth/store'
+import { ConfirmDialog } from '../../../components/ConfirmDialog'
+import { describeRunway } from '../../billing/runway'
+import { formatDebt } from '../../billing/formatBalance'
+import { errorMessage } from '../../../shared/errorMessage'
+import { useToast } from '../../../shared/useToast'
+import { ErrorAlert } from '../../../shared/ErrorAlert'
+import { PageHeader } from '../../../shared/PageHeader'
+
+const EMPTY_CREATE = { email: '', password: '', full_name: '', role: 'user', status: 'active', credits: '0' }
+
+/** Un cargo trae el nombre de la VM; el resto de los movimientos, no. */
+const KIND_LABEL: Record<CreditTransaction['kind'], string> = {
+  topup: 'Recarga',
+  charge: 'Consumo',
+  adjustment: 'Ajuste',
+  refund: 'Reembolso'
+}
+
+export function UsersPage () {
+  const theme = useTheme()
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'))
+  const hasPermission = useAuthStore((s) => s.hasPermission)
+  const me = useAuthStore((s) => s.user)
+  const qc = useQueryClient()
+
+  const [search, setSearch] = useState('')
+  const [createOpen, setCreateOpen] = useState(false)
+  const [createForm, setCreateForm] = useState(EMPTY_CREATE)
+  const [editUser, setEditUser] = useState<UserRow | null>(null)
+  const [editForm, setEditForm] = useState({ email: '', full_name: '', role: 'user', status: 'active', password: '' })
+  const [creditsUser, setCreditsUser] = useState<UserRow | null>(null)
+  const [creditsForm, setCreditsForm] = useState({ amount: '', description: '' })
+  const [deleteUser, setDeleteUser] = useState<UserRow | null>(null)
+  const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null)
+  const [menuUser, setMenuUser] = useState<UserRow | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const { setToast, toast } = useToast()
+
+  const canWrite = hasPermission('users.write')
+  const canDelete = hasPermission('users.delete')
+  const canCredits = hasPermission('credits.manage')
+  const canMakeAdmin = hasPermission('roles.assign.admin')
+
+  const query = useQuery({ queryKey: ['users'], queryFn: () => usersApi.list({ limit: MAX_PAGE_LIMIT }) })
+  const summaryQuery = useQuery({
+    queryKey: ['usage', creditsUser?.id],
+    queryFn: () => usersApi.usage(creditsUser!.id),
+    enabled: Boolean(creditsUser)
+  })
+  const ledgerQuery = useQuery({
+    queryKey: ['ledger', creditsUser?.id],
+    queryFn: () => billingApi.transactions(creditsUser!.id, { limit: 8 }),
+    enabled: Boolean(creditsUser)
+  })
+
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['users'] })
+  const onError = (e: unknown) => setError(errorMessage(e))
+
+  const createMutation = useMutation({
+    // `credits` viaja como número: el formulario lo guarda como texto para que
+    // el campo se pueda vaciar mientras se tipea, pero la API espera number.
+    mutationFn: () => usersApi.create({ ...createForm, credits: Number(createForm.credits) || 0 }),
+    onSuccess: () => { invalidate(); setCreateOpen(false); setCreateForm(EMPTY_CREATE); setToast('Usuario creado') },
+    onError
+  })
+  const updateMutation = useMutation({
+    mutationFn: () => {
+      // Solo se mandan los campos con valor: el backend rechaza un PATCH vacío
+      // y no queremos pisar la contraseña con una cadena vacía.
+      const body: Record<string, unknown> = {
+        email: editForm.email, full_name: editForm.full_name, role: editForm.role, status: editForm.status
+      }
+      if (editForm.password) body.password = editForm.password
+      return usersApi.update(editUser!.id, body)
+    },
+    onSuccess: () => { invalidate(); setEditUser(null); setToast('Usuario actualizado') },
+    onError
+  })
+  const creditsMutation = useMutation({
+    mutationFn: () => billingApi.addCredits(creditsUser!.id, {
+      amount: Number(creditsForm.amount),
+      description: creditsForm.description || undefined
+    }),
+    onSuccess: () => {
+      invalidate()
+      qc.invalidateQueries({ queryKey: ['usage', creditsUser!.id] })
+      qc.invalidateQueries({ queryKey: ['ledger', creditsUser!.id] })
+      setCreditsForm({ amount: '', description: '' })
+      setToast('Movimiento registrado')
+    },
+    onError
+  })
+  const deleteMutation = useMutation({
+    mutationFn: () => usersApi.remove(deleteUser!.id),
+    onSuccess: () => { invalidate(); setDeleteUser(null); setToast('Usuario eliminado') },
+    onError
+  })
+  const statusMutation = useMutation({
+    mutationFn: ({ id, status }: { id: number, status: string }) => usersApi.update(id, { status }),
+    onSuccess: () => { invalidate(); setToast('Estado actualizado') },
+    onError
+  })
+
+  function openEdit (u: UserRow) {
+    setEditForm({ email: u.email, full_name: u.full_name, role: u.role.slug, status: u.status, password: '' })
+    setEditUser(u)
+    setMenuAnchor(null)
+  }
+
+  function openCredits (u: UserRow) {
+    setCreditsUser(u)
+    setCreditsForm({ amount: '', description: '' })
+    setMenuAnchor(null)
+  }
+
+  const rows = useMemo(() => {
+    const all = query.data?.data || []
+    if (!search.trim()) return all
+    const q = search.toLowerCase()
+    return all.filter((u) => u.email.toLowerCase().includes(q) || (u.full_name || '').toLowerCase().includes(q))
+  }, [query.data, search])
+
+  const columns: GridColDef<UserRow>[] = useMemo(() => [
+    { field: 'email', headerName: 'Email', flex: 1, minWidth: 200 },
+    { field: 'full_name', headerName: 'Nombre', width: 180 },
+    { field: 'role', headerName: 'Rol', width: 150, valueGetter: (_v, row) => row.role?.name },
+    {
+      field: 'status', headerName: 'Estado', width: 120,
+      renderCell: (p) => (
+        <Chip size="small" label={p.value === 'active' ? 'activo' : 'suspendido'}
+          color={p.value === 'active' ? 'success' : 'error'} variant="outlined" />
+      )
+    },
+    {
+      field: 'credits', headerName: 'Créditos', width: 110, align: 'right', headerAlign: 'right',
+      renderCell: (p) => (
+        <Typography variant="body2" color={p.row.credits <= 0 ? 'error.main' : 'inherit'}>
+          {Number(p.row.credits).toFixed(2)}
+        </Typography>
+      )
+    },
+    {
+      field: 'actions', headerName: '', width: 60, sortable: false, filterable: false,
+      align: 'right', headerAlign: 'right',
+      renderCell: (p) => (
+        <IconButton size="small" onClick={(e) => { setMenuUser(p.row); setMenuAnchor(e.currentTarget) }}>
+          <MoreVertIcon fontSize="small" />
+        </IconButton>
+      )
+    }
+  ], [])
+
+  return (
+    <Box>
+      <PageHeader title="Usuarios">
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          <TextField size="small" placeholder="Buscar…" value={search} onChange={(e) => setSearch(e.target.value)}
+            slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }} />
+          {canWrite && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>Nuevo usuario</Button>}
+        </Stack>
+      </PageHeader>
+
+      <ErrorAlert error={error} onClose={() => setError(null)} />
+
+      {/* Un listado que falla se ve idéntico a uno vacío, y así estuvo roto sin
+          que se notara: la petición pedía más registros de los que la API
+          acepta y devolvía 400. Mostrar el error es lo que evita que vuelva a
+          pasar desapercibido. */}
+      {query.isError && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          No se pudo cargar el listado: {errorMessage(query.error, 'error de red')}
+        </Alert>
+      )}
+
+      <DataGrid
+        rows={rows} columns={columns} loading={query.isLoading} autoHeight disableRowSelectionOnClick
+        columnVisibilityModel={isMobile ? { credits: false, full_name: false } : {}}
+        sx={{ bgcolor: 'background.paper' }}
+        localeText={{ noRowsLabel: query.isError ? 'No se pudo cargar' : 'Sin usuarios' }}
+      />
+
+      <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
+        {canWrite && (
+          <MenuItem onClick={() => openEdit(menuUser!)}>
+            <ListItemIcon><EditIcon fontSize="small" /></ListItemIcon> Editar
+          </MenuItem>
+        )}
+        {canCredits && (
+          <MenuItem onClick={() => openCredits(menuUser!)}>
+            <ListItemIcon><PaymentsIcon fontSize="small" /></ListItemIcon> Créditos
+          </MenuItem>
+        )}
+        {canWrite && menuUser?.id !== me?.id && (
+          <MenuItem onClick={() => {
+            statusMutation.mutate({ id: menuUser!.id, status: menuUser!.status === 'active' ? 'suspended' : 'active' })
+            setMenuAnchor(null)
+          }}>
+            <ListItemIcon>
+              {menuUser?.status === 'active' ? <BlockIcon fontSize="small" /> : <CheckIcon fontSize="small" />}
+            </ListItemIcon>
+            {menuUser?.status === 'active' ? 'Suspender cuenta' : 'Reactivar cuenta'}
+          </MenuItem>
+        )}
+        {canDelete && menuUser?.id !== me?.id && (
+          <MenuItem sx={{ color: 'error.main' }} onClick={() => { setDeleteUser(menuUser); setMenuAnchor(null) }}>
+            <ListItemIcon><DeleteIcon fontSize="small" color="error" /></ListItemIcon> Eliminar
+          </MenuItem>
+        )}
+      </Menu>
+
+      {/* Alta */}
+      <Dialog open={createOpen} onClose={() => setCreateOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle>Nuevo usuario</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <TextField label="Email" type="email" fullWidth value={createForm.email}
+              onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} />
+            <TextField label="Nombre completo" fullWidth value={createForm.full_name}
+              onChange={(e) => setCreateForm({ ...createForm, full_name: e.target.value })} />
+            <TextField label="Contraseña" type="password" fullWidth helperText="mínimo 10 caracteres"
+              value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} />
+            <TextField select label="Rol" fullWidth value={createForm.role}
+              onChange={(e) => setCreateForm({ ...createForm, role: e.target.value })}>
+              <MenuItem value="user">Usuario</MenuItem>
+              {canMakeAdmin && <MenuItem value="admin">Administrador</MenuItem>}
+            </TextField>
+            {canCredits && (
+              <TextField label="Saldo inicial" type="number" fullWidth value={createForm.credits}
+                helperText="Sin saldo no va a poder crear ninguna VM"
+                onChange={(e) => setCreateForm({ ...createForm, credits: e.target.value })} />
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setCreateOpen(false)}>Cancelar</Button>
+          <Button variant="contained" disabled={createMutation.isPending}
+            onClick={() => { setError(null); createMutation.mutate() }}>Crear</Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Edición */}
+      <Dialog open={Boolean(editUser)} onClose={() => setEditUser(null)} fullWidth maxWidth="xs">
+        <DialogTitle>Editar usuario</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <TextField label="Email" type="email" fullWidth value={editForm.email}
+              onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} />
+            <TextField label="Nombre completo" fullWidth value={editForm.full_name}
+              onChange={(e) => setEditForm({ ...editForm, full_name: e.target.value })} />
+            <TextField label="Nueva contraseña" type="password" fullWidth
+              helperText="Dejalo vacío para no cambiarla" value={editForm.password}
+              onChange={(e) => setEditForm({ ...editForm, password: e.target.value })} />
+            <TextField select label="Rol" fullWidth value={editForm.role}
+              onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}>
+              <MenuItem value="user">Usuario</MenuItem>
+              {canMakeAdmin && <MenuItem value="admin">Administrador</MenuItem>}
+              {canMakeAdmin && <MenuItem value="superadmin">Super Administrador</MenuItem>}
+            </TextField>
+            {canCredits && (
+              <Alert severity="info" icon={<PaymentsIcon fontSize="small" />}>
+                Los créditos se cargan desde la opción <b>Créditos</b> del menú, para que cada
+                movimiento quede asentado con su motivo.
+              </Alert>
+            )}
+            <TextField select label="Estado" fullWidth value={editForm.status}
+              onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}>
+              <MenuItem value="active">Activo</MenuItem>
+              <MenuItem value="suspended">Suspendido</MenuItem>
+            </TextField>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setEditUser(null)}>Cancelar</Button>
+          <Button variant="contained" disabled={updateMutation.isPending}
+            onClick={() => { setError(null); updateMutation.mutate() }}>Guardar</Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Créditos */}
+      <Dialog open={Boolean(creditsUser)} onClose={() => setCreditsUser(null)} fullWidth maxWidth="sm">
+        <DialogTitle>Créditos de {creditsUser?.email}</DialogTitle>
+        <DialogContent>
+          {summaryQuery.data && (
+            <Box sx={{ mb: 2.5 }}>
+              <Typography variant="h4" sx={{ fontWeight: 400 }}>
+                {summaryQuery.data.balance.toFixed(2)}
+                <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
+                  {summaryQuery.data.currency}
+                </Typography>
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                Consume {summaryQuery.data.daily_burn.toFixed(3)} por día
+                {summaryQuery.data.runway_hours !== null && <> · le quedan {describeRunway(summaryQuery.data.runway_hours)}</>}
+              </Typography>
+              {/* Acá va el saldo REAL con su signo: esta pantalla es
+                  contabilidad. Al usuario se le muestra 0.00 con la deuda al
+                  lado, y conviene que quien lo atiende sepa que ve otra cosa. */}
+              {summaryQuery.data.balance < 0 && (
+                <Typography variant="caption" color="error.main">
+                  En rojo. El usuario ve 0.00 y el aviso de que debe
+                  {' '}{formatDebt(Math.abs(summaryQuery.data.balance))}.
+                </Typography>
+              )}
+            </Box>
+          )}
+
+          <Grid container spacing={2} sx={{ mb: 1 }}>
+            <Grid size={{ xs: 12, sm: 4 }}>
+              <TextField fullWidth type="number" label="Monto" value={creditsForm.amount}
+                helperText="Negativo para descontar"
+                onChange={(e) => setCreditsForm({ ...creditsForm, amount: e.target.value })} />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 8 }}>
+              <TextField fullWidth label="Motivo" value={creditsForm.description}
+                helperText="Queda asentado en el movimiento"
+                onChange={(e) => setCreditsForm({ ...creditsForm, description: e.target.value })} />
+            </Grid>
+          </Grid>
+          <Button variant="contained" sx={{ mb: 2 }}
+            disabled={!creditsForm.amount || Number(creditsForm.amount) === 0 || creditsMutation.isPending}
+            onClick={() => { setError(null); creditsMutation.mutate() }}>
+            Registrar movimiento
+          </Button>
+
+          {/* Los últimos movimientos, para poder responder "¿por qué me
+              cobraron esto?" sin salir del diálogo. */}
+          {Boolean(ledgerQuery.data?.data.length) && (
+            <>
+              <Typography variant="subtitle2" sx={{ mt: 1, mb: 1 }}>Últimos movimientos</Typography>
+              <Table size="small">
+                <TableBody>
+                  {ledgerQuery.data!.data.map((t) => (
+                    <TableRow key={t.id}>
+                      <TableCell sx={{ width: 150 }}>
+                        <Typography variant="caption" color="text.secondary">
+                          {new Date(t.created_at).toLocaleString()}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2">{t.vm_name || KIND_LABEL[t.kind]}</Typography>
+                        <Typography variant="caption" color="text.secondary">{t.description}</Typography>
+                      </TableCell>
+                      <TableCell align="right">
+                        <Typography variant="body2" color={t.amount < 0 ? 'error.main' : 'success.main'}>
+                          {t.amount > 0 ? '+' : ''}{t.amount.toFixed(4)}
+                        </Typography>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setCreditsUser(null)}>Cerrar</Button>
+        </DialogActions>
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteUser)}
+        title="Eliminar usuario"
+        confirmText={deleteUser?.email}
+        loading={deleteMutation.isPending}
+        message={<>Se elimina la cuenta de <b>{deleteUser?.email}</b>. Sus VMs deben transferirse o borrarse antes.</>}
+        onConfirm={() => deleteMutation.mutate()}
+        onClose={() => setDeleteUser(null)}
+      />
+
+      {toast}
+    </Box>
+  )
+}

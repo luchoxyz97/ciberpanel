@@ -1,0 +1,326 @@
+import { useEffect, useState } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import {
+  Dialog, DialogTitle, DialogContent, DialogActions, Button, Stack, TextField,
+  Typography, Alert, Card, CardActionArea, CardContent, Box, Chip, Checkbox,
+  FormControlLabel, Divider, Grid2 as Grid, CircularProgress, Table, TableBody,
+  TableCell, TableRow
+} from '@mui/material'
+import { vmsApi, plansApi, networkApi, type Vm, type EditPreview } from '../../api/endpoints'
+import { useAuthStore } from '../../auth/store'
+import { useDebounced } from '../../shared/useDebounced'
+import { CATALOGO_STALE_MS } from '../../app/queryClient'
+import { errorMessage } from '../../shared/errorMessage'
+import { ErrorAlert } from '../../shared/ErrorAlert'
+import { gb, porMinuto } from '../../shared/format'
+
+/**
+ * Edición de una VM ya creada: plan, red, recursos y nombre.
+ *
+ * Reemplaza al viejo diálogo «Recursos», que solo movía vCPU/RAM/disco. Dos
+ * decisiones de diseño que explican cómo está armado:
+ *
+ * - **Todo se previsualiza en el servidor antes de aplicar.** Las consecuencias
+ *   de editar no se leen del formulario: la tarifa cambia, los puertos
+ *   publicados pasan a ser internos (o al revés) y la VM puede salirse del
+ *   catálogo. Calcular eso acá obligaría a duplicar las reglas de facturación y
+ *   de red del backend, que es exactamente donde una copia se desincroniza.
+ * - **El botón de confirmar depende de `aplicable`**, no de validaciones
+ *   locales. Si el servidor dice que no se puede, el diálogo muestra por qué en
+ *   vez de dejar intentar y fallar.
+ */
+export function EditVmDialog ({ vm, open, onClose, onDone }: {
+  vm: Vm
+  open: boolean
+  onClose: () => void
+  onDone: (mensaje: string) => void
+}) {
+  const hasPermission = useAuthStore((s) => s.hasPermission)
+  const canCustom = hasPermission('plans.manage')
+
+  const [error, setError] = useState<string | null>(null)
+  const [modo, setModo] = useState<'plan' | 'medida'>(vm.plan ? 'plan' : 'medida')
+  const [form, setForm] = useState({
+    plan_id: vm.plan ? String(vm.plan.id) : '',
+    vcpus: String(vm.vcpus),
+    memory_mb: String(vm.memory_mb),
+    disk_gb: String(vm.disk_gb),
+    public_ip: vm.network.mode === 'dedicated_ip',
+    name: vm.name
+  })
+
+  // Al reabrir, el formulario vuelve a partir del estado real de la VM: si no,
+  // conservaría lo que se tipeó en una edición que se canceló.
+  useEffect(() => {
+    if (!open) return
+    setError(null)
+    setModo(vm.plan ? 'plan' : 'medida')
+    setForm({
+      plan_id: vm.plan ? String(vm.plan.id) : '',
+      vcpus: String(vm.vcpus),
+      memory_mb: String(vm.memory_mb),
+      disk_gb: String(vm.disk_gb),
+      public_ip: vm.network.mode === 'dedicated_ip',
+      name: vm.name
+    })
+  }, [open, vm])
+
+  const plans = useQuery({ queryKey: ['plans'], queryFn: plansApi.list, enabled: open, staleTime: CATALOGO_STALE_MS })
+  const netOptions = useQuery({ queryKey: ['network-options'], queryFn: networkApi.options, enabled: open, staleTime: CATALOGO_STALE_MS })
+
+  /** Lo que se le manda al servidor: solo lo que de verdad cambia. */
+  function patch (): Record<string, unknown> {
+    const p: Record<string, unknown> = {}
+    if (modo === 'plan' && form.plan_id && form.plan_id !== String(vm.plan?.id ?? '')) {
+      p.plan_id = Number(form.plan_id)
+    }
+    if (modo === 'medida') {
+      if (Number(form.vcpus) !== vm.vcpus) p.vcpus = Number(form.vcpus)
+      if (Number(form.memory_mb) !== vm.memory_mb) p.memory_mb = Number(form.memory_mb)
+      if (Number(form.disk_gb) !== vm.disk_gb) p.disk_gb = Number(form.disk_gb)
+    }
+    if (form.public_ip !== (vm.network.mode === 'dedicated_ip')) p.public_ip = form.public_ip
+    if (form.name !== vm.name) p.name = form.name
+    return p
+  }
+
+  const cambios = patch()
+  const hayCambios = Object.keys(cambios).length > 0
+
+  // La previsualización se pide con cada cambio del formulario. Es barata
+  // (ninguna escritura) y es lo que hace que el usuario vea el precio nuevo y el
+  // destino de sus puertos ANTES de confirmar, no después.
+  //
+  // Pero con retardo: sin él, el nombre —que se escribe letra por letra— metía
+  // una `queryKey` nueva por tecla, y con ella un POST por tecla. 300 ms es lo
+  // que tarda una pausa entre palabras: quien termina de escribir ve el precio
+  // igual de rápido, y quien está en la mitad no dispara nada.
+  const cambiosJson = useDebounced(JSON.stringify(cambios), 300)
+
+  const preview = useQuery<EditPreview>({
+    queryKey: ['vm', vm.id, 'edit-preview', cambiosJson],
+    queryFn: () => vmsApi.editPreview(vm.id, JSON.parse(cambiosJson)),
+    enabled: open && cambiosJson !== '{}',
+    staleTime: 30_000
+  })
+
+  const guardar = useMutation({
+    mutationFn: () => vmsApi.resize(vm.id, cambios),
+    onSuccess: () => onDone('VM actualizada'),
+    onError: (e) => setError(errorMessage(e, 'No se pudo aplicar el cambio'))
+  })
+
+  const p = preview.data
+  const puedeGuardar = hayCambios && Boolean(p?.aplicable) && !guardar.isPending
+
+  return (
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md">
+      <DialogTitle>Editar «{vm.name}»</DialogTitle>
+      <DialogContent dividers>
+        <ErrorAlert error={error} onClose={() => setError(null)} />
+
+        {vm.last_known_state !== 'shut off' && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            La VM tiene que estar <b>apagada</b> para editarse. El disco, el bridge de la interfaz y
+            el nombre del dominio no se pueden mover en caliente sin dejarla en un estado incoherente.
+          </Alert>
+        )}
+
+        <Stack spacing={3}>
+          <Box>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>Nombre</Typography>
+            <TextField fullWidth size="small" value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              helperText="Minúsculas, dígitos y guiones. Renombra también el disco y el dominio de libvirt." />
+          </Box>
+
+          <Box>
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+              <Typography variant="subtitle2">Tamaño</Typography>
+              {canCustom && (
+                <>
+                  <Chip size="small" label="Plan del catálogo" variant={modo === 'plan' ? 'filled' : 'outlined'}
+                    color={modo === 'plan' ? 'primary' : 'default'} onClick={() => setModo('plan')} />
+                  <Chip size="small" label="A medida" variant={modo === 'medida' ? 'filled' : 'outlined'}
+                    color={modo === 'medida' ? 'primary' : 'default'} onClick={() => setModo('medida')} />
+                </>
+              )}
+            </Stack>
+
+            {modo === 'plan' ? (
+              <Grid container spacing={1}>
+                {(plans.data || []).map((plan) => {
+                  // Un plan con menos disco no se ofrece: el qcow2 no se puede
+                  // achicar sin arriesgar los datos del huésped, y dejar
+                  // elegirlo para fallar al confirmar sería peor que no
+                  // mostrarlo.
+                  const chico = plan.disk_gb < vm.disk_gb
+                  const elegido = form.plan_id === String(plan.id)
+                  return (
+                    <Grid size={{ xs: 12, sm: 6 }} key={plan.id}>
+                      <Card variant="outlined" sx={{
+                        borderColor: elegido ? 'primary.main' : 'divider',
+                        borderWidth: elegido ? 2 : 1,
+                        opacity: chico ? 0.5 : 1
+                      }}>
+                        <CardActionArea disabled={chico} onClick={() => setForm({ ...form, plan_id: String(plan.id) })}>
+                          <CardContent sx={{ py: 1.5 }}>
+                            <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+                              <Box sx={{ minWidth: 0 }}>
+                                <Typography variant="body2" fontWeight={500}>{plan.name}</Typography>
+                                <Typography variant="caption" color="text.secondary" display="block">
+                                  {plan.vcpus} vCPU · {gb(plan.memory_mb)} GB RAM · {plan.disk_gb} GB
+                                </Typography>
+                                {chico && (
+                                  <Typography variant="caption" color="error">
+                                    no alcanza: la VM ya tiene {vm.disk_gb} GB
+                                  </Typography>
+                                )}
+                              </Box>
+                              <Typography variant="body2" fontWeight={500} sx={{ flexShrink: 0, pl: 1 }}>
+                                {plan.price_per_month.toFixed(2)}
+                              </Typography>
+                            </Stack>
+                          </CardContent>
+                        </CardActionArea>
+                      </Card>
+                    </Grid>
+                  )
+                })}
+              </Grid>
+            ) : (
+              <Grid container spacing={2}>
+                <Grid size={4}>
+                  <TextField fullWidth size="small" type="number" label="vCPUs" value={form.vcpus}
+                    onChange={(e) => setForm({ ...form, vcpus: e.target.value })} />
+                </Grid>
+                <Grid size={4}>
+                  <TextField fullWidth size="small" type="number" label="Memoria (MB)" value={form.memory_mb}
+                    onChange={(e) => setForm({ ...form, memory_mb: e.target.value })} />
+                </Grid>
+                <Grid size={4}>
+                  <TextField fullWidth size="small" type="number" label="Disco (GB)" value={form.disk_gb}
+                    helperText="Solo puede crecer"
+                    onChange={(e) => setForm({ ...form, disk_gb: e.target.value })} />
+                </Grid>
+              </Grid>
+            )}
+          </Box>
+
+          <Box>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>Red</Typography>
+            <FormControlLabel
+              sx={{ alignItems: 'flex-start', ml: 0 }}
+              control={
+                <Checkbox
+                  checked={form.public_ip}
+                  // Sacarla siempre se puede; ponerla depende de que quede
+                  // alguna libre en el pool.
+                  disabled={!form.public_ip && !netOptions.data?.public_ip.available}
+                  onChange={(e) => setForm({ ...form, public_ip: e.target.checked })}
+                />
+              }
+              label={
+                <Box sx={{ pt: 1 }}>
+                  <Typography variant="body2">
+                    IP pública dedicada
+                    {netOptions.data && <> — <b>+{netOptions.data.public_ip.price_per_month.toFixed(2)} por mes</b></>}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Sin tildar, la VM pasa a IP privada con NAT: sale a internet compartiendo dirección
+                    y deja de ser alcanzable desde afuera.
+                  </Typography>
+                </Box>
+              }
+            />
+          </Box>
+        </Stack>
+
+        {/* --- Qué va a pasar --------------------------------------------- */}
+        {hayCambios && (
+          <>
+            <Divider sx={{ my: 2 }} />
+            {preview.isFetching && <CircularProgress size={18} />}
+            {p && (
+              <Stack spacing={1.5}>
+                {p.problemas.map((m) => <Alert key={m} severity="error">{m}</Alert>)}
+                {p.avisos.map((m) => <Alert key={m} severity="warning">{m}</Alert>)}
+
+                <Typography variant="subtitle2">Al aplicar</Typography>
+                <Table size="small">
+                  <TableBody>
+                    <TableRow>
+                      <TableCell sx={{ width: 180 }}>Costo</TableCell>
+                      <TableCell>
+                        {p.tarifa.antes_por_mes.toFixed(2)} → <b>{p.tarifa.despues_por_mes.toFixed(2)}</b> por mes
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          {porMinuto(p.tarifa.despues_por_hora)} por minuto · queda fijada al aplicar
+                        </Typography>
+                      </TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell>Tamaño</TableCell>
+                      <TableCell>
+                        {p.recursos.vcpus} vCPU · {p.recursos.memory_mb} MB · {p.recursos.disk_gb} GB
+                        {p.a_medida
+                          ? <Chip size="small" sx={{ ml: 1 }} variant="outlined" label="a medida" />
+                          : <Chip size="small" sx={{ ml: 1 }} variant="outlined" label={p.plan?.name} />}
+                      </TableCell>
+                    </TableRow>
+                    {p.red.cambia && (
+                      <TableRow>
+                        <TableCell>Red</TableCell>
+                        <TableCell>
+                          {p.red.antes === 'dedicated_ip' ? 'IP pública' : 'IP privada (NAT)'}
+                          {' → '}
+                          <b>{p.red.despues === 'dedicated_ip' ? 'IP pública' : 'IP privada (NAT)'}</b>
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            La configuración de adentro de la VM se aplica al encenderla.
+                          </Typography>
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    {p.renombra && (
+                      <TableRow>
+                        <TableCell>Nombre</TableCell>
+                        <TableCell><code>{p.renombra.de}</code> → <code>{p.renombra.a}</code></TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+
+                {/* Lo menos evidente del cambio de red: un puerto que hoy
+                    publica un servicio a internet mañana puede alcanzar solo a
+                    las VMs vecinas, y el número ni siquiera es el mismo. */}
+                {p.red.cambia && p.puertos.length > 0 && (
+                  <>
+                    <Typography variant="subtitle2">Puertos</Typography>
+                    <Table size="small">
+                      <TableBody>
+                        {p.puertos.map((pf, i) => (
+                          <TableRow key={pf.id ?? `n${i}`}>
+                            <TableCell sx={{ width: 180 }}>
+                              <code>{pf.public_port ?? pf.private_port}/{pf.protocol}</code>
+                              {pf.label && <Typography variant="caption" color="text.secondary" display="block">{pf.label}</Typography>}
+                            </TableCell>
+                            <TableCell>{pf.efecto}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </>
+                )}
+              </Stack>
+            )}
+          </>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={guardar.isPending}>Cancelar</Button>
+        <Button variant="contained" disabled={!puedeGuardar} onClick={() => { setError(null); guardar.mutate() }}>
+          {guardar.isPending ? 'Aplicando…' : 'Aplicar'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}

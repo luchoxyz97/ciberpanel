@@ -1,0 +1,128 @@
+﻿# ============================================================================
+#  VPSCP - Post-instalacion de la plantilla Windows (corre una sola vez,
+#  disparado por FirstLogonCommands de autounattend.xml).
+#
+#  Deja la imagen lista para clonar: drivers virtio, qemu-guest-agent,
+#  cloudbase-init apuntando al datasource NoCloud (el mismo seed ISO que
+#  genera el panel para Linux), RDP habilitado, y sysprep /generalize al
+#  final para que cada clon arranque como una maquina nueva.
+# ============================================================================
+
+$ErrorActionPreference = 'Stop'
+$log = 'C:\vpscp-setup.log'
+function Log($m) {
+    $line = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m
+    Write-Host $line
+    Add-Content -Path $log -Value $line
+}
+
+trap {
+    Log "ERROR: $_"
+    Log $_.ScriptStackTrace
+    # No sysprepear una imagen a medio armar: dejar la VM encendida para poder
+    # diagnosticar por VNC que fallo.
+    Start-Sleep -Seconds 86400
+}
+
+Log '=== VPSCP: post-instalacion iniciada ==='
+
+# --- Ubicar los medios por marcador, no por letra de unidad -----------------
+# Las letras bailan segun el orden en que Windows monta los cdrom; buscar el
+# archivo marcador es lo unico estable.
+$payload = $null
+$virtio  = $null
+foreach ($d in (Get-PSDrive -PSProvider FileSystem)) {
+    $root = $d.Root
+    if (-not $payload -and (Test-Path (Join-Path $root 'payload\VPSCP_PAYLOAD'))) { $payload = Join-Path $root 'payload' }
+    if (-not $virtio  -and (Test-Path (Join-Path $root 'virtio-win-gt-x64.msi')))  { $virtio  = $root }
+}
+if (-not $payload) { throw 'No se encontro el medio de payload (marcador VPSCP_PAYLOAD)' }
+Log "payload = $payload"
+Log "virtio  = $virtio"
+
+# --- Drivers virtio + qemu-guest-agent --------------------------------------
+if ($virtio) {
+    $gt = Join-Path $virtio 'virtio-win-gt-x64.msi'
+    Log 'Instalando virtio-win guest tools...'
+    $p = Start-Process msiexec.exe -ArgumentList @('/i', "`"$gt`"", '/qn', '/norestart') -Wait -PassThru
+    Log "  virtio-win-gt exit=$($p.ExitCode)"
+
+    $ga = Join-Path $virtio 'guest-agent\qemu-ga-x86_64.msi'
+    if (Test-Path $ga) {
+        Log 'Instalando qemu-guest-agent...'
+        $p = Start-Process msiexec.exe -ArgumentList @('/i', "`"$ga`"", '/qn', '/norestart') -Wait -PassThru
+        Log "  qemu-ga exit=$($p.ExitCode)"
+    }
+} else {
+    Log 'ADVERTENCIA: no se encontro el ISO de virtio-win'
+}
+
+# --- Cloudbase-Init ----------------------------------------------------------
+# RUN_SERVICE_AS_LOCAL_SYSTEM=1 hace falta para que pueda configurar la red y
+# crear usuarios. No se le pasa la opcion de sysprep del MSI: el sysprep lo
+# corremos nosotros al final, con nuestro propio unattend.
+$cbi = Join-Path $payload 'CloudbaseInitSetup_x64.msi'
+Log 'Instalando cloudbase-init...'
+$p = Start-Process msiexec.exe -ArgumentList @(
+    '/i', "`"$cbi`"", '/qn', '/norestart',
+    'RUN_SERVICE_AS_LOCAL_SYSTEM=1',
+    '/l*v', 'C:\vpscp-cloudbase-init-msi.log'
+) -Wait -PassThru
+Log "  cloudbase-init exit=$($p.ExitCode)"
+if ($p.ExitCode -ne 0) { throw "El MSI de cloudbase-init fallo con codigo $($p.ExitCode)" }
+
+$cbiDir = 'C:\Program Files\Cloudbase Solutions\Cloudbase-Init'
+if (-not (Test-Path $cbiDir)) { throw "cloudbase-init no quedo instalado en $cbiDir" }
+
+Log 'Escribiendo configuracion de cloudbase-init...'
+Copy-Item (Join-Path $payload 'cloudbase-init.conf')          (Join-Path $cbiDir 'conf\cloudbase-init.conf')          -Force
+Copy-Item (Join-Path $payload 'cloudbase-init-unattend.conf') (Join-Path $cbiDir 'conf\cloudbase-init-unattend.conf') -Force
+
+# --- RDP ---------------------------------------------------------------------
+# El panel expone RDP por un puerto alto ofuscado via DNAT en el host; adentro
+# de la VM el servicio sigue en el 3389 estandar.
+Log 'Habilitando RDP...'
+Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Value 0
+# NLA queda ACTIVADO (mas seguro). El .rdp que genera el panel manda
+# credenciales, asi que no molesta al usuario.
+Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name 'UserAuthentication' -Value 1
+Enable-NetFirewallRule -DisplayGroup 'Remote Desktop' -ErrorAction SilentlyContinue
+New-NetFirewallRule -DisplayName 'VPSCP RDP 3389' -Direction Inbound -Protocol TCP -LocalPort 3389 -Action Allow -ErrorAction SilentlyContinue | Out-Null
+
+# Responder al ping: el panel lo usa como chequeo de vida basico.
+New-NetFirewallRule -DisplayName 'VPSCP ICMP in' -Direction Inbound -Protocol ICMPv4 -IcmpType 8 -Action Allow -ErrorAction SilentlyContinue | Out-Null
+
+# --- Ajustes de plantilla ----------------------------------------------------
+Log 'Aplicando ajustes de plantilla...'
+# Sin hibernacion: libera un archivo del tamano de la RAM en cada clon.
+powercfg /h off 2>$null
+# Nunca apagar la pantalla ni suspender un servidor.
+powercfg /change standby-timeout-ac 0 2>$null
+powercfg /change monitor-timeout-ac 0 2>$null
+
+# Zona horaria por defecto (la VM la puede cambiar despues).
+tzutil /s 'Argentina Standard Time' 2>$null
+
+# Apagar Server Manager en cada login (solo aplica a Server).
+$smKey = 'HKLM:\SOFTWARE\Microsoft\ServerManager'
+if (Test-Path $smKey) { Set-ItemProperty -Path $smKey -Name 'DoNotOpenServerManagerAtLogon' -Value 1 -ErrorAction SilentlyContinue }
+
+# IE ESC afuera: hace inusable cualquier navegador en un server recien armado.
+$escAdmin = 'HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\{A509B1A7-37EF-4b3f-8CFC-4F3A74704073}'
+if (Test-Path $escAdmin) { Set-ItemProperty -Path $escAdmin -Name 'IsInstalled' -Value 0 -ErrorAction SilentlyContinue }
+
+# --- Limpieza antes del sysprep ---------------------------------------------
+Log 'Limpiando...'
+Remove-Item 'C:\Windows\Temp\*' -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item "$env:TEMP\*"       -Recurse -Force -ErrorAction SilentlyContinue
+
+# --- Sysprep -----------------------------------------------------------------
+# /generalize borra el SID y los drivers especificos -> cada clon es una
+# maquina nueva. /shutdown deja el qcow2 en estado consistente para clonar.
+# El unattend de cloudbase-init es el que hace que el servicio arranque en el
+# primer boot del clon y lea el seed NoCloud.
+Log 'Ejecutando sysprep /generalize /oobe /shutdown ...'
+Add-Content -Path $log -Value '=== VPSCP: SETUP OK, sysprep lanzado ==='
+& 'C:\Windows\System32\Sysprep\Sysprep.exe' `
+    /generalize /oobe /shutdown `
+    /unattend:"$cbiDir\conf\Unattend.xml"

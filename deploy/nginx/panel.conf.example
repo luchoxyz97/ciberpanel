@@ -1,0 +1,38 @@
+# Vhost del FRONTEND del panel (el build estatico de Vite).
+#
+# Copiar a /etc/nginx/sites-available/<dominio>, ajustar `server_name` y `root`,
+# enlazar en sites-enabled y correr certbot, que agrega el bloque TLS y la
+# redireccion 80 -> 443:
+#
+#   certbot --nginx -d panel.ejemplo.com -d api.ejemplo.com
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name panel.ejemplo.com;
+
+    root /var/www/vpscp-frontend;
+    index index.html;
+
+    gzip on;
+    gzip_types text/plain text/css application/javascript application/json image/svg+xml;
+
+    # Los assets llevan hash en el nombre, asi que se pueden cachear para
+    # siempre. `try_files ... =404` y no el fallback a index.html: un asset que
+    # no existe tiene que dar 404, no devolver HTML con un 200 -- eso hace que el
+    # navegador intente ejecutar la pagina como si fuera JavaScript y el error
+    # que se ve no tiene nada que ver con la causa.
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+
+    # SPA: cualquier ruta desconocida devuelve index.html para que el router del
+    # cliente la resuelva. `no-cache` en el HTML es lo que hace que un despliegue
+    # nuevo se vea sin pedirle al usuario que limpie el cache: el HTML se
+    # revalida siempre y trae los nombres nuevos de los assets.
+    location / {
+        add_header Cache-Control "no-cache";
+        try_files $uri $uri/ /index.html;
+    }
+}

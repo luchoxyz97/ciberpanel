@@ -1,0 +1,541 @@
+# API REST — Panel de Control VPS
+
+Base URL: `http://192.168.15.2:8080/api`
+
+Estado de la implementación:
+
+| Marca | Significado |
+|---|---|
+| ✅ | Implementado y probado (Fase 1) |
+| 🔒 | Ruta registrada, devuelve `501 NOT_IMPLEMENTED` (Fase 2 — libvirt) |
+| 🖥️ | Ruta registrada, devuelve `501 NOT_IMPLEMENTED` (Fase 4 — consolas) |
+
+Los endpoints de red y firewall (`/egress`, `/ports`, `/firewall`) **no están definidos todavía**: el modelo de red de esta fase es IP pública dedicada, sin NAT ni filtrado. Se diseñarán cuando se aborde esa etapa.
+
+---
+
+## 1. Convenciones
+
+### Respuestas
+
+Éxito:
+```json
+{ "data": { ... } }
+{ "data": [ ... ], "meta": { "page": 1, "limit": 25, "total": 42, "pages": 2 } }
+```
+
+Error:
+```json
+{ "error": { "code": "QUOTA_EXCEEDED", "message": "...", "details": { ... } } }
+```
+
+### Códigos de error
+
+| HTTP | `code` | Cuándo |
+|---|---|---|
+| 400 | `BAD_REQUEST` | Validación de Zod fallida; `details` trae `[{field, message}]` |
+| 400 | `INVALID_JSON` | El cuerpo no es JSON parseable |
+| 401 | `UNAUTHORIZED` | Falta el token, está vencido o es inválido |
+| 403 | `FORBIDDEN` | Faltan permisos para **esta operación**. El panel lo muestra como error; la sesión sigue viva |
+| 403 | `ACCOUNT_SUSPENDED` | La **cuenta** está suspendida. Lo devuelve cualquier endpoint, y también `/auth/login` y `/auth/refresh`. El panel cierra la sesión y vuelve al login con el motivo |
+| 404 | `NOT_FOUND` | El recurso o la ruta no existen |
+| 409 | `CONFLICT` | Unicidad, referencia entre tablas o estado incompatible |
+| 409 | `QUOTA_EXCEEDED` | La operación supera la cuota del usuario |
+| 413 | `PAYLOAD_TOO_LARGE` | Cuerpo mayor a 1 MB |
+| 429 | `RATE_LIMITED` | Más de 20 peticiones a `/api/auth` en 15 minutos |
+| 500 | `INTERNAL_ERROR` | Error no contemplado (con stack fuera de producción) |
+| 501 | `NOT_IMPLEMENTED` | Endpoint previsto para una fase posterior |
+
+### Autenticación
+
+Todos los endpoints salvo `/api/health`, `/api/auth/login`, `/api/auth/refresh` y `/api/auth/logout` requieren:
+
+```
+Authorization: Bearer <access_token>
+```
+
+El **access token** es un JWT de 15 minutos. El **refresh token** es opaco, dura 30 días, se guarda hasheado (SHA-256) y **rota en cada uso**: al renovar, el anterior queda revocado. Cambiar la contraseña, el rol o suspender la cuenta revoca todas las sesiones activas del usuario.
+
+El JWT lleva **solo** `sub`, `email` y `role`: no transporta nombre, saldo ni permisos. El middleware relee al usuario y sus permisos de la base **en cada request**, así que un cambio de rol o una suspensión rigen desde el request siguiente, sin esperar a que venza el token. `GET /auth/me` es la contracara de eso para el cliente: es el endpoint con el que el panel reconcilia su copia del usuario en cada arranque y cada vez que recupera el foco.
+
+### Paginación
+
+`?page=1&limit=25` (máximo `limit=100`; el pool de IPs y la bitácora usan 50 por defecto).
+
+---
+
+## 2. Roles y permisos
+
+Tres roles jerárquicos, con `level` numérico:
+
+| Rol | `slug` | `level` | Permisos |
+|---|---|---|---|
+| Usuario | `user` | 10 | 8 |
+| Administrador | `admin` | 50 | 22 (hereda los de Usuario) |
+| Super Administrador | `superadmin` | 100 | 25 (todos) |
+
+**Regla de jerarquía**: nadie puede crear, promover ni editar a un usuario de nivel igual o superior al propio. El `superadmin` está exento. Además, solo un `superadmin` puede crear Administradores (`roles.assign.admin`).
+
+### Catálogo de permisos
+
+| Permiso | user | admin | superadmin |
+|---|:-:|:-:|:-:|
+| `templates.read` | ✔ | ✔ | ✔ |
+| `vms.read.own` | ✔ | ✔ | ✔ |
+| `vms.create` | ✔ | ✔ | ✔ |
+| `vms.update.own` | ✔ | ✔ | ✔ |
+| `vms.delete.own` | ✔ | ✔ | ✔ |
+| `vms.power.own` | ✔ | ✔ | ✔ |
+| `vms.reinstall.own` | ✔ | ✔ | ✔ |
+| `console.own` | ✔ | ✔ | ✔ |
+| `users.read` | | ✔ | ✔ |
+| `users.write` | | ✔ | ✔ |
+| `credits.read.own` | ✔ | ✔ | ✔ |
+| `credits.read.all` | | ✔ | ✔ |
+| `credits.manage` | | ✔ | ✔ |
+| `plans.read` | ✔ | ✔ | ✔ |
+| `plans.manage` | | ✔ | ✔ |
+| `billing.manage` | | | ✔ |
+| `roles.read` | | ✔ | ✔ |
+| `templates.write` | | ✔ | ✔ |
+| `ippool.read` | | ✔ | ✔ |
+| `vms.read.all` | | ✔ | ✔ |
+| `vms.update.all` | | ✔ | ✔ |
+| `vms.delete.all` | | ✔ | ✔ |
+| `vms.power.all` | | ✔ | ✔ |
+| `vms.suspend` | | ✔ | ✔ |
+| `vms.transfer` | | ✔ | ✔ |
+| `console.all` | | ✔ | ✔ |
+| `audit.read` | | ✔ | ✔ |
+| `users.delete` | | | ✔ |
+| `roles.assign.admin` | | | ✔ |
+| `ippool.write` | | | ✔ |
+
+Los permisos `.own` / `.all` se distinguen en los handlers: sin `vms.read.all`, el listado de VMs queda filtrado al propio usuario.
+
+---
+
+## 3. Endpoints
+
+### 3.1 Salud
+
+| | Endpoint | Permiso |
+|---|---|---|
+| ✅ | `GET /health` | público |
+
+```json
+{ "data": { "status": "ok", "env": "development", "database": "up" } }
+```
+
+### 3.2 Autenticación — `/auth`
+
+| | Endpoint | Permiso |
+|---|---|---|
+| ✅ | `POST /auth/login` | público |
+| ✅ | `POST /auth/refresh` | público |
+| ✅ | `POST /auth/logout` | público |
+| ✅ | `GET /auth/me` | autenticado |
+
+**`POST /auth/login`** — body `{email, password}`
+```json
+{ "data": {
+  "access_token": "eyJ...",
+  "refresh_token": "9Ax...",
+  "refresh_expires_at": "2026-09-05T02:14:00.000Z",
+  "user": { "id": 1, "email": "...", "full_name": "...", "status": "active", "credits": 0,
+            "role": { "id": 3, "slug": "superadmin", "name": "Super Administrador" } }
+} }
+```
+Usuario inexistente y contraseña incorrecta devuelven el **mismo** 401, para no revelar qué direcciones están registradas.
+
+**`POST /auth/refresh`** — body `{refresh_token}`. Devuelve el mismo shape que el login con tokens nuevos. Reusar un refresh ya consumido da 401.
+
+**`POST /auth/logout`** — body `{refresh_token}` → `{ "data": { "revoked": true } }`
+
+**`GET /auth/me`** — devuelve el usuario con `role.level` y el array `permissions`, que el frontend usa para mostrar u ocultar acciones.
+
+### 3.3 Roles — `/roles`, `/permissions`
+
+| | Endpoint | Permiso |
+|---|---|---|
+| ✅ | `GET /roles` | `roles.read` |
+| ✅ | `GET /permissions` | `roles.read` |
+
+`GET /roles` devuelve cada rol con su array `permissions` de slugs.
+
+### 3.4 Usuarios — `/users`
+
+| | Endpoint | Permiso |
+|---|---|---|
+| ✅ | `GET /users` | `users.read` |
+| ✅ | `POST /users` | `users.write` |
+| ✅ | `GET /users/:id` | `users.read` **o** ser uno mismo |
+| ✅ | `PATCH /users/:id` | `users.write` + jerarquía |
+| ✅ | `DELETE /users/:id` | `users.delete` + jerarquía |
+| ✅ | `GET /users/:id/usage` | `users.read` **o** ser uno mismo |
+
+**`GET /users`** — filtros `?status=active|suspended`, `?role=user|admin|superadmin`, `?q=<texto>` (busca en email y nombre).
+
+**`POST /users`**
+```json
+{ "email": "cliente@ejemplo.com", "password": "min-10-caracteres", "full_name": "Cliente",
+  "role": "user", "status": "active", "credits": 50 }
+```
+La contraseña se hashea con bcrypt (cost 12) y nunca vuelve en ninguna respuesta. `credits` es el **saldo inicial** y entra como movimiento en el libro mayor, no como una columna suelta.
+
+**`PATCH /users/:id`** — acepta cualquier subconjunto de `{email, password, full_name, role, status}`. **No acepta `credits`**: el saldo solo cambia por `POST /billing/users/:id/credits`, que además deja el movimiento asentado.
+
+**`DELETE /users/:id`** — 409 si el usuario tiene VMs asignadas (hay que transferirlas o eliminarlas primero). No podés borrar tu propio usuario.
+
+**`GET /users/:id/usage`** — desde que las cuotas se eliminaron, devuelve el **resumen de facturación** (idéntico a `GET /billing/users/:id`). Ver §3.9.
+
+### 3.5 Plantillas — `/templates`
+
+| | Endpoint | Permiso |
+|---|---|---|
+| ✅ | `GET /templates` | `templates.read` |
+| ✅ | `GET /templates/:id` | `templates.read` |
+| ✅ | `POST /templates` | `templates.write` |
+| ✅ | `PATCH /templates/:id` | `templates.write` |
+| ✅ | `DELETE /templates/:id` | `templates.write` |
+
+**`POST /templates`**
+```json
+{ "name": "Debian 13", "os_family": "linux", "os_variant": "debian13",
+  "logo_url": "/logos/debian.svg", "image_path": "debian-13-genericcloud.qcow2",
+  "min_disk_gb": 10, "min_memory_mb": 1024, "default_user": "debian",
+  "provisioner": "cloud-init", "enabled": true }
+```
+
+- `image_path` se resuelve contra `TEMPLATES_PATH` (`/var/lib/libvirt/templates`). Cualquier ruta que escape de ese directorio (`../`) devuelve 400 — sin esa comprobación, el catálogo podría apuntar a discos de VMs en producción.
+- `provisioner` se autocompleta según `os_family`: `cloud-init` para Linux, `cloudbase-init` para Windows (cloud-init no corre en Windows).
+- Las respuestas agregan `image_exists` y `image_size_bytes`, verificados contra el filesystem, para señalar plantillas rotas.
+- `DELETE` borra **solo el registro del catálogo**, nunca el archivo `.qcow2`. Las VMs creadas desde esa plantilla quedan con `template: null`.
+
+> El catálogo arranca **vacío**: `/var/lib/libvirt/templates` existe y está registrado como pool libvirt, pero todavía no se descargó ninguna imagen base.
+
+### 3.6 Pool de IPs — `/ip-pool`
+
+| | Endpoint | Permiso |
+|---|---|---|
+| ✅ | `GET /ip-pool` | `ippool.read` |
+| ✅ | `POST /ip-pool` | `ippool.write` |
+| ✅ | `PATCH /ip-pool/:id` | `ippool.write` |
+| ✅ | `DELETE /ip-pool/:id` | `ippool.write` |
+
+**La fuente de verdad del pool es la tabla `ip_pool`.** Se da de alta y se consulta siempre contra la base; ningún endpoint lee `wg0.conf` ni la tabla de ruteo del host. Para cargar un lote grande de una vez existe `scripts/import-ips.js` (ver §5), que es una herramienta manual y puramente aditiva, no parte del flujo normal.
+
+**`GET /ip-pool`** — filtro `?status=free|assigned|reserved`. El `meta` incluye `free` con el total de direcciones disponibles. El orden es por valor numérico de IP (`INET_ATON`), porque las direcciones son `/32` sueltas y no un rango contiguo.
+
+```json
+{ "data": [ { "id": 3, "ip_address": "38.180.185.99", "prefix_len": 32,
+              "gateway": "10.0.0.3", "mtu": 1400, "status": "assigned",
+              "assigned_vm_id": 4, "vm_name": "luchoxyz97" } ],
+  "meta": { "page": 1, "limit": 50, "total": 17, "pages": 1, "free": 15 } }
+```
+
+- `status` no se puede pasar a `assigned` a mano: eso lo hace el alta de una VM, dentro de una transacción.
+- No se puede borrar ni modificar una IP en estado `assigned`.
+- Al dar de alta una IP, la respuesta incluye un `warning`: el panel **no toca** `wg0.conf`, así que la ruta `ip route add <ip>/32 dev wanip` hay que agregarla a mano.
+
+### 3.7 VMs — `/vms`
+
+| | Endpoint | Permiso |
+|---|---|---|
+| ✅ | `GET /vms` | `vms.read.own` o `vms.read.all` |
+| ✅ | `GET /vms/:id` | `vms.read.own` o `vms.read.all` |
+| 🔒 | `POST /vms` | `vms.create` |
+| 🔒 | `PATCH /vms/:id` | `vms.update.own` / `.all` |
+| 🔒 | `DELETE /vms/:id` | `vms.delete.own` / `.all` |
+| 🔒 | `POST /vms/:id/start` | `vms.power.own` / `.all` |
+| 🔒 | `POST /vms/:id/shutdown` | `vms.power.own` / `.all` |
+| 🔒 | `POST /vms/:id/poweroff` | `vms.power.own` / `.all` |
+| 🔒 | `POST /vms/:id/reboot` | `vms.power.own` / `.all` |
+| 🔒 | `POST /vms/:id/suspend` | `vms.suspend` |
+| 🔒 | `POST /vms/:id/resume` | `vms.suspend` |
+| 🔒 | `POST /vms/:id/reinstall` | `vms.reinstall.own` |
+| 🔒 | `POST /vms/:id/transfer` | `vms.transfer` |
+| 🖥️ | `POST /vms/:id/console/ticket` | `console.own` / `.all` |
+| 🖥️ | `GET /vms/:id/rdp` | `console.own` / `.all` |
+| ✅ | `GET /vms/:id/usage` | `vms.read.own` / `.all` |
+| 🔒 | `POST /vms/:id/edit-preview` | `vms.update.own` / `.all` |
+
+#### Consolas — `POST /vms/:id/console/ticket` y `/ws/:kind/:id`
+
+El ticket es de un solo uso, dura **30 segundos** y vive en memoria del proceso. El claim lleva
+`{vmId, kind, userId}`: el `userId` es lo que permite revocarlo y lo que se revalida al canjearlo.
+
+El upgrade del WebSocket **no pasa por Express**, así que no corre el middleware de autenticación.
+Todo lo que ese middleware garantiza se verifica a mano en el canje: que el usuario exista, siga
+`active` y siga teniendo `console.all` —o `console.own` sobre una VM propia—. Un ticket válido cuyo
+dueño quedó suspendido en el ínterin devuelve **403**.
+
+Una vez abierta, la conexión se vigila cada 30 s: `ping`/`pong` para cortar clientes que
+desaparecieron sin cerrar, y cierre con **`1008`** para las consolas de usuarios que dejaron de
+estar activos. Suspender una cuenta corta sus consolas abiertas en menos de medio minuto.
+
+`PATCH /users/:id` con cambio de contraseña, de rol o suspensión revoca los refresh tokens **y** los
+tickets de consola sin canjear.
+
+#### Editar una VM — `PATCH /vms/:id`
+
+Acepta `plan_id`, `vcpus`/`memory_mb`/`disk_gb`, `public_ip` y `name`. **Siempre con la VM
+apagada**: el disco, el bridge de la interfaz y el nombre del dominio no se pueden mover en
+caliente sin dejarla en un estado incoherente.
+
+- `plan_id` y los recursos sueltos son **mutuamente excluyentes** (400): con dos fuentes para el
+  mismo dato se termina cobrando un tamaño y entregando otro. Los recursos sueltos exigen
+  `plans.manage` y convierten la VM en «a medida».
+- **El disco nunca se achica.** Un plan con menos disco que el actual se rechaza con 400 nombrando
+  los dos tamaños; reducirlo exigiría haber reducido antes el sistema de archivos desde adentro, y
+  el panel no puede saber si se hizo.
+- `public_ip` alterna entre IP dedicada y NAT: libera o toma una IPv4 del pool, mueve la interfaz
+  de bridge (con `<port isolated='yes'/>` en NAT) y **convierte los puertos**. Hacia NAT, público y
+  privado se igualan y el SSH/RDP ofuscado pasa a su puerto real; hacia internet, el puerto de
+  acceso se vuelve a ofuscar — la spec no permite exponer el 22/3389 en su valor por defecto.
+- La respuesta trae `network_changed`, `renamed_from` y `notes`.
+
+**La configuración de red de adentro del huésped se aplica al ENCENDER**, no al editar: con la VM
+apagada no hay a quién escribirle. `POST /vms/:id/start` reconcilia la red por guest agent en cada
+arranque (idempotente), lo que además cubre el hueco de `reassignIp`, que cambiaba la IP en la base
+y en el firewall y dejaba la VM sin red sin decirlo. Si el guest agent no responde, el cambio se
+aplica igual pero la VM arranca con la red vieja y hay que arreglarla desde la consola VNC: el
+preview lo avisa antes de confirmar.
+
+**`POST /vms/:id/edit-preview`** toma el mismo body y devuelve qué pasaría sin aplicarlo:
+`aplicable`, `problemas` (impedimentos), `avisos` (consecuencias que no bloquean), la tarifa antes
+y después, los recursos resultantes, el cambio de red y **el destino de cada puerto**.
+
+**`GET /vms/:id/usage`** — consumo real: cuánto de lo asignado está usando la VM **ahora**.
+
+```json
+{ "data": {
+  "running": true,
+  "cpu":    { "percent": 1.5,  "used_vcpus": 0.12, "total_vcpus": 8 },
+  "memory": { "percent": 67.4, "used_mb": 5175, "total_mb": 7678 },
+  "disk":   { "percent": 5.2,  "used_gb": 15.1, "total_gb": 288, "allocated_gb": 300 }
+} }
+```
+
+Va **aparte de `GET /vms/:id`** porque son tres procesos externos (`virsh domstats`,
+`virsh dommemstat` y `guest-get-fsinfo`) contra el sub-milisegundo de la fila en la base: medido,
+17 ms contra 8 ms. Metido adentro le pondría ese costo al listado y al buscador.
+
+Cada métrica es **`null` por separado** cuando no se pudo medir, y eso significa «no se sabe», no
+cero. Tres casos normales:
+
+- **`cpu: null` en la primera lectura.** El porcentaje sale de la *diferencia* entre dos muestras
+  de `cpu.time`; con una sola no hay contra qué restar. El panel la pide cada 5 s, así que la
+  segunda llega enseguida.
+- **`memory: null` la primera vez en Windows.** Las estadísticas del virtio-balloon no se publican
+  hasta que se habilita el período de recolección, y libvirt no lo hace solo: el backend lo habilita
+  al vuelo (`dommemstat --period 5 --live`, inocuo y reversible) y la lectura siguiente ya trae
+  datos.
+- **`disk: null` sin guest agent.** Es el único que sabe cuánto hay escrito adentro; el qcow2 del
+  host no sirve, porque crece con todo lo que se escribió alguna vez y no se achica al borrar.
+
+`disk.total_gb` es lo que ve el huésped y puede ser **menor** que `allocated_gb` si la partición no
+se extendió en el primer arranque. El panel avisa cuando la diferencia pasa el 5%: si no, el usuario
+ve 288 GB donde pagó 300 y parece un error de facturación.
+
+En esta fase las VMs son de **solo lectura**. El listado sale de la base y `GET /vms/:id` agrega `live_state`, consultado a libvirt en el momento (sin escribirlo: la sincronización periódica es de la Fase 2).
+
+```json
+{ "data": {
+  "id": 4, "libvirt_uuid": "735fd552-...", "name": "luchoxyz97",
+  "vcpus": 4, "memory_mb": 8192, "disk_gb": 200,
+  "owner": { "id": 1, "email": "..." },
+  "template": null,
+  "network": { "ip_pool_id": 3, "ip_address": "38.180.185.99", "prefix_len": 32,
+               "gateway": "10.0.0.3", "mtu": 1400, "bridge": "wanip" },
+  "admin_suspended": false, "managed": false,
+  "last_known_state": "running", "live_state": "running", "vnc_port": 5900
+} }
+```
+
+`managed: false` marca una VM **adoptada**: existía en el host antes del panel, se muestra pero no se modifica.
+
+`admin_suspended` es la suspensión administrativa (motivos legales, falta de pago) y es independiente del estado real de libvirt.
+
+#### Elegir la red al crear una VM
+
+`POST /vms` acepta **`public_ip: boolean`**. Ausente o `false` = IP privada con NAT compartida, que
+es el modo por defecto; `true` pide una IPv4 dedicada del pool, que **se cobra aparte** y no
+requiere ningún permiso especial (no es una atribución, es una compra: la limitan el saldo y que
+queden IPs libres).
+
+No es `network_bridge_id` porque un usuario común no puede leer `/network/bridges` —es un permiso
+de infraestructura— así que pedirle un id sería pedirle un dato que no tiene forma de conocer;
+además el id es topología, y la decisión del usuario («con IP pública o sin ella») es estable
+aunque mañana haya tres bridges NAT. `network_bridge_id` sigue existiendo como camino de
+administrador, exige `network.bridges.read`, y **es mutuamente excluyente con `public_ip`**: mandar
+los dos devuelve 400.
+
+`ip_pool_id` (elegir *cuál* IP, con `ippool.read`) implica `public_ip: true`; combinarlo con
+`public_ip: false` devuelve 400.
+
+La respuesta del alta trae `access_port` —el puerto de acceso en cualquiera de los dos modos— y
+`obfuscated_ssh_port`, que **solo lleva valor con IP dedicada**: en NAT no hay nada que ofuscar
+porque internet no llega.
+
+#### Puertos según el modo
+
+`POST /vms/:id/ports` se comporta distinto según la red de la VM:
+
+| | IP dedicada | NAT |
+|---|---|---|
+| `public_port` distinto del privado | permitido (hay DNAT) | **400**: el puerto es uno solo |
+| Techo de 35565 | se valida | no aplica |
+| Rango 30000-35565 reservado | se rechaza | no aplica |
+| Qué habilita la regla | tráfico **desde internet** | tráfico **desde la red interna** |
+
+Una VM NAT nunca recibe un DNAT: no hay forma de publicarle un puerto a internet.
+
+### 3.9 Planes y créditos — `/plans`, `/billing`
+
+Las **cuotas de recursos ya no existen**. Lo que limita a un usuario es su saldo: cada VM consume créditos por hora mientras existe, encendida o apagada.
+
+| | Endpoint | Permiso |
+|---|---|---|
+| ✅ | `GET /plans` | `plans.read` (los deshabilitados solo con `plans.manage`) |
+| ✅ | `POST /plans` · `PATCH /plans/:id` · `DELETE /plans/:id` | `plans.manage` |
+| ✅ | `GET /billing/me` | `credits.read.own` |
+| ✅ | `GET /billing/users/:id` · `/transactions` | `credits.read.all` **o** ser uno mismo |
+| ✅ | `POST /billing/users/:id/credits` | `credits.manage` |
+| ✅ | `GET /billing/settings` | `plans.read` |
+| ✅ | `PUT /billing/settings` | `billing.manage` (solo superadmin) |
+| ✅ | `POST /billing/run-cycle` | `billing.manage` — fuerza un ciclo de cobro (soporte) |
+
+**`GET /billing/me`**
+```json
+{ "data": {
+  "balance": 37.5, "currency": "créditos", "suspend_below": 0,
+  "hourly_burn": 0.0137, "minute_burn": 0.000228, "daily_burn": 0.3288, "monthly_burn": 10.0,
+  "runway_hours": 2737.2,
+  "usage": { "vms": 2, "vcpus": 3, "memory_mb": 6144, "disk_gb": 60 }
+} }
+```
+`runway_hours` en `null` significa **sin consumo** (autonomía indefinida), no cero. `monthly_burn`
+usa 730 h (el mes promedio), el mismo número con el que se muestra el precio de los planes.
+
+El ciclo de cobro corre **cada minuto** y prorratea por segundo. Los cargos de una VM se acumulan
+en **una fila de `credit_transactions` por día**; las recargas y ajustes nunca se agregan. Por eso
+el libro se ordena por `COALESCE(updated_at, created_at)`: la fila del día se sigue actualizando
+después de creada.
+
+**`GET /plans`** — cada plan trae `price_per_public_ip_hour` (su propio precio de IP pública, o
+`null` si sigue al global) más `effective_public_ip_price_per_hour` / `_per_month`, que es el valor
+ya resuelto. Para mostrar un precio usar siempre los `effective_*`: la regla de herencia la
+resuelve el servidor. En `PATCH`, mandar `null` limpia el override — que **no** es lo mismo que
+mandar `0` («la IP va incluida en este plan»).
+
+**`POST /billing/users/:id/credits`** — `{ "amount": 50, "kind": "topup|adjustment|refund", "description": "..." }`. Un monto negativo exige `kind: "adjustment"`. Recargar reanuda solas las VMs que estaban suspendidas **por falta de saldo** (no las suspendidas a mano por un administrador).
+
+**`DELETE /plans/:id`** — 409 si alguna VM usa el plan. Se pide deshabilitarlo (`enabled: false`) en vez de borrarlo, así deja de ofrecerse sin perder de dónde salió cada VM.
+
+**`POST /vms`** — o `plan_id`, o los tres recursos (`vcpus`, `memory_mb`, `disk_gb`). Con plan, los recursos salen del plan y lo que se mande aparte se ignora. Sin plan hace falta `plans.manage`. Devuelve **402 `INSUFFICIENT_CREDITS`** si el saldo no alcanza para al menos una hora.
+
+### 3.10 Red — `/network`
+
+| | Endpoint | Permiso |
+|---|---|---|
+| ✅ | `GET /network/options` | `vms.create` |
+| 🔒 | `GET /network/bridges` · `/:id` | `network.bridges.read` (admin) |
+| 🔒 | `POST /network/resync` | `network.resync` |
+| 🔒 | `POST /network/cutover` | `network.cutover` (solo superadmin, una sola vez) |
+
+**`GET /network/options`** es lo que consulta el asistente de alta: qué opciones de red tiene una
+VM y cuánto cuestan. **No** es un `/network/bridges` recortado, es otro recurso — al usuario no le
+interesa qué bridges hay ni tiene por qué saber que existe un `vmlan`, y así la topología (subredes,
+gateways, la IP de salida compartida) nunca sale del backend.
+
+```json
+{ "data": {
+  "public_ip": { "available": true, "price_per_hour": 0.010959, "price_per_month": 8.0 },
+  "private": { "available": true }
+} }
+```
+
+`free_ips` (cuántas quedan en el pool) se agrega **solo** para quien tiene `ippool.read`: es
+información de capacidad. Al usuario le alcanza con `available`, que es lo que le permite al panel
+deshabilitar el checkbox y explicar por qué, en vez de dejarlo completar el formulario para fallar
+con un 409 al confirmar.
+
+### 3.8 Auditoría — `/audit`
+
+| | Endpoint | Permiso |
+|---|---|---|
+| ✅ | `GET /audit` | `audit.read` |
+
+Filtros `?action=`, `?target_type=`, `?actor_id=`. Orden descendente por id. Las claves sensibles (`password`, `token`, …) se guardan como `[redacted]`.
+
+Acciones registradas hoy: `auth.login`, `auth.login.failed`, `user.create`, `user.update`, `user.delete`, `credits.movement`, `plan.create`, `plan.update`, `plan.delete`, `billing.settings.update`, `billing.cycle.manual`, `template.create`, `template.update`, `template.delete`, `ippool.create`, `ippool.update`, `ippool.delete`.
+
+---
+
+## 4. Modelo de datos
+
+10 tablas en `luchovm`, todas en `utf8mb4_unicode_ci` (la base fue creada con `utf8_bin`/utf8mb3, así que cada migración declara el charset explícitamente en vez de heredarlo).
+
+```
+roles ──< role_permissions >── permissions
+  │
+  └──< users ──< credit_transactions
+         │  └──< refresh_tokens
+         │  └──< audit_log (actor)
+         │
+         └──< vms >── ip_pool        (relación bidireccional)
+                 └── os_templates
+```
+
+| Tabla | Rol |
+|---|---|
+| `roles`, `permissions`, `role_permissions` | RBAC; se resincronizan desde `src/config/rbac.js` |
+| `users` | Cuentas. `credits` DECIMAL(12,4) queda listo para el pay-as-you-go futuro |
+| `plans` | Catálogo de planes: recursos y `price_per_hour` |
+| `billing_settings` | Fila única: precios por unidad, moneda, umbral de suspensión |
+| `credit_transactions` | Libro mayor del saldo: el porqué de cada movimiento |
+| `refresh_tokens` | Sesiones; se guarda el SHA-256, nunca el token |
+| `os_templates` | Catálogo qcow2 |
+| `ip_pool` | Las 17 `/32` públicas, con `gateway` y `mtu` |
+| `vms` | Estado lógico; `managed=0` para las adoptadas |
+| `audit_log` | Bitácora |
+| `app_settings` | Fila única: `panel_name` y `support_email`, lo único que la API expone **sin autenticar** (`GET /settings/public`), porque el login y la pantalla de cuenta suspendida los necesitan antes de que exista un token — o justo cuando dejó de existir |
+
+**Pendiente para la etapa de NAT/firewall** (migración propia, sin tocar lo actual): `vm_port_forwards`, `vm_firewall_rules`, y las columnas `network_mode`, `private_ip` e `internet_egress` en `vms`.
+
+---
+
+## 5. Notas de infraestructura
+
+Estos valores están en `.env` y los consume `src/config/index.js`:
+
+| Variable | Valor | Por qué |
+|---|---|---|
+| `VM_BRIDGE` | `wanip` | Bridge sin puertos físicos donde viven las VMs |
+| `VM_GATEWAY` | `10.0.0.3` | Dirección del host en ese bridge; las VMs la usan on-link |
+| `VM_MTU` | `1400` | Impuesto por el túnel WireGuard `wg0`, que además hace MSS clamp a 1360 |
+| `TEMPLATES_PATH` | `/var/lib/libvirt/templates` | Pool libvirt `templates` |
+| `IMAGES_PATH` | `/var/lib/libvirt/images` | Pool libvirt `default`, discos de VMs |
+
+Las 17 IPs públicas **no forman un rango contiguo**: son `/32` ruteadas individualmente al bridge desde los `PostUp` de `/etc/wireguard/wg0.conf`.
+
+### El pool de IPs y `wg0.conf` son dos cosas distintas
+
+| | Quién manda | Quién lo cambia |
+|---|---|---|
+| **Pool del panel** | Tabla `ip_pool` | El panel (`POST /ip-pool`) o `scripts/import-ips.js` |
+| **Ruteo real** | `/etc/wireguard/wg0.conf` | A mano, fuera del panel |
+
+El panel **nunca lee ni escribe** `wg0.conf`. Que una IP esté en el pool no implica que el host la tenga ruteada: por eso `POST /ip-pool` devuelve un `warning` recordando agregar la ruta.
+
+`scripts/import-ips.js` es un ayudante manual para la carga inicial o para lotes grandes:
+
+```bash
+npm run ips:import -- --ips 1.2.3.4,5.6.7.8 --apply
+npm run ips:import -- --from-file ips.txt --apply
+npm run ips:import -- --from-wireguard          # simulación
+npm run ips:import -- --from-wireguard --apply  # deriva el lote de wg0.conf
+```
+
+Sin `--apply` solo muestra qué haría. Es **puramente aditivo**: nunca modifica ni borra lo que ya está en la base, así que una IP dada de baja desde el panel no reaparece.

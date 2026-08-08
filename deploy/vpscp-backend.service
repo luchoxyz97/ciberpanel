@@ -1,0 +1,33 @@
+# Unidad systemd del backend del panel.
+#
+# Instalar en /etc/systemd/system/vpscp-backend.service y luego:
+#   systemctl daemon-reload && systemctl enable --now vpscp-backend
+
+[Unit]
+Description=VPSCP Backend API
+After=network-online.target mariadb.service libvirtd.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/vpscp/backend
+ExecStart=/usr/bin/node src/server.js
+
+# 15 s y no el default de 90: el proceso cierra las consolas WebSocket a mano al
+# recibir SIGTERM, pero si ese cierre fallara systemd esperaria su TimeoutStopSec
+# COMPLETO antes de mandar SIGKILL -- se midieron 90 s de caida en cada reinicio,
+# con nginx devolviendo 502 a todo el panel durante ese rato.
+TimeoutStopSec=15
+
+Restart=on-failure
+RestartSec=3
+
+# root porque el panel habla con libvirt (`qemu:///system`), aplica reglas de
+# nftables y escribe en /var/lib/libvirt. Bajarlo de privilegios exigiria
+# repartir esas tres capacidades y es un trabajo propio, no un ajuste.
+User=root
+
+EnvironmentFile=/opt/vpscp/backend/.env
+
+[Install]
+WantedBy=multi-user.target

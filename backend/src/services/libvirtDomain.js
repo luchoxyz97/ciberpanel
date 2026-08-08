@@ -1,0 +1,203 @@
+'use strict'
+
+const fs = require('node:fs/promises')
+const os = require('node:os')
+const path = require('node:path')
+const { execFile } = require('node:child_process')
+const config = require('../config')
+const hostInventory = require('./hostInventory')
+
+/**
+ * Escritura sobre libvirt via shell-out a `virsh`, consistente con el patron
+ * de solo-lectura ya usado en `hostInventory.js`. Sin `node-libvirt`: evita
+ * dependencias nativas que compilar en el host.
+ */
+
+function runVirsh (args, { timeoutMs = config.infra.virshTimeoutMs } = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'virsh',
+      ['-c', config.infra.libvirtUri, ...args],
+      { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          if (err.killed) return reject(new Error(`virsh ${args[0]} agoto el timeout de ${timeoutMs}ms`))
+          return reject(new Error(`virsh ${args.join(' ')} fallo: ${(stderr || err.message).trim()}`))
+        }
+        resolve(stdout)
+      }
+    )
+  })
+}
+
+/**
+ * Define un dominio a partir de su XML (no lo arranca). Devuelve el UUID
+ * confirmado. Se escribe a un archivo temporal en vez de pasar por stdin:
+ * `virsh define /dev/stdin` falla porque virsh necesita poder reabrir/seekear
+ * el archivo, algo que una tuberia no soporta.
+ */
+async function defineDomain (xml) {
+  const tmpPath = path.join(os.tmpdir(), `vpscp-domain-${process.pid}-${Date.now()}.xml`)
+  await fs.writeFile(tmpPath, xml)
+  try {
+    await runVirsh(['define', tmpPath])
+  } finally {
+    await fs.unlink(tmpPath).catch(() => {})
+  }
+  const out = await runVirsh(['domuuid', extractName(xml)])
+  return out.trim()
+}
+
+function extractName (xml) {
+  const m = xml.match(/<name>([^<]+)<\/name>/)
+  if (!m) throw new Error('XML de dominio sin <name>')
+  return m[1]
+}
+
+async function startDomain (name) {
+  await runVirsh(['start', name])
+}
+
+async function destroyDomain (name) {
+  await runVirsh(['destroy', name])
+}
+
+async function rebootDomain (name) {
+  await runVirsh(['reboot', name])
+}
+
+/** Apagado ordenado, con espera activa hasta `shut off` o timeout (sin forzar). */
+async function shutdownDomain (name, { waitMs = config.infra.virshShutdownTimeoutMs, pollMs = 2000 } = {}) {
+  await runVirsh(['shutdown', name])
+  const deadline = Date.now() + waitMs
+  while (Date.now() < deadline) {
+    const state = await hostInventory.domainState(name)
+    if (state === 'shut off') return { stopped: true }
+    await new Promise(r => setTimeout(r, pollMs))
+  }
+  return { stopped: false }
+}
+
+/**
+ * Apagado para una suspension: pide el apagado ordenado y, si el huesped no
+ * responde en 10 s, lo fuerza.
+ *
+ * Existe como funcion propia porque hay dos caminos que suspenden -la
+ * suspension manual de un administrador y la automatica por falta de creditos-
+ * y tienen que apagar igual. Duplicado, uno de los dos termina forzando de mas
+ * o dejando la VM encendida "suspendida".
+ */
+async function stopForSuspension (name) {
+  const state = await hostInventory.domainState(name)
+  if (state !== 'running') return { alreadyStopped: true }
+  const { stopped } = await shutdownDomain(name, { waitMs: 10000 })
+  if (!stopped) await destroyDomain(name)
+  return { alreadyStopped: false, forced: !stopped }
+}
+
+/** No borra discos: solo el dominio libvirt. */
+async function undefineDomain (name) {
+  await runVirsh(['undefine', name, '--nvram'])
+}
+
+async function attachSeedIso (name, isoPath) {
+  await runVirsh(['attach-disk', name, isoPath, 'sdb', '--type', 'cdrom', '--sourcetype', 'file', '--config'])
+}
+
+async function detachSeedIso (name) {
+  try {
+    await runVirsh(['detach-disk', name, 'sdb', '--config'])
+  } catch { /* puede no haber seed montado; no es un error */ }
+}
+
+async function setVcpus (name, vcpus) {
+  await runVirsh(['setvcpus', name, String(vcpus), '--config', '--maximum'])
+  await runVirsh(['setvcpus', name, String(vcpus), '--config'])
+}
+
+async function setMemory (name, memoryMb) {
+  const kib = String(memoryMb * 1024)
+  await runVirsh(['setmaxmem', name, kib, '--config'])
+  await runVirsh(['setmem', name, kib, '--config'])
+}
+
+/**
+ * Reemplaza el bridge y el aislamiento de puerto de la interfaz de una VM.
+ *
+ * Se hace por dumpxml + define y NO con `detach-interface`/`attach-interface`
+ * porque `attach-interface` no sabe emitir `<port isolated='yes'/>`, que es
+ * justamente la mitad de lo que hace aplicable el firewall entre VMs NAT (ver
+ * docs/runbook-network.md). Reescribir el elemento completo tambien conserva la
+ * MAC, que es la identidad de la VM en la red y no debe cambiar por mover el
+ * bridge.
+ *
+ * La VM tiene que estar apagada: `define` sobre un dominio corriendo escribe la
+ * configuracion persistente pero deja la interfaz viva con el bridge viejo, y el
+ * panel quedaria mostrando una red que no es la que la VM esta usando.
+ */
+async function replaceInterface (name, { bridge, mac, isolated }) {
+  const xml = await runVirsh(['dumpxml', name])
+
+  const nuevo = [
+    "    <interface type='bridge'>",
+    `      <source bridge='${bridge}'/>`,
+    `      <mac address='${mac}'/>`,
+    "      <model type='virtio'/>",
+    ...(isolated ? ["      <port isolated='yes'/>"] : []),
+    '    </interface>'
+  ].join('\n')
+
+  if (!/<interface\b[\s\S]*?<\/interface>/.test(xml)) {
+    throw new Error(`El dominio ${name} no tiene ninguna interfaz de red que reemplazar`)
+  }
+  // Solo la PRIMERA interfaz: el panel le da una sola a cada VM, y una VM
+  // adoptada con varias no deberia perder las demas por un cambio de red.
+  const actualizado = xml.replace(/[ \t]*<interface\b[\s\S]*?<\/interface>/, nuevo)
+
+  await defineDomain(actualizado)
+}
+
+/**
+ * Renombra el dominio y reapunta las rutas de sus archivos.
+ *
+ * Dos pasos y en este orden:
+ *
+ *  1. `virsh domrename`, que es la unica forma correcta de cambiarle el nombre a
+ *     un dominio. NO sirve definir un XML con nombre nuevo: libvirt indexa por
+ *     UUID, asi que ese define renombraria el dominio existente en vez de crear
+ *     otro -- y el `undefine` del nombre viejo terminaria borrando el mismo.
+ *  2. `define` sobre el ya renombrado (mismo UUID y mismo nombre, o sea una
+ *     actualizacion en el lugar) para reescribir las rutas. `domrename` no las
+ *     toca, y en este panel el qcow2 y el seed llevan el nombre de la VM
+ *     adentro: sin este paso la VM renombrada seguiria arrancando el disco viejo
+ *     y el proximo borrado dejaria archivos huerfanos.
+ *
+ * Solo sobre dominios apagados: `domrename` rechaza los que estan corriendo.
+ */
+async function renameDomain (oldName, newName, replacements = []) {
+  await runVirsh(['domrename', oldName, newName])
+
+  if (!replacements.length) return
+
+  let xml = await runVirsh(['dumpxml', newName])
+  for (const { from, to } of replacements) xml = xml.split(from).join(to)
+  await defineDomain(xml)
+}
+
+module.exports = {
+  replaceInterface,
+  renameDomain,
+  runVirsh,
+  defineDomain,
+  startDomain,
+  destroyDomain,
+  rebootDomain,
+  shutdownDomain,
+  stopForSuspension,
+  undefineDomain,
+  attachSeedIso,
+  detachSeedIso,
+  setVcpus,
+  setMemory,
+  domainState: hostInventory.domainState
+}

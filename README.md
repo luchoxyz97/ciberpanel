@@ -1,0 +1,930 @@
+# Panel de Control VPS
+
+Panel web para administrar máquinas virtuales KVM sobre este host, con RBAC, créditos y planes, catálogo de plantillas y consolas web. Especificación original en `/root/vpscp.md`.
+
+**Estado: Fases 1-4 en producción.** Backend Node/Express (RBAC, ABMs, motor de VMs vía libvirt, motor de red/NAT/firewall por VM, créditos y facturación por hora) corriendo como servicio systemd (`vpscp-backend`), y frontend React/MUI completo desplegado. Acceso tanto por LAN como público vía `vms.luchoxyz97.com` / `api-vms.luchoxyz97.com` (ver "Acceso al panel" más abajo).
+
+---
+
+## Estructura
+
+```
+/opt/vpscp
+├── backend/
+│   ├── src/
+│   │   ├── config/        index.js (env) · rbac.js (roles y permisos)
+│   │   ├── db/            knex.js
+│   │   ├── middleware/    auth · validate · audit · errorHandler
+│   │   ├── routes/        auth · roles · users · templates · plans · billing
+│   │   │                  ipPool · vms · networkBridges · network · audit · settings
+│   │   ├── services/      vmProvisioning · cloudInit · libvirtXml/Domain · diskImage
+│   │   │                  billing (créditos, planes, cobro por hora)
+│   │   │                  networkEngine · nftGenerator/Apply · osDetect · guestAgent
+│   │   │                  guestNetwork → linuxNetwork/windowsNetwork (red del huésped)
+│   │   │                  vmUsage (consumo real) · vncProxy · serialConsole
+│   │   │                  consoleTickets · hostInventory
+│   │   ├── utils/         errors · http
+│   │   ├── app.js
+│   │   └── server.js
+│   ├── migrations/        18 migraciones Knex
+│   ├── seeds/             roles+permisos · superadmin · plantillas · adopción · bridges
+│   │                      migración a gestionadas · planes y precios
+│   ├── scripts/           create-admin.js (primer superadmin — la única puerta)
+│   │                      import-ips.js (carga masiva del pool, manual)
+│   │                      backfill-legacy-ports.js (puertos de las VMs pre-panel)
+│   ├── knexfile.js
+│   └── .env               (no versionado — ver .env.example)
+├── deploy/                Todo lo necesario para levantarlo en otra máquina
+│   ├── install.sh         Instalador de una pasada sobre Debian 13 limpio
+│   ├── backup.sh          Base + .env + red del host + XML de los dominios
+│   ├── restore.sh         Restauración sobre una instalación nueva
+│   ├── vpscp-backend.service
+│   ├── nginx/             Vhosts de ejemplo (panel y API)
+│   └── network/           Plantillas de los bridges wanip y vmlan
+├── templates/             Generacion de plantillas (scripts + guia operativa)
+│   ├── README.md          Que correr y en que orden
+│   ├── fetch-linux.sh     Descarga y verifica las imagenes cloud de Linux
+│   ├── fetch-payload.sh   Baja cloudbase-init y los drivers virtio
+│   ├── make-unattend.sh · build-windows.sh · type-into-vm.sh
+│   └── payload/           setup.ps1 y configs de cloudbase-init
+├── docs/
+│   ├── instalacion.md     Instalar desde cero y reinstalar tras formatear
+│   ├── api.md             Esquema REST, permisos por endpoint, modelo de datos
+│   ├── plantillas.md      Cómo armar plantillas Linux y Windows
+│   ├── runbook-network.md Deny-by-default: qué filtra, cómo se verifica, rollback
+│   └── openapi.yaml       OpenAPI 3.1 (DESACTUALIZADO — ver el aviso adentro)
+└── frontend/              Vite + React + TS + MUI v6 (deployado en /var/www/vpscp-frontend)
+    └── src/
+        ├── theme/theme.ts  Lenguaje visual de Google Cloud -- tocar ACA, no en las páginas
+        ├── layout/         AppShell (barra + cajón colapsable)
+        ├── shared/         Lo que estaba copiado 3+ veces: queryKeys (claves canónicas),
+        │                   errorMessage, constants, format, useToast, ErrorAlert,
+        │                   PageHeader, conCola, useDebounced, useWindowFocused
+        ├── auth/           store · AuthGuard · useAuthMe (reconciliación de sesión)
+        └── features/search/ Buscador global de la barra
+
+/var/lib/libvirt/
+├── templates/             Imágenes base .qcow2 del catálogo
+├── isos/                  ISOs de instalación (Windows, virtio-win)
+└── build/                 Automatización del armado de plantillas Windows
+    ├── make-unattend.sh   Genera autounattend.xml + ISO de respuestas
+    ├── build-windows.sh   Define y arranca la VM de build desatendido
+    ├── type-into-vm.sh    Tipea por virsh send-key (rescate manual de un build)
+    └── payload/           setup.ps1 · cloudbase-init.conf · CloudbaseInitSetup_x64.msi
+```
+
+## Puesta en marcha
+
+> **¿Instalación desde cero, o reinstalar después de formatear?** Está todo en
+> **`docs/instalacion.md`**: `deploy/install.sh` hace el software en un paso, y el manual cubre lo
+> que el script no puede adivinar —el túnel, los bridges, las rutas— que es lo que de verdad lleva
+> tiempo. Respaldo y restauración: `deploy/backup.sh` y `deploy/restore.sh`.
+
+Lo de abajo es el ciclo de trabajo sobre una instalación que ya existe.
+
+```bash
+cd /opt/vpscp/backend
+npm install
+npm run migrate
+npm run ips:import -- --from-wireguard --apply   # carga inicial del pool (opcional)
+npm run seed                                     # catálogos iniciales (roles, planes, bridges)
+node scripts/create-admin.js --email vos@ejemplo.com   # primer superadmin
+npm start                                        # http://192.168.15.2:8080
+```
+
+El pool se carga antes del seed para que las VMs adoptadas queden enlazadas a su IP. Si preferís cargarlo desde el panel, corré el seed igual: las VMs se adoptan sin IP y se les asigna después.
+
+En producción, `npm start` no se corre a mano: lo gestiona el servicio systemd `vpscp-backend`
+(`systemctl status|restart vpscp-backend`, logs con `journalctl -u vpscp-backend -f`), habilitado
+para arrancar solo en cada boot (`systemctl enable`).
+
+Comprobación rápida:
+
+```bash
+curl -s http://192.168.15.2:8080/api/health          # LAN, directo
+curl -s https://api-vms.luchoxyz97.com/api/health    # público, vía nginx
+```
+
+### Frontend
+
+`npm run build` deja el resultado en `frontend/dist`, pero **nginx no sirve desde ahí**: sirve desde
+`/var/www/vpscp-frontend`. Compilar sin publicar deja el panel viejo en vivo sin ningún síntoma
+visible, así que son un solo paso:
+
+```bash
+cd /opt/vpscp/frontend
+npm run build
+cp -a dist/. /var/www/vpscp-frontend/
+grep -o 'assets/index-[A-Za-z0-9_-]*\.js' /var/www/vpscp-frontend/index.html   # debe coincidir con dist/index.html
+```
+
+Los bundles de builds anteriores quedan en `assets/` a propósito: si un navegador tiene cacheado el
+`index.html` viejo, sigue encontrando el JS que ese HTML referencia. Se pueden limpiar cada tanto.
+No hace falta recargar nginx: son archivos estáticos.
+
+## Acceso al panel
+
+El panel ya **no** es solo-LAN: además del acceso directo por `http://192.168.15.2:8080` (backend)
+y el dev server del frontend, hay acceso público real:
+
+| | |
+|---|---|
+| Frontend | `https://vms.luchoxyz97.com` — build de Vite servido por nginx desde `/var/www/vpscp-frontend` |
+| API | `https://api-vms.luchoxyz97.com` — nginx hace reverse proxy a `http://192.168.15.2:8080` (backend) |
+| IP dedicada | `38.180.185.97` — asignada al **host** (no a una VM), reservada en `ip_pool` (`status='reserved'`) para que el panel no la ofrezca nunca a una VM |
+| TLS | Let's Encrypt vía certbot, renovación automática (`certbot.timer`), aviso de vencimiento a `lucianoahelguero@gmail.com` |
+| Firewall de esa IP | Restringida a `tcp/80,443` únicamente (`iptables INPUT`, ver `/etc/wireguard/wg0.conf`) — ningún otro puerto del host (SSH incluido) se expone por ahí |
+
+Esta IP se gestiona igual que las 17 originales (rutas `PostUp`/`PreDown` en `wg0.conf`), pero como
+**dirección propia del host** (`ip addr add .../32 dev wanip`) en vez de ruta hacia una VM, más el
+marcado `OUTPUT -s 38.180.185.97 -m addrtype ! --dst-type LOCAL` para que la respuesta salga por el
+túnel (`fwmark 1` → tabla 100 → `wg0`) sin romper el tráfico local del propio host hacia sí mismo.
+
+El `BIND_ADDR` del backend (`.env`) sigue en `192.168.15.2` (LAN) — nginx le hace proxy a esa misma
+IP:puerto, no a `127.0.0.1`, porque el backend no escucha en loopback.
+
+`app.set('trust proxy', 'loopback')` en `app.js` confía el `X-Forwarded-For` solo cuando el proxy
+inmediato es `127.0.0.1` (nginx local) — así `req.ip`/`audit_log.source_ip` siguen siendo la IP
+real del cliente y no la del proxy.
+
+## Infraestructura de este host
+
+| | |
+|---|---|
+| Hipervisor | KVM/QEMU vía libvirt (`qemu:///system`) |
+| Bridge de VMs | `wanip` — sin puertos físicos, MTU 1400 |
+| Gateway de las VMs | `10.0.0.3` (dirección del host en el bridge, on-link) |
+| Salida a internet | WireGuard `wg0` → peer `38.180.185.94:21937`, routing por `fwmark 1` / tabla 100 |
+| IPs públicas | 17 `/32` **no contiguas**, ruteadas al bridge desde los `PostUp` de `/etc/wireguard/wg0.conf` |
+| Pool del panel | Tabla `ip_pool` — es la fuente de verdad, independiente de `wg0.conf` |
+| Base de datos | MariaDB, base `luchovm` en `127.0.0.1:3306` |
+| Pools libvirt | `default` (discos) · `ISOs` · `templates` (vacío) |
+
+El MTU 1400 y el MSS clamp a 1360 vienen impuestos por el túnel WireGuard: cualquier VM que use un MTU mayor va a tener conexiones que se cuelgan.
+
+**El panel no lee ni modifica `wg0.conf`, ni toca las reglas de firewall del host.** El pool vive en la base y se administra desde el panel; el ruteo real vive en `wg0.conf` y se administra a mano. Son dos cosas separadas: agregar una IP al pool no la rutea, y hay que sumar su `ip route add <ip>/32 dev wanip` aparte.
+
+Para la carga inicial o lotes grandes está `scripts/import-ips.js`, una herramienta manual y puramente aditiva (nunca modifica ni resucita lo que borraste desde el panel):
+
+```bash
+npm run ips:import -- --ips 1.2.3.4,5.6.7.8 --apply
+npm run ips:import -- --from-file ips.txt --apply
+npm run ips:import -- --from-wireguard           # simulación; agregá --apply para escribir
+```
+
+## Modelo de red vigente
+
+**La IP privada con NAT es el modo por defecto** (bridge `vmlan`, desde el 2026-08-07). La IP
+pública dedicada (bridge `wanip`) se pide explícitamente al crear la VM —un checkbox— y **se cobra
+aparte**: son 17 IPv4 en total y no se fabrican más. Antes toda VM nacía con una, y el usuario ni
+se enteraba: el selector de red se alimentaba de un endpoint que su rol no podía leer, así que le
+llegaba vacío y el backend caía en el bridge por defecto.
+
+Motor de NAT/firewall por VM (`vm_port_forwards`, `internet_egress`) en
+`src/services/networkEngine.js`/`nftGenerator.js` — gestiona su propia tabla `inet vpscp`, separada
+del firewall del host (`ip filter`/`ip mangle`) que usa este README para el acceso público del panel.
+
+Las dos redes se comportan muy distinto:
+
+| | IP pública dedicada | IP privada (NAT) |
+|---|---|---|
+| Desde internet | alcanzable en los puertos publicados | **inalcanzable, sin excepción** |
+| Puertos | qué llega desde internet (con DNAT) | qué la alcanza **desde la red interna** |
+| Entre VMs | — | deny-by-default este-oeste |
+| Acceso del dueño | SSH/RDP en puerto ofuscado | consola VNC y terminal del panel |
+| Costo | plan **+ IP** | solo el plan |
+
+**Una VM NAT no recibe ni un DNAT**: no hay forma de publicarle un puerto a internet. Lo que sus
+puertos definen es qué la alcanza desde los *orígenes internos* — hoy las otras VMs privadas, y
+mañana los peers del proyecto de VPN WireGuard, que entra por el set `internos` sin tocar el
+generador.
+
+Eso último **no funcionaría solo con reglas de nftables**: dos VMs del mismo bridge con `/24` son
+on-link entre sí y su tráfico nunca pasa por el host (`br_netfilter` tampoco está cargado acá). Por
+eso cada VM NAT lleva `<port isolated='yes'/>` en su interfaz libvirt **y** prefijo `/32` en el
+huésped. Detalle completo y verificación en **`docs/runbook-network.md`**.
+
+**El deny-by-default entrante está activo desde el 2026-08-07.** Toda VM con IP pública dedicada
+sólo acepta conexiones nuevas en los puertos que tenga registrados en `vm_port_forwards`; el resto
+se descarta. Procedimiento, puertos preservados, verificación y rollback: **`docs/runbook-network.md`**.
+
+Dos consecuencias que conviene tener presentes:
+
+- **La ofuscación de puertos recién ahora es real.** Antes del corte, una VM Windows respondía RDP
+  tanto en su puerto ofuscado como en el 3389 directo, porque no había nada que cerrara el segundo.
+- **`pterodactyl` quedó cerrada**, por decisión explícita del operador: entró al corte sin ningún
+  puerto registrado. Lo que necesite se abre desde el panel.
+
+## Interfaz: el lenguaje visual de Google Cloud
+
+La spec (`/root/vpscp.md`) pide "simular el estilo visual y experiencia de Google Cloud Platform".
+Eso vive casi todo en **`frontend/src/theme/theme.ts`**, y ahí es donde hay que tocarlo: los
+colores (`#1A73E8`, `#202124`, `#5F6368`, `#DADCE0`), la densidad y los defaults por componente
+son del tema, no de las páginas. Un gris escrito a mano en una página es un lugar donde el
+rediseño se despeina después.
+
+Tres cosas que no son obvias:
+
+- **Todos los botones van en MAYÚSCULAS** (`typography.button.textTransform: 'uppercase'`), como
+  en la consola real. La excepción es el `Ctrl+Alt+Supr` del teclado VNC: es el nombre literal de
+  una combinación de teclas, no un rótulo, y lleva su `textTransform: 'none'` explícito.
+- **La barra ocupa el ancho completo y el cajón arranca debajo** (`AppShell.tsx`), que es la
+  relación inversa a la del layout de MUI por defecto. La barra lleva `zIndex: drawer + 1` para
+  eso; el cajón **temporal** de mobile necesita `drawer + 2` o la barra le tapa el primer ítem.
+- **Las teclas del teclado VNC no son `Button` de MUI** sino `Box component="button"`, así que no
+  heredan `typography.button`. Es lo que hace que un cambio de tema no las despeine.
+
+El cajón se contrae a modo mini (solo iconos) y la elección se guarda en `localStorage`
+(`vpscp_nav_collapsed`), igual que el teclado VNC guarda su altura.
+
+### Buscador global
+
+`features/search/` — busca VMs, usuarios, plantillas e IPs desde cualquier página, con `/` para
+enfocarlo, flechas para recorrer y Enter para navegar.
+
+Las colecciones son chicas, así que se traen enteras, react-query las cachea y **el filtrado es en
+el cliente**: no hay endpoint de búsqueda en el backend. Cada consulta va condicionada por
+`hasPermission`, el mismo criterio que filtra el menú lateral — sin eso, un usuario común
+dispararía `GET /api/users` con cada tecla y se comería un 403 por pulsación.
+
+Usa las claves **canónicas** de cada colección (`shared/queryKeys.ts`), no unas propias. Con
+`['search','vms']` el índice quedaba desactualizado para siempre: react-query invalida por prefijo,
+y ninguna invalidación del panel llegaba nunca a esa clave, así que crear o borrar una VM no se
+reflejaba acá. Compartiendo la clave, además, abrir el buscador después de haber visitado una
+página no vuelve a pedir nada. Y no consulta hasta que hay dos caracteres, que es cuando el panel de
+resultados aparece: antes bastaba con enfocar el campo para disparar las cuatro consultas.
+
+### Acceso rápido
+
+Las últimas cuatro VMs que el usuario abrió, en el home. Viven en `localStorage`
+(`features/dashboard/recentVms.ts`) y no en el servidor: es una comodidad de navegación de ese
+navegador, no un dato del panel. Se guarda el **nombre** además del id para pintar la tarjeta sin
+esperar a la API.
+
+Ese nombre cacheado es justamente lo que hay que sostener a mano, porque la lista no se entera de
+nada por su cuenta:
+
+- **La clave es por usuario** (`vpscp_recent_vms:<id>`). `localStorage` es del navegador, no de la
+  sesión: con una sola clave, quien iniciaba sesión después veía los nombres de las VMs del
+  anterior y, al hacer clic, un 404.
+- **Borrar una VM la borra de acá**, en los dos caminos (detalle y listado). Invalidar la caché de
+  react-query no alcanza: no puede tocar `localStorage`, así que la tarjeta muerta se seguía
+  pintando igual de bien que una viva.
+- **Y el home la reconcilia igual**, cruzándola contra el listado de VMs, para lo que se borró en
+  otra pestaña, en otro equipo, o para una VM que cambió de dueño. Se abstiene si el listado vino
+  paginado (más de 100 VMs): ahí las que no entraron en la página parecerían borradas.
+
+## Lo que el panel baja y lo que el panel pide
+
+El frontend era **un solo archivo de 1,2 MB** (349 KB comprimidos) que se bajaba entero en cada
+visita nueva: la grilla de datos completa aunque la primera pantalla no la use, la consola VNC con
+su teclado, las seis pantallas de administración que un usuario común no puede ni abrir. Con las
+rutas en `React.lazy` (`App.tsx`), la carga inicial pasó a **522 KB / 175 KB comprimidos (−50%)** y
+el resto llega cuando se abre.
+
+Dos cosas que hay que saber para que siga funcionando:
+
+- **Un helper exportado desde una página ata esa página al arranque.** `openConsoleWindow` vivía
+  dentro del detalle de la VM y lo importaba el listado, así que la lista arrastraba las 870 líneas
+  del detalle; `describeRunway` vivía dentro del panel de inicio y lo importaba el saldo de la barra
+  superior, que está en **todas** las pantallas. Los dos se mudaron a módulos propios
+  (`features/vms/consoleWindow.ts`, `features/billing/runway.ts`). Si alguien vuelve a exportar un
+  helper desde una página, el corte deja de servir sin que nada avise.
+- **`manualChunks` empeoró las cosas y por eso no está.** Agrupar a mano react / MUI / grilla parecía
+  la jugada obvia para el caché del navegador; rolldown metió el MUI compartido dentro del trozo de
+  la grilla y el arranque terminó importando de forma estática los 768 KB que se querían diferir. El
+  corte automático por ruta lo hace bien solo.
+
+### Consultas
+
+`staleTime` global de 30 s (`app/queryClient.ts`). Con el default de react-query —cero— cada montaje
+volvía a pedir: ir Panel → VMs → Panel → VMs en diez segundos eran ocho o diez consultas idénticas.
+No retrasa nada de lo que cambia por acción del usuario, porque toda mutación invalida su clave y la
+invalidación refetchea sin mirar el `staleTime`. Los catálogos (planes, plantillas, precios, bridges,
+opciones de red) usan `CATALOGO_STALE_MS`, cinco minutos.
+
+Los reintentos ya no cubren los 4xx: un 403 de permisos o un 404 de una VM borrada dan exactamente
+lo mismo la segunda vez, y con una consulta que se repite cada cinco segundos eso era el doble de
+ruido inútil.
+
+### El consumo de una VM
+
+Era lo más caro que hace el panel: `GET /vms/:id/usage` lanzaba **cuatro** procesos externos (un
+`virsh domstate` para saber si estaba encendida, un `domstats` para la CPU, un `dommemstat` para la
+RAM y una consulta al guest agent para el disco) y el detalle lo pide cada cinco segundos —2.880
+procesos por hora por pestaña abierta—. Ahora es **uno**:
+
+- Estado, CPU y RAM salen de un solo `virsh domstats --state --cpu-total --balloon`. Los tres le
+  preguntaban lo mismo al mismo libvirt, y `balloon.unused`/`balloon.available` son exactamente los
+  `unused`/`available` de `dommemstat`. Cada `virsh` es un fork+exec que abre su propia conexión al
+  socket de libvirtd, así que fusionarlos no es cosmético.
+- El disco se cachea 60 s: es la lectura más cara —viaja por virtio-serial con `--timeout 5`— y mide
+  algo que no se mueve en cinco segundos.
+- La respuesta entera se cachea 2 s, para que dos pestañas sobre la misma VM no dupliquen todo.
+- Del lado del navegador, el sondeo se corta con la ventana sin foco y con la VM apagada. react-query
+  ya pausaba con la **pestaña** oculta, pero eso mide `visibilityState`: con la ventana de consola
+  abierta encima del detalle, las dos estaban «visibles» y las dos pedían (`useWindowFocused`).
+
+Medido: tres lecturas espaciadas pasaron de 12 procesos externos a 4.
+
+### Y lo que se decidió NO optimizar
+
+Este host tiene 32 núcleos, 190 GB de RAM y la base entera pesa menos de 1 MB. Dos cosas quedaron
+afuera a propósito:
+
+- **Reescribir el ciclo de cobro como sentencias set-based.** Es el ahorro más grande sobre el papel
+  (−200.000 consultas/día con 20 VMs) y con dos VMs no cambia nada. El motor tiene propiedades
+  sutiles y documentadas —el `TIMESTAMPDIFF`, el `billed_until` que avanza por segundos cobrados, la
+  idempotencia respecto del intervalo— que una reescritura pondría en juego sin ninguna red de
+  contención. Es lo primero a atacar si la flota crece a decenas de VMs.
+- **Saltear el `nft -f` cuando el ruleset no cambió.** Parece gratis y no lo es: el reconcile
+  periódico existe justamente para deshacer un `nft flush` hecho a mano en una emergencia, y en ese
+  caso el archivo en disco sigue siendo el correcto mientras el kernel no tiene ninguna regla.
+  Comparar contra el archivo daría «no hay nada que hacer» con el firewall abierto.
+
+Sí se hizo lo barato y seguro: **los permisos por rol se cachean cinco minutos** en memoria
+(`services/userContext.js`), que corta a la mitad el SQL de cada request autenticado —eran dos
+consultas por request, hasta 44 filas para un superadmin, y ninguna ruta escribe `role_permissions`;
+los precios por unidad, lo mismo; y hay una **poda diaria de `refresh_tokens`**, que era la única
+tabla que crecía sin techo (la rotación inserta una fila cada quince minutos por pestaña abierta y
+revocar solo marcaba `revoked_at`, nunca borraba).
+
+## La sesión se reconcilia contra la base, no contra el token
+
+El JWT lleva **solo** `sub`, `email` y `role` — nada de nombre, saldo ni permisos — y el middleware
+relee al usuario de la base en **cada** request (`backend/src/middleware/auth.js`). Es deliberado:
+un cambio de rol o una suspensión rigen desde el request siguiente, sin esperar los 15 minutos del
+token.
+
+El panel, en cambio, guardaba el usuario al iniciar sesión (`sessionStorage`) y **no lo revisaba
+nunca más**: el `AuthGuard` solo consultaba `/auth/me` si la copia guardada estaba rota. Un
+administrador podía cambiar un nombre, cargar créditos o suspender una cuenta, y el afectado seguía
+viendo lo de antes aunque apretara F5.
+
+Ahora la fuente de verdad es la consulta `['auth','me']` (`frontend/src/auth/useAuthMe.ts`) y el
+store de zustand quedó como **espejo**: es lo que leen `hasPermission()`, la barra y el saludo del
+panel, así que ninguna pantalla tuvo que cambiar. Tres detalles que sostienen el arreglo:
+
+- **No hay spinner en cada recarga.** La copia guardada entra como `initialData` con
+  `initialDataUpdatedAt: 0`: se entrega en el primer frame, pero vencida, así que se pinta al toque
+  y la revalidación pasa por detrás. El spinner de pantalla completa quedó solo para el arranque
+  sin copia utilizable.
+- **`setUser` compara antes de escribir** (`sameUser()`). Sin eso, cada revalidación reescribiría el
+  store para mostrar exactamente lo mismo — y, con el efecto observando el store, sería un bucle.
+- **Se revalida al montar y al recuperar el foco de la pestaña**, sin polling. Una cuenta suspendida
+  mientras el usuario mira una pantalla quieta se detecta en su próximo pedido de cualquier tipo,
+  que es cuando importa: hasta entonces no puede hacer nada igual.
+
+### Un 403 no es siempre el mismo 403
+
+Que falte un permiso y que la cuenta esté suspendida son las dos cosas un 403, y el panel las tenía
+que distinguir sin parsear mensajes. Por eso la cuenta suspendida devuelve `ACCOUNT_SUSPENDED`
+(`ApiError.accountSuspended()`) y todo lo demás sigue devolviendo `FORBIDDEN`. El cliente HTTP
+discrimina por el **código**, nunca por el status: mirar el 403 pelado haría que entrar a
+`/admin/users` sin permiso — un no perfectamente normal, que el `PermissionGuard` ya resuelve
+redirigiendo — cerrara la sesión.
+
+Con `ACCOUNT_SUSPENDED`, la sesión se cierra y el motivo viaja por `sessionStorage` hasta
+`/suspended` (ver abajo). El mismo camino, con otro cartel en el login, cubre al usuario borrado y
+a la sesión vencida.
+
+El motivo se lee de dos formas y la diferencia importa: `peekLogoutReason()` mira sin consumir —lo
+usa el `AuthGuard` para elegir destino— y `takeLogoutReason()` lo gasta. Si el guard lo consumiera,
+la pantalla de destino llegaría sin saber por qué está ahí; si nadie lo consumiera, «tu cuenta fue
+suspendida» reaparecería en cada recarga aunque ya la hubieran reactivado.
+
+### La pantalla de cuenta suspendida
+
+`features/auth/SuspendedPage.tsx`, ruta `/suspended`. Solo la barra azul con el nombre del panel y
+una card centrada: la cuenta está suspendida, las VMs siguen existiendo, y a quién escribirle. Se
+llega por los dos caminos —intentar iniciar sesión con una cuenta suspendida, o que la suspendan
+mientras se está adentro— porque son la misma situación y antes tenían dos respuestas distintas.
+
+Vive **fuera** del `AuthGuard`: para cuando se llega, el cliente HTTP ya hizo `clear()`, así que un
+guard la rebotaría al login, que es justo lo que se quiere evitar. Puede ser pública sin filtrar
+nada porque no muestra ni un dato del usuario: es texto fijo. Si al montar sí hay sesión válida
+—alguien escribió la URL a mano—, redirige al panel.
+
+El correo de contacto sale de `app_settings.support_email`, que se edita junto al nombre del panel y
+viaja por el mismo `GET /settings/public` sin autenticar. Sin dirección cargada, la card dice
+«contactá a un administrador» en vez de mostrar un enlace a la nada.
+
+Al cerrar sesión —y al ser expulsado— también se vacía la caché de react-query
+(`app/queryClient.ts`). Los tokens salen de `sessionStorage`, pero las VMs, el saldo y los usuarios
+seguían en memoria: quien ingresaba con otra cuenta en la misma pestaña los veía por un instante.
+Se vacía en el próximo tick, no en el acto: primero tiene que desmontarse el `AppShell`, o sus
+consultas refetchean sin token antes de desaparecer.
+
+### Y la consola, que no pasa por ninguna de esas puertas
+
+Suspender una cuenta le cortaba la API pero la dejaba **mirando y usando** la pantalla de su VM. El
+upgrade de WebSocket no pasa por Express (`server.js`), así que nunca corre el middleware de
+autenticación: no hay JWT, no se lee `users.status`, no se verifica de quién es la VM. Y una vez
+abierta, la conexión no se volvía a revisar nunca. El ticket, además, guardaba `{vmId, kind}` y nada
+más: sin dueño, no había forma ni de revocarlo ni de saber a quién pertenecía.
+
+Tres piezas lo cierran:
+
+- **El ticket lleva `userId`** (`consoleTickets.issue`), y al canjearlo se revalida contra la base
+  que el usuario siga activo y siga teniendo acceso a esa VM. El ticket dura 30 segundos, y en esos
+  30 segundos la cuenta puede quedar suspendida o la VM cambiar de dueño.
+- **`consoleTickets.revokeForUser()`** se llama junto a `tokens.revokeAllForUser()`, en el mismo
+  `if` de `PATCH /users/:id` —suspensión, cambio de rol, cambio de contraseña—. Sin eso quedaba una
+  ventana de medio minuto para abrir una consola nueva con una cuenta ya suspendida.
+- **Un barrido cada 30 s sobre las consolas abiertas** (`server.js`) que hace dos cosas: manda
+  `ping` y cierra el socket que no contestó el `pong` anterior —antes no había latido, y un cliente
+  que desaparecía sin cerrar dejaba el `virsh` y el pty colgados hasta el `proxy_read_timeout` de
+  una hora de nginx, que mirando una pantalla VNC quieta tampoco se dispara—; y con **una sola**
+  consulta cierra con `1008` las consolas de los usuarios que dejaron de estar activos.
+
+## Créditos y planes
+
+**Las cuotas de recursos ya no existen** (`user_quotas` se eliminó). Lo que limita a un usuario es
+su **saldo**: cada VM consume créditos por hora **mientras existe**, encendida o apagada, porque su
+disco y su IP pública siguen ocupados igual. Al caer por debajo del umbral, sus VMs se suspenden
+solas y se apagan; al recargar, se reanudan solas.
+
+| Pieza | Dónde |
+|---|---|
+| Motor de cobro | `backend/src/services/billing.js` |
+| Catálogo de planes | tabla `plans`, ABM en `/api/plans` (permiso `plans.manage`) |
+| Precios por unidad | tabla `billing_settings`, fila única (`billing.manage`, solo superadmin) |
+| Libro mayor | tabla `credit_transactions` — el porqué de cada movimiento de saldo |
+| Ciclo periódico | `server.js`, cada `BILLING_CYCLE_INTERVAL_MS` (**1 min** por defecto) |
+
+### Cinco decisiones que no son obvias
+
+**La tarifa se congela al crear la VM** (`vms.hourly_rate`). Si se leyera del plan en cada cobro,
+cambiar un precio reescribiría retroactivamente lo que paga una VM que ya estaba andando. El precio
+nuevo rige solo para las próximas.
+
+**El tiempo transcurrido se calcula en SQL, nunca en Node.** MariaDB devuelve los `TIMESTAMP` como
+`Date` etiquetados UTC pero con la hora local adentro, así que `Date.now() - billed_until` da **3
+horas de más** en este host (UTC-3). Sobre una tarifa horaria, eso es cobrar de más en cada ciclo.
+Por eso el motor usa `TIMESTAMPDIFF`. Verificado: dos horas simuladas cobran `2.0000 h`, no 5.
+
+**`billed_until` se adelanta por los segundos cobrados, no a `NOW()`.** Entre el `SELECT` y el
+`UPDATE` pasa tiempo real; saltar a `NOW()` regalaría esa fracción en cada ciclo. Como consecuencia,
+el ciclo es idempotente respecto del tiempo: correrlo más seguido o más espaciado da el mismo total.
+
+**Una VM suspendida no acumula cargos.** Si siguiera cobrando, un usuario sin saldo vería crecer una
+deuda que no puede frenar — sus VMs ya están apagadas por el sistema.
+
+**El Super Administrador está exento de la suspensión automática.** Sus VMs son la infraestructura
+de la casa (en este host, el servidor de correo y el panel de juegos): un saldo mal cargado no puede
+ser motivo para que el sistema apague la producción solo. Se le cobra igual y su saldo puede quedar
+en rojo; lo que no ocurre es el apagado automático.
+
+### VMs sin cargo
+
+`vms.billing_exempt` marca una VM como **infraestructura propia**: no consume créditos, no se
+suspende por saldo y **la exención sobrevive a los cambios de tamaño**. Se activa al crearla, desde
+«Mostrar opciones avanzadas», y requiere `plans.manage` — decidir cuánto vale algo y decidir que no
+vale nada son la misma atribución.
+
+Las cuatro VMs que ya existían quedaron marcadas así. Antes tenían simplemente `hourly_rate = 0`,
+que funcionaba pero no dejaba constancia de que fuera una decisión: un resize se lo pisaba sin
+avisar y no había cómo distinguirlo de un error de carga.
+
+Un detalle que no se ve: el ciclo de cobro **adelanta el `billed_until` de las VMs exentas** aunque
+no les cobre. Sin eso, el día que a una se le saque la exención se le facturaría de golpe todo el
+tiempo que estuvo exenta — meses, en el caso de la infraestructura de la casa.
+
+### Se cobra por minuto, y el libro mayor se agrega por día
+
+El cobro **siempre fue prorrateado al segundo**: `settleVm` calcula
+`TIMESTAMPDIFF(SECOND, billed_until, NOW())` y cobra la fracción exacta, así que una VM que vivió 7
+minutos paga 7 minutos. «Por hora» es la unidad en la que está escrita la tarifa, no el tamaño del
+bloque. Lo que cambió es la **cadencia**: el ciclo pasó de 5 minutos a 1, así que el saldo se mueve
+cada minuto y una suspensión por falta de crédito llega dentro del minuto.
+
+Eso solo es sostenible porque los cargos de una VM **se acumulan en una sola fila de
+`credit_transactions` por día** (`billing.record` con `aggregateDaily`, un upsert sobre
+`unique(user_id, vm_id, kind, period_date)`). Con una fila por ciclo serían 1440 por VM por día y la
+pantalla de Movimientos dejaría de servir para lo único que sirve. Las recargas y los ajustes van
+con `period_date = NULL` y nunca se agregan: cada uno es un evento con su motivo.
+
+Dos consecuencias que no son obvias:
+
+- **`balance_after` de una fila agregada es el saldo tras su último cargo**, no tras el primero. Por
+  eso el libro se ordena por `COALESCE(updated_at, created_at)` y no por `id`: si no, la fila del
+  día quedaría clavada en la posición de su creación mostrando un saldo posterior al de las filas
+  que tiene encima.
+- **`users.credits` tuvo que pasar a 6 decimales.** Con 4, un cobro de un minuto del plan más
+  barato (0.000114) se redondeaba a 0.0001 —un 12% de error— y la suma del libro dejaba de cuadrar
+  con el saldo. Igualada la escala con `credit_transactions.amount`, el invariante «suma del libro =
+  saldo» vuelve a valer, que es lo único que permite auditarlo.
+- **El importe se redondea en Node, no en la base.** El saldo y el libro son dos acumuladores
+  decimales independientes: pasándoles el float crudo, MariaDB lo redondea por separado en cada lado
+  y derivan un ULP cada tanto — a 525.000 cobros por año, eso se nota. `billing.record` redondea a
+  6 decimales **una vez** y manda el mismo número a los dos. Verificado: 6 ciclos seguidos con
+  diferencia exacta de 0.
+
+### La IP pública se cobra aparte, y el plan puede fijar su precio
+
+`price_per_public_ip_hour` **se suma al plan**, no lo reemplaza. El plan pone el cómputo; la IPv4
+dedicada es un recurso escaso e independiente, y una VM en NAT compartida no la usa.
+
+El global está en **8 por mes** — por encima del plan más barato a propósito, para que pedirla sea
+una decisión y no un «por las dudas», ahora que el modo por defecto es NAT. Un plan puede pisarlo
+con su propia columna `plans.price_per_public_ip_hour`.
+
+Esa columna es **NULLABLE y `NULL` no es lo mismo que 0**: NULL es «este plan no opina, seguí al
+global» —y acompaña cualquier cambio futuro del precio base—, mientras que 0 es «en esta familia la
+IP va incluida». Con un `NOT NULL DEFAULT 0` las dos se leerían igual y subir el global no
+alcanzaría a ningún plan. Las VMs a medida no tienen plan del que heredar y usan siempre el global;
+por eso un resize —que las convierte en a medida— las devuelve al precio global.
+
+> Esto arregla un defecto real: `rateFor` hacía `if (plan) return plan.price_per_hour` y salía
+> antes de sumar la IP, así que **todas las VMs con plan tenían su IP pública gratis**.
+
+### Planes y VMs a medida
+
+Al crear una VM se elige **un plan del catálogo**, y los recursos salen de él — el pedido no los
+manda, para que no se pueda pedir un plan barato con recursos de uno caro. Quien tiene
+`plans.manage` puede además armar una VM **a medida**, cuyo precio se arma con los precios por
+unidad (vCPU, GB de RAM, GB de disco, IP pública).
+
+Redimensionar una VM la convierte en "a medida" y recalcula su tarifa: una vez que sus recursos no
+coinciden con los del plan, seguir mostrándola como ese plan sería mentir sobre lo que paga. Antes
+de cambiar la tarifa se cobra lo devengado con la vieja, y lo mismo al transferirla a otro dueño o
+al borrarla — si no, las últimas horas de cada VM saldrían gratis.
+
+### El saldo solo cambia por un camino
+
+`users.credits` es el saldo y `credit_transactions` es su explicación. **Ninguna ruta escribe esa
+columna directamente**: todo pasa por `billing.record()`, que deja la fila correspondiente. Por eso
+`PATCH /api/users/:id` ya **no** acepta `credits`. Si alguna vez el saldo no cuadra con la suma del
+libro mayor, es que alguien se salteó el servicio.
+
+## Catálogo de plantillas
+
+Cinco plantillas registradas en `/var/lib/libvirt/templates`. Ver **`docs/plantillas.md`** para
+el instructivo completo de cómo armar nuevas.
+
+| Plantilla | Familia | Provisionador | Mín. disco / RAM |
+|---|---|---|---|
+| Ubuntu 26.04 LTS | linux | `cloud-init` | 10 GB / 1 GB |
+| Debian 13 | linux | `cloud-init` | 10 GB / 1 GB |
+| AlmaLinux 10 | linux | `cloud-init` | 10 GB / 1 GB |
+| Windows Server 2022 | windows | `cloudbase-init` | 40 GB / 2 GB |
+| Windows 10 Enterprise LTSC 2021 | windows | `cloudbase-init` | 40 GB / 2 GB |
+
+Las de Linux son imágenes cloud oficiales (se descargan, no se instalan). Las de Windows se
+arman con instalación desatendida + `sysprep`, automatizada en `/var/lib/libvirt/build/`.
+
+**Las dos familias comparten el mismo seed NoCloud**: un ISO `cidata` con `user-data`,
+`meta-data` y `network-config` que genera el panel por VM. En Linux lo consume `cloud-init`;
+en Windows, `cloudbase-init` configurado con el datasource `NoCloudConfigDriveService`. Por eso
+hay una sola ruta de código en `src/services/cloudInit.js`.
+
+La IP estática, la máscara, la puerta de enlace y el **MTU 1400** (tomado de
+`network_bridges.mtu`, no de una constante) se inyectan en el primer arranque. La ruta por
+defecto se instala **on-link**, porque con una IP `/32` el gateway queda fuera de la subred del
+huésped — con `gateway4` la VM arranca sin salida a internet.
+
+**No hay reinstalación**: cambiar el SO de una VM se hace borrándola y creándola de nuevo.
+
+## Editar una VM
+
+El botón **«Editar»** (antes «Recursos», que solo movía vCPU/RAM/disco) cambia el plan, la red, los
+recursos y el nombre. Siempre con la VM **apagada**: el disco, el bridge de la interfaz y el nombre
+del dominio no se pueden mover en caliente sin dejarla incoherente.
+
+Todo se **previsualiza en el servidor** antes de aplicar (`POST /vms/:id/edit-preview`). No es un
+lujo: las consecuencias no se leen del formulario —la tarifa cambia, los puertos publicados pasan a
+ser internos o al revés, la VM puede salirse del catálogo— y calcularlas en el frontend obligaría a
+duplicar ahí las reglas de facturación y de red.
+
+Tres cosas que no son obvias:
+
+**La red de adentro del huésped se aplica al ENCENDER.** Con la VM apagada no hay a quién
+escribirle, y regenerar el seed con un `instance-id` nuevo le haría reejecutar a cloud-init todos
+sus módulos por-instancia, contraseña incluida. Así que el arranque reconcilia la red por guest
+agent (`services/guestNetwork.js` → `linuxNetwork`/`windowsNetwork`), que va por virtio-serial y no
+necesita red — justo lo que hace falta para arreglar una VM que se quedó sin ella. Es idempotente y
+corre en **cada** arranque, no solo tras un cambio: eso además tapa el hueco de `reassignIp`, que
+cambiaba la IP en la base y en el firewall y dejaba la VM sin red sin avisar.
+
+**En Linux hay que sacarle la red a cloud-init, no taparla.** Netplan no pisa archivos, los
+*fusiona*: dejar el `50-cloud-init.yaml` y agregar un `99-vpscp.yaml` con otra IP deja la interfaz
+con **las dos** direcciones y **dos rutas por defecto** — comprobado. El script desactiva la
+configuración de red de cloud-init (su forma soportada de ceder el control), borra su archivo y
+escribe el propio **matcheando por MAC**: el nombre de la interfaz no es estable, porque era ese
+mismo archivo el que la renombraba a `eth0`, y una config escrita para `eth0` deja de aplicar y la
+VM arranca sin IPv4.
+
+**El disco nunca se achica** y un plan más chico se rechaza nombrando los dos tamaños. Reducirlo
+exigiría haber reducido antes el sistema de archivos desde adentro, y el panel no puede saber si se
+hizo.
+
+## VMs del panel
+
+Las tres VMs que ya existían en el host (`luchoxyz97`, `pterodactyl`, `vmdev`) están **migradas a
+gestionadas** (`managed = 1`): encendido, apagado, suspensión administrativa, consola, red y
+puertos operan igual que sobre cualquier VM creada por el panel. La migración **no** reescribió su
+XML, ni su disco, ni su red — sigue corriendo la configuración que ya tenían.
+
+El sistema operativo de cada VM se detecta en vivo (`vms.os_family`), con esta prioridad:
+
+1. `qemu-guest-agent` (lo dice el propio huésped);
+2. sondeo de puertos (3389 → Windows, 22 → Linux);
+3. la familia de la plantilla de origen.
+
+Eso es lo que hace que el panel ofrezca **SSH en Linux y RDP en Windows** en vez de las dos.
+Ofrecer un `.rdp` contra un huésped Linux era lo que producía el "error de autenticación"
+reportado: `luchoxyz97` y `pterodactyl` corren AlmaLinux 10.
+
+> **Inconsistencia detectada, no corregida:** `vmdev` usa `38.180.186.97`, que no figura entre las rutas de `wg0.conf` (sí está `38.180.185.97`). Parece un error de tipeo en la configuración previa. Queda sin IP asociada en el panel.
+
+## Rango de puertos públicos
+
+En esta infraestructura **no llega tráfico por encima del puerto 35565**. Tanto los puertos que
+abre el usuario como el rango ofuscado de SSH/RDP tienen que quedar por debajo:
+
+```ini
+PUBLIC_PORT_MIN=1024
+PUBLIC_PORT_MAX=35565
+OBFUSCATED_PORT_MIN=30000
+OBFUSCATED_PORT_MAX=35565
+```
+
+El backend rechaza con `400` cualquier `public_port` fuera de ese rango: aceptarlo sería publicar
+un puerto que nunca va a recibir una conexión.
+
+## Red de las VMs Windows: por qué el panel la reconcilia
+
+cloudbase-init resultó **no ser confiable** para configurar la red. Se observaron dos fallas
+distintas, ambas silenciosas y ambas dejando la VM con una APIPA `169.254.x.x` (o sea, sin red):
+
+1. Su `NetworkConfigPlugin` no soporta IP `/32` con gateway fuera de subred — Windows lo rechaza
+   con el error 87. Resuelto dejando de mandarle `network-config` (ver `docs/plantillas.md`).
+2. Su `UserDataPlugin` ejecutó el script del panel en el primer arranque y **terminó en 1 segundo,
+   con código 0 y sin ninguna salida** — ni siquiera llegó a abrir su transcript. El mismo script,
+   corrido después a mano, funciona perfecto. Es intermitente: en arranques posteriores sí corre.
+   Y cloudbase-init marca el plugin como "ya ejecutado", así que **nunca reintenta**.
+
+En vez de seguir dependiendo de cuándo cloudbase-init decida correr, el panel **verifica el
+resultado y lo corrige por su cuenta** (`src/services/windowsNetwork.js`). El canal es el
+qemu-guest-agent sobre virtio-serial, que funciona aunque la VM no tenga red — que es exactamente
+el caso a reparar. Es idempotente: si la IP ya está puesta, no toca nada.
+
+- **Automático:** al crear una VM Windows, en segundo plano (el alta no espera a que Windows arranque).
+- **Manual:** botón *Reparar red* en la pestaña Red, o `POST /api/vms/:id/network/reapply`.
+
+## Teclado de la consola VNC
+
+Es un **ANSI de 104 teclas** con la distribución física real: fila de función, bloque QWERTY, clúster
+de edición, flechas en T invertida y pad numérico. El layout vive como datos en `keyboardLayout.ts`,
+separado del render, porque lo que hace que un teclado en pantalla se sienta real no son los rótulos
+sino los **anchos**: Tab 1.5u, Bloq Mayús 1.75u, Shift izquierdo 2.25u, barra 6.25u. Con esos números
+cada fila suma exactamente 15u y las filas quedan alineadas solas, sin calcular una sola posición.
+
+Esos anchos se aplican como `flex-grow`, así que el teclado escala con el ancho de la ventana sin
+recalcular nada. Todo sale de una sola variable CSS, `--kh` (la altura de una tecla): el ancho de cada
+tecla, el ancho total del teclado y las tipografías.
+
+```css
+--kh: clamp(26px, 4vw, 38px);
+width: calc(var(--kh) * 19);     /* sin pad numérico  */
+width: calc(var(--kh) * 23.5);   /* con pad, ≥900px   */
+```
+
+El **piso de 26 px** no es decorativo. Con la regla anterior (solo `4vw`) el teclado escalaba, sí, pero
+en un teléfono de 360 px las teclas quedaban en 17 px con leyendas de 7 px: ilegible e imposible de
+tocar. Por debajo del piso el teclado deja de encoger y el contenedor scrollea en horizontal. El techo
+de 38 px evita el problema opuesto: que en un monitor ancho las teclas se estiren en vez de quedarse en
+su tamaño natural y centrarse.
+
+El pad numérico aparece recién a partir de 900 px, donde ya entra sin robarle ancho a las teclas que de
+verdad se usan en una consola.
+
+| Ventana | Tecla | Fuente | Scroll H |
+|---|---|---|---|
+| 360 px | 26 px | 10 px | 150 px |
+| 520 px | 26 px | 10 px | no |
+| 768 px | 30 px | 12 px | no |
+| 900 px | 36 px | 14 px | no (aparece el pad) |
+| ≥1024 px | 39 px | 14 px | no |
+
+El centrado usa `margin-inline: auto` sobre un bloque de ancho fijo: cuando sobra lugar centra, y
+cuando falta la especificación resuelve los márgenes a 0, así que el teclado se pega al borde izquierdo
+y se scrollea **sin recortarse**. Centrar con flex/grid sí recorta el arranque cuando el hijo desborda.
+
+### Redimensionado con el dedo
+
+La barra de arrastre del borde superior cambia el tamaño del teclado. Como **todo** deriva de `--kh`,
+alcanza con hacer arrastrable esa única variable: al mover el dedo se reescala el teclado entero,
+tipografías incluidas.
+
+- **Pointer Events**, no `touch*` + `mouse*` por separado: unifica dedo, mouse y lápiz en un camino.
+- **`setPointerCapture`** es lo que hace que el gesto siga vivo cuando el dedo se sale de la barra. Sin
+  eso el arrastre se corta apenas te desviás unos píxeles y se siente roto.
+- **`touch-action: none`** en la barra, o el navegador se queda con el gesto para hacer scroll y el
+  arrastre con el dedo directamente no funciona.
+- El delta se divide por las 6 filas, así que el gesto es **1:1**: mover el dedo 60 px hacia arriba
+  agranda el teclado exactamente 60 px de alto.
+
+Doble toque en la barra (o `Home` con foco) vuelve al tamaño automático; también hay un botón
+«tamaño automático» en la barra de utilidades. La elección se guarda en `localStorage`
+(`vpscp_kbd_kh`) y, mientras haya una manual, deja de seguir al ancho de la ventana.
+
+El rango manual (18–56 px) es más amplio que el automático (26–38 px) a propósito: el piso automático
+existe para que el teclado no se vuelva ilegible **solo**, pero si el usuario lo achica a mano es
+porque quiere recuperar pantalla, y puede revertirlo con el mismo gesto.
+
+| Tecla | Alto del teclado | |
+|---|---|---|
+| 18 px | 229 px | mínimo |
+| 26 px | 277 px | automático en pantallas chicas |
+| 38 px | 349 px | automático en escritorio |
+| 56 px | 457 px | máximo |
+
+Achicar de 38 a 18 px devuelve **120 px** de consola. Los ~106 px de barra de arrastre, barra de
+utilidades y padding no escalan: son el piso del componente.
+
+Los modificadores tienen **tres** estados, no dos, porque con un mouse no se puede mantener una tecla
+apretada: apagado → armado (se aplica a la próxima tecla y se suelta) → trabado (queda hasta soltarlo).
+El punto en la tecla distingue armado (hueco) de trabado (lleno). Es el modelo de los teclados de
+accesibilidad, y hace innecesarios los botones de combinación fija que había antes.
+
+Las teclas se dibujan con una función de render, **no** con un componente declarado dentro de
+`OnScreenKeyboard`: eso último haría que React lo tratara como un tipo nuevo en cada render y
+remontara las 104 teclas en cada pulsación.
+
+Para verificar la aritmética del layout sin navegador:
+
+```bash
+cd frontend && npx vite-node - <<'EOF'
+import { MAIN_ROWS } from './src/features/console/keyboardLayout.ts'
+MAIN_ROWS.forEach((r, i) => console.log(i, r.reduce((s, k) => s + (k.w ?? 1), 0)))  // todas deben dar 15
+EOF
+```
+
+### Mayúsculas y símbolos
+
+El servidor VNC de QEMU traduce cada keysym a un **scancode de PS/2**. Para las letras infiere el
+Shift solo, pero **para los símbolos de la fila superior no**: mandar el keysym `#` (0x23) emite el
+scancode de la tecla `3` sin Shift, y el huésped escribe `3`.
+
+Medido contra el prompt de login de una VM Ubuntu:
+
+| Enviado | Recibido (antes) |
+|---|---|
+| `VpqAXtM9AxFDD2#7` | `VpqAXtM9AxFDD237` |
+
+Importa mucho porque **todas** las contraseñas Windows que genera el panel tienen formato `Vp…#7`.
+
+`sendText()` en `OnScreenKeyboard.tsx` rodea con Shift-down/Shift-up todo carácter que en un
+teclado US lo requiera (`A-Z` y `~!@#$%^&*()_+{}|:"<>?`), y espacia las pulsaciones ~12 ms porque
+una ráfaga sin pausa hace que el huésped pierda teclas.
+
+Para reproducir o verificar sin navegador, un cliente RFB mínimo basta: handshake RFB 3.8 con auth
+`None` contra `127.0.0.1:<5900+display>` (`virsh vncdisplay <vm>`), y `KeyEvent` = tipo 4, down,
+2 bytes de padding, keysym de 4 bytes. Después se lee el resultado con `virsh screenshot`.
+
+## Alta de VM: progreso y credenciales de una sola vista
+
+Al confirmar el alta, el asistente **no** deja al usuario en una pantalla propia: abre un diálogo de
+progreso y, apenas el backend devuelve el id (~1 s), navega a `/vms/:id` con el diálogo encima. El
+diálogo se cierra solo cuando la VM está lista, y se puede ocultar en cualquier momento —ocultarlo no
+cancela nada.
+
+El diálogo se monta en el **AppShell**, no en el asistente ni en el detalle: montado en cualquiera de
+esas dos páginas, la navegación entre ellas lo desmontaría justo a mitad del aprovisionamiento.
+
+### El progreso es real
+
+`GET /api/vms/:id/provisioning` deduce la fase mirando el sistema, no el reloj:
+
+| Fase | Cómo se determina | % |
+|---|---|---|
+| `creando` | el dominio todavía no existe en libvirt | 10 |
+| `arrancando` | dominio `running`, el guest agent no contesta | 30 |
+| `configurando` | agente vivo, pero la IP asignada aún no está adentro | 75 |
+| `lista` | agente vivo **y** la IP puesta (o NAT compartida) | 100 |
+
+Cuesta ~20 ms por consulta y el panel la pide cada 3 s mientras el diálogo está abierto.
+
+Dos decisiones que parecen detalles y no lo son:
+
+- **No hay sondeo TCP de respaldo.** El host no puede abrir conexiones contra sus propias VMs (ver
+  «Diagnóstico: el ping desde el host siempre falla»), así que un respaldo así sería código muerto que
+  además suma latencia. Cuando el agente no contesta, la respuesta trae `guest_agent: false` y el
+  panel lo **dice**, en vez de fingir que puede confirmar el arranque.
+- **El relleno cosmético dentro de cada fase lo hace el navegador.** `created_at` vuelve de MariaDB en
+  hora local etiquetada como UTC, y con el host en UTC-3 restarla contra `Date.now()` daba 3 horas de
+  más: la barra saltaba a su techo al instante. El relleno siempre queda por debajo del piso de la
+  fase siguiente, así que nunca adelanta al progreso real.
+
+Medido de punta a punta con una VM Ubuntu 26.04 real: `POST /vms` 1 s, `arrancando` 30 %, `lista` a
+los 25 s (verificado adentro del huésped: `sshd` escuchando, `cloud-init status: done`, IP /32 y MTU
+1400 puestos).
+
+### Las credenciales
+
+La contraseña inicial y el comando de acceso (`ssh usuario@ip -p puerto`, o el destino RDP en Windows)
+se muestran en un cartel al tope de la página de la VM. Viven en un store de Zustand **solo en
+memoria**: sobreviven al salto del asistente al detalle, pero se pierden con un F5 o al irse de la
+página. Eso es deliberado y además evita dejar la contraseña escrita en el disco del cliente, que es
+lo que pasaría con `localStorage` o `sessionStorage`. El backend tampoco puede volver a mostrarla:
+guarda solo el hash.
+
+El cartel no se cierra con una X ni haciendo clic afuera: hay que tildar el acuse y recién ahí se
+habilita el botón. Es un paso más de fricción que un `<Alert onClose>`, que se cierra sin leer.
+
+El descarte va atado a la **ruta**, no al desmontaje del componente: con el cleanup de un `useEffect`,
+React en StrictMode (desarrollo) monta, desmonta y vuelve a montar, y la contraseña se perdería antes
+de verse.
+
+## Toggle de salida a internet
+
+`PATCH /api/vms/:id/egress` escribe `vms.internet_egress` y regenera la tabla `inet vpscp`. Con
+el egress deshabilitado, el generador emite:
+
+```
+ip saddr <ip-vm> ct state new counter drop comment "vm:<id> egress-disabled"
+```
+
+El alcance del corte **depende de si la VM tiene IP pública**:
+
+| | Regla | Conntrack |
+|---|---|---|
+| **Con IP pública** dedicada | **saliente y entrante**, **antes** del `established accept` | `-s` y `-d` |
+| **Sin IP pública** (NAT compartida) | sólo `ct state new` saliente, después del `established accept` | sólo `-s` |
+
+Una VM con IP pública está expuesta directamente a internet, así que cortarle la salida la aísla
+del todo. Una en NAT compartida no recibe tráfico entrante dirigido —comparte la IP de salida con
+las demás—, así que sólo hay salida que cortar.
+
+Dos detalles que importan:
+
+- **La regla del caso NAT sólo matchea `ct state new`.** Por sí sola no corta lo que ya está
+  abierto: una descarga en curso o una sesión SSH seguían funcionando después de apagar el toggle,
+  y parecía que no hacía nada. Por eso `setEgress` ejecuta además `conntrack -D`.
+- **Las reglas del caso con IP pública van ANTES del `established accept`.** Si fueran después,
+  las conexiones ya abiertas lo esquivarían y el bloqueo no se notaría.
+- **La regla lleva `counter`.** Es la única forma de comprobar desde el host que el bloqueo está
+  actuando; sin él, un toggle que funciona y uno que no se ven idénticos:
+
+```bash
+nft list chain inet vpscp forward     # el contador de la regla debe crecer
+```
+
+## MTU del panel: por qué respondía desde unos hosts y no desde otros
+
+El túnel WireGuard sólo tolera un MSS de **1360**. El clamp que lo garantiza estaba únicamente
+en `FORWARD`, es decir para el tráfico de las VMs que **atraviesa** el host. El panel lo termina
+el host mismo (`INPUT`/`OUTPUT`), así que quedaba fuera: con `wg0` en MTU 1420, sus respuestas
+salían con **MSS 1380** — 20 bytes de más.
+
+En rutas limpias eso pasa; en rutas cuyo camino exige fragmentar, los segmentos se pierden. Y como
+la regla catch-all descartaba **todo** el ICMP hacia la IP del panel, los mensajes
+*fragmentation needed* nunca llegaban y **PMTUD no podía corregirlo**: un agujero negro clásico.
+Con un bundle de 1,1 MB, cualquier carga real dispara segmentos grandes de inmediato. De ahí el
+síntoma de "anda desde algunos hosts y desde otros no".
+
+Corregido con tres piezas, todas persistidas en `/etc/wireguard/wg0.conf`:
+
+| Pieza | Qué hace |
+|---|---|
+| `ip route ... table 100 mtu 1400 advmss 1360` | El kernel corta lo que envía a 1360 y lo anuncia en el SYN-ACK |
+| `mangle POSTROUTING -o wg0 -s <ip-panel> ... TCPMSS --set-mss 1360` | Clamp para el tráfico originado por el host, que `FORWARD` no cubre |
+| `INPUT -d <ip-panel> -p icmp --icmp-type fragmentation-needed ACCEPT` | Devuelve la vista a PMTUD; va **antes** del `DROP` catch-all |
+
+Verificación rápida de que el MSS sale bien:
+
+```bash
+tcpdump -ni wg0 'tcp src port 443 and src host 38.180.185.97 and tcp[tcpflags] & tcp-syn != 0'
+# debe mostrar  options [mss 1360, ...]
+```
+
+> El clamp global (`POSTROUTING` sin filtro de origen) existe comentado en `wg0.conf`. La regla
+> nueva es su equivalente acotado a la IP del panel, para no alterar el tráfico de las VMs.
+
+## Diagnóstico: el ping desde el host siempre falla
+
+La cadena `ip filter INPUT` tiene una regla `iifname "wanip" drop`, puesta a propósito para que las
+VMs no puedan alcanzar el host a través de la puerta de enlace. Su efecto colateral es que
+**cualquier conexión originada en el host hacia una VM falla**, porque la respuesta entra por
+`wanip` y se descarta. No indica un problema de red de la VM.
+
+Para verificar conectividad, usar el guest agent:
+
+```bash
+virsh qemu-agent-command --timeout 5 <vm> '{"execute":"guest-get-osinfo"}'
+```
+
+Si responde, la VM tuvo red funcionando (el agente se instala por `apt`/`msiexec` en el primer
+arranque). El motor de red del panel solo administra la tabla `inet vpscp` y **nunca** escribe en
+`ip filter`/`ip mangle`.
+
+## Próximos pasos
+
+- El cutover a deny-by-default no tiene botón en el panel, y ya **tampoco** está expuesto en
+  `endpoints.ts`: se borró junto con el resto del código muerto, porque una operación irreversible a
+  un import de distancia de un botón es un riesgo, no una comodidad. Es de una sola vez y ya está
+  hecha; si algún día se reinstala el panel desde cero, se ejecuta con `curl` según el runbook.
+- Una VM no puede publicar el mismo puerto interno en dos puertos públicos: la tabla tiene un
+  `unique(vm_id, private_port, protocol)`. No molestó hasta ahora, pero es una limitación real
+  (por ejemplo, exponer el 443 en dos puertos distintos).

@@ -1,0 +1,357 @@
+'use strict'
+
+/**
+ * Generacion del seed NoCloud que configura la VM en su primer arranque.
+ *
+ * Un solo mecanismo para las dos familias de SO: se arma un ISO con etiqueta
+ * `cidata` (user-data / meta-data / network-config) y se lo adjunta como cdrom.
+ * En Linux lo consume cloud-init; en Windows lo consume cloudbase-init, que en
+ * las plantillas del panel viene configurado con el datasource
+ * `NoCloudConfigDriveService` justamente para poder compartir esta ruta.
+ *
+ * La IP siempre es estatica: no hay DHCP en esta infraestructura (ver
+ * vpscp.md 3.1) y el MTU se fuerza a 1400 porque el egress sale por el tunel
+ * WireGuard `wg0`.
+ */
+
+const crypto = require('node:crypto')
+const fs = require('node:fs/promises')
+const path = require('node:path')
+const os = require('node:os')
+const { execFile } = require('node:child_process')
+const { promisify } = require('node:util')
+
+const config = require('../config')
+
+const exec = promisify(execFile)
+
+function generateInitialPassword () {
+  return crypto.randomBytes(9).toString('base64url') // ~12 caracteres
+}
+
+/**
+ * Password de Windows: tiene que cumplir la politica por defecto (3 de 4
+ * categorias). base64url solo garantiza letras/digitos/-/_, asi que se le
+ * agrega un simbolo y se asegura al menos una mayuscula y una minuscula.
+ */
+function generateWindowsPassword () {
+  const body = crypto.randomBytes(9).toString('base64url').replace(/[-_]/g, 'x')
+  return `Vp${body}#7`
+}
+
+/**
+ * Hashea con `openssl passwd -6` (SHA-512 crypt) via stdin, sin exponer el
+ * password en argv. `execFile` no tiene opcion `input` (solo la variante
+ * *Sync*): hay que escribir a `child.stdin` a mano y cerrarlo.
+ */
+function hashPassword (password) {
+  return new Promise((resolve, reject) => {
+    const child = execFile('openssl', ['passwd', '-6', '-stdin'], (err, stdout, stderr) => {
+      if (err) return reject(new Error(`openssl passwd fallo: ${(stderr || err.message).trim()}`))
+      resolve(stdout.trim())
+    })
+    child.stdin.write(password)
+    child.stdin.end()
+  })
+}
+
+/** Mascara decimal a partir del prefijo, para mostrarla en la UI. */
+function prefixToNetmask (prefixLen) {
+  const bits = Number(prefixLen)
+  if (!Number.isInteger(bits) || bits < 0 || bits > 32) return null
+  const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0
+  return [24, 16, 8, 0].map((s) => (mask >>> s) & 0xff).join('.')
+}
+
+/** True si `gateway` cae dentro de la subred de `address/prefixLen`. */
+function gatewayInSubnet (address, prefixLen, gateway) {
+  const toInt = (ip) => ip.split('.').reduce((acc, o) => (acc << 8 >>> 0) + Number(o), 0) >>> 0
+  const bits = Number(prefixLen)
+  if (bits <= 0 || bits > 32) return false
+  const mask = (0xffffffff << (32 - bits)) >>> 0
+  try {
+    return ((toInt(address) & mask) >>> 0) === ((toInt(gateway) & mask) >>> 0)
+  } catch {
+    return false
+  }
+}
+
+function buildMetaData ({ instanceId, hostname }) {
+  return `instance-id: ${instanceId}\nlocal-hostname: ${hostname}\n`
+}
+
+// --- Linux -------------------------------------------------------------------
+
+/**
+ * cloud-config para Linux. Instala `qemu-guest-agent` a proposito: es lo que
+ * despues le permite al panel detectar el SO y leer los adaptadores de red
+ * desde adentro del huesped (ver services/osDetect.js).
+ */
+function buildUserData ({ hostname, defaultUser = 'vpscp', sshPublicKey, passwordHash }) {
+  const lines = [
+    '#cloud-config',
+    `hostname: ${hostname}`,
+    `fqdn: ${hostname}`,
+    'preserve_hostname: false',
+    'users:',
+    `  - name: ${defaultUser}`,
+    '    sudo: ALL=(ALL) NOPASSWD:ALL',
+    '    shell: /bin/bash',
+    '    lock_passwd: false'
+  ]
+
+  if (sshPublicKey) {
+    lines.push('    ssh_authorized_keys:', `      - ${sshPublicKey}`)
+  }
+  if (passwordHash) {
+    lines.push(`    passwd: '${passwordHash}'`)
+  }
+
+  lines.push(
+    'chpasswd:',
+    '  expire: false',
+    `ssh_pwauth: ${passwordHash ? 'true' : 'false'}`,
+    'packages:',
+    '  - qemu-guest-agent',
+    'package_update: false',
+    'runcmd:',
+    // El agente es la via out-of-band que usa el panel; que arranque solo y
+    // sobreviva reinicios.
+    '  - [ systemctl, enable, --now, qemu-guest-agent ]',
+    'growpart:',
+    '  mode: auto',
+    "  devices: ['/']",
+    'resize_rootfs: true'
+  )
+
+  return lines.join('\n') + '\n'
+}
+
+/**
+ * network-config v2 (NoCloud). El match es por MAC y no por nombre: el panel
+ * genera la MAC, asi que es el unico identificador estable entre distros (los
+ * nombres predecibles cambian segun el bus).
+ *
+ * La ruta default va como `routes:` con `on-link`, NO como `gateway4`. Con una
+ * IP publica /32 el gateway (10.0.0.3) queda fuera de la subred del huesped, y
+ * sin `on-link: true` netplan/systemd-networkd no puede instalar la ruta y la
+ * VM arranca sin salida a internet. `gateway4` ademas esta deprecado.
+ */
+function buildNetworkConfig ({
+  ipAddress, prefixLen, gatewayIp, macAddress,
+  mtu = config.infra.mtu, dnsServers = config.infra.dnsServers
+}) {
+  const lines = [
+    'version: 2',
+    'ethernets:',
+    '  eth0:'
+  ]
+
+  if (macAddress) {
+    lines.push('    match:', `      macaddress: ${macAddress}`, '    set-name: eth0')
+  }
+
+  lines.push(
+    '    dhcp4: false',
+    '    dhcp6: false',
+    `    mtu: ${mtu}`,
+    '    addresses:',
+    `      - ${ipAddress}/${prefixLen}`
+  )
+
+  if (gatewayIp) {
+    const onLink = !gatewayInSubnet(ipAddress, prefixLen, gatewayIp)
+    lines.push('    routes:', '      - to: default', `        via: ${gatewayIp}`)
+    if (onLink) lines.push('        on-link: true')
+  }
+
+  lines.push('    nameservers:', `      addresses: [${dnsServers.join(', ')}]`)
+
+  return lines.join('\n') + '\n'
+}
+
+// --- Windows -----------------------------------------------------------------
+
+/**
+ * user-data para Windows: un script PowerShell que ejecuta cloudbase-init.
+ *
+ * Este script es el UNICO responsable de la red en Windows. A las VMs Windows
+ * se les manda el seed **sin** `network-config` a proposito (ver
+ * vmProvisioning.buildSeed), porque el `NetworkConfigPlugin` de cloudbase-init
+ * no puede configurar este esquema de direccionamiento: llama a
+ * `MSFT_NetIPAddress.create(..., DefaultGateway=...)` y Windows lo rechaza con
+ * error 87 --
+ *
+ *   "DefaultGateway 10.0.0.3 is not on the same network segment (subnet)
+ *    that is defined by the IP address 38.180.186.13 and PrefixLength 32"
+ *
+ * -- el mismo problema de gateway fuera de subred que en Linux se resuelve con
+ * `on-link`. Cuando eso pasaba, el plugin abortaba y la VM se quedaba con una
+ * APIPA 169.254.x.x, o sea sin red. Aca se instala primero el gateway como
+ * alcanzable on-link (NextHop 0.0.0.0) y recien despues la ruta por defecto
+ * colgando de el, que es la unica secuencia que Windows acepta.
+ */
+function buildWindowsUserData ({
+  hostname, adminUser = 'Administrator', password,
+  ipAddress, prefixLen, gatewayIp, mtu = config.infra.mtu,
+  dnsServers = config.infra.dnsServers, sshPublicKey
+}) {
+  const dnsList = dnsServers.map((d) => `'${d}'`).join(',')
+
+  return `#ps1_sysnative
+# Generado por VPSCP -- configuracion inicial de la VM Windows.
+$ErrorActionPreference = 'Continue'
+Start-Transcript -Path 'C:\\vpscp-init.log' -Append
+
+# --- Credenciales -----------------------------------------------------------
+net user ${adminUser} '${password}'
+net user ${adminUser} /active:yes
+wmic useraccount where "Name='${adminUser}'" set PasswordExpires=FALSE
+
+# --- Nombre de equipo -------------------------------------------------------
+# NetBIOS admite 15 caracteres; el panel ya recorta, esto es defensa en fondo.
+$target = '${hostname}'
+if ($env:COMPUTERNAME -ne $target) {
+    Rename-Computer -NewName $target -Force -ErrorAction SilentlyContinue
+}
+
+# --- Red estatica -----------------------------------------------------------
+# Espera activa por el adaptador: cloudbase-init puede correr el user-data antes
+# de que el driver virtio termine de enumerar la placa. Sin esta espera el
+# bloque se salteaba en silencio y la VM arrancaba sin IP (bug real observado).
+$nic = $null
+for ($try = 1; $try -le 30; $try++) {
+    $nic = Get-NetAdapter -Physical -ErrorAction SilentlyContinue |
+           Where-Object { $_.Status -eq 'Up' } | Select-Object -First 1
+    if ($nic) { break }
+    Write-Output "[vpscp] esperando adaptador de red... intento $try"
+    Start-Sleep -Seconds 3
+}
+
+if (-not $nic) {
+    Write-Output '[vpscp] ERROR: no apareci\u00f3 ning\u00fan adaptador de red'
+} else {
+    $idx = $nic.ifIndex
+    Write-Output "[vpscp] adaptador: $($nic.Name) (ifIndex=$idx)"
+
+    # Partir de cero: sin DHCP y sin restos de una config previa (incluida la
+    # APIPA que Windows se autoasigna cuando el DHCP falla).
+    Set-NetIPInterface -InterfaceIndex $idx -Dhcp Disabled -ErrorAction SilentlyContinue
+    Get-NetIPAddress -InterfaceIndex $idx -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
+    Get-NetRoute -InterfaceIndex $idx -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.DestinationPrefix -eq '0.0.0.0/0' } |
+        Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue
+
+    New-NetIPAddress -InterfaceIndex $idx -IPAddress '${ipAddress}' -PrefixLength ${prefixLen} -ErrorAction SilentlyContinue | Out-Null
+${gatewayIp
+    ? `
+    # El gateway ${gatewayIp} queda fuera de la subred /${prefixLen}: primero se
+    # lo declara alcanzable on-link (NextHop 0.0.0.0) y recien ahi se puede
+    # colgar la default de el. Es lo que cloudbase-init NO sabe hacer.
+    New-NetRoute -InterfaceIndex $idx -DestinationPrefix '${gatewayIp}/32' -NextHop '0.0.0.0' -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+    New-NetRoute -InterfaceIndex $idx -DestinationPrefix '0.0.0.0/0' -NextHop '${gatewayIp}' -Confirm:$false -ErrorAction SilentlyContinue | Out-Null`
+    : ''}
+
+    Set-DnsClientServerAddress -InterfaceIndex $idx -ServerAddresses @(${dnsList}) -ErrorAction SilentlyContinue
+
+    # MTU 1400: impuesto por el tunel WireGuard del host. Sin esto, los paquetes
+    # grandes se fragmentan o se pierden y la VM "tiene internet pero no anda".
+    Set-NetIPInterface -InterfaceIndex $idx -NlMtuBytes ${mtu} -ErrorAction SilentlyContinue
+    netsh interface ipv4 set subinterface $idx mtu=${mtu} store=persistent | Out-Null
+
+    # Verificacion: si la IP no quedo puesta, se reintenta una vez. Barato, y
+    # evita tener que entrar por consola a arreglarlo a mano.
+    $ok = Get-NetIPAddress -InterfaceIndex $idx -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+          Where-Object { $_.IPAddress -eq '${ipAddress}' }
+    if (-not $ok) {
+        Write-Output '[vpscp] la IP no quedo aplicada, reintentando'
+        Start-Sleep -Seconds 5
+        New-NetIPAddress -InterfaceIndex $idx -IPAddress '${ipAddress}' -PrefixLength ${prefixLen} -ErrorAction SilentlyContinue | Out-Null
+    }
+    Write-Output '[vpscp] configuracion de red aplicada:'
+    Get-NetIPAddress -InterfaceIndex $idx -AddressFamily IPv4 | Format-Table IPAddress,PrefixLength -AutoSize | Out-String
+}
+
+# --- Acceso remoto ----------------------------------------------------------
+Set-ItemProperty -Path 'HKLM:\\System\\CurrentControlSet\\Control\\Terminal Server' -Name 'fDenyTSConnections' -Value 0
+Enable-NetFirewallRule -DisplayGroup 'Remote Desktop' -ErrorAction SilentlyContinue
+${sshPublicKey
+    ? `
+# Clave SSH: solo aplica si el usuario instalo el servidor OpenSSH opcional.
+$sshDir = "$env:ProgramData\\ssh"
+if (Test-Path $sshDir) {
+    Set-Content -Path "$sshDir\\administrators_authorized_keys" -Value '${sshPublicKey}' -Encoding ascii
+    icacls "$sshDir\\administrators_authorized_keys" /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F'
+}`
+    : ''}
+
+Stop-Transcript
+`
+}
+
+// --- Seed ISO ----------------------------------------------------------------
+
+/**
+ * Ruta del ISO de seed de una VM. Es una convencion de nombre, no un dato
+ * guardado, asi que renombrar la VM obliga a renombrar tambien el archivo (lo
+ * hace `vmProvisioning.editVm`): si no, el dominio renombrado seguiria apuntando
+ * a un ISO con el nombre viejo.
+ */
+function seedIsoPathFor (vmName) {
+  return path.join(config.infra.seedIsoPath, `${vmName}-seed.iso`)
+}
+
+/**
+ * Arma el ISO NoCloud con `cloud-localds` y lo deja en `config.infra.seedIsoPath`.
+ * Los archivos fuente se escriben en un temporal del proceso, no en el destino.
+ */
+async function generateSeedIso ({ vmName, userData, metaData, networkConfig }) {
+  await fs.mkdir(config.infra.seedIsoPath, { recursive: true })
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vpscp-seed-'))
+  const userDataPath = path.join(tmpDir, 'user-data')
+  const metaDataPath = path.join(tmpDir, 'meta-data')
+  const networkConfigPath = path.join(tmpDir, 'network-config')
+  const destPath = path.join(config.infra.seedIsoPath, `${vmName}-seed.iso`)
+
+  try {
+    const writes = [
+      fs.writeFile(userDataPath, userData),
+      fs.writeFile(metaDataPath, metaData)
+    ]
+    if (networkConfig) writes.push(fs.writeFile(networkConfigPath, networkConfig))
+    await Promise.all(writes)
+
+    const args = []
+    if (networkConfig) args.push('--network-config', networkConfigPath)
+    args.push(destPath, userDataPath, metaDataPath)
+
+    await exec('cloud-localds', args)
+    return destPath
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  }
+}
+
+async function deleteSeedIso (isoPath) {
+  if (!isoPath) return
+  await fs.unlink(isoPath).catch((err) => {
+    if (err.code !== 'ENOENT') throw err
+  })
+}
+
+module.exports = {
+  seedIsoPathFor,
+  generateInitialPassword,
+  generateWindowsPassword,
+  hashPassword,
+  prefixToNetmask,
+  gatewayInSubnet,
+  buildMetaData,
+  buildUserData,
+  buildNetworkConfig,
+  buildWindowsUserData,
+  generateSeedIso,
+  deleteSeedIso
+}

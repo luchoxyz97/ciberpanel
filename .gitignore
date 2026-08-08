@@ -1,0 +1,34 @@
+# Dependencias y builds: se reconstruyen con `npm ci` y `npm run build`.
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Secretos. `.env` lleva las credenciales de la base y los secretos JWT: NUNCA
+# va al repositorio. Lo que se versiona es `backend/.env.example`, que documenta
+# cada variable sin valores reales.
+.env
+.env.local
+*.pem
+*.key
+
+# Nunca versionar la configuracion de WireGuard: `wg0.conf` contiene la clave
+# privada del tunel. El manual (docs/instalacion.md) explica que tiene que
+# haber adentro sin publicar el contenido.
+wg0.conf
+*.conf.bak.*
+
+# Binarios de terceros que baja templates/fetch-payload.sh: pesan 62 MB y ~700
+# MB, tienen su propia cadencia de versiones y meterlos al repo lo volveria
+# inmanejable sin dejar de quedar viejos.
+templates/payload/*.msi
+
+# Artefactos de operacion del host.
+*.log
+*.qcow2
+*.iso
+nft-*.rules
+iptables.bak.*
+
+# Sistema operativo / editores
+.DS_Store
+*.swp

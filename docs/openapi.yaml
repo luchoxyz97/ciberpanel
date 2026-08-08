@@ -1,0 +1,926 @@
+openapi: 3.1.0
+
+info:
+  title: Panel de Control VPS — API
+  version: 0.1.0
+  description: |
+    API de administracion de VMs KVM sobre libvirt.
+
+    > ⚠️ **ESTE DOCUMENTO ESTA DESACTUALIZADO. La referencia viva es
+    > `docs/api.md`.**
+    >
+    > Quedo congelado en la Fase 1 y describe un sistema que ya no existe:
+    > todavia documenta `/users/{id}/quota` -- las cuotas de recursos se
+    > eliminaron y lo que limita a un usuario es su saldo -- y le faltan
+    > subsistemas enteros: `/plans`, `/billing`, `/network`, los puertos por VM
+    > (`/vms/{id}/ports`) y el toggle de egress. Tampoco refleja que el modo de
+    > red por defecto pasó a ser la IP privada con NAT.
+    >
+    > No se lo parchea de a pedazos a proposito: media spec al dia y media
+    > mintiendo es peor que una spec que avisa que no hay que creerle. Rehacerlo
+    > es un trabajo propio, no el apendice de otro cambio.
+
+    Estado: **Fase 1**. Autenticacion, RBAC y los ABMs de usuarios, roles,
+    plantillas y pool de IPs estan implementados. Las operaciones sobre el
+    hipervisor devuelven `501 NOT_IMPLEMENTED` (Fase 2), igual que las consolas
+    (Fase 4).
+
+    Modelo de red vigente: **IP publica dedicada** por VM sobre el bridge
+    `wanip`. Sin NAT ni firewall todavia; los endpoints correspondientes se
+    definiran cuando se aborde esa etapa.
+
+servers:
+  - url: http://192.168.15.2:8080/api
+    description: LAN (unico acceso habilitado)
+
+tags:
+  - name: health
+  - name: auth
+  - name: roles
+  - name: users
+  - name: templates
+  - name: ip-pool
+  - name: vms
+  - name: audit
+
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [health]
+      summary: Estado del servicio y de la base
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      status: { type: string, example: ok }
+                      env: { type: string, example: development }
+                      database: { type: string, example: up }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Autenticar y obtener tokens
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200':
+          description: Tokens emitidos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AuthSession' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Cuenta suspendida
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      summary: Renovar el access token (el refresh rota)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        '200':
+          description: Tokens nuevos; el refresh anterior queda revocado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AuthSession' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: Revocar un refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        '200':
+          description: Revocado
+
+  /auth/me:
+    get:
+      tags: [auth]
+      summary: Usuario autenticado, con su rol y permisos efectivos
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/CurrentUser' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /roles:
+    get:
+      tags: [roles]
+      summary: Roles con sus permisos
+      description: 'Requiere: `roles.read`'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Role' }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /permissions:
+    get:
+      tags: [roles]
+      summary: Catalogo de permisos
+      description: 'Requiere: `roles.read`'
+      responses:
+        '200':
+          description: OK
+
+  /users:
+    get:
+      tags: [users]
+      summary: Listado de usuarios
+      description: 'Requiere: `users.read`'
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema: { type: string, enum: [active, suspended] }
+        - name: role
+          in: query
+          schema: { type: string, enum: [user, admin, superadmin] }
+        - name: q
+          in: query
+          description: Busca en email y nombre
+          schema: { type: string, maxLength: 190 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/User' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [users]
+      summary: Alta de usuario
+      description: |
+        Requiere `users.write`. No se puede asignar un rol de nivel igual o
+        superior al propio; crear Administradores exige `roles.assign.admin`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserCreate' }
+      responses:
+        '201':
+          description: Creado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /users/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [users]
+      summary: Detalle de usuario
+      description: 'Requiere `users.read`, salvo que sea el propio usuario.'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/User' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [users]
+      summary: Modificar usuario
+      description: |
+        Requiere `users.write` y nivel superior al del destinatario. Cambiar
+        contrasena, rol o suspender revoca todas las sesiones del usuario.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserUpdate' }
+      responses:
+        '200':
+          description: OK
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [users]
+      summary: Eliminar usuario
+      description: 'Requiere `users.delete`. Falla si el usuario tiene VMs asignadas.'
+      responses:
+        '204': { description: Eliminado }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /users/{id}/quota:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    put:
+      tags: [users]
+      summary: Fijar la cuota de recursos
+      description: |
+        Requiere `users.quota.write`. Un limite en `0` significa **sin tope**.
+        Devuelve 409 si el limite pedido queda por debajo del uso actual.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Quota' }
+      responses:
+        '200':
+          description: Cuota actualizada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/UsageReport' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /users/{id}/usage:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [users]
+      summary: Cuota, consumo actual y disponible
+      description: 'Requiere `users.read`, salvo que sea el propio usuario.'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/UsageReport' }
+
+  /templates:
+    get:
+      tags: [templates]
+      summary: Catalogo de plantillas qcow2
+      description: 'Requiere: `templates.read`'
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: os_family
+          in: query
+          schema: { type: string, enum: [linux, windows] }
+        - name: enabled
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Template' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+    post:
+      tags: [templates]
+      summary: Alta de plantilla
+      description: |
+        Requiere `templates.write`. `image_path` se resuelve contra
+        `TEMPLATES_PATH`; cualquier ruta que escape de ese directorio da 400.
+        `provisioner` se autocompleta segun `os_family`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TemplateCreate' }
+      responses:
+        '201':
+          description: Creada
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /templates/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [templates]
+      summary: Detalle de plantilla
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [templates]
+      summary: Modificar plantilla
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TemplateCreate' }
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [templates]
+      summary: Quitar del catalogo
+      description: 'Borra el registro, nunca el archivo .qcow2.'
+      responses:
+        '204': { description: Eliminada }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /ip-pool:
+    get:
+      tags: [ip-pool]
+      summary: Pool de IPs publicas
+      description: |
+        Requiere `ippool.read`. Las direcciones son /32 sueltas ruteadas al
+        bridge desde wg0.conf, no un rango contiguo. `meta.free` trae el total
+        disponible.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema: { type: string, enum: [free, assigned, reserved] }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/PoolIp' }
+                  meta:
+                    allOf:
+                      - $ref: '#/components/schemas/PageMeta'
+                      - type: object
+                        properties:
+                          free: { type: integer }
+    post:
+      tags: [ip-pool]
+      summary: Agregar una IP al pool
+      description: |
+        Requiere `ippool.write`. El panel no modifica wg0.conf: la respuesta
+        incluye un `warning` recordando agregar la ruta a mano.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ip_address]
+              properties:
+                ip_address: { type: string, format: ipv4 }
+                prefix_len: { type: integer, default: 32, minimum: 1, maximum: 32 }
+                gateway: { type: string, format: ipv4 }
+                mtu: { type: integer, default: 1400, minimum: 576, maximum: 9000 }
+                status: { type: string, enum: [free, reserved], default: free }
+                notes: { type: string, maxLength: 255 }
+      responses:
+        '201': { description: Agregada }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /ip-pool/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [ip-pool]
+      summary: Modificar una IP del pool
+      description: 'No se puede tocar una IP en estado `assigned`.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                gateway: { type: string, format: ipv4 }
+                mtu: { type: integer }
+                status: { type: string, enum: [free, reserved] }
+                notes: { type: string }
+      responses:
+        '200': { description: OK }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [ip-pool]
+      summary: Quitar una IP del pool
+      responses:
+        '204': { description: Eliminada }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /vms:
+    get:
+      tags: [vms]
+      summary: Listado de VMs
+      description: |
+        Requiere `vms.read.own` o `vms.read.all`. Sin `vms.read.all`, el
+        resultado queda filtrado a las VMs propias.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: owner_id
+          in: query
+          schema: { type: integer }
+        - name: managed
+          in: query
+          description: '`false` = VMs adoptadas del host'
+          schema: { type: string, enum: ['true', 'false'] }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Vm' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+    post:
+      tags: [vms]
+      summary: Aprovisionar una VM
+      description: '**Fase 2**. Requiere `vms.create`.'
+      responses:
+        '501': { $ref: '#/components/responses/NotImplemented' }
+
+  /vms/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [vms]
+      summary: Detalle de VM, con el estado en vivo de libvirt
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/Vm'
+                      - type: object
+                        properties:
+                          live_state:
+                            type: [string, 'null']
+                            description: Estado consultado a libvirt en el momento
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [vms]
+      summary: Editar recursos de una VM
+      description: '**Fase 2**. Valida cuota antes de escalar.'
+      responses:
+        '501': { $ref: '#/components/responses/NotImplemented' }
+    delete:
+      tags: [vms]
+      summary: Eliminar una VM
+      description: '**Fase 2**. Libera la IP al pool.'
+      responses:
+        '501': { $ref: '#/components/responses/NotImplemented' }
+
+  /vms/{id}/start:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [vms]
+      summary: Encender (Fase 2)
+      responses: { '501': { $ref: '#/components/responses/NotImplemented' } }
+
+  /vms/{id}/shutdown:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [vms]
+      summary: Apagado ordenado por ACPI (Fase 2)
+      responses: { '501': { $ref: '#/components/responses/NotImplemented' } }
+
+  /vms/{id}/poweroff:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [vms]
+      summary: Forzar apagado (Fase 2)
+      responses: { '501': { $ref: '#/components/responses/NotImplemented' } }
+
+  /vms/{id}/reboot:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [vms]
+      summary: Reiniciar (Fase 2)
+      responses: { '501': { $ref: '#/components/responses/NotImplemented' } }
+
+  /vms/{id}/suspend:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [vms]
+      summary: Suspension administrativa (Fase 2)
+      description: 'Requiere `vms.suspend`. Motivos legales, falta de pago, etc.'
+      responses: { '501': { $ref: '#/components/responses/NotImplemented' } }
+
+  /vms/{id}/resume:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [vms]
+      summary: Reanudar una VM suspendida (Fase 2)
+      responses: { '501': { $ref: '#/components/responses/NotImplemented' } }
+
+  /vms/{id}/reinstall:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [vms]
+      summary: Reinstalar desde una plantilla (Fase 2)
+      responses: { '501': { $ref: '#/components/responses/NotImplemented' } }
+
+  /vms/{id}/transfer:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [vms]
+      summary: Transferir la propiedad a otro usuario (Fase 2)
+      description: 'Requiere `vms.transfer`. Valida la cuota del destinatario.'
+      responses: { '501': { $ref: '#/components/responses/NotImplemented' } }
+
+  /vms/{id}/console/ticket:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [vms]
+      summary: Ticket de un solo uso para la consola (Fase 4)
+      description: 'Habilita `WS /ws/vnc/{id}` (NoVNC) y `WS /ws/ssh/{id}` (xterm.js).'
+      responses: { '501': { $ref: '#/components/responses/NotImplemented' } }
+
+  /vms/{id}/rdp:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [vms]
+      summary: Descargar un .rdp preconfigurado (Fase 4)
+      responses: { '501': { $ref: '#/components/responses/NotImplemented' } }
+
+  /audit:
+    get:
+      tags: [audit]
+      summary: Bitacora de acciones
+      description: 'Requiere `audit.read`. Las claves sensibles quedan como `[redacted]`.'
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: action
+          in: query
+          schema: { type: string, maxLength: 64 }
+        - name: target_type
+          in: query
+          schema: { type: string, maxLength: 32 }
+        - name: actor_id
+          in: query
+          schema: { type: integer }
+      responses:
+        '200': { description: OK }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+
+  responses:
+    BadRequest:
+      description: Datos invalidos
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Token ausente, vencido o invalido
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Permisos insuficientes o cuenta suspendida
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: No encontrado
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Conflicto de unicidad, referencia o estado
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Demasiados intentos (20 cada 15 minutos en /auth)
+    NotImplemented:
+      description: Previsto para una fase posterior
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              enum: [BAD_REQUEST, INVALID_JSON, UNAUTHORIZED, FORBIDDEN, NOT_FOUND,
+                     CONFLICT, QUOTA_EXCEEDED, PAYLOAD_TOO_LARGE, RATE_LIMITED,
+                     INTERNAL_ERROR, NOT_IMPLEMENTED]
+            message: { type: string }
+            details: {}
+
+    PageMeta:
+      type: object
+      properties:
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+        pages: { type: integer }
+
+    RoleRef:
+      type: object
+      properties:
+        id: { type: integer }
+        slug: { type: string, enum: [user, admin, superadmin] }
+        name: { type: string }
+        level: { type: integer }
+
+    Role:
+      allOf:
+        - $ref: '#/components/schemas/RoleRef'
+        - type: object
+          properties:
+            description: { type: string }
+            permissions:
+              type: array
+              items: { type: string }
+
+    AuthSession:
+      type: object
+      properties:
+        access_token: { type: string, description: JWT de 15 minutos }
+        refresh_token: { type: string, description: Opaco, 30 dias, rota en cada uso }
+        refresh_expires_at: { type: string, format: date-time }
+        user: { $ref: '#/components/schemas/User' }
+
+    CurrentUser:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          properties:
+            permissions:
+              type: array
+              items: { type: string }
+
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        email: { type: string, format: email }
+        full_name: { type: string }
+        status: { type: string, enum: [active, suspended] }
+        credits:
+          type: number
+          description: Saldo para el modelo pay-as-you-go futuro
+        last_login_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        role: { $ref: '#/components/schemas/RoleRef' }
+
+    UserCreate:
+      type: object
+      required: [email, password, full_name]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 10 }
+        full_name: { type: string, minLength: 1, maxLength: 128 }
+        role: { type: string, enum: [user, admin, superadmin], default: user }
+        status: { type: string, enum: [active, suspended], default: active }
+        credits: { type: number, minimum: 0 }
+        quota: { $ref: '#/components/schemas/Quota' }
+
+    UserUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 10 }
+        full_name: { type: string }
+        role: { type: string, enum: [user, admin, superadmin] }
+        status: { type: string, enum: [active, suspended] }
+        credits: { type: number, minimum: 0 }
+
+    Quota:
+      type: object
+      required: [max_vcpus, max_memory_mb, max_disk_gb, max_vms]
+      description: 'Un limite en 0 significa sin tope.'
+      properties:
+        max_vcpus: { type: integer, minimum: 0 }
+        max_memory_mb: { type: integer, minimum: 0 }
+        max_disk_gb: { type: integer, minimum: 0 }
+        max_vms: { type: integer, minimum: 0 }
+
+    UsageReport:
+      type: object
+      properties:
+        quota: { $ref: '#/components/schemas/Quota' }
+        usage:
+          type: object
+          properties:
+            vms: { type: integer }
+            vcpus: { type: integer }
+            memory_mb: { type: integer }
+            disk_gb: { type: integer }
+        available:
+          type: object
+          description: '`null` en un recurso significa que no tiene tope.'
+          properties:
+            vms: { type: [integer, 'null'] }
+            vcpus: { type: [integer, 'null'] }
+            memory_mb: { type: [integer, 'null'] }
+            disk_gb: { type: [integer, 'null'] }
+
+    Template:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        os_family: { type: string, enum: [linux, windows] }
+        os_variant: { type: [string, 'null'] }
+        logo_url: { type: [string, 'null'] }
+        image_path: { type: string }
+        min_disk_gb: { type: integer }
+        min_memory_mb: { type: integer }
+        default_user: { type: [string, 'null'] }
+        provisioner:
+          type: string
+          enum: [cloud-init, cloudbase-init, none]
+          description: 'Windows usa cloudbase-init; cloud-init no corre ahi.'
+        enabled: { type: boolean }
+        image_exists:
+          type: boolean
+          description: Verificado contra el filesystem
+        image_size_bytes: { type: [integer, 'null'] }
+
+    TemplateCreate:
+      type: object
+      required: [name, os_family, image_path]
+      properties:
+        name: { type: string, maxLength: 128 }
+        os_family: { type: string, enum: [linux, windows] }
+        os_variant: { type: string, maxLength: 64 }
+        logo_url: { type: string, maxLength: 255 }
+        image_path:
+          type: string
+          description: 'Absoluta o relativa a TEMPLATES_PATH; no puede escapar de ese directorio.'
+        min_disk_gb: { type: integer, minimum: 1, default: 10 }
+        min_memory_mb: { type: integer, minimum: 256, default: 1024 }
+        default_user: { type: string, maxLength: 64 }
+        provisioner: { type: string, enum: [cloud-init, cloudbase-init, none] }
+        enabled: { type: boolean, default: true }
+
+    PoolIp:
+      type: object
+      properties:
+        id: { type: integer }
+        ip_address: { type: string, format: ipv4 }
+        prefix_len: { type: integer }
+        gateway: { type: string, format: ipv4 }
+        mtu: { type: integer }
+        status: { type: string, enum: [free, assigned, reserved] }
+        assigned_vm_id: { type: [integer, 'null'] }
+        vm_name: { type: [string, 'null'] }
+        notes: { type: [string, 'null'] }
+
+    Vm:
+      type: object
+      properties:
+        id: { type: integer }
+        libvirt_uuid: { type: string, format: uuid }
+        name: { type: string }
+        vcpus: { type: integer }
+        memory_mb: { type: integer }
+        disk_gb: { type: integer }
+        mac_address: { type: [string, 'null'] }
+        bridge: { type: string }
+        admin_suspended:
+          type: boolean
+          description: 'Suspension administrativa, independiente del estado de libvirt.'
+        suspend_reason: { type: [string, 'null'] }
+        vnc_port: { type: [integer, 'null'] }
+        managed:
+          type: boolean
+          description: '`false` = VM adoptada del host: se muestra pero no se modifica.'
+        last_known_state: { type: [string, 'null'] }
+        state_synced_at: { type: [string, 'null'], format: date-time }
+        owner:
+          type: object
+          properties:
+            id: { type: integer }
+            email: { type: string }
+        template:
+          type: [object, 'null']
+          properties:
+            id: { type: integer }
+            name: { type: string }
+        network:
+          type: [object, 'null']
+          properties:
+            ip_pool_id: { type: integer }
+            ip_address: { type: string, format: ipv4 }
+            prefix_len: { type: integer }
+            gateway: { type: string, format: ipv4 }
+            mtu: { type: integer }
+            bridge: { type: string }
