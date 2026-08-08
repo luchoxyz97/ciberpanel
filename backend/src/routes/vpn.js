@@ -10,7 +10,9 @@ const wgKeys = require('../services/wgKeys')
 const wgEngine = require('../services/wgEngine')
 const wgConfig = require('../services/wgConfig')
 const secretBox = require('../services/secretBox')
+const billing = require('../services/billing')
 const vpnAllocator = require('../services/vpnAllocator')
+const vpnEligibility = require('../services/vpnEligibility')
 const networkEngine = require('../services/networkEngine')
 const { authenticate, authorizeAny, hasPermission } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
@@ -103,17 +105,28 @@ async function setVmsDeLaRed (network, vmIds, trx) {
   const unicos = [...new Set(vmIds)]
 
   if (unicos.length) {
+    // Ademas de ser del dueño, la VM tiene que TENER red privada.
+    //
+    // Sin esta condicion se podia asociar una VM `dedicated_ip`, que no tiene
+    // `private_ip`, y el problema aparecia mucho mas lejos y sin sintoma:
+    // `wgConfig.allowedIpsFor` arma el AllowedIPs con `private_ip || ip_address`
+    // y descarta lo vacio con un `.filter(Boolean)`, asi que la VM DESAPARECIA
+    // del `.conf` del cliente sin que nada avisara -- y si no quedaba ninguna,
+    // el archivo salia con el placeholder `0.0.0.0/32` y el tunel no llegaba a
+    // ningun lado. Mejor rechazarlo acá, donde se puede explicar.
     const propias = await trx('vms')
       .whereIn('id', unicos)
       .andWhere('owner_user_id', network.owner_user_id)
+      .whereNotNull('private_ip')
       .pluck('id')
 
     const ajenas = unicos.filter(id => !propias.includes(id))
     if (ajenas.length) {
-      // Mismo mensaje para "no existe" y "no es tuya", a proposito: distinguirlos
-      // convierte este endpoint en una forma de averiguar que IDs de VM existen.
+      // Un solo mensaje para los tres casos -- no existe, no es del dueño, no
+      // tiene red privada-- a proposito: distinguirlos convierte este endpoint
+      // en una forma de averiguar que IDs de VM existen y de quien son.
       throw ApiError.badRequest(
-        `Estas maquinas no existen o no pertenecen al dueno de la red: ${ajenas.join(', ')}`
+        `Estas maquinas no existen, no pertenecen al dueno de la red o no tienen red privada: ${ajenas.join(', ')}`
       )
     }
   }
@@ -195,9 +208,15 @@ router.get('/networks', authorizeAny(...VER), asyncHandler(async (req, res) => {
   return ok(res, rows.map(r => ({
     ...r,
     enabled: Boolean(r.enabled),
+    admin_suspended: Boolean(r.admin_suspended),
+    billing_exempt: Boolean(r.billing_exempt),
+    hourly_rate: Number(r.hourly_rate),
     peer_count: Number(r.peer_count),
     vm_count: Number(r.vm_count),
-    capacity: vpnAllocator.capacityPerNetwork()
+    // Del bloque de LA red y no del prefijo de la configuracion: desde que el
+    // prefijo se puede cambiar, conviven redes de tamaños distintos y el global
+    // le mentiria a las viejas.
+    capacity: vpnAllocator.capacityForNetwork(r.subnet_cidr)
   })))
 }))
 
@@ -216,6 +235,16 @@ router.post('/networks', authorizeAny(...ADMINISTRAR), validate(networkSchema), 
   const dup = await db('vpn_networks').where({ owner_user_id: ownerUserId, name: req.body.name }).first()
   if (dup) throw ApiError.conflict(`Ya tenes una red VPN llamada "${req.body.name}"`)
 
+  // Una VPN sin maquinas privadas a las que llegar no tiene para que existir: el
+  // tunel entrega acceso a la red interna, y si no hay nada adentro lo unico que
+  // hace es reservar un bloque del rango y escribir peers en el kernel del host.
+  // Se comprueba ANTES de cobrar y de reservar nada.
+  await vpnEligibility.assertPuedeTenerVpn(ownerUserId)
+
+  const settings = await billing.getSettings()
+  const hourlyRate = billing.vpnNetworkRate(settings)
+  await billing.assertCanAfford(ownerUserId, hourlyRate)
+
   let id
   await db.transaction(async (trx) => {
     const subnet = await vpnAllocator.allocateNetworkSubnet(trx)
@@ -223,7 +252,13 @@ router.post('/networks', authorizeAny(...ADMINISTRAR), validate(networkSchema), 
       owner_user_id: ownerUserId,
       name: req.body.name,
       subnet_cidr: subnet,
-      interface: config.network.vpn.interface
+      interface: config.network.vpn.interface,
+      // La tarifa se congela acá, igual que en `vms.hourly_rate`: cambiar el
+      // precio no reescribe lo que pagan las redes que ya existen. El reloj
+      // arranca ahora, no en NULL, o el primer ciclo no sabria desde cuando
+      // cobrar.
+      hourly_rate: hourlyRate,
+      billed_until: trx.fn.now()
     })
     if (req.body.vm_ids) {
       await setVmsDeLaRed({ id, owner_user_id: ownerUserId }, req.body.vm_ids, trx)
@@ -245,7 +280,10 @@ router.get('/networks/:id', authorizeAny(...VER), asyncHandler(async (req, res) 
   return ok(res, {
     ...network,
     enabled: Boolean(network.enabled),
-    capacity: vpnAllocator.capacityPerNetwork(),
+    admin_suspended: Boolean(network.admin_suspended),
+    billing_exempt: Boolean(network.billing_exempt),
+    hourly_rate: Number(network.hourly_rate),
+    capacity: vpnAllocator.capacityForNetwork(network.subnet_cidr),
     vms: await vmsDeLaRed(network.id)
   })
 }))
@@ -339,7 +377,12 @@ router.get('/networks/:id/peers', authorizeAny(...VER), asyncHandler(async (req,
     // Config del operador y no del panel, pero sin ella NINGUN integrante puede
     // conectarse y el sintoma no apunta a la causa: ver `wgEngine.fwmarkPuesta`.
     fwmark_ok: await wgEngine.fwmarkPuesta(network.interface),
-    capacity: vpnAllocator.capacityPerNetwork()
+    capacity: vpnAllocator.capacityForNetwork(network.subnet_cidr),
+    // El panel necesita saber POR QUE una red no conecta. Sin esto, una red
+    // suspendida se ve exactamente igual que una que anda, y el usuario culpa a
+    // su cliente de WireGuard.
+    service_suspended: Boolean(network.admin_suspended),
+    suspend_reason: network.suspend_reason
   })
 }))
 
@@ -356,6 +399,21 @@ router.post('/networks/:id/peers', authorizeAny(...ADMINISTRAR), validate(peerSc
 
   const dup = await db('vpn_peers').where({ vpn_network_id: network.id, label: req.body.label }).first()
   if (dup) throw ApiError.conflict(`La red "${network.name}" ya tiene un integrante llamado "${req.body.label}"`)
+
+  // Se comprueba contra el dueño de la RED y no contra `req.user`: un admin con
+  // `vpn.manage.all` administra redes ajenas, y la condicion es del dueño. Es el
+  // mismo criterio que ya usa `setVmsDeLaRed` al validar las VMs.
+  await vpnEligibility.assertPuedeTenerVpn(network.owner_user_id)
+
+  // Un integrante nuevo sobre una red suspendida no se conectaria -- el
+  // reconciliador no lo carga en el kernel-- y el usuario se quedaria mirando un
+  // `.conf` que no funciona sin ninguna explicacion.
+  if (network.admin_suspended) {
+    throw ApiError.conflict(
+      `La red "${network.name}" está suspendida (${network.suspend_reason || 'sin motivo registrado'}): ` +
+      'no se pueden agregar integrantes hasta que vuelva a habilitarse.'
+    )
+  }
 
   const { publicKey, privateKey } = wgKeys.generateKeyPair()
 

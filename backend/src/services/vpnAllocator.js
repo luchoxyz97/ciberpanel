@@ -57,15 +57,37 @@ async function allocateNetworkSubnet (trx = db) {
 
   const pool = parseCidr(cidr)
   const blockSize = 2 ** (32 - networkPrefix)
-  const usadas = new Set(await trx('vpn_networks').forUpdate().pluck('subnet_cidr'))
+
+  // Los rangos ocupados como PARES DE ENTEROS, no como texto.
+  //
+  // Esto antes comparaba el string del CIDR candidato contra un Set de los
+  // `subnet_cidr` existentes, y funcionaba solo mientras todas las redes tenian
+  // exactamente el mismo prefijo. En cuanto `VPN_NETWORK_PREFIX` cambia -- que es
+  // justo lo que hay que poder hacer para ampliar la capacidad por red-- la
+  // comparacion por igualdad deja de ver los solapamientos: con `10.9.0.0/28`
+  // ocupado y el prefijo en /24, el candidato `10.9.0.0/24` NO esta en el
+  // conjunto, se entrega, y quedan dos redes de dos usuarios distintos
+  // superpuestas. El UNIQUE de `subnet_cidr` tampoco lo atrapa, porque los dos
+  // textos son distintos.
+  //
+  // El sintoma seria el peor de todos: direcciones que se pisan y reglas de
+  // firewall que le dan a la red de uno acceso a las VMs del otro, sin ningun
+  // error en el medio. Es el mismo perfil que dejar los sets vivos tras un
+  // `nft flush`, que ya fue una fuga entre usuarios en esta misma VPN.
+  const ocupados = (await trx('vpn_networks').forUpdate().pluck('subnet_cidr'))
+    .map((texto) => {
+      const { network, broadcast } = parseCidr(texto)
+      return { inicio: network, fin: broadcast }
+    })
+
+  const solapa = (inicio, fin) => ocupados.some((o) => inicio <= o.fin && o.inicio <= fin)
 
   for (let base = pool.network; base + blockSize - 1 <= pool.broadcast; base += blockSize) {
-    const candidata = `${intToIp(base)}/${networkPrefix}`
-    if (!usadas.has(candidata)) return candidata
+    if (!solapa(base, base + blockSize - 1)) return `${intToIp(base)}/${networkPrefix}`
   }
 
   throw ApiError.conflict(
-    `No quedan bloques /${networkPrefix} libres en ${cidr}: ya hay ${usadas.size} redes VPN`
+    `No quedan bloques /${networkPrefix} libres en ${cidr}: ya hay ${ocupados.length} redes VPN`
   )
 }
 
@@ -105,7 +127,36 @@ async function allocatePeerAddress (network, trx = db) {
   )
 }
 
-/** Cuantos integrantes entran, como maximo, en un bloque del tamano configurado. */
+/**
+ * Cuantos integrantes entran en el bloque de UNA red concreta.
+ *
+ * Se deriva del `subnet_cidr` de la red y no del prefijo de la configuracion,
+ * por dos motivos que solo se notan cuando el prefijo cambia:
+ *
+ * 1. Desde que se pueden ampliar las redes, conviven bloques de tamaños
+ *    distintos. Con el prefijo global, una red vieja `/28` reportaria la
+ *    capacidad de un `/24`: el panel dejaria intentar el integrante 15 y el alta
+ *    moriria contra el 409 de `allocatePeerAddress`, que es el peor lugar para
+ *    enterarse.
+ * 2. La direccion de la interfaz del host cae DENTRO del primer bloque del pool
+ *    (`10.9.0.1` en `10.9.0.0/28`) y `allocatePeerAddress` la saltea, asi que
+ *    esa red admite uno menos que las demas. Antes no se descontaba y el panel
+ *    prometia 14 donde entraban 13.
+ */
+function capacityForNetwork (subnetCidr) {
+  const { network, broadcast } = parseCidr(subnetCidr)
+  const hostInt = ipToInt(hostAddress())
+  // -2 por la direccion de red y la de broadcast del bloque.
+  const utilizables = broadcast - network - 1
+  const contieneLaInterfaz = hostInt > network && hostInt < broadcast
+  return Math.max(0, utilizables - (contieneLaInterfaz ? 1 : 0))
+}
+
+/**
+ * La capacidad de una red NUEVA, con el prefijo configurado hoy. Solo sirve para
+ * anticiparle al usuario cuanto va a entrar antes de crearla: para una red que
+ * ya existe hay que usar `capacityForNetwork`, que mira su bloque real.
+ */
 function capacityPerNetwork () {
   return 2 ** (32 - config.network.vpn.networkPrefix) - 2
 }
@@ -115,6 +166,7 @@ module.exports = {
   allocatePeerAddress,
   hostAddress,
   hostAddressCidr,
+  capacityForNetwork,
   capacityPerNetwork,
   ipToInt,
   intToIp,

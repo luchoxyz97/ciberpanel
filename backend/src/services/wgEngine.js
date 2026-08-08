@@ -148,6 +148,18 @@ async function syncAllPeers (iface = IFACE()) {
     // ruta de suspension porque esto corre periodicamente: si aquella fallara a
     // mitad de camino, el reconcile la termina igual.
     .andWhere('users.status', 'active')
+    // Suspension del SERVICIO VPN: sin saldo, o sin maquinas privadas activas a
+    // las que llegar. Va en una columna aparte de `enabled` porque aquella es la
+    // voluntad del dueño -- el boton "deshabilitar" de la pantalla-- y reusarla
+    // haria que reanudar por saldo prenda redes que el usuario habia apagado a
+    // proposito.
+    //
+    // Su GEMELA vive en `networkEngine.loadState`: esta consulta decide QUIEN
+    // levanta el tunel y aquella decide A QUE llega. Cualquier condicion nueva
+    // tiene que aparecer en las dos, o el tunel queda arriba con las reglas
+    // caidas -- o al reves, que es peor: acceso concedido sin que ninguna
+    // pantalla lo muestre.
+    .andWhere('vpn_networks.admin_suspended', 0)
     .select('vpn_peers.public_key', 'vpn_peers.address')
 
   const enKernel = await listPeers(iface)

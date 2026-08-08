@@ -609,6 +609,18 @@ router.post('/:id/suspend', authorize('vms.suspend'), validate(suspendSchema), a
 router.post('/:id/resume', authorize('vms.suspend'), asyncHandler(async (req, res) => {
   const vm = await loadVm(Number(req.params.id))
 
+  // Reanudar una VM que sigue sin saldo es prometer algo que dura hasta el
+  // proximo ciclo: `chargeCycle` corre cada minuto y la vuelve a suspender. El
+  // dueno ve su maquina prenderse y apagarse sola, y el admin cree haberla
+  // reanudado. Se comprueba antes y se contesta el 402 con el motivo real.
+  //
+  // Solo aplica a la suspension POR DEUDA: una VM suspendida a mano por abuso o
+  // por un tema legal la reanuda un admin cuando corresponda, y el saldo no
+  // tiene nada que ver con esa decision.
+  if (vm.suspend_reason === billing.SUSPEND_REASON) {
+    await billing.assertSolvent(vm.owner_user_id)
+  }
+
   // Solo levanta la suspension administrativa; encender es una accion aparte
   // (el dueno decide cuando), asi el admin no arranca VMs ajenas sin querer.
   //

@@ -84,8 +84,24 @@ module.exports = {
     vpn: {
       interface: process.env.VPN_INTERFACE || 'wg2',
       cidr: process.env.VPN_CIDR || '10.9.0.0/16',
-      // /28 = 14 direcciones asignables por red (la primera se reserva).
-      networkPrefix: Number(process.env.VPN_NETWORK_PREFIX || 28),
+      // /24 = 254 direcciones asignables por red. Con el pool en /16 entran 256
+      // redes, que contra el uso real sobra de lejos: lo que se quedaba corto no
+      // era la cantidad de redes sino el tamaño de cada una -- el /28 anterior
+      // daba 14 dispositivos, y una casa con telefonos, notebooks y una consola
+      // llega a ese numero sin esforzarse.
+      //
+      // Ampliar POR RED es gratis: el CIDR sale de esta configuracion en tiempo
+      // de ejecucion y nftables se regenera con un `syncAllRules()`. Ampliar el
+      // POOL (`VPN_CIDR`) NO lo es: hay que editar `Address`, `PostUp` y
+      // `PreDown` en /etc/wireguard/wg2.conf -- un archivo del operador, que el
+      // panel no administra-- y hacer `wg-quick down/up wg2`, que corta todos los
+      // tuneles vivos. Eso va con ventana de mantenimiento, no en un despliegue.
+      //
+      // Cambiar este numero con redes ya creadas es seguro: `allocateNetworkSubnet`
+      // compara RANGOS y no textos, asi que los bloques viejos se respetan y los
+      // nuevos se ubican donde no solapan. Las redes existentes conservan su
+      // tamaño; para agrandar una hay que recrearla.
+      networkPrefix: Number(process.env.VPN_NETWORK_PREFIX || 24),
       // Host y puerto que se escriben en el `Endpoint` del cliente. Tiene que
       // ser una IP que el host tenga LOCAL: las demas del pool estan
       // `scope link dev wanip` y el host ni las ve.

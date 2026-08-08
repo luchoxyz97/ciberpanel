@@ -79,6 +79,11 @@ app.use('/api/users', require('./routes/users'))
 app.use('/api/templates', require('./routes/templates'))
 app.use('/api/plans', require('./routes/plans'))
 app.use('/api/billing', require('./routes/billing'))
+// Aparte de `/api/billing` aunque comparta el permiso `billing.manage`: es un
+// ABM con su propio ciclo de vida (se listan, se crean, se borran), y colgarlo
+// de la ruta de facturacion lo mezclaria con los endpoints de saldo, que no lo
+// son. El CANJE no vive aca sino en el registro, ver `routes/promoCodes.js`.
+app.use('/api/promo-codes', require('./routes/promoCodes'))
 app.use('/api/ip-pool', require('./routes/ipPool'))
 app.use('/api/vms', require('./routes/vms'))
 app.use('/api/network/bridges', require('./routes/networkBridges'))

@@ -1,0 +1,160 @@
+'use strict'
+
+const crypto = require('node:crypto')
+const db = require('../db/knex')
+const billing = require('./billing')
+const { ApiError } = require('../utils/errors')
+
+/**
+ * Codigos promocionales: saldo de regalo para cuentas nuevas.
+ *
+ * ------------------------------------------------------------------------
+ * EL TOPE LO HACE CUMPLIR LA BASE, NO UN `if`
+ * ------------------------------------------------------------------------
+ *
+ * Un codigo con `max_uses = 100` publicado en redes recibe canjes simultaneos
+ * por definicion. Con la forma obvia -- leer `uses_count`, compararlo, insertar--
+ * dos canjes que llegan juntos leen el mismo 99, los dos pasan la comparacion y
+ * los dos entran: se entregan mas canjes que el tope y nadie se entera hasta
+ * mirar el saldo regalado.
+ *
+ * Por eso el consumo es UN SOLO `UPDATE` condicional que incrementa el contador
+ * y que la base evalua atomicamente. Si afecta 0 filas, no hay canje -- se
+ * agoto, vencio o lo borraron-- y no hay ninguna ventana entre la comprobacion y
+ * el efecto.
+ *
+ * El `UNIQUE(promo_code_id, user_id)` cierra el otro flanco, que es distinto: el
+ * UPDATE acota el TOTAL de canjes y el UNIQUE acota los canjes POR CUENTA.
+ * Hacen falta los dos.
+ *
+ * ------------------------------------------------------------------------
+ * SE VALIDA AL REGISTRARSE, SE ACREDITA AL VERIFICAR
+ * ------------------------------------------------------------------------
+ *
+ * Validar en el alta es para que quien escribe mal el codigo se entere ahi
+ * mismo. Acreditar recien al verificar el correo es lo que impide que un script
+ * queme una campaña entera con mil cuentas que nunca verifica.
+ *
+ * Entre los dos momentos el codigo puede agotarse, vencer o desaparecer, asi que
+ * `canjear` REVALIDA. Si ya no sirve, la cuenta se activa igual y no se acredita
+ * nada: verificar el correo es un acto del usuario y no puede quedar rehen de
+ * una campaña que se termino mientras el abria el mail.
+ */
+
+/**
+ * Alfabeto sin `O`, `0`, `I`, `1`: son codigos que la gente copia a mano desde
+ * una imagen o los dicta por telefono, y esos cuatro caracteres son la fuente
+ * clasica de "me dice que no existe" sobre un codigo que si existe.
+ */
+const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+
+function sugerirCodigo (largo = 10) {
+  const bytes = crypto.randomBytes(largo)
+  let out = ''
+  for (let i = 0; i < largo; i++) out += ALFABETO[bytes[i] % ALFABETO.length]
+  return out
+}
+
+/**
+ * Los codigos se guardan y se comparan en MAYUSCULAS y sin espacios.
+ *
+ * La collation de la tabla (`utf8mb4_unicode_ci`) ya es insensible a
+ * mayusculas, asi que el UNIQUE atrapa igual `verano25` y `VERANO25`; normalizar
+ * es para que el listado se vea prolijo y para no depender de una propiedad de
+ * la collation, que en esta base no es uniforme -- conviven tres.
+ */
+function normalizar (code) {
+  return String(code || '').trim().toUpperCase().replace(/\s+/g, '')
+}
+
+/**
+ * Busca un codigo canjeable. Devuelve la fila o `null`.
+ *
+ * Las tres condiciones de validez se comprueban EN LA CONSULTA, incluida la
+ * fecha: `expires_at` se compara contra `NOW()` de la base y no contra el reloj
+ * de Node, que en este host esta 3 horas corrido respecto de como MariaDB
+ * interpreta sus TIMESTAMP.
+ */
+async function buscarCanjeable (code, trx = db) {
+  const normalizado = normalizar(code)
+  if (!normalizado) return null
+
+  return trx('promo_codes')
+    .where({ code: normalizado, enabled: true })
+    .where((q) => q.whereNull('max_uses').orWhereRaw('uses_count < max_uses'))
+    .where((q) => q.whereNull('expires_at').orWhere('expires_at', '>', trx.fn.now()))
+    .first()
+}
+
+/**
+ * Consume un canje y acredita el saldo. Devuelve `{ credits, code }` o `null`.
+ *
+ * Va SIEMPRE dentro de la transaccion de quien llama -- en el registro, la misma
+ * que consume el token de verificacion y activa la cuenta-- para que no exista
+ * el estado intermedio "cuenta activada sin el saldo que se le prometio".
+ */
+async function canjear (userId, promoCodeId, trx) {
+  if (!promoCodeId) return null
+
+  // El UPDATE condicional descrito arriba: comprobar y consumir en un solo paso.
+  const afectadas = await trx('promo_codes')
+    .where({ id: promoCodeId, enabled: true })
+    .where((q) => q.whereNull('max_uses').orWhereRaw('uses_count < max_uses'))
+    .where((q) => q.whereNull('expires_at').orWhere('expires_at', '>', trx.fn.now()))
+    .increment('uses_count', 1)
+
+  if (!afectadas) return null
+
+  const codigo = await trx('promo_codes').where({ id: promoCodeId }).first()
+  const credits = Number(codigo.credits)
+
+  await trx('promo_redemptions').insert({
+    promo_code_id: codigo.id,
+    // Copia del texto: el codigo se puede borrar y el historial tiene que
+    // seguir diciendo de que campaña salio esta recarga.
+    code_text: codigo.code,
+    user_id: userId,
+    credits
+  })
+
+  if (credits !== 0) {
+    // Por `billing.record`, que es el unico camino que escribe `users.credits`:
+    // si el saldo se moviera por afuera, la suma del libro mayor dejaria de
+    // cuadrar con la columna y no habria forma de saber cual de las dos miente.
+    await billing.record(userId, {
+      amount: credits,
+      kind: 'topup',
+      description: `Código promocional ${codigo.code}`
+    }, trx)
+  }
+
+  return { credits, code: codigo.code }
+}
+
+/**
+ * Valida un codigo en el alta y devuelve su id, o lanza un 400 con el motivo.
+ *
+ * Se llama ANTES de mirar si el correo ya existe, para que el rechazo por codigo
+ * no dependa de la existencia de la cuenta: si se hiciera despues, la diferencia
+ * entre "codigo invalido" y el 200 generico del anti-enumeracion convertiria el
+ * registro en un detector de cuentas.
+ */
+async function resolverParaRegistro (code, trx = db) {
+  if (!code) return null
+  const fila = await buscarCanjeable(code, trx)
+  if (!fila) {
+    throw ApiError.badRequest('El código promocional no existe, ya venció o se agotó', [
+      { field: 'promo_code', message: 'El código promocional no existe, ya venció o se agotó' }
+    ])
+  }
+  return fila.id
+}
+
+module.exports = {
+  ALFABETO,
+  sugerirCodigo,
+  normalizar,
+  buscarCanjeable,
+  canjear,
+  resolverParaRegistro
+}

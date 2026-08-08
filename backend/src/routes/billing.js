@@ -7,6 +7,9 @@ const db = require('../db/knex')
 const audit = require('../middleware/audit')
 const billing = require('../services/billing')
 const libvirtDomain = require('../services/libvirtDomain')
+const vpnEligibility = require('../services/vpnEligibility')
+const wgEngine = require('../services/wgEngine')
+const networkEngine = require('../services/networkEngine')
 const { authenticate, authorize } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
 const { ok, asyncHandler, pagination, pageMeta } = require('../utils/http')
@@ -100,6 +103,7 @@ const settingsSchema = z.object({
   price_per_gb_ram_hour: z.coerce.number().min(0).optional(),
   price_per_gb_disk_hour: z.coerce.number().min(0).optional(),
   price_per_public_ip_hour: z.coerce.number().min(0).optional(),
+  price_per_vpn_network_hour: z.coerce.number().min(0).optional(),
   currency: z.string().min(1).max(8).optional(),
   suspend_below: z.coerce.number().optional()
 })
@@ -111,6 +115,7 @@ function serializeSettings (row) {
     price_per_gb_ram_hour: Number(row.price_per_gb_ram_hour),
     price_per_gb_disk_hour: Number(row.price_per_gb_disk_hour),
     price_per_public_ip_hour: Number(row.price_per_public_ip_hour),
+    price_per_vpn_network_hour: Number(row.price_per_vpn_network_hour),
     suspend_below: Number(row.suspend_below)
   }
 }
@@ -145,15 +150,35 @@ router.post('/run-cycle', authorize('billing.manage'), asyncHandler(async (req, 
       })
     } catch { /* la marca de suspension ya quedo; el proximo ciclo reintenta */ }
   }
+
+  // Y la VPN, con el mismo orden y los mismos reconciliadores que el ciclo
+  // automatico: si este endpoint hiciera menos que aquel, "correr el ciclo a
+  // mano" dejaria el host en un estado distinto del que deja el ciclo solo, que
+  // es la peor propiedad posible para una herramienta de soporte.
+  const vpn = await vpnEligibility.reconciliarSuspensiones()
+  if (result.suspendedNetworks.length || vpn.suspendidas.length || vpn.reanudadas.length) {
+    await wgEngine.syncAllPeers().catch((err) => console.error(`[vpn] reconcile de peers: ${err.message}`))
+    await networkEngine.syncAllRules().catch((err) => console.error(`[vpn] reconcile de firewall: ${err.message}`))
+  }
+
+  const redesSuspendidas = [...result.suspendedNetworks.map((r) => r.name), ...vpn.suspendidas.map((r) => r.name)]
+
   await audit.record(req, {
     action: 'billing.cycle.manual',
     targetType: 'billing',
-    details: { charges: result.charges.length, suspended: result.suspended.length }
+    details: {
+      charges: result.charges.length,
+      suspended: result.suspended.length,
+      suspended_networks: redesSuspendidas.length,
+      resumed_networks: vpn.reanudadas.length
+    }
   })
   return ok(res, {
     charged_vms: result.charges.length,
     total: result.charges.reduce((a, c) => a + c.amount, 0),
-    suspended: result.suspended.map((v) => v.name)
+    suspended: result.suspended.map((v) => v.name),
+    suspended_networks: redesSuspendidas,
+    resumed_networks: vpn.reanudadas.map((r) => r.name)
   })
 }))
 

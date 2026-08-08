@@ -54,6 +54,13 @@ async function loadState () {
     .join('users', 'users.id', 'vpn_networks.owner_user_id')
     .where('vpn_networks.enabled', true)
     .andWhere('users.status', 'active')
+    // Gemela del filtro de `wgEngine.syncAllPeers`: alla se decide QUIEN levanta
+    // el tunel, aca A QUE llega. Una red suspendida por saldo o por quedarse sin
+    // maquinas privadas tiene que perder las dos cosas -- si solo se le sacaran
+    // los peers, sus reglas quedarian abiertas esperando un origen que ya no
+    // existe; si solo se le sacaran las reglas, el tunel levantaria igual y el
+    // usuario veria una VPN conectada que no llega a ningun lado.
+    .andWhere('vpn_networks.admin_suspended', 0)
     .whereRaw('vpn_networks.owner_user_id = vms.owner_user_id')
     .select('vpn_network_vms.vm_id', 'vpn_networks.subnet_cidr')
 

@@ -13,6 +13,7 @@ const billing = require('./services/billing')
 const libvirtDomain = require('./services/libvirtDomain')
 const networkEngine = require('./services/networkEngine')
 const wgEngine = require('./services/wgEngine')
+const vpnEligibility = require('./services/vpnEligibility')
 
 const server = app.listen(config.server.port, config.server.bindAddr, () => {
   console.log(`[vpscp] API escuchando en http://${config.server.bindAddr}:${config.server.port} (${config.env})`)
@@ -34,10 +35,13 @@ let billingTimer = null
 
 async function runBillingCycle () {
   try {
-    const { charges, suspended } = await billing.chargeCycle()
+    const { charges, suspended, suspendedNetworks } = await billing.chargeCycle()
     if (charges.length) {
       const total = charges.reduce((a, c) => a + c.amount, 0)
-      console.log(`[billing] ${charges.length} VM(s) cobradas, total ${total.toFixed(6)}`)
+      console.log(`[billing] ${charges.length} recurso(s) cobrados, total ${total.toFixed(6)}`)
+    }
+    for (const red of suspendedNetworks) {
+      console.warn(`[billing] red VPN "${red.name}" (usuario ${red.email}) suspendida por falta de creditos`)
     }
     for (const vm of suspended) {
       console.warn(`[billing] ${vm.name} (usuario ${vm.email}) suspendida por falta de creditos`)
@@ -59,6 +63,29 @@ async function runBillingCycle () {
       } catch (err) {
         console.error(`[billing] no se pudo apagar ${vm.name}: ${err.message}`)
       }
+    }
+
+    // La regla de la VPN se evalua DESPUES de suspender las VMs, y el orden no
+    // es casual: suspender la ultima maquina privada de alguien es justo lo que
+    // deja a su red sin destino, y con el orden invertido esa red seguiria viva
+    // un ciclo entero de mas.
+    const vpn = await vpnEligibility.reconciliarSuspensiones()
+    for (const red of vpn.suspendidas) {
+      console.warn(`[vpn] red "${red.name}" suspendida: su dueno no tiene maquinas privadas activas`)
+    }
+    for (const red of vpn.reanudadas) {
+      console.log(`[vpn] red "${red.name}" reanudada: su dueno volvio a tener una maquina privada activa`)
+    }
+
+    // Marcar la fila no corta nada por si solo: el peer sigue en el kernel y las
+    // reglas siguen en nftables hasta que alguien reconcilia. Es el mismo perfil
+    // de fallo que dejar los sets vivos tras un `nft flush` -- nada falla, el
+    // estado queda mal en silencio y el acceso sobrevive a su propia baja.
+    if (suspendedNetworks.length || vpn.suspendidas.length || vpn.reanudadas.length) {
+      await wgEngine.syncAllPeers().catch(err =>
+        console.error(`[vpn] no se pudieron reconciliar los peers tras el ciclo de cobro: ${err.message}`))
+      await networkEngine.syncAllRules().catch(err =>
+        console.error(`[vpn] no se pudo reconciliar el firewall tras el ciclo de cobro: ${err.message}`))
     }
   } catch (err) {
     // Un ciclo que falla no debe tumbar el proceso: se reintenta en el
