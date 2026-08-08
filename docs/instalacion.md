@@ -295,14 +295,18 @@ cp -a dist/. /var/www/vpscp-frontend/
 > grep -o 'assets/index-[A-Za-z0-9_-]*\.js' dist/index.html
 > ```
 
-> **Y copiar tampoco alcanza: hay que purgar el caché de Cloudflare.**
-> `vms.luchoxyz97.com` va proxeado, así que el CDN puede seguir entregando el
-> `index.html` anterior —que apunta a un bundle que ya no existe— aunque el
-> archivo del disco esté al día. Alcanza con purgar esa URL desde el dashboard
-> (*Caching → Configuration → Purge Custom URL*): los `assets/` llevan hash en el
-> nombre y nunca colisionan, y el `index.html` sale con `Cache-Control: no-cache`
-> desde nginx. Es el mismo modo de fallar de siempre: nada da error, simplemente
-> falta lo nuevo. Después, recargar con **Ctrl+Shift+R**.
+> **Con Cloudflare adelante, comprobar el hash del lado de afuera:**
+> ```bash
+> curl -s https://vms.luchoxyz97.com/ | grep -o 'assets/index-[A-Za-z0-9_-]*\.js'
+> ```
+> Tiene que coincidir con el de `dist/`. En la configuración actual coincide en el
+> acto —el `index.html` sale con `Cache-Control: no-cache` desde nginx y
+> Cloudflare no cachea HTML por defecto, se ve en el `cf-cache-status: DYNAMIC`—,
+> así que **no hace falta purgar**. Si algún día ese encabezado dice `HIT` y el
+> hash quedó atrasado, se purga esa URL desde el dashboard (*Caching →
+> Configuration → Purge Custom URL*); los `assets/` llevan hash en el nombre y
+> nunca colisionan. Igual conviene recargar con **Ctrl+Shift+R** para el caché del
+> navegador.
 
 ---
 

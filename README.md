@@ -166,7 +166,9 @@ Lo que hay que sostener del lado del panel:
   de *skip* de seguridad para `api-vms.luchoxyz97.com/*`, para que Bot Fight Mode no le conteste HTML
   de desafío a un `fetch` que espera JSON ni rechace el upgrade a WebSocket.
 
-Publicar frontend ahora lleva un paso más: **purgar el caché** (ver `docs/instalacion.md`).
+Al publicar frontend, comprobar el hash del bundle **desde afuera** y no solo contra `/var/www`
+(ver `docs/instalacion.md`): hoy Cloudflare no cachea el `index.html` —`cf-cache-status: DYNAMIC`—
+así que no hace falta purgar, pero eso depende de que el `no-cache` de nginx siga en su lugar.
 
 ### La IP real del cliente
 

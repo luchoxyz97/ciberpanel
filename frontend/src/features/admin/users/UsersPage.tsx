@@ -19,7 +19,7 @@ import { useAuthStore } from '../../../auth/store'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
 import { describeRunway } from '../../billing/runway'
 import { formatDebt } from '../../billing/formatBalance'
-import { errorMessage } from '../../../shared/errorMessage'
+import { errorMessage, erroresPorCampo } from '../../../shared/errorMessage'
 import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { PageHeader } from '../../../shared/PageHeader'
@@ -54,6 +54,11 @@ export function UsersPage () {
   const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null)
   const [menuUser, setMenuUser] = useState<UserRow | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Los motivos por campo del ultimo rechazo, para colgarlos del TextField que
+  // los causo. Se guardan aparte del texto del cartel porque son dos vistas de
+  // lo mismo: el cartel dice que fallo, el campo dice donde.
+  const [createErrores, setCreateErrores] = useState<Record<string, string>>({})
+  const [editErrores, setEditErrores] = useState<Record<string, string>>({})
   const { setToast, toast } = useToast()
 
   const canWrite = hasPermission('users.write')
@@ -97,12 +102,19 @@ export function UsersPage () {
   const invalidate = () => qc.invalidateQueries({ queryKey: qk.users })
   const onError = (e: unknown) => setError(errorMessage(e))
 
+  // Cerrar limpia el error: si no, el rechazo de un alta seguia colgado del
+  // campo la proxima vez que se abre el diálogo, señalando algo ya corregido.
+  const cerrarAlta = () => { setCreateOpen(false); setError(null); setCreateErrores({}) }
+  const cerrarEdicion = () => { setEditUser(null); setError(null); setEditErrores({}) }
+
   const createMutation = useMutation({
     // `credits` viaja como número: el formulario lo guarda como texto para que
     // el campo se pueda vaciar mientras se tipea, pero la API espera number.
     mutationFn: () => usersApi.create({ ...createForm, credits: Number(createForm.credits) || 0 }),
-    onSuccess: () => { invalidate(); setCreateOpen(false); setCreateForm(EMPTY_CREATE); setToast('Usuario creado') },
-    onError
+    onSuccess: () => {
+      invalidate(); setCreateOpen(false); setCreateForm(EMPTY_CREATE); setCreateErrores({}); setToast('Usuario creado')
+    },
+    onError: (e) => { onError(e); setCreateErrores(erroresPorCampo(e)) }
   })
   const updateMutation = useMutation({
     mutationFn: () => {
@@ -114,8 +126,8 @@ export function UsersPage () {
       if (editForm.password) body.password = editForm.password
       return usersApi.update(editUser!.id, body)
     },
-    onSuccess: () => { invalidate(); setEditUser(null); setToast('Usuario actualizado') },
-    onError
+    onSuccess: () => { invalidate(); setEditUser(null); setEditErrores({}); setToast('Usuario actualizado') },
+    onError: (e) => { onError(e); setEditErrores(erroresPorCampo(e)) }
   })
   const creditsMutation = useMutation({
     mutationFn: () => billingApi.addCredits(creditsUser!.id, {
@@ -145,6 +157,8 @@ export function UsersPage () {
   function openEdit (u: UserRow) {
     setEditForm({ email: u.email, full_name: u.full_name, role: u.role.slug, status: u.status, password: '' })
     setEditUser(u)
+    setError(null)
+    setEditErrores({})
     setMenuAnchor(null)
   }
 
@@ -250,17 +264,26 @@ export function UsersPage () {
       </Menu>
 
       {/* Alta */}
-      <Dialog open={createOpen} onClose={() => setCreateOpen(false)} fullWidth maxWidth="xs">
+      <Dialog open={createOpen} onClose={() => cerrarAlta()} fullWidth maxWidth="xs">
         <DialogTitle>Nuevo usuario</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
+            {/* El cartel va ADENTRO del diálogo. Estaba solo arriba de la grilla,
+                o sea detrás del modal: un alta rechazada no mostraba nada y el
+                motivo aparecía recién al cancelar. */}
+            <ErrorAlert error={error} onClose={() => setError(null)} />
             <TextField label="Email" type="email" fullWidth value={createForm.email}
+              error={Boolean(createErrores.email)} helperText={createErrores.email}
               onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} />
             <TextField label="Nombre completo" fullWidth value={createForm.full_name}
+              error={Boolean(createErrores.full_name)} helperText={createErrores.full_name}
               onChange={(e) => setCreateForm({ ...createForm, full_name: e.target.value })} />
-            <TextField label="Contraseña" type="password" fullWidth helperText="mínimo 10 caracteres"
+            <TextField label="Contraseña" type="password" fullWidth
+              error={Boolean(createErrores.password)}
+              helperText={createErrores.password || 'mínimo 10 caracteres'}
               value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} />
             <TextField select label="Rol" fullWidth value={createForm.role}
+              error={Boolean(createErrores.role)} helperText={createErrores.role}
               onChange={(e) => setCreateForm({ ...createForm, role: e.target.value })}>
               {opcionesDeRol}
             </TextField>
@@ -272,25 +295,30 @@ export function UsersPage () {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setCreateOpen(false)}>Cancelar</Button>
+          <Button onClick={() => cerrarAlta()}>Cancelar</Button>
           <Button variant="contained" disabled={createMutation.isPending}
-            onClick={() => { setError(null); createMutation.mutate() }}>Crear</Button>
+            onClick={() => { setError(null); setCreateErrores({}); createMutation.mutate() }}>Crear</Button>
         </DialogActions>
       </Dialog>
 
       {/* Edición */}
-      <Dialog open={Boolean(editUser)} onClose={() => setEditUser(null)} fullWidth maxWidth="xs">
+      <Dialog open={Boolean(editUser)} onClose={() => cerrarEdicion()} fullWidth maxWidth="xs">
         <DialogTitle>Editar usuario</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
+            <ErrorAlert error={error} onClose={() => setError(null)} />
             <TextField label="Email" type="email" fullWidth value={editForm.email}
+              error={Boolean(editErrores.email)} helperText={editErrores.email}
               onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} />
             <TextField label="Nombre completo" fullWidth value={editForm.full_name}
+              error={Boolean(editErrores.full_name)} helperText={editErrores.full_name}
               onChange={(e) => setEditForm({ ...editForm, full_name: e.target.value })} />
             <TextField label="Nueva contraseña" type="password" fullWidth
-              helperText="Dejalo vacío para no cambiarla" value={editForm.password}
+              error={Boolean(editErrores.password)}
+              helperText={editErrores.password || 'Dejalo vacío para no cambiarla'} value={editForm.password}
               onChange={(e) => setEditForm({ ...editForm, password: e.target.value })} />
             <TextField select label="Rol" fullWidth value={editForm.role}
+              error={Boolean(editErrores.role)} helperText={editErrores.role}
               onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}>
               {opcionesDeRol}
             </TextField>
@@ -308,9 +336,9 @@ export function UsersPage () {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setEditUser(null)}>Cancelar</Button>
+          <Button onClick={() => cerrarEdicion()}>Cancelar</Button>
           <Button variant="contained" disabled={updateMutation.isPending}
-            onClick={() => { setError(null); updateMutation.mutate() }}>Guardar</Button>
+            onClick={() => { setError(null); setEditErrores({}); updateMutation.mutate() }}>Guardar</Button>
         </DialogActions>
       </Dialog>
 
