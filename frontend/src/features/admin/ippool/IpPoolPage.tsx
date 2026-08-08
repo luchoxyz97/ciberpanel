@@ -15,6 +15,7 @@ import { errorMessage } from '../../../shared/errorMessage'
 import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { PageHeader } from '../../../shared/PageHeader'
+import { qk } from '../../../shared/queryKeys'
 
 const STATUS_LABEL: Record<string, string> = { free: 'libre', assigned: 'asignada', reserved: 'reservada' }
 const STATUS_COLOR: Record<string, 'success' | 'info' | 'warning'> = {
@@ -33,10 +34,16 @@ export function IpPoolPage () {
   const [editForm, setEditForm] = useState({ gateway: '', mtu: '', status: 'free', notes: '' })
   const [toDelete, setToDelete] = useState<IpPoolEntry | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /**
+   * El aviso de persistencia que devuelve el alta. Va a estado y no a un toast:
+   * son dos líneas que hay que copiar a `wg0.conf`, así que tiene que quedarse
+   * en pantalla hasta que quien las copió lo cierre.
+   */
+  const [aviso, setAviso] = useState<string | null>(null)
   const { setToast, toast } = useToast()
 
-  const query = useQuery({ queryKey: ['ip-pool', filter], queryFn: () => ipPoolApi.list(filter || undefined) })
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['ip-pool'] })
+  const query = useQuery({ queryKey: qk.ipPool(filter), queryFn: () => ipPoolApi.list(filter || undefined) })
+  const invalidate = () => qc.invalidateQueries({ queryKey: qk.ipPoolAll })
   const onError = (e: unknown) => setError(errorMessage(e))
 
   const createMutation = useMutation({
@@ -48,10 +55,11 @@ export function IpPoolPage () {
       status: createForm.status,
       notes: createForm.notes || undefined
     }),
-    onSuccess: () => {
+    onSuccess: (creada) => {
       invalidate(); setCreateOpen(false)
       setCreateForm({ ip_address: '', prefix_len: '32', gateway: '', mtu: '1400', status: 'free', notes: '' })
       setToast('IP agregada al pool')
+      setAviso(creada.warning || null)
     },
     onError
   })
@@ -140,6 +148,18 @@ export function IpPoolPage () {
       </PageHeader>
 
       <ErrorAlert error={error} onClose={() => setError(null)} />
+
+      {aviso && (
+        <Alert severity="warning" onClose={() => setAviso(null)} sx={{ mb: 2 }}>
+          <Typography variant="body2" sx={{ mb: 1 }}>{aviso.split('\n')[0]}</Typography>
+          <Box component="pre" sx={{
+            m: 0, p: 1, borderRadius: 1, bgcolor: 'action.hover',
+            fontSize: 12, overflowX: 'auto', whiteSpace: 'pre'
+          }}>
+            {aviso.split('\n').slice(1).join('\n')}
+          </Box>
+        </Alert>
+      )}
 
       <Grid container spacing={2} sx={{ mb: 2 }}>
         {(['free', 'assigned', 'reserved'] as const).map((s) => (

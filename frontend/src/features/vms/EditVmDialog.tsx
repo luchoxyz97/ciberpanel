@@ -13,6 +13,7 @@ import { CATALOGO_STALE_MS } from '../../app/queryClient'
 import { errorMessage } from '../../shared/errorMessage'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { gb, porMinuto } from '../../shared/format'
+import { qk } from '../../shared/queryKeys'
 
 /**
  * Edición de una VM ya creada: plan, red, recursos y nombre.
@@ -65,8 +66,8 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
     })
   }, [open, vm])
 
-  const plans = useQuery({ queryKey: ['plans'], queryFn: plansApi.list, enabled: open, staleTime: CATALOGO_STALE_MS })
-  const netOptions = useQuery({ queryKey: ['network-options'], queryFn: networkApi.options, enabled: open, staleTime: CATALOGO_STALE_MS })
+  const plans = useQuery({ queryKey: qk.plans, queryFn: plansApi.list, enabled: open, staleTime: CATALOGO_STALE_MS })
+  const netOptions = useQuery({ queryKey: qk.networkOptions, queryFn: networkApi.options, enabled: open, staleTime: CATALOGO_STALE_MS })
 
   /** Lo que se le manda al servidor: solo lo que de verdad cambia. */
   function patch (): Record<string, unknown> {
@@ -98,7 +99,7 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
   const cambiosJson = useDebounced(JSON.stringify(cambios), 300)
 
   const preview = useQuery<EditPreview>({
-    queryKey: ['vm', vm.id, 'edit-preview', cambiosJson],
+    queryKey: [...qk.vm(vm.id), 'edit-preview', cambiosJson],
     queryFn: () => vmsApi.editPreview(vm.id, JSON.parse(cambiosJson)),
     enabled: open && cambiosJson !== '{}',
     staleTime: 30_000

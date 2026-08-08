@@ -15,6 +15,7 @@ import { CATALOGO_STALE_MS } from '../../../app/queryClient'
 import { errorMessage } from '../../../shared/errorMessage'
 import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
+import { qk } from '../../../shared/queryKeys'
 
 const EMPTY = {
   name: '', os_family: 'linux', os_variant: '', image_path: '',
@@ -38,8 +39,8 @@ export function TemplatesPage () {
   const [error, setError] = useState<string | null>(null)
   const { setToast, toast } = useToast()
 
-  const query = useQuery({ queryKey: ['templates'], queryFn: templatesApi.list, staleTime: CATALOGO_STALE_MS })
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['templates'] })
+  const query = useQuery({ queryKey: qk.templates, queryFn: templatesApi.list, staleTime: CATALOGO_STALE_MS })
+  const invalidate = () => qc.invalidateQueries({ queryKey: qk.templates })
   const onError = (e: unknown) => setError(errorMessage(e))
 
   function body () {

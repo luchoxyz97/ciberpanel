@@ -17,6 +17,7 @@ import '@xterm/xterm/css/xterm.css'
 import { vmsApi, type ConnectionInfo } from '../../api/endpoints'
 import { OnScreenKeyboard, type KeyboardTarget } from './OnScreenKeyboard'
 import { errorMessage } from '../../shared/errorMessage'
+import { qk } from '../../shared/queryKeys'
 
 type Mode = 'vnc' | 'ssh' | 'rdp'
 
@@ -50,8 +51,8 @@ export function ConsolePage () {
   const rfbRef = useRef<KeyboardTarget & { disconnect(): void, scaleViewport: boolean } | null>(null)
   const cleanupRef = useRef<(() => void) | null>(null)
 
-  const vmQuery = useQuery({ queryKey: ['vm', vmId], queryFn: () => vmsApi.get(vmId) })
-  const connQuery = useQuery({ queryKey: ['vm', vmId, 'connection'], queryFn: () => vmsApi.connection(vmId) })
+  const vmQuery = useQuery({ queryKey: qk.vm(vmId), queryFn: () => vmsApi.get(vmId) })
+  const connQuery = useQuery({ queryKey: [...qk.vm(vmId), 'connection'], queryFn: () => vmsApi.connection(vmId) })
 
   const vm = vmQuery.data
   const conn: ConnectionInfo | undefined = connQuery.data

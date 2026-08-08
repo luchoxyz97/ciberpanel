@@ -27,7 +27,6 @@ class ApiError extends Error {
   // saldo. El frontend lo discrimina para ofrecer recargar en vez de mostrar
   // un error generico.
   static paymentRequired (message, details) { return new ApiError(402, 'INSUFFICIENT_CREDITS', message, details) }
-  static notImplemented (message = 'Endpoint previsto para una fase posterior') { return new ApiError(501, 'NOT_IMPLEMENTED', message) }
 }
 
 module.exports = { ApiError }

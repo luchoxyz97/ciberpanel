@@ -473,7 +473,6 @@ module.exports = {
   invalidateSettings,
   rateFor,
   publicIpRate,
-  getBalance,
   record,
   topUp,
   getLedger,
@@ -481,8 +480,5 @@ module.exports = {
   assertCanAfford,
   settleVm,
   chargeCycle,
-  suspendForDebt,
-  resumeIfSolvent,
-  liftSuspension,
-  SUSPEND_REASON
+  liftSuspension
 }

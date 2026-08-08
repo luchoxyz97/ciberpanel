@@ -1,5 +1,5 @@
 import { apiRequest, apiRequestWithMeta, apiDownload } from './client'
-import type { AuthUser } from '../auth/store'
+import type { AuthUser, Role } from '../auth/store'
 
 // --- Auth ---------------------------------------------------------------
 
@@ -285,7 +285,10 @@ export interface IpPoolEntry {
 
 export const ipPoolApi = {
   list: (status?: string) => apiRequestWithMeta<IpPoolEntry[]>('/ip-pool', { query: { status } }),
-  create: (body: Record<string, unknown>) => apiRequest<IpPoolEntry>('/ip-pool', { method: 'POST', body }),
+  // El alta AVISA SIEMPRE que la ruta /32 no queda persistida en wg0.conf: el
+  // panel no toca ese archivo. Sin mostrar esto, la IP anda hasta el reboot.
+  create: (body: Record<string, unknown>) =>
+    apiRequest<IpPoolEntry & { warning?: string }>('/ip-pool', { method: 'POST', body }),
   update: (id: number, body: Record<string, unknown>) => apiRequest<IpPoolEntry>(`/ip-pool/${id}`, { method: 'PATCH', body }),
   remove: (id: number) => apiRequest<void>(`/ip-pool/${id}`, { method: 'DELETE' })
 }
@@ -415,6 +418,21 @@ export interface AuditEntry {
 export const auditApi = {
   list: (params: { action?: string, target_type?: string, target_id?: number, actor_id?: number, page?: number, limit?: number } = {}) =>
     apiRequestWithMeta<AuditEntry[]>('/audit', { query: params })
+}
+
+/** Un rol con su catálogo de permisos, tal como lo devuelve `GET /roles`. */
+export interface RoleDetail extends Role {
+  description: string | null
+  permissions: string[]
+}
+
+/**
+ * Los roles salen de la tabla `roles`, no de una lista escrita a mano: es la
+ * misma fuente contra la que el backend valida en `resolveRole`, así que el
+ * selector no puede ofrecer algo que termine en 403.
+ */
+export const rolesApi = {
+  list: () => apiRequest<RoleDetail[]>('/roles')
 }
 
 // --- Network bridges ------------------------------------------------------

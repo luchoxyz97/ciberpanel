@@ -13,7 +13,6 @@ import {
 } from '../../api/endpoints'
 import { useAuthStore } from '../../auth/store'
 import { useProvisioningStore } from './provisioningStore'
-import { HORAS_MES } from '../../shared/constants'
 import { CATALOGO_STALE_MS } from '../../app/queryClient'
 import { qk } from '../../shared/queryKeys'
 import { errorMessage } from '../../shared/errorMessage'
@@ -85,19 +84,19 @@ export function VmWizardPage () {
     public_ip: false, ip_pool_id: '', ssh_public_key: '', owner_user_id: ''
   })
 
-  const templates = useQuery({ queryKey: ['templates'], queryFn: templatesApi.list, staleTime: CATALOGO_STALE_MS })
-  const plans = useQuery({ queryKey: ['plans'], queryFn: plansApi.list, staleTime: CATALOGO_STALE_MS })
+  const templates = useQuery({ queryKey: qk.templates, queryFn: templatesApi.list, staleTime: CATALOGO_STALE_MS })
+  const plans = useQuery({ queryKey: qk.plans, queryFn: plansApi.list, staleTime: CATALOGO_STALE_MS })
   // `/network/options` y no `/network/bridges`: aquel exige
   // `network.bridges.read`, un permiso de infraestructura que el rol Usuario no
   // tiene, así que la query devolvía 403, `bridges.data` quedaba undefined y la
   // sección Red se renderizaba vacía. Ese era el bug de "opciones en blanco".
-  const netOptions = useQuery({ queryKey: ['network-options'], queryFn: networkApi.options, staleTime: CATALOGO_STALE_MS })
+  const netOptions = useQuery({ queryKey: qk.networkOptions, queryFn: networkApi.options, staleTime: CATALOGO_STALE_MS })
   // El mismo saldo que muestra la barra superior y el panel de inicio, bajo la
   // misma clave: son el mismo `BillingSummary` del mismo usuario.
   const summary = useQuery({ queryKey: qk.billingMe, queryFn: billingApi.me, enabled: Boolean(user) })
-  const settings = useQuery({ queryKey: ['billing-settings'], queryFn: billingApi.settings, staleTime: CATALOGO_STALE_MS })
-  const freeIps = useQuery({ queryKey: ['ip-pool', 'free'], queryFn: () => ipPoolApi.list('free'), enabled: canChooseIp })
-  const users = useQuery({ queryKey: ['users'], queryFn: () => usersApi.list({ limit: MAX_PAGE_LIMIT }), enabled: canAssignOwner })
+  const settings = useQuery({ queryKey: qk.billingSettings, queryFn: billingApi.settings, staleTime: CATALOGO_STALE_MS })
+  const freeIps = useQuery({ queryKey: qk.ipPool('free'), queryFn: () => ipPoolApi.list('free'), enabled: canChooseIp })
+  const users = useQuery({ queryKey: qk.users, queryFn: () => usersApi.list({ limit: MAX_PAGE_LIMIT }), enabled: canAssignOwner })
 
   const createMutation = useMutation({
     // El diálogo de progreso se abre ANTES de tener el id: el alta tarda unos
@@ -121,7 +120,7 @@ export function VmWizardPage () {
       owner_user_id: form.owner_user_id ? Number(form.owner_user_id) : undefined
     }),
     onSuccess: (vm) => {
-      qc.invalidateQueries({ queryKey: ['vms'] })
+      qc.invalidateQueries({ queryKey: qk.vms })
       provisioning.attach({
         vmId: vm.id,
         vmName: vm.name,
@@ -482,7 +481,7 @@ export function VmWizardPage () {
                           </Grid>
                         </Grid>
                         <Alert severity="info" sx={{ mt: 2 }}>
-                          Se cobra con los precios por unidad: <b>{(hourlyRate * 730).toFixed(2)}</b> por mes
+                          Se cobra con los precios por unidad: <b>{porMes(hourlyRate)}</b> por mes
                           ({hourlyRate.toFixed(6)} por hora).
                         </Alert>
                       </Collapse>

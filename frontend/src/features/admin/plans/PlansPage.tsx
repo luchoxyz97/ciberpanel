@@ -22,6 +22,7 @@ import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { PageHeader } from '../../../shared/PageHeader'
 import { gb, porMes, porMinuto } from '../../../shared/format'
+import { qk } from '../../../shared/queryKeys'
 
 /**
  * `price_per_public_ip_month` es string y arranca vacío porque tiene TRES
@@ -49,8 +50,8 @@ export function PlansPage () {
   const { setToast, toast } = useToast()
   const [error, setError] = useState<string | null>(null)
 
-  const plans = useQuery({ queryKey: ['plans'], queryFn: plansApi.list, staleTime: CATALOGO_STALE_MS })
-  const settings = useQuery({ queryKey: ['billing-settings'], queryFn: billingApi.settings, staleTime: CATALOGO_STALE_MS })
+  const plans = useQuery({ queryKey: qk.plans, queryFn: plansApi.list, staleTime: CATALOGO_STALE_MS })
+  const settings = useQuery({ queryKey: qk.billingSettings, queryFn: billingApi.settings, staleTime: CATALOGO_STALE_MS })
 
   const [priceForm, setPriceForm] = useState<Partial<BillingSettings>>({})
   useEffect(() => { if (settings.data) setPriceForm(settings.data) }, [settings.data])
@@ -63,7 +64,7 @@ export function PlansPage () {
   useEffect(() => { setEmailForm(publicSettings.data?.support_email || '') }, [publicSettings.data])
 
   const onError = (e: unknown) => setError(errorMessage(e))
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['plans'] })
+  const invalidate = () => qc.invalidateQueries({ queryKey: qk.plans })
 
   const save = useMutation({
     mutationFn: () => {
@@ -117,7 +118,7 @@ export function PlansPage () {
 
   const savePrices = useMutation({
     mutationFn: () => billingApi.updateSettings(priceForm),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['billing-settings'] }); setToast('Precios actualizados') },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: qk.billingSettings }); setToast('Precios actualizados') },
     onError
   })
 

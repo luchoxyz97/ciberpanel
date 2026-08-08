@@ -79,17 +79,35 @@ router.post('/', authorize('ippool.write'), validate(createSchema), asyncHandler
 
   // La ruta /32 es propia del POOL (vale para toda IP del pool, este o no
   // asignada a una VM), no de una VM en particular -por eso se aplica aca y no
-  // en el alta/baja de una VM (ver services/vmProvisioning.js). Se aplica en
-  // caliente; persistirla en wg0.conf para que sobreviva un reinicio del
-  // tunel queda para la Fase 3.
+  // en el alta/baja de una VM (ver services/vmProvisioning.js).
+  //
+  // Se aplica SOLO en caliente, y el panel NO persiste nada: `wg0.conf` se
+  // administra a mano (mismo criterio que scripts/import-ips.js). Ese archivo
+  // repone al levantar el tunel la IP publica del panel, la tabla de ruteo 100
+  // y la salida a internet de todas las VMs; que el backend lo reescriba es un
+  // riesgo que no paga lo que ahorra.
+  //
+  // Por eso el alta AVISA SIEMPRE, no solo cuando falla: sin las dos lineas en
+  // `wg0.conf` la IP anda hasta el proximo reboot y despues desaparece sin que
+  // nada lo registre, que es el peor final posible.
+  const bridge = config.infra.bridge
+  const lineas = [
+    `PostUp = ip route add ${body.ip_address}/32 dev ${bridge} || true`,
+    `PreDown = ip route del ${body.ip_address}/32 dev ${bridge} || true`
+  ].join('\n')
+
   let warning
   try {
-    await hostRoute.addRoute(body.ip_address, config.infra.bridge)
+    await hostRoute.addRoute(body.ip_address, bridge)
+    warning = `La ruta quedo aplicada en caliente, pero NO sobrevive a un reinicio del tunel. ` +
+      `Agrega estas dos lineas en /etc/wireguard/wg0.conf:\n${lineas}`
   } catch (err) {
-    warning = `No se pudo aplicar la ruta en caliente (${err.message}). Agregala a mano: ip route add ${body.ip_address}/32 dev ${config.infra.bridge}`
+    warning = `No se pudo aplicar la ruta en caliente (${err.message}): la IP todavia no es alcanzable. ` +
+      `Aplicala con "ip route add ${body.ip_address}/32 dev ${bridge}" y agrega estas dos lineas ` +
+      `en /etc/wireguard/wg0.conf para que persista:\n${lineas}`
   }
 
-  return created(res, { ...(await db('ip_pool').where({ id }).first()), ...(warning ? { warning } : {}) })
+  return created(res, { ...(await db('ip_pool').where({ id }).first()), warning })
 }))
 
 router.patch('/:id', authorize('ippool.write'), validate(updateSchema), asyncHandler(async (req, res) => {
@@ -115,6 +133,11 @@ router.delete('/:id', authorize('ippool.write'), asyncHandler(async (req, res) =
   }
 
   await db('ip_pool').where({ id }).del()
+  // Se quita en caliente. La contraparte en `wg0.conf` -si alguien la agrego al
+  // dar de alta la IP- queda a mano: esta respuesta es 204 y cambiarla a 200 con
+  // cuerpo seria un cambio de contrato por un aviso menor. Una linea sobrante
+  // solo repone una ruta hacia una IP que ya no se le asigna a nadie, y lleva
+  // `|| true`, asi que no rompe el levantado del tunel.
   await hostRoute.delRoute(current.ip_address, config.infra.bridge).catch(() => {})
   await audit.record(req, { action: 'ippool.delete', targetType: 'ip', targetId: id, details: { ip_address: current.ip_address } })
   return noContent(res)

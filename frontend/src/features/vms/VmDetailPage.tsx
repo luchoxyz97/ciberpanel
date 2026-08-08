@@ -29,12 +29,13 @@ import { CredentialsBanner } from './CredentialsBanner'
 import { EditVmDialog } from './EditVmDialog'
 import { useProvisioningStore } from './provisioningStore'
 import { rememberVm, forgetVm } from '../dashboard/recentVms'
-import { HORAS_MES, OS_LABEL } from '../../shared/constants'
+import { OS_LABEL } from '../../shared/constants'
 import { openConsoleWindow } from './consoleWindow'
 import { useWindowFocused } from '../../shared/useWindowFocused'
 import { errorMessage } from '../../shared/errorMessage'
 import { useToast } from '../../shared/useToast'
 import { porMes, porMinuto } from '../../shared/format'
+import { qk } from '../../shared/queryKeys'
 
 const TABS = ['overview', 'access', 'network', 'ports'] as const
 type TabKey = typeof TABS[number]
@@ -124,22 +125,22 @@ export function VmDetailPage () {
   const creds = useProvisioningStore((s) => s.creds)
   const freshCreds = creds && creds.vmId === vmId ? creds : null
 
-  const vmQuery = useQuery({ queryKey: ['vm', vmId], queryFn: () => vmsApi.get(vmId) })
+  const vmQuery = useQuery({ queryKey: qk.vm(vmId), queryFn: () => vmsApi.get(vmId) })
   // Solo se pinta en la pestaña de Acceso, igual que `netQuery` y `portsQuery`:
   // pedirlo siempre le agregaba una consulta a cada apertura de VM, y el caso
   // mayoritario es quedarse en Resumen y no abrir esta pestaña nunca.
   const connQuery = useQuery({
-    queryKey: ['vm', vmId, 'connection'],
+    queryKey: [...qk.vm(vmId), 'connection'],
     queryFn: () => vmsApi.connection(vmId),
     enabled: tab === 'access'
   })
   const netQuery = useQuery({
-    queryKey: ['vm', vmId, 'netinfo'],
+    queryKey: [...qk.vm(vmId), 'netinfo'],
     queryFn: () => vmsApi.networkInfo(vmId),
     enabled: tab === 'network'
   })
   const portsQuery = useQuery({
-    queryKey: ['vm', vmId, 'ports'],
+    queryKey: [...qk.vm(vmId), 'ports'],
     queryFn: () => vmsApi.listPorts(vmId),
     enabled: tab === 'ports'
   })
@@ -152,7 +153,7 @@ export function VmDetailPage () {
   // Se corta con la ventana en segundo plano (ver `useWindowFocused`) y con la
   // VM apagada, que devuelve `null` en todo y no tiene nada que refrescar.
   const usageQuery = useQuery({
-    queryKey: ['vm', vmId, 'usage'],
+    queryKey: [...qk.vm(vmId), 'usage'],
     queryFn: () => vmsApi.usage(vmId),
     enabled: tab === 'overview',
     refetchInterval: (query) => {
@@ -179,8 +180,8 @@ export function VmDetailPage () {
   }, [vmId, vmMissing])
 
   const invalidate = () => {
-    qc.invalidateQueries({ queryKey: ['vm', vmId] })
-    qc.invalidateQueries({ queryKey: ['vms'] })
+    qc.invalidateQueries({ queryKey: qk.vm(vmId) })
+    qc.invalidateQueries({ queryKey: qk.vms })
   }
   const onError = (e: unknown) => setActionError(errorMessage(e, 'No se pudo ejecutar la acción'))
 
@@ -211,7 +212,7 @@ export function VmDetailPage () {
       // Invalidar la caché no alcanza: el acceso rápido del panel vive en
       // `localStorage` y no se entera de nada por su cuenta.
       forgetVm(vmId)
-      qc.invalidateQueries({ queryKey: ['vms'] })
+      qc.invalidateQueries({ queryKey: qk.vms })
       navigate('/vms')
     },
     onError
@@ -230,7 +231,7 @@ export function VmDetailPage () {
     mutationFn: () => vmsApi.detectOs(vmId),
     onSuccess: (r) => {
       invalidate()
-      qc.invalidateQueries({ queryKey: ['vm', vmId, 'connection'] })
+      qc.invalidateQueries({ queryKey: [...qk.vm(vmId), 'connection'] })
       setToast(r.family === 'unknown' ? 'No se pudo detectar el SO (¿la VM está encendida?)' : `SO detectado: ${r.name || r.family}`)
     },
     onError
@@ -238,7 +239,7 @@ export function VmDetailPage () {
   const reapplyNetMutation = useMutation({
     mutationFn: () => vmsApi.reapplyNetwork(vmId),
     onSuccess: (r) => {
-      qc.invalidateQueries({ queryKey: ['vm', vmId, 'netinfo'] })
+      qc.invalidateQueries({ queryKey: [...qk.vm(vmId), 'netinfo'] })
       setToast(r.status === 'reparada'
         ? 'Red reconfigurada dentro de la VM'
         : 'La red ya estaba bien configurada')
@@ -261,8 +262,8 @@ export function VmDetailPage () {
   const [newIpId, setNewIpId] = useState('')
   const [newPort, setNewPort] = useState({ private_port: '', public_port: '', protocol: 'tcp', label: '' })
 
-  const usersQuery = useQuery({ queryKey: ['users'], queryFn: () => usersApi.list({ limit: MAX_PAGE_LIMIT }), enabled: transferOpen })
-  const freeIpsQuery = useQuery({ queryKey: ['ip-pool', 'free'], queryFn: () => ipPoolApi.list('free'), enabled: ipOpen })
+  const usersQuery = useQuery({ queryKey: qk.users, queryFn: () => usersApi.list({ limit: MAX_PAGE_LIMIT }), enabled: transferOpen })
+  const freeIpsQuery = useQuery({ queryKey: qk.ipPool('free'), queryFn: () => ipPoolApi.list('free'), enabled: ipOpen })
 
   const openPort = useMutation({
     mutationFn: () => vmsApi.openPort(vmId, {
@@ -272,14 +273,14 @@ export function VmDetailPage () {
       label: newPort.label || undefined
     }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['vm', vmId, 'ports'] })
+      qc.invalidateQueries({ queryKey: [...qk.vm(vmId), 'ports'] })
       setNewPort({ private_port: '', public_port: '', protocol: 'tcp', label: '' })
     },
     onError
   })
   const closePort = useMutation({
     mutationFn: (portId: number) => vmsApi.closePort(vmId, portId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['vm', vmId, 'ports'] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...qk.vm(vmId), 'ports'] }),
     onError
   })
 

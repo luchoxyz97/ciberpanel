@@ -11,7 +11,7 @@ const { authenticate, authorize } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
 const { ApiError } = require('../utils/errors')
 const { ok, created, noContent, asyncHandler } = require('../utils/http')
-const { paginationSchema, nonEmptyPatch } = require('../utils/schemas')
+const { nonEmptyPatch } = require('../utils/schemas')
 
 /**
  * Infraestructura del host: exclusivo de Super Administrador. La lectura

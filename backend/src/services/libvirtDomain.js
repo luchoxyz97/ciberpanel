@@ -100,16 +100,6 @@ async function undefineDomain (name) {
   await runVirsh(['undefine', name, '--nvram'])
 }
 
-async function attachSeedIso (name, isoPath) {
-  await runVirsh(['attach-disk', name, isoPath, 'sdb', '--type', 'cdrom', '--sourcetype', 'file', '--config'])
-}
-
-async function detachSeedIso (name) {
-  try {
-    await runVirsh(['detach-disk', name, 'sdb', '--config'])
-  } catch { /* puede no haber seed montado; no es un error */ }
-}
-
 async function setVcpus (name, vcpus) {
   await runVirsh(['setvcpus', name, String(vcpus), '--config', '--maximum'])
   await runVirsh(['setvcpus', name, String(vcpus), '--config'])
@@ -119,42 +109,6 @@ async function setMemory (name, memoryMb) {
   const kib = String(memoryMb * 1024)
   await runVirsh(['setmaxmem', name, kib, '--config'])
   await runVirsh(['setmem', name, kib, '--config'])
-}
-
-/**
- * Reemplaza el bridge y el aislamiento de puerto de la interfaz de una VM.
- *
- * Se hace por dumpxml + define y NO con `detach-interface`/`attach-interface`
- * porque `attach-interface` no sabe emitir `<port isolated='yes'/>`, que es
- * justamente la mitad de lo que hace aplicable el firewall entre VMs NAT (ver
- * docs/runbook-network.md). Reescribir el elemento completo tambien conserva la
- * MAC, que es la identidad de la VM en la red y no debe cambiar por mover el
- * bridge.
- *
- * La VM tiene que estar apagada: `define` sobre un dominio corriendo escribe la
- * configuracion persistente pero deja la interfaz viva con el bridge viejo, y el
- * panel quedaria mostrando una red que no es la que la VM esta usando.
- */
-async function replaceInterface (name, { bridge, mac, isolated }) {
-  const xml = await runVirsh(['dumpxml', name])
-
-  const nuevo = [
-    "    <interface type='bridge'>",
-    `      <source bridge='${bridge}'/>`,
-    `      <mac address='${mac}'/>`,
-    "      <model type='virtio'/>",
-    ...(isolated ? ["      <port isolated='yes'/>"] : []),
-    '    </interface>'
-  ].join('\n')
-
-  if (!/<interface\b[\s\S]*?<\/interface>/.test(xml)) {
-    throw new Error(`El dominio ${name} no tiene ninguna interfaz de red que reemplazar`)
-  }
-  // Solo la PRIMERA interfaz: el panel le da una sola a cada VM, y una VM
-  // adoptada con varias no deberia perder las demas por un cambio de red.
-  const actualizado = xml.replace(/[ \t]*<interface\b[\s\S]*?<\/interface>/, nuevo)
-
-  await defineDomain(actualizado)
 }
 
 /**
@@ -185,7 +139,6 @@ async function renameDomain (oldName, newName, replacements = []) {
 }
 
 module.exports = {
-  replaceInterface,
   renameDomain,
   runVirsh,
   defineDomain,
@@ -195,8 +148,6 @@ module.exports = {
   shutdownDomain,
   stopForSuspension,
   undefineDomain,
-  attachSeedIso,
-  detachSeedIso,
   setVcpus,
   setMemory,
   domainState: hostInventory.domainState

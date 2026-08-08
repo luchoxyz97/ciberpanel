@@ -419,7 +419,6 @@ async function provisionDefaultPorts (vmId, { os = 'linux' } = {}) {
 
 module.exports = {
   syncAllRules,
-  loadVmForNetwork,
   resolvePortMode,
   listPorts,
   openPort,

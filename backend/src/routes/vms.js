@@ -783,8 +783,7 @@ router.post('/:id/detect-os', authorizeAny('vms.read.own', 'vms.read.all'), asyn
   const vm = await loadVm(Number(req.params.id))
   assertVmAccess(req.user, vm, 'vms.read.own', 'vms.read.all')
 
-  const shaped = shape(vm)
-  const result = await osDetect.detectAndPersist(vm, shaped.network.effective_ip, vm.template_os_family || null)
+  const result = await osDetect.detectAndPersist(vm, vm.template_os_family || null)
 
   return ok(res, { ...result, vm: shape(await loadVm(vm.id)) })
 }))

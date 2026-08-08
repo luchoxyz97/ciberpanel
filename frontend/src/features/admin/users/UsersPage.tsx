@@ -14,7 +14,7 @@ import PaymentsIcon from '@mui/icons-material/PaymentsOutlined'
 import BlockIcon from '@mui/icons-material/BlockOutlined'
 import CheckIcon from '@mui/icons-material/CheckCircleOutlined'
 import SearchIcon from '@mui/icons-material/SearchOutlined'
-import { usersApi, billingApi, MAX_PAGE_LIMIT, type UserRow, type CreditTransaction } from '../../../api/endpoints'
+import { usersApi, billingApi, rolesApi, MAX_PAGE_LIMIT, type UserRow, type CreditTransaction } from '../../../api/endpoints'
 import { useAuthStore } from '../../../auth/store'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
 import { describeRunway } from '../../billing/runway'
@@ -23,6 +23,8 @@ import { errorMessage } from '../../../shared/errorMessage'
 import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { PageHeader } from '../../../shared/PageHeader'
+import { qk } from '../../../shared/queryKeys'
+import { CATALOGO_STALE_MS } from '../../../app/queryClient'
 
 const EMPTY_CREATE = { email: '', password: '', full_name: '', role: 'user', status: 'active', credits: '0' }
 
@@ -59,7 +61,28 @@ export function UsersPage () {
   const canCredits = hasPermission('credits.manage')
   const canMakeAdmin = hasPermission('roles.assign.admin')
 
-  const query = useQuery({ queryKey: ['users'], queryFn: () => usersApi.list({ limit: MAX_PAGE_LIMIT }) })
+  const query = useQuery({ queryKey: qk.users, queryFn: () => usersApi.list({ limit: MAX_PAGE_LIMIT }) })
+  const rolesQuery = useQuery({ queryKey: qk.roles, queryFn: rolesApi.list, staleTime: CATALOGO_STALE_MS })
+
+  /**
+   * Los roles que este actor puede asignar. Espeja `resolveRole` del backend
+   * (`routes/users.js`) en vez de inventar reglas: si el desplegable ofrece algo
+   * que allá se rechaza, el usuario se come un 403 después de llenar el
+   * formulario. Antes la lista estaba escrita a mano y encima difería entre el
+   * alta y la edición: el alta no dejaba crear un Super Administrador y la
+   * edición sí lo ofrecía.
+   */
+  const rolesAsignables = useMemo(() => {
+    const todos = rolesQuery.data || []
+    return todos
+      .filter((r) => (me?.role.slug === 'superadmin') || (me ? r.level < me.role.level : false))
+      .filter((r) => r.slug !== 'admin' || canMakeAdmin || me?.role.slug === 'superadmin')
+      .sort((a, b) => a.level - b.level)
+  }, [rolesQuery.data, me, canMakeAdmin])
+
+  const opcionesDeRol = rolesAsignables.map((r) => (
+    <MenuItem key={r.slug} value={r.slug}>{r.name}</MenuItem>
+  ))
   const summaryQuery = useQuery({
     queryKey: ['usage', creditsUser?.id],
     queryFn: () => usersApi.usage(creditsUser!.id),
@@ -71,7 +94,7 @@ export function UsersPage () {
     enabled: Boolean(creditsUser)
   })
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['users'] })
+  const invalidate = () => qc.invalidateQueries({ queryKey: qk.users })
   const onError = (e: unknown) => setError(errorMessage(e))
 
   const createMutation = useMutation({
@@ -239,8 +262,7 @@ export function UsersPage () {
               value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} />
             <TextField select label="Rol" fullWidth value={createForm.role}
               onChange={(e) => setCreateForm({ ...createForm, role: e.target.value })}>
-              <MenuItem value="user">Usuario</MenuItem>
-              {canMakeAdmin && <MenuItem value="admin">Administrador</MenuItem>}
+              {opcionesDeRol}
             </TextField>
             {canCredits && (
               <TextField label="Saldo inicial" type="number" fullWidth value={createForm.credits}
@@ -270,9 +292,7 @@ export function UsersPage () {
               onChange={(e) => setEditForm({ ...editForm, password: e.target.value })} />
             <TextField select label="Rol" fullWidth value={editForm.role}
               onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}>
-              <MenuItem value="user">Usuario</MenuItem>
-              {canMakeAdmin && <MenuItem value="admin">Administrador</MenuItem>}
-              {canMakeAdmin && <MenuItem value="superadmin">Super Administrador</MenuItem>}
+              {opcionesDeRol}
             </TextField>
             {canCredits && (
               <Alert severity="info" icon={<PaymentsIcon fontSize="small" />}>

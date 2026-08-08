@@ -7,7 +7,7 @@ const db = require('../db/knex')
 const { authenticate, authorize } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
 const { ok, asyncHandler, pagination, pageMeta } = require('../utils/http')
-const { paginationSchema, nonEmptyPatch } = require('../utils/schemas')
+const { paginationSchema } = require('../utils/schemas')
 
 const router = express.Router()
 router.use(authenticate)

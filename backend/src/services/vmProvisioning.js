@@ -752,5 +752,5 @@ async function reassignIp (vm, newIpPoolId) {
 
 module.exports = {
   createVm, deleteVm, editVm, transferVm, reassignIp,
-  resolveBridge, beginOp, windowsHostname
+  beginOp, windowsHostname
 }

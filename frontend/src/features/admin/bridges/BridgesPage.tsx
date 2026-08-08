@@ -17,6 +17,7 @@ import { errorMessage } from '../../../shared/errorMessage'
 import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { PageHeader } from '../../../shared/PageHeader'
+import { qk } from '../../../shared/queryKeys'
 
 const EMPTY = {
   name: '', mode: 'nat_shared', subnet_cidr: '', gateway_ip: '', mtu: '1400',
@@ -36,8 +37,8 @@ export function BridgesPage () {
   const [error, setError] = useState<string | null>(null)
   const { setToast, toast } = useToast()
 
-  const query = useQuery({ queryKey: ['bridges'], queryFn: () => bridgesApi.list(), staleTime: CATALOGO_STALE_MS })
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['bridges'] })
+  const query = useQuery({ queryKey: qk.bridges, queryFn: () => bridgesApi.list(), staleTime: CATALOGO_STALE_MS })
+  const invalidate = () => qc.invalidateQueries({ queryKey: qk.bridges })
   const onError = (e: unknown) => setError(errorMessage(e))
 
   function body () {

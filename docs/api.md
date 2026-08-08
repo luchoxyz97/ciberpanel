@@ -1,16 +1,9 @@
 # API REST — Panel de Control VPS
 
-Base URL: `http://192.168.15.2:8080/api`
+Base URL: `https://api-vms.luchoxyz97.com/api` (en desarrollo, `http://192.168.15.2:8080/api`).
 
-Estado de la implementación:
-
-| Marca | Significado |
-|---|---|
-| ✅ | Implementado y probado (Fase 1) |
-| 🔒 | Ruta registrada, devuelve `501 NOT_IMPLEMENTED` (Fase 2 — libvirt) |
-| 🖥️ | Ruta registrada, devuelve `501 NOT_IMPLEMENTED` (Fase 4 — consolas) |
-
-Los endpoints de red y firewall (`/egress`, `/ports`, `/firewall`) **no están definidos todavía**: el modelo de red de esta fase es IP pública dedicada, sin NAT ni filtrado. Se diseñarán cuando se aborde esa etapa.
+Todos los endpoints listados están implementados y en uso; la columna ✅ quedó por costumbre de
+cuando el documento distinguía fases. No hay ninguna ruta que devuelva `501 NOT_IMPLEMENTED`.
 
 ---
 
@@ -44,7 +37,6 @@ Error:
 | 413 | `PAYLOAD_TOO_LARGE` | Cuerpo mayor a 1 MB |
 | 429 | `RATE_LIMITED` | Más de 20 peticiones a `/api/auth` en 15 minutos |
 | 500 | `INTERNAL_ERROR` | Error no contemplado (con stack fuera de producción) |
-| 501 | `NOT_IMPLEMENTED` | Endpoint previsto para una fase posterior |
 
 ### Autenticación
 
@@ -86,7 +78,6 @@ Tres roles jerárquicos, con `level` numérico:
 | `vms.update.own` | ✔ | ✔ | ✔ |
 | `vms.delete.own` | ✔ | ✔ | ✔ |
 | `vms.power.own` | ✔ | ✔ | ✔ |
-| `vms.reinstall.own` | ✔ | ✔ | ✔ |
 | `console.own` | ✔ | ✔ | ✔ |
 | `users.read` | | ✔ | ✔ |
 | `users.write` | | ✔ | ✔ |
@@ -110,6 +101,20 @@ Tres roles jerárquicos, con `level` numérico:
 | `users.delete` | | | ✔ |
 | `roles.assign.admin` | | | ✔ |
 | `ippool.write` | | | ✔ |
+| `settings.manage` | | | ✔ |
+| `network.bridges.read` | | ✔ | ✔ |
+| `network.bridges.manage` | | | ✔ |
+| `network.ports.manage.own` | ✔ | ✔ | ✔ |
+| `network.ports.manage.all` | | ✔ | ✔ |
+| `network.ports.manage.system` | | ✔ | ✔ |
+| `network.egress.toggle.own` | ✔ | ✔ | ✔ |
+| `network.egress.toggle.all` | | ✔ | ✔ |
+| `network.resync` | | ✔ | ✔ |
+| `network.cutover` | | | ✔ |
+| `vpn.read.own` | ✔ | ✔ | ✔ |
+| `vpn.read.all` | | ✔ | ✔ |
+| `vpn.manage.own` | ✔ | ✔ | ✔ |
+| `vpn.manage.all` | | ✔ | ✔ |
 
 Los permisos `.own` / `.all` se distinguen en los handlers: sin `vms.read.all`, el listado de VMs queda filtrado al propio usuario.
 
@@ -244,21 +249,20 @@ La contraseña se hashea con bcrypt (cost 12) y nunca vuelve en ninguna respuest
 |---|---|---|
 | ✅ | `GET /vms` | `vms.read.own` o `vms.read.all` |
 | ✅ | `GET /vms/:id` | `vms.read.own` o `vms.read.all` |
-| 🔒 | `POST /vms` | `vms.create` |
-| 🔒 | `PATCH /vms/:id` | `vms.update.own` / `.all` |
-| 🔒 | `DELETE /vms/:id` | `vms.delete.own` / `.all` |
-| 🔒 | `POST /vms/:id/start` | `vms.power.own` / `.all` |
-| 🔒 | `POST /vms/:id/shutdown` | `vms.power.own` / `.all` |
-| 🔒 | `POST /vms/:id/poweroff` | `vms.power.own` / `.all` |
-| 🔒 | `POST /vms/:id/reboot` | `vms.power.own` / `.all` |
-| 🔒 | `POST /vms/:id/suspend` | `vms.suspend` |
-| 🔒 | `POST /vms/:id/resume` | `vms.suspend` |
-| 🔒 | `POST /vms/:id/reinstall` | `vms.reinstall.own` |
-| 🔒 | `POST /vms/:id/transfer` | `vms.transfer` |
-| 🖥️ | `POST /vms/:id/console/ticket` | `console.own` / `.all` |
-| 🖥️ | `GET /vms/:id/rdp` | `console.own` / `.all` |
+| ✅ | `POST /vms` | `vms.create` |
+| ✅ | `PATCH /vms/:id` | `vms.update.own` / `.all` |
+| ✅ | `DELETE /vms/:id` | `vms.delete.own` / `.all` |
+| ✅ | `POST /vms/:id/start` | `vms.power.own` / `.all` |
+| ✅ | `POST /vms/:id/shutdown` | `vms.power.own` / `.all` |
+| ✅ | `POST /vms/:id/poweroff` | `vms.power.own` / `.all` |
+| ✅ | `POST /vms/:id/reboot` | `vms.power.own` / `.all` |
+| ✅ | `POST /vms/:id/suspend` | `vms.suspend` |
+| ✅ | `POST /vms/:id/resume` | `vms.suspend` |
+| ✅ | `POST /vms/:id/transfer` | `vms.transfer` |
+| ✅ | `POST /vms/:id/console/ticket` | `console.own` / `.all` |
+| ✅ | `GET /vms/:id/rdp` | `console.own` / `.all` |
 | ✅ | `GET /vms/:id/usage` | `vms.read.own` / `.all` |
-| 🔒 | `POST /vms/:id/edit-preview` | `vms.update.own` / `.all` |
+| ✅ | `POST /vms/:id/edit-preview` | `vms.update.own` / `.all` |
 
 #### Consolas — `POST /vms/:id/console/ticket` y `/ws/:kind/:id`
 
@@ -440,9 +444,9 @@ mandar `0` («la IP va incluida en este plan»).
 | | Endpoint | Permiso |
 |---|---|---|
 | ✅ | `GET /network/options` | `vms.create` |
-| 🔒 | `GET /network/bridges` · `/:id` | `network.bridges.read` (admin) |
-| 🔒 | `POST /network/resync` | `network.resync` |
-| 🔒 | `POST /network/cutover` | `network.cutover` (solo superadmin, una sola vez) |
+| ✅ | `GET /network/bridges` · `/:id` | `network.bridges.read` (admin) |
+| ✅ | `POST /network/resync` | `network.resync` |
+| ✅ | `POST /network/cutover` | `network.cutover` (solo superadmin, una sola vez) |
 
 **`GET /network/options`** es lo que consulta el asistente de alta: qué opciones de red tiene una
 VM y cuánto cuestan. **No** es un `/network/bridges` recortado, es otro recurso — al usuario no le

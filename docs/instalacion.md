@@ -367,8 +367,7 @@ curl -X POST https://api.ejemplo.com/api/network/resync -H "Authorization: Beare
 
 **El backend no arranca.** `journalctl -u vpscp-backend -n 50`. Casi siempre es
 una variable obligatoria vacía en `.env` (`DB_USER`, `DB_PASSWORD`, `DB_NAME`,
-`JWT_SECRET`, `JWT_REFRESH_SECRET`): el proceso muere al arrancar y dice cuál
-falta.
+`JWT_SECRET`): el proceso muere al arrancar y dice cuál falta.
 
 **El panel carga pero ninguna pantalla trae datos.** CORS. `CORS_ORIGINS` tiene
 que incluir el dominio exacto del panel, con esquema y sin barra final.

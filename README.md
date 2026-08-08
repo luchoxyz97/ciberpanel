@@ -620,7 +620,7 @@ hizo.
 
 ## VMs del panel
 
-Las tres VMs que ya existían en el host (`luchoxyz97`, `pterodactyl`, `vmdev`) están **migradas a
+Las VMs que ya existían en el host (`luchoxyz97` y `pterodactyl`) están **migradas a
 gestionadas** (`managed = 1`): encendido, apagado, suspensión administrativa, consola, red y
 puertos operan igual que sobre cualquier VM creada por el panel. La migración **no** reescribió su
 XML, ni su disco, ni su red — sigue corriendo la configuración que ya tenían.
@@ -628,14 +628,15 @@ XML, ni su disco, ni su red — sigue corriendo la configuración que ya tenían
 El sistema operativo de cada VM se detecta en vivo (`vms.os_family`), con esta prioridad:
 
 1. `qemu-guest-agent` (lo dice el propio huésped);
-2. sondeo de puertos (3389 → Windows, 22 → Linux);
-3. la familia de la plantilla de origen.
+2. la familia de la plantilla de origen.
+
+Hubo un nivel intermedio que sondeaba TCP 3389/22 desde el host. Se quitó porque no podía
+funcionar: la regla `INPUT -i wanip -j DROP` descarta el SYN-ACK de vuelta, así que el sondeo
+siempre daba negativo y encima agotaba su timeout antes de rendirse.
 
 Eso es lo que hace que el panel ofrezca **SSH en Linux y RDP en Windows** en vez de las dos.
 Ofrecer un `.rdp` contra un huésped Linux era lo que producía el "error de autenticación"
 reportado: `luchoxyz97` y `pterodactyl` corren AlmaLinux 10.
-
-> **Inconsistencia detectada, no corregida:** `vmdev` usa `38.180.186.97`, que no figura entre las rutas de `wg0.conf` (sí está `38.180.185.97`). Parece un error de tipeo en la configuración previa. Queda sin IP asociada en el panel.
 
 ## Rango de puertos públicos
 

@@ -7,6 +7,7 @@ import {
 import CheckCircleIcon from '@mui/icons-material/CheckCircleOutlined'
 import { vmsApi, type ProvisioningStatus } from '../../api/endpoints'
 import { useProvisioningStore } from './provisioningStore'
+import { qk } from '../../shared/queryKeys'
 
 /**
  * Diálogo de progreso del alta de una VM.
@@ -59,7 +60,9 @@ export function ProvisioningDialog () {
   const vmId = job?.vmId ?? null
 
   const statusQuery = useQuery({
-    queryKey: ['vm', vmId, 'provisioning'],
+    // `vmId!` como en la línea de abajo: con `vmId` en null la consulta está
+    // deshabilitada y la clave nunca se usa.
+    queryKey: [...qk.vm(vmId!), 'provisioning'],
     queryFn: () => vmsApi.provisioning(vmId!),
     enabled: modalOpen && vmId !== null,
     // Se deja de consultar en cuanto la VM está lista: sin esto el diálogo

@@ -3,6 +3,7 @@ import { Box, Card, CardContent, Typography, Chip, Stack, Divider } from '@mui/m
 import { useAuthMe } from '../../auth/useAuthMe'
 import { billingApi } from '../../api/endpoints'
 import { formatBalance, formatDebt } from '../billing/formatBalance'
+import { qk } from '../../shared/queryKeys'
 
 /**
  * Los datos salen de `/auth/me` y de `/billing/me`, no del store.
@@ -15,7 +16,7 @@ import { formatBalance, formatDebt } from '../billing/formatBalance'
  */
 export function ProfilePage () {
   const me = useAuthMe()
-  const summary = useQuery({ queryKey: ['billing', 'me'], queryFn: billingApi.me })
+  const summary = useQuery({ queryKey: qk.billingMe, queryFn: billingApi.me })
 
   const user = me.data
   if (!user) return null

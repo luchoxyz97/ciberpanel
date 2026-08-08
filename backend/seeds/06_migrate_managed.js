@@ -55,8 +55,7 @@ exports.seed = async function seed (knex) {
     // Deteccion de SO: define si el panel ofrece RDP o SSH. Sin esto, las VMs
     // adoptadas (que no tienen plantilla) quedaban en 'unknown' y la UI
     // ofrecia RDP contra huespedes Linux -> "error de autenticacion".
-    const host = vm.ip_address || vm.private_ip || null
-    const result = await osDetect.detectAndPersist(vm, host, vm.template_os_family || null)
+    const result = await osDetect.detectAndPersist(vm, vm.template_os_family || null)
 
     console.log(
       `[seed] ${vm.name}: gestionada` +

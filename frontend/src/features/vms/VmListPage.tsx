@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Box, Typography, Button, Stack, IconButton, Tooltip, useMediaQuery, useTheme,
-  Alert, Menu, MenuItem, ListItemIcon, TextField, InputAdornment, Paper, Divider, Chip
+  Menu, MenuItem, ListItemIcon, TextField, InputAdornment, Paper, Divider, Chip
 } from '@mui/material'
 import { DataGrid, type GridColDef, type GridRowSelectionModel } from '@mui/x-data-grid'
 import AddIcon from '@mui/icons-material/Add'
@@ -19,19 +19,22 @@ import ResumeIcon from '@mui/icons-material/PlayCircleOutlined'
 import HubIcon from '@mui/icons-material/HubOutlined'
 import HistoryIcon from '@mui/icons-material/HistoryOutlined'
 import RefreshIcon from '@mui/icons-material/RefreshOutlined'
+import DnsIcon from '@mui/icons-material/DnsOutlined'
 import { vmsApi, type Vm } from '../../api/endpoints'
 import { useAuthStore } from '../../auth/store'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { VmStateIcon } from '../dashboard/VmStateIcon'
 import { forgetVm } from '../dashboard/recentVms'
 import { conCola } from '../../shared/conCola'
-import { OS_LABEL } from '../../shared/constants'
+import { HORAS_MES, OS_LABEL } from '../../shared/constants'
 import { openConsoleWindow } from './consoleWindow'
 import { errorMessage } from '../../shared/errorMessage'
 import { useToast } from '../../shared/useToast'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { PageHeader } from '../../shared/PageHeader'
-import { gb } from '../../shared/format'
+import { EmptyState } from '../../shared/EmptyState'
+import { gb, porMes } from '../../shared/format'
+import { qk } from '../../shared/queryKeys'
 
 
 export function VmListPage () {
@@ -50,9 +53,9 @@ export function VmListPage () {
   const { setToast, toast } = useToast()
   const [error, setError] = useState<string | null>(null)
 
-  const query = useQuery({ queryKey: ['vms'], queryFn: () => vmsApi.list({ limit: 100 }) })
+  const query = useQuery({ queryKey: qk.vms, queryFn: () => vmsApi.list({ limit: 100 }) })
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['vms'] })
+  const invalidate = () => qc.invalidateQueries({ queryKey: qk.vms })
   const onError = (e: unknown) => setError(errorMessage(e, 'No se pudo ejecutar la acción'))
 
   const power = useMutation({
@@ -94,6 +97,21 @@ export function VmListPage () {
       v.owner.email.toLowerCase().includes(q)
     )
   }, [query.data, search])
+
+  /**
+   * Cero VMs no es lo mismo que cero resultados: si el buscador filtró todo,
+   * invitar a «crear la primera» teniendo diez sería absurdo. Y se pide
+   * `isSuccess` para que la tarjeta no aparezca mientras carga ni cuando la
+   * consulta falló — de eso ya avisa el `ErrorAlert` de arriba.
+   */
+  const sinMaquinas = query.isSuccess && (query.data?.data.length ?? 0) === 0
+
+  // Al quedarse sin máquinas se esconde el buscador, pero su texto sobreviviría
+  // en el estado: crear la siguiente VM devolvería la tabla ya filtrada por algo
+  // que el usuario no puede ver ni borrar.
+  useEffect(() => {
+    if (sinMaquinas && search) setSearch('')
+  }, [sinMaquinas, search])
 
   const columns: GridColDef<Vm>[] = useMemo(() => [
     {
@@ -146,11 +164,12 @@ export function VmListPage () {
       headerName: 'Costo',
       width: 130,
       // Por mes y no por hora: la tarifa real es horaria, pero nadie razona en
-      // esa escala. 730 h es el mes promedio, igual que en el resto del panel.
-      valueGetter: (_v, row) => (row.billing_exempt ? -1 : row.hourly_rate * 730),
+      // esa escala. Acá va `HORAS_MES` y no `porMes` porque el ordenamiento de
+      // la columna necesita un número; el texto formateado lo pone la celda.
+      valueGetter: (_v, row) => (row.billing_exempt ? -1 : row.hourly_rate * HORAS_MES),
       renderCell: (p) => (p.row.billing_exempt
         ? <Chip size="small" variant="outlined" color="success" label="sin cargo" />
-        : <Typography variant="body2">{(p.row.hourly_rate * 730).toFixed(2)}<Typography component="span" variant="caption" color="text.secondary">/mes</Typography></Typography>)
+        : <Typography variant="body2">{porMes(p.row.hourly_rate)}<Typography component="span" variant="caption" color="text.secondary">/mes</Typography></Typography>)
     },
     {
       field: 'actions',
@@ -201,15 +220,21 @@ export function VmListPage () {
   return (
     <Box>
       <PageHeader title="Máquinas virtuales">
+        {/* Sin una sola máquina no hay nada que buscar ni que actualizar: queda
+            el botón de alta, que es lo único que se puede hacer en ese estado. */}
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-          <TextField
-            placeholder="Buscar por nombre, IP, SO…"
-            value={search} onChange={(e) => setSearch(e.target.value)}
-            slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
-          />
-          <Tooltip title="Actualizar">
-            <IconButton onClick={() => invalidate()} aria-label="actualizar"><RefreshIcon /></IconButton>
-          </Tooltip>
+          {!sinMaquinas && (
+            <TextField
+              placeholder="Buscar por nombre, IP, SO…"
+              value={search} onChange={(e) => setSearch(e.target.value)}
+              slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
+            />
+          )}
+          {!sinMaquinas && (
+            <Tooltip title="Actualizar">
+              <IconButton onClick={() => invalidate()} aria-label="actualizar"><RefreshIcon /></IconButton>
+            </Tooltip>
+          )}
           {canCreate && (
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/vms/new')}>Crear VM</Button>
           )}
@@ -232,22 +257,40 @@ export function VmListPage () {
         </Paper>
       )}
 
-      <DataGrid
-        rows={rows}
-        columns={columns}
-        loading={query.isLoading}
-        autoHeight
-        rowHeight={58}
-        checkboxSelection={canPower}
-        disableRowSelectionOnClick
-        rowSelectionModel={selection}
-        onRowSelectionModelChange={setSelection}
-        onRowClick={(p) => navigate(`/vms/${p.row.id}`)}
-        columnVisibilityModel={isMobile ? { specs: false, owner: false, os_family: false, hourly_rate: false } : {}}
-        initialState={{ pagination: { paginationModel: { pageSize: 25 } } }}
-        sx={{ bgcolor: 'background.paper', '& .MuiDataGrid-row': { cursor: 'pointer' } }}
-        localeText={{ noRowsLabel: 'Todavía no hay máquinas virtuales' }}
-      />
+      {sinMaquinas
+        ? (
+          <EmptyState
+            icon={<DnsIcon />}
+            title="Todavía no tenés ninguna máquina virtual"
+            action={canCreate && (
+              <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/vms/new')}>
+                Crear la primera VM
+              </Button>
+            )}
+          >
+            Una máquina virtual es un servidor tuyo, con su sistema operativo, su dirección IP y su
+            consola, que podés prender y apagar cuando quieras. Elegís la plantilla y los recursos,
+            y el panel te la deja andando en unos minutos.
+          </EmptyState>
+          )
+        : (
+          <DataGrid
+            rows={rows}
+            columns={columns}
+            loading={query.isLoading}
+            autoHeight
+            rowHeight={58}
+            checkboxSelection={canPower}
+            disableRowSelectionOnClick
+            rowSelectionModel={selection}
+            onRowSelectionModelChange={setSelection}
+            onRowClick={(p) => navigate(`/vms/${p.row.id}`)}
+            columnVisibilityModel={isMobile ? { specs: false, owner: false, os_family: false, hourly_rate: false } : {}}
+            initialState={{ pagination: { paginationModel: { pageSize: 25 } } }}
+            sx={{ bgcolor: 'background.paper', '& .MuiDataGrid-row': { cursor: 'pointer' } }}
+            localeText={{ noRowsLabel: 'Ninguna máquina coincide con la búsqueda' }}
+          />
+          )}
 
       <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
         <MenuItem onClick={() => { navigate(`/vms/${menuVm!.id}`); setMenuAnchor(null) }}>Ver detalle</MenuItem>

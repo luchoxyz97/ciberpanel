@@ -50,7 +50,6 @@ async function deleteDisk (diskPath) {
 
 module.exports = {
   vmDiskPath,
-  assertInsideImages,
   cloneFromTemplate,
   resizeDisk,
   deleteDisk,

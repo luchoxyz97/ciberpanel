@@ -4,8 +4,10 @@
  * Lectura **read-only** del estado real del host: dominios libvirt, tamano de
  * los discos qcow2 y tabla de vecinos del bridge.
  *
- * Se usa para adoptar las VMs que ya existian antes del panel. No define, no
- * modifica ni arranca nada; la escritura sobre libvirt llega en la Fase 2.
+ * Se usa para adoptar las VMs que ya existian antes del panel, y como consulta
+ * de estado desde el resto del backend. No define, no modifica ni arranca nada:
+ * toda la escritura sobre libvirt vive en `libvirtDomain.js`, que se apoya en
+ * el `domainState` de aca.
  */
 
 const { execFile } = require('node:child_process')
@@ -120,10 +122,8 @@ async function linkExists (name) {
 }
 
 module.exports = {
-  listDomainNames,
   domainState,
   diskSizeGb,
-  neighborsByMac,
   describeDomain,
   inventory,
   linkExists

@@ -14,6 +14,7 @@ import { qk } from '../../shared/queryKeys'
 import { errorMessage } from '../../shared/errorMessage'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { PageHeader } from '../../shared/PageHeader'
+import { EmptyState } from '../../shared/EmptyState'
 import { SelectorDeMaquinas } from './SelectorDeMaquinas'
 import { useToast } from '../../shared/useToast'
 
@@ -90,22 +91,19 @@ export function VpnPage () {
             </Grid>
             )
           : (
-            <Card variant="outlined">
-              <CardContent sx={{ textAlign: 'center', py: 6 }}>
-                <VpnKeyIcon sx={{ fontSize: 48, color: 'text.disabled', mb: 1 }} />
-                <Typography variant="h6" gutterBottom>Todavía no tenés ninguna red</Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 520, mx: 'auto' }}>
-                  Una red VPN te deja dar acceso a tus máquinas virtuales a quien vos decidas,
-                  sin abrir un solo puerto a internet. Cargás el nombre de cada integrante y el
-                  panel le genera su configuración para descargar o escanear.
-                </Typography>
-                {canManage && (
-                  <Button variant="contained" startIcon={<AddIcon />} onClick={abrir} sx={{ mt: 3 }}>
-                    Crear la primera red
-                  </Button>
-                )}
-              </CardContent>
-            </Card>
+            <EmptyState
+              icon={<VpnKeyIcon />}
+              title="Todavía no tenés ninguna red"
+              action={canManage && (
+                <Button variant="contained" startIcon={<AddIcon />} onClick={abrir}>
+                  Crear la primera red
+                </Button>
+              )}
+            >
+              Una red VPN te deja dar acceso a tus máquinas virtuales a quien vos decidas,
+              sin abrir un solo puerto a internet. Cargás el nombre de cada integrante y el
+              panel le genera su configuración para descargar o escanear.
+            </EmptyState>
             )}
 
       <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm">

@@ -4,7 +4,13 @@ export interface Role {
   id: number
   slug: 'user' | 'admin' | 'superadmin'
   name: string
-  level?: number
+  /**
+   * Jerarquía: nadie asigna un rol de nivel igual o superior al propio, salvo
+   * el superadmin (`routes/users.js`, `resolveRole`). Lo manda el backend tanto
+   * en el login como en `/auth/me`, así que no es opcional — y el selector de
+   * roles depende de él para no ofrecer lo que el backend rechaza con 403.
+   */
+  level: number
 }
 
 export interface AuthUser {

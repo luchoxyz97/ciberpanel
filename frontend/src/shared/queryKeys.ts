@@ -23,6 +23,7 @@ export const qk = {
   vm: (id: number) => ['vm', id] as const,
   users: ['users'] as const,
   templates: ['templates'] as const,
+  roles: ['roles'] as const,
   plans: ['plans'] as const,
   bridges: ['bridges'] as const,
   networkOptions: ['network-options'] as const,
@@ -31,6 +32,12 @@ export const qk = {
   billingMe: ['billing', 'me'] as const,
   /** `status` vacío = el pool entero, que es lo que muestra la página por defecto. */
   ipPool: (status?: string) => ['ip-pool', status || ''] as const,
+  /**
+   * Solo para invalidar: react-query matchea por prefijo, así que esta clave
+   * alcanza a todas las vistas del pool de una sola vez. Como clave de consulta
+   * va `ipPool(status)`, que sí distingue qué trae cada una.
+   */
+  ipPoolAll: ['ip-pool'] as const,
   vpnNetworks: ['vpn-networks'] as const,
   vpnNetwork: (id: number) => ['vpn-network', id] as const,
   vpnPeers: (networkId: number) => ['vpn-peers', networkId] as const

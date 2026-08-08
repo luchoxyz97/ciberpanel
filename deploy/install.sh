@@ -97,7 +97,6 @@ else
     -e "s|^DB_PASSWORD=.*|DB_PASSWORD=$DB_PASSWORD|" \
     -e "s|^DB_NAME=.*|DB_NAME=$DB_NAME|" \
     -e "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 48)|" \
-    -e "s|^JWT_REFRESH_SECRET=.*|JWT_REFRESH_SECRET=$(openssl rand -hex 48)|" \
     -e "s|^BIND_ADDR=.*|BIND_ADDR=${LAN_IP:-127.0.0.1}|" \
     "$ENV_FILE"
   chmod 600 "$ENV_FILE"
