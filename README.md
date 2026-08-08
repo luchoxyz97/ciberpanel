@@ -985,6 +985,19 @@ permanente por un camino que no pasa por el panel.
 cambiar el alcance de una red obliga a volver a bajar el `.conf`; el archivo se regenera a pedido,
 así que basta con descargarlo de nuevo.
 
+**Quitar el acceso corta las sesiones en curso.** Rehacer el ruleset no alcanza: la regla que
+autoriza a una subred VPN contra una VM decide sobre conexiones **nuevas**, y lo que ya estaba
+abierto lo sigue dejando pasar `ct state established,related accept`. Sin cortar conntrack, sacarle
+una máquina a una red dejaba el RDP en curso funcionando hasta que el integrante se desconectaba —
+o sea que la revocación "parecía no aplicarse". Por eso `PATCH /vpn/networks/:id` y el borrado de
+una red llaman a `networkEngine.cortarAccesoVpn()`, que hace `conntrack -D -s <subred> -d <ip-vm>`
+por cada máquina revocada.
+
+Los dos cortes **totales** de la VPN (los integrantes no se ven entre sí, y no hay salida a internet
+por el túnel) no necesitan esto: se emiten *antes* del accept de `established`, porque son reglas de
+`drop` explícitas. El acceso por máquina no puede resolverse así — es la **ausencia** de una regla de
+`accept`, y una ausencia no tiene dónde adelantarse.
+
 **MTU 1340, en los dos extremos.** `wg2` viaja adentro de `wg0`: `1400` (MTU real del camino) menos
 `60` de encabezado WireGuard sobre IPv4. Va en `wg2.conf` y en el `.conf` de cada cliente. Con un
 valor mayor reaparece el agujero negro de la sección de MTU de más arriba, pero del lado del

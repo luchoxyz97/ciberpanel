@@ -92,6 +92,32 @@ async function interfaceExists (iface = IFACE()) {
   }
 }
 
+/**
+ * True si la interfaz tiene puesta su `FwMark`.
+ *
+ * Sin ella la VPN **no cierra un solo handshake**, y el sintoma engana tanto que
+ * vale la pena detectarlo desde el panel: el paquete del cliente ENTRA -- `wg`
+ * cuenta el trafico y muestra el peer con su endpoint real -- pero la respuesta
+ * sale con la IP privada del host por la interfaz equivocada, asi que el cliente
+ * la descarta y se queda en "0 B recibido / Nunca se conecto". Parece un
+ * problema de firewall o de MTU y no es ninguno de los dos (ver README, seccion
+ * "FwMark = 0x2").
+ *
+ * Es un chequeo de configuracion del OPERADOR: `wg2.conf` no lo administra el
+ * panel. Por eso se informa y no se corrige.
+ */
+async function fwmarkPuesta (iface = IFACE()) {
+  try {
+    const valor = (await wg(['show', iface, 'fwmark'])).trim()
+    // `wg show <if> fwmark` devuelve "off" cuando no hay ninguna.
+    return valor !== '' && valor !== 'off'
+  } catch {
+    // La interfaz no existe. Eso ya lo informa `interfaceExists`; no hay que
+    // sumar un segundo cartel diciendo lo mismo de otra forma.
+    return true
+  }
+}
+
 /** La clave publica del servidor, que es lo que va en el `[Peer]` del cliente. */
 async function serverPublicKey (iface = IFACE()) {
   return (await wg(['show', iface, 'public-key'])).trim()
@@ -181,6 +207,7 @@ module.exports = {
   removePeer,
   listPeers,
   interfaceExists,
+  fwmarkPuesta,
   serverPublicKey,
   syncAllPeers,
   refreshHandshakes

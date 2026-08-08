@@ -65,7 +65,8 @@ export function VpnNetworkPage () {
 
   const red = redQuery.data
   const peers = peersQuery.data?.data ?? []
-  const meta = peersQuery.data?.meta as { interface_up?: boolean, capacity?: number } | undefined
+  const meta = peersQuery.data?.meta as
+    { interface_up?: boolean, fwmark_ok?: boolean, capacity?: number } | undefined
   const lleno = Boolean(meta?.capacity && peers.length >= meta.capacity)
 
   const invalidar = () => {
@@ -177,6 +178,16 @@ export function VpnNetworkPage () {
         <Alert severity="warning" sx={{ mb: 2 }}>
           La interfaz <b>{red.interface}</b> no está levantada en el servidor. Podés administrar la
           red igual, pero nadie va a poder conectarse hasta que se habilite.
+        </Alert>
+      )}
+
+      {meta?.interface_up !== false && meta?.fwmark_ok === false && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          A la interfaz <b>{red.interface}</b> le falta su <code>FwMark</code> en el servidor.
+          Ningún integrante va a poder conectarse: el handshake llega, pero el servidor contesta
+          desde la dirección equivocada y el cliente descarta la respuesta —se queda en «0 B
+          recibido». No es un problema de esta red ni de la configuración del integrante. Está
+          documentado en el README, sección <b>FwMark</b>.
         </Alert>
       )}
 

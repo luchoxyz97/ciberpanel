@@ -263,6 +263,9 @@ router.patch('/networks/:id', authorizeAny(...ADMINISTRAR), validate(networkPatc
 
   const { vm_ids: vmIdsPedidas, ...columnas } = req.body
 
+  // Con que maquinas arranca, para saber despues a cuales se les quito el acceso.
+  const vmsAntes = await vmsDeLaRed(id)
+
   await db.transaction(async (trx) => {
     if (Object.keys(columnas).length) {
       await trx('vpn_networks').where({ id }).update({ ...columnas, updated_at: trx.fn.now() })
@@ -276,6 +279,21 @@ router.patch('/networks/:id', authorizeAny(...ADMINISTRAR), validate(networkPatc
   await wgEngine.syncAllPeers(network.interface)
   await networkEngine.syncAllRules()
 
+  // Rehacer los sets no alcanza: solo decide sobre conexiones NUEVAS, asi que un
+  // RDP en curso sobrevivia al cambio y el acceso seguia vivo hasta que el
+  // integrante se desconectaba. Hay que cortar los flujos ya establecidos.
+  //
+  // Deshabilitar la red cuenta como quitarle TODAS las maquinas: aunque
+  // `syncAllPeers` saque a los integrantes del kernel, no depender de eso deja
+  // una sola regla -- si la red no autoriza la maquina, no hay flujo vivo.
+  const quedan = new Set((await vmsDeLaRed(id)).map(v => v.id))
+  const habilitada = columnas.enabled ?? network.enabled
+  const revocadas = habilitada ? vmsAntes.filter(v => !quedan.has(v.id)) : vmsAntes
+  await networkEngine.cortarAccesoVpn(
+    network.subnet_cidr,
+    revocadas.flatMap(v => [v.private_ip, v.ip_address])
+  )
+
   await audit.record(req, { action: 'vpn.network.update', targetType: 'vpn_network', targetId: id, details: req.body })
   return ok(res, { ...await loadNetwork(id), vms: await vmsDeLaRed(id) })
 }))
@@ -286,8 +304,10 @@ router.delete('/networks/:id', authorizeAny(...ADMINISTRAR), asyncHandler(async 
   assertAccess(req.user, network.owner_user_id, 'vpn.manage.own', 'vpn.manage.all')
 
   // Las filas se van por CASCADE, pero el kernel no tiene FKs: hay que sacar los
-  // peers a mano. Se leen ANTES de borrar, porque despues ya no estan.
+  // peers a mano. Se leen ANTES de borrar, porque despues ya no estan. Las VMs,
+  // por lo mismo: se necesitan para cortar los flujos vivos.
   const claves = await db('vpn_peers').where({ vpn_network_id: id }).pluck('public_key')
+  const vms = await vmsDeLaRed(id)
   await db('vpn_networks').where({ id }).del()
 
   for (const clave of claves) {
@@ -296,6 +316,10 @@ router.delete('/networks/:id', authorizeAny(...ADMINISTRAR), asyncHandler(async 
     await wgEngine.removePeer(clave, network.interface).catch(() => {})
   }
   await networkEngine.syncAllRules()
+  // Sacar el peer del kernel ya deja al integrante sin poder mandar nada, asi
+  // que esto es redundante hoy. Va igual para que el corte no dependa de por que
+  // via se revoco: si un `removePeer` falla, arriba se lo traga un `.catch`.
+  await networkEngine.cortarAccesoVpn(network.subnet_cidr, vms.flatMap(v => [v.private_ip, v.ip_address]))
 
   await audit.record(req, { action: 'vpn.network.delete', targetType: 'vpn_network', targetId: id, details: { name: network.name, peers: claves.length } })
   return noContent(res)
@@ -312,6 +336,9 @@ router.get('/networks/:id/peers', authorizeAny(...VER), asyncHandler(async (req,
 
   return ok(res, peers.map(p => shapePeer(p, vivo)), {
     interface_up: await wgEngine.interfaceExists(network.interface),
+    // Config del operador y no del panel, pero sin ella NINGUN integrante puede
+    // conectarse y el sintoma no apunta a la causa: ver `wgEngine.fwmarkPuesta`.
+    fwmark_ok: await wgEngine.fwmarkPuesta(network.interface),
     capacity: vpnAllocator.capacityPerNetwork()
   })
 }))

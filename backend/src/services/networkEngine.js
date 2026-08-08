@@ -293,6 +293,33 @@ async function externalPeers (address, internalNets) {
   return [...destinos]
 }
 
+/**
+ * Corta los flujos YA establecidos entre los integrantes de una red VPN y unas
+ * VMs determinadas. Se llama al sacarle maquinas a una red o al deshabilitarla.
+ *
+ * Hace falta por el mismo motivo que en `setEgress`: quitarle una maquina a una
+ * red saca su subred del set de origenes autorizados, pero eso solo decide sobre
+ * conexiones NUEVAS. Lo que ya estaba abierto lo sigue dejando pasar
+ * `ct state established,related accept`, asi que un RDP en curso sobrevive al
+ * cambio y el permiso "parece que no se aplico" hasta que el integrante se
+ * desconecta.
+ *
+ * No se puede resolver en el ruleset como los dos cortes totales de la VPN, que
+ * van ANTES del accept de established (ver nftGenerator): aquellos son reglas de
+ * `drop` explicitas y esto es la AUSENCIA de una regla de `accept`, que no tiene
+ * donde adelantarse.
+ *
+ * Se borra por `-s <subred> -d <ip-vm>` y no por `-s <subred>` a secas: el
+ * integrante puede seguir teniendo acceso legitimo a OTRAS maquinas de la misma
+ * red, y esas sesiones no se tocan.
+ */
+async function cortarAccesoVpn (subnetCidr, ips) {
+  if (!subnetCidr) return
+  for (const ip of [...new Set(ips)].filter(Boolean)) {
+    await flushConntrack('-s', subnetCidr, '-d', ip)
+  }
+}
+
 /** True si la IP cae dentro de alguno de los CIDR internos. */
 function isInternal (ip, internalNets) {
   const dir = ipToInt(ip)
@@ -419,6 +446,7 @@ async function provisionDefaultPorts (vmId, { os = 'linux' } = {}) {
 
 module.exports = {
   syncAllRules,
+  cortarAccesoVpn,
   resolvePortMode,
   listPorts,
   openPort,
