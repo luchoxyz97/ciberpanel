@@ -10,11 +10,12 @@ const { execFileSync } = require('node:child_process')
 const { buildRulesetText } = require('../src/services/nftGenerator')
 
 /**
- * El aislamiento entre usuarios de la VPN NO lo hace WireGuard: el kernel
- * impide que un peer USE la direccion de otro (cryptokey routing), pero no que
- * la ALCANCE. Quien lo impide es este ruleset. Por eso la propiedad que se
- * prueba aca no es "el texto contiene tal linea" sino la de verdad: **ninguna
- * regla permite que la subred VPN de un usuario llegue a la VM de otro**.
+ * El aislamiento de la VPN NO lo hace WireGuard: el kernel impide que un peer
+ * USE la direccion de otro (cryptokey routing), pero no que la ALCANCE. Quien lo
+ * impide es este ruleset. Por eso la propiedad que se prueba aca no es "el texto
+ * contiene tal linea" sino la de verdad: **ninguna regla deja que la subred de
+ * una red VPN llegue a una VM que esa red no tiene autorizada** -- ni de otro
+ * usuario, ni del suyo propio.
  */
 
 const BRIDGES = [
@@ -33,12 +34,29 @@ const VMS = [
 const FORWARDS = [
   { vm_id: 1, protocol: 'tcp', private_port: 22, public_port: 22 },
   { vm_id: 2, protocol: 'tcp', private_port: 3389, public_port: 3389 },
+  { vm_id: 3, protocol: 'tcp', private_port: 443, public_port: 443 },
   { vm_id: 5, protocol: 'tcp', private_port: 80, public_port: 80 }
 ]
 
-// Usuario 1 con una red, usuario 2 con dos, usuario 3 sin ninguna.
-const SUBREDES_POR_DUENO = { 1: ['10.9.0.0/28'], 2: ['10.9.0.16/28', '10.9.0.32/28'] }
+/**
+ * Las redes del escenario. Lo importante esta en la primera: el usuario 1 tiene
+ * DOS VMs (la 1 y la 3) y su unica red autoriza solo la 1. Ese caso no se podia
+ * ni expresar con el modelo anterior, donde el set era por dueno y las dos VMs
+ * compartian el mismo.
+ */
+const REDES = [
+  { subnet: '10.9.0.0/28', owner: 1, vms: [1] },
+  { subnet: '10.9.0.16/28', owner: 2, vms: [2, 4] },
+  // Una red sin maquinas elegidas: no tiene que aparecer en ningun set.
+  { subnet: '10.9.0.32/28', owner: 2, vms: [] }
+]
 const VPN_CIDR = '10.9.0.0/16'
+
+/** `vm_id` -> subredes de las redes que la autorizan, como lo arma `loadState`. */
+const SUBREDES_POR_VM = REDES.reduce((acc, red) => {
+  for (const vmId of red.vms) (acc[vmId] ||= []).push(red.subnet)
+  return acc
+}, {})
 
 function generar (overrides = {}) {
   return buildRulesetText({
@@ -48,7 +66,7 @@ function generar (overrides = {}) {
     portForwards: FORWARDS,
     internalSources: [VPN_CIDR],
     vpnCidr: VPN_CIDR,
-    vpnSubnetsByOwner: SUBREDES_POR_DUENO,
+    vpnSubnetsByVm: SUBREDES_POR_VM,
     cutoverActive: true,
     ...overrides
   })
@@ -66,24 +84,23 @@ function parseSets (texto) {
   return sets
 }
 
-/** Las lineas `accept` de la cadena forward. */
+/** Las lineas de la cadena forward que dejan pasar algo. */
 function acceptsDeForward (texto) {
   const chain = /chain forward \{([\s\S]*?)\n {4}\}/.exec(texto)[1]
-  return chain.split('\n').map(l => l.trim()).filter(l => l.endsWith('accept') || / accept /.test(l))
+  return chain.split('\n').map(l => l.trim()).filter(l => /\baccept\b/.test(l))
 }
 
-test('cada VM se filtra con el set de origenes de SU dueno', () => {
+test('cada VM se filtra con SU propio set de origenes', () => {
   const texto = generar()
 
-  // VM 1 (usuario 1) y VM 2 (usuario 2) tienen que usar sets distintos.
-  assert.match(texto, /ip saddr @origenes_u1 ip daddr 172\.20\.0\.5 tcp dport \{ 22 \}/)
-  assert.match(texto, /ip saddr @origenes_u2 ip daddr 172\.20\.0\.6 tcp dport \{ 3389 \}/)
-  // El usuario 3 no tiene VPN: cae en el set base.
+  assert.match(texto, /ip saddr @origenes_vm1 ip daddr 172\.20\.0\.5 tcp dport \{ 22 \}/)
+  assert.match(texto, /ip saddr @origenes_vm2 ip daddr 172\.20\.0\.6 tcp dport \{ 3389 \}/)
+  // La VM 5 no la autoriza ninguna red: cae en el set base.
   assert.match(texto, /ip saddr @origenes_base ip daddr 172\.20\.0\.7 tcp dport \{ 80 \}/)
-  assert.doesNotMatch(texto, /origenes_u3/)
+  assert.doesNotMatch(texto, /origenes_vm5/)
 })
 
-test('LA PROPIEDAD: ninguna subred VPN puede alcanzar la VM de otro dueno', () => {
+test('LA PROPIEDAD: una red solo alcanza las VMs que tiene autorizadas', () => {
   const texto = generar()
   const sets = parseSets(texto)
 
@@ -98,25 +115,38 @@ test('LA PROPIEDAD: ninguna subred VPN puede alcanzar la VM de otro dueno', () =
     const vm = vmsPorIp.get(destino[1])
     assert.ok(vm, `regla hacia una IP que no es de ninguna VM: ${linea}`)
 
-    // De todos los elementos del set de origen, los que son subredes VPN.
-    const subredesVpn = (sets[origen[1]] || []).filter(e => e.startsWith('10.9.'))
-
-    for (const [ownerId, subredes] of Object.entries(SUBREDES_POR_DUENO)) {
-      for (const subred of subredes) {
-        if (!subredesVpn.includes(subred)) continue
-        assert.equal(
-          String(vm.owner_user_id), String(ownerId),
-          `FUGA: la subred ${subred} del usuario ${ownerId} alcanza la VM ${vm.id}, ` +
-          `que es del usuario ${vm.owner_user_id}. Regla: ${linea}`
-        )
-      }
+    for (const red of REDES) {
+      if (!(sets[origen[1]] || []).includes(red.subnet)) continue
+      assert.ok(
+        red.vms.includes(vm.id),
+        `FUGA: la red ${red.subnet} (usuario ${red.owner}) alcanza la VM ${vm.id}, que NO tiene ` +
+        `autorizada (autoriza: ${red.vms.join(', ') || 'ninguna'}). Regla: ${linea}`
+      )
     }
   }
 })
 
-test('los integrantes de la VPN no se ven entre si', () => {
+test('una VM del propio dueno que la red NO autoriza queda afuera', () => {
+  // El caso que el modelo por dueno no podia expresar: el usuario 1 tiene las
+  // VMs 1 y 3, y su unica red autoriza solo la 1.
   const texto = generar()
-  assert.match(texto, new RegExp(`ip saddr ${VPN_CIDR.replace(/[.\\/]/g, '\\$&')} ip daddr ${VPN_CIDR.replace(/[.\\/]/g, '\\$&')} counter drop`))
+  const sets = parseSets(texto)
+
+  assert.ok(sets.origenes_vm1.includes('10.9.0.0/28'), 'la VM autorizada tiene la subred')
+  assert.equal(sets.origenes_vm3, undefined, 'la VM NO autorizada no tiene set propio')
+  assert.doesNotMatch(texto, /ip daddr 38\.180\.185\.99 ct state new counter accept comment "vm:3 vpn/)
+})
+
+test('una red sin maquinas elegidas no aparece en ningun set de origenes', () => {
+  const sets = parseSets(generar())
+  for (const [nombre, elementos] of Object.entries(sets)) {
+    if (nombre === 'internos') continue // ahi va el CIDR entero, a proposito
+    assert.ok(!elementos.includes('10.9.0.32/28'), `la red vacia se filtro en @${nombre}`)
+  }
+})
+
+test('los integrantes de la VPN no se ven entre si', () => {
+  assert.match(generar(), /ip saddr 10\.9\.0\.0\/16 ip daddr 10\.9\.0\.0\/16 counter drop comment "vpn: integrantes aislados"/)
 })
 
 test('la VPN no da salida a internet', () => {
@@ -143,46 +173,32 @@ test('los cortes de la VPN van ANTES del accept de established', () => {
 test('el CIDR de la VPN entra como destino interno', () => {
   // Sin esto, `premark` marca la respuesta de una VM a un peer y la manda por
   // `default dev wg0`: sale del host y se pierde.
-  const sets = parseSets(generar())
-  assert.ok(sets.internos.includes(VPN_CIDR), 'el pool de la VPN tiene que estar en @internos')
+  assert.ok(parseSets(generar()).internos.includes(VPN_CIDR))
 })
 
-test('un dueno con VPN alcanza sus VMs con IP dedicada', () => {
+test('una VM dedicada autorizada recibe su accept, antes del default-deny', () => {
   const texto = generar()
-  assert.match(texto, /ip saddr @origenes_u1 ip daddr 38\.180\.185\.99 ct state new counter accept comment "vm:3 vpn \(interno\)"/)
-  assert.match(texto, /ip saddr @origenes_u2 ip daddr 38\.180\.185\.95 ct state new counter accept comment "vm:4 vpn \(interno\)"/)
-})
+  assert.match(texto, /ip saddr @origenes_vm4 ip daddr 38\.180\.185\.95 ct state new counter accept comment "vm:4 vpn \(interno\)"/)
 
-test('el accept de VPN va antes del default-deny de esa misma VM', () => {
-  const chain = /chain forward \{([\s\S]*?)\n {4}\}/.exec(generar())[1].split('\n')
-  const iAccept = chain.findIndex(l => /vm:3 vpn \(interno\)/.test(l))
-  const iDeny = chain.findIndex(l => /vm:3 default-deny/.test(l))
+  const chain = /chain forward \{([\s\S]*?)\n {4}\}/.exec(texto)[1].split('\n')
+  const iAccept = chain.findIndex(l => /vm:4 vpn \(interno\)/.test(l))
+  const iDeny = chain.findIndex(l => /vm:4 default-deny/.test(l))
   assert.ok(iAccept >= 0 && iDeny >= 0 && iAccept < iDeny)
 })
 
-test('sin VPN el ruleset no cambia respecto de lo que habia', () => {
-  const texto = buildRulesetText({
-    tableName: 'vpscp',
-    bridges: BRIDGES,
-    vms: VMS,
-    portForwards: FORWARDS,
-    internalSources: [],
-    vpnCidr: null,
-    vpnSubnetsByOwner: {},
-    cutoverActive: true
-  })
+test('sin VPN el ruleset es el de antes', () => {
+  const texto = generar({ internalSources: [], vpnCidr: null, vpnSubnetsByVm: {} })
   assert.doesNotMatch(texto, /vpn:/)
-  assert.doesNotMatch(texto, /origenes_u\d/)
-  // Todas las VMs NAT caen en el set base.
+  assert.doesNotMatch(texto, /origenes_vm\d/)
   assert.match(texto, /ip saddr @origenes_base ip daddr 172\.20\.0\.5/)
 })
 
 test('una VM con el egress deshabilitado queda aislada tambien de la VPN', () => {
-  const vms = VMS.map(v => (v.id === 3 ? { ...v, internet_egress: 0 } : v))
+  const vms = VMS.map(v => (v.id === 4 ? { ...v, internet_egress: 0 } : v))
   const chain = /chain forward \{([\s\S]*?)\n {4}\}/.exec(generar({ vms }))[1].split('\n')
 
-  const iCorte = chain.findIndex(l => /vm:3 egress-disabled \(entrante\)/.test(l))
-  const iVpn = chain.findIndex(l => /vm:3 vpn \(interno\)/.test(l))
+  const iCorte = chain.findIndex(l => /vm:4 egress-disabled \(entrante\)/.test(l))
+  const iVpn = chain.findIndex(l => /vm:4 vpn \(interno\)/.test(l))
 
   assert.ok(iCorte >= 0, 'sigue emitiendose el corte total')
   // El corte va antes: "aislada" significa aislada, tambien del tunel.
@@ -222,7 +238,7 @@ test('el ruleset se reconstruye con `delete table`, no con `flush table`', () =>
   assert.equal(cabecera[2], 'table inet vpscp {')
 })
 
-test('REGRESION: la subred de una red borrada no sobrevive en el set del dueno', {
+test('REGRESION: la subred de una red borrada no sobrevive en el set de la VM', {
   skip: (!tieneNft() && 'nft no esta disponible') || (process.getuid() !== 0 && 'hace falta root')
 }, () => {
   // Se prueba contra el KERNEL, no contra el texto, porque el bug no estaba en
@@ -236,7 +252,7 @@ test('REGRESION: la subred de una red borrada no sobrevive en el set del dueno',
   const tabla = `vpscp_test_${process.pid}`
   const tmp = path.join(os.tmpdir(), `${tabla}.nft`)
 
-  const aplicar = (subnetsPorDueno) => {
+  const aplicar = (subredesPorVm) => {
     fs.writeFileSync(tmp, buildRulesetText({
       tableName: tabla,
       bridges: BRIDGES,
@@ -244,7 +260,7 @@ test('REGRESION: la subred de una red borrada no sobrevive en el set del dueno',
       portForwards: FORWARDS,
       internalSources: [VPN_CIDR],
       vpnCidr: VPN_CIDR,
-      vpnSubnetsByOwner: subnetsPorDueno,
+      vpnSubnetsByVm: subredesPorVm,
       cutoverActive: true
     }))
     execFileSync('nft', ['-f', tmp], { stdio: 'pipe' })
@@ -256,7 +272,7 @@ test('REGRESION: la subred de una red borrada no sobrevive en el set del dueno',
     aplicar({ 1: ['10.9.5.0/28'] })
 
     const vigente = execFileSync('nft', ['list', 'table', 'inet', tabla], { encoding: 'utf8' })
-    const elementos = /set origenes_u1 \{[\s\S]*?elements = \{([\s\S]*?)\}/.exec(vigente)[1]
+    const elementos = /set origenes_vm1 \{[\s\S]*?elements = \{([\s\S]*?)\}/.exec(vigente)[1]
 
     assert.ok(elementos.includes('10.9.5.0/28'), 'la subred nueva tiene que estar')
     assert.ok(
@@ -267,7 +283,7 @@ test('REGRESION: la subred de una red borrada no sobrevive en el set del dueno',
     // Y un set que deja de emitirse no queda dando vueltas.
     aplicar({})
     const sinVpn = execFileSync('nft', ['list', 'table', 'inet', tabla], { encoding: 'utf8' })
-    assert.doesNotMatch(sinVpn, /origenes_u1/, 'el set del dueno sin redes sobrevivio')
+    assert.doesNotMatch(sinVpn, /origenes_vm1/, 'el set de la VM sin autorizaciones sobrevivio')
   } finally {
     execFileSync('nft', ['delete', 'table', 'inet', tabla], { stdio: 'ignore' })
     fs.rmSync(tmp, { force: true })

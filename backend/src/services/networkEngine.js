@@ -36,19 +36,31 @@ async function loadState () {
   const portForwards = await db('vm_port_forwards').where({ enabled: true }).select('*')
   const settings = await db('network_settings').where({ id: 1 }).first()
 
-  // Redes VPN vivas: habilitadas Y de un usuario activo. La condicion sobre
-  // `users.status` es la que hace que suspender una cuenta le cierre tambien el
-  // tunel en el proximo sync, sin depender de que la ruta de suspension haya
-  // llegado a correr entera.
-  const vpnNetworks = await db('vpn_networks')
+  // Que subredes VPN estan habilitadas a alcanzar cada VM.
+  //
+  // El join arranca en la tabla de autorizaciones, o sea que una red sin filas
+  // no aporta a ninguna VM: una red recien creada no abre nada hasta que su
+  // dueno elija las maquinas. La condicion sobre `users.status` es la que hace
+  // que suspender una cuenta le cierre el tunel en el proximo sync, sin depender
+  // de que la ruta de suspension haya llegado a correr entera.
+  //
+  // `vpn_networks.owner_user_id = vms.owner_user_id` en el join no es
+  // redundante con la validacion de la ruta: es la red de contencion. Si una VM
+  // cambiara de dueno y quedara una autorizacion vieja sin limpiar, esta
+  // condicion la ignora igual, y el acceso se corta en el proximo sync en vez de
+  // sobrevivir a la transferencia.
+  const vpnAutorizaciones = await db('vpn_network_vms')
+    .join('vpn_networks', 'vpn_networks.id', 'vpn_network_vms.vpn_network_id')
+    .join('vms', 'vms.id', 'vpn_network_vms.vm_id')
     .join('users', 'users.id', 'vpn_networks.owner_user_id')
     .where('vpn_networks.enabled', true)
     .andWhere('users.status', 'active')
-    .select('vpn_networks.owner_user_id', 'vpn_networks.subnet_cidr')
+    .whereRaw('vpn_networks.owner_user_id = vms.owner_user_id')
+    .select('vpn_network_vms.vm_id', 'vpn_networks.subnet_cidr')
 
-  const vpnSubnetsByOwner = {}
-  for (const red of vpnNetworks) {
-    ;(vpnSubnetsByOwner[red.owner_user_id] ||= []).push(red.subnet_cidr)
+  const vpnSubnetsByVm = {}
+  for (const fila of vpnAutorizaciones) {
+    ;(vpnSubnetsByVm[fila.vm_id] ||= []).push(fila.subnet_cidr)
   }
 
   // El CIDR ENTERO de la VPN entra como destino interno, y no las subredes una
@@ -70,7 +82,7 @@ async function loadState () {
     portForwards,
     internalSources,
     vpnCidr,
-    vpnSubnetsByOwner,
+    vpnSubnetsByVm,
     cutoverActive: Boolean(settings && settings.cutover_active)
   }
 }

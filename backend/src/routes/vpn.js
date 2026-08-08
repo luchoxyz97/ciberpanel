@@ -26,9 +26,11 @@ const { nonEmptyPatch } = require('../utils/schemas')
  * sortea las claves, saca una direccion del bloque de la red, la carga en el
  * kernel y devuelve el `.conf` listo para bajar o escanear.
  *
- * El alcance real de un peer NO lo define esta ruta sino nftables
- * (`nftGenerator`), que arma un set de origenes por dueno. Aca solo se decide
- * quien puede administrar que.
+ * La unidad de permiso es la RED: se elige a que maquinas llega y todos sus
+ * integrantes heredan ese alcance. El alcance real lo aplica nftables
+ * (`nftGenerator`), que arma un set de origenes por VM a partir de
+ * `vpn_network_vms`; aca se decide quien puede administrar que, y se valida que
+ * las maquinas elegidas sean del dueno de la red.
  */
 
 const router = express.Router()
@@ -37,13 +39,20 @@ router.use(authenticate)
 const VER = ['vpn.read.own', 'vpn.read.all']
 const ADMINISTRAR = ['vpn.manage.own', 'vpn.manage.all']
 
+const vmIds = z.array(z.number().int().positive()).max(200)
+
 const networkSchema = z.object({
-  name: z.string().trim().min(1).max(64)
+  name: z.string().trim().min(1).max(64),
+  // Opcional: una red puede nacer vacia y elegir las maquinas despues. Vacia no
+  // alcanza nada, que es el default correcto -- una red recien creada no deberia
+  // abrir acceso a nada hasta que alguien lo diga.
+  vm_ids: vmIds.optional()
 })
 
 const networkPatchSchema = nonEmptyPatch(z.object({
   name: z.string().trim().min(1).max(64).optional(),
-  enabled: z.boolean().optional()
+  enabled: z.boolean().optional(),
+  vm_ids: vmIds.optional()
 }))
 
 const peerSchema = z.object({
@@ -66,6 +75,53 @@ async function loadNetwork (id) {
   const row = await db('vpn_networks').where({ id }).first()
   if (!row) throw ApiError.notFound(`No existe la red VPN ${id}`)
   return row
+}
+
+/** Las VMs que una red tiene autorizadas, con lo justo para mostrarlas. */
+async function vmsDeLaRed (vpnNetworkId) {
+  return db('vpn_network_vms')
+    .join('vms', 'vms.id', 'vpn_network_vms.vm_id')
+    .leftJoin('ip_pool', 'ip_pool.id', 'vms.ip_pool_id')
+    .where('vpn_network_vms.vpn_network_id', vpnNetworkId)
+    .select('vms.id', 'vms.name', 'vms.private_ip', 'ip_pool.ip_address')
+    .orderBy('vms.name')
+}
+
+/**
+ * Reemplaza la lista de VMs autorizadas de una red.
+ *
+ * **La validacion de propiedad es lo unico que sostiene el aislamiento en esta
+ * capa.** Sin ella, cualquiera podria autorizar la VM de otro usuario en su
+ * propia red y alcanzarla por el tunel: el firewall obedeceria, porque su
+ * trabajo es traducir esta tabla a reglas, no auditarla.
+ *
+ * Se compara contra el dueno de LA RED y no contra `req.user`, porque un
+ * administrador con `vpn.manage.all` edita redes ajenas: lo que tiene que valer
+ * es que la VM y la red sean del mismo usuario, no de quien esta operando.
+ */
+async function setVmsDeLaRed (network, vmIds, trx) {
+  const unicos = [...new Set(vmIds)]
+
+  if (unicos.length) {
+    const propias = await trx('vms')
+      .whereIn('id', unicos)
+      .andWhere('owner_user_id', network.owner_user_id)
+      .pluck('id')
+
+    const ajenas = unicos.filter(id => !propias.includes(id))
+    if (ajenas.length) {
+      // Mismo mensaje para "no existe" y "no es tuya", a proposito: distinguirlos
+      // convierte este endpoint en una forma de averiguar que IDs de VM existen.
+      throw ApiError.badRequest(
+        `Estas maquinas no existen o no pertenecen al dueno de la red: ${ajenas.join(', ')}`
+      )
+    }
+  }
+
+  await trx('vpn_network_vms').where({ vpn_network_id: network.id }).del()
+  if (unicos.length) {
+    await trx('vpn_network_vms').insert(unicos.map(vmId => ({ vpn_network_id: network.id, vm_id: vmId })))
+  }
 }
 
 async function loadPeer (id) {
@@ -122,11 +178,15 @@ function shapePeer (peer, vivo) {
 // --- Redes -------------------------------------------------------------------
 
 router.get('/networks', authorizeAny(...VER), asyncHandler(async (req, res) => {
+  // Los dos conteos van por subconsulta y no por `leftJoin` + `count`: dos joins
+  // a la vez multiplican las filas entre si y cada total sale inflado por el
+  // cardinal del otro (5 integrantes x 3 maquinas = 15 de cada uno).
   const query = db('vpn_networks')
-    .leftJoin('vpn_peers', 'vpn_peers.vpn_network_id', 'vpn_networks.id')
-    .groupBy('vpn_networks.id')
     .select('vpn_networks.*')
-    .count({ peer_count: 'vpn_peers.id' })
+    .select({
+      peer_count: db('vpn_peers').whereRaw('vpn_peers.vpn_network_id = vpn_networks.id').count(),
+      vm_count: db('vpn_network_vms').whereRaw('vpn_network_vms.vpn_network_id = vpn_networks.id').count()
+    })
     .orderBy('vpn_networks.id')
 
   if (!hasPermission(req.user, 'vpn.read.all')) query.where('vpn_networks.owner_user_id', req.user.id)
@@ -136,6 +196,7 @@ router.get('/networks', authorizeAny(...VER), asyncHandler(async (req, res) => {
     ...r,
     enabled: Boolean(r.enabled),
     peer_count: Number(r.peer_count),
+    vm_count: Number(r.vm_count),
     capacity: vpnAllocator.capacityPerNetwork()
   })))
 }))
@@ -164,21 +225,29 @@ router.post('/networks', authorizeAny(...ADMINISTRAR), validate(networkSchema), 
       subnet_cidr: subnet,
       interface: config.network.vpn.interface
     })
+    if (req.body.vm_ids) {
+      await setVmsDeLaRed({ id, owner_user_id: ownerUserId }, req.body.vm_ids, trx)
+    }
   })
 
   // La red todavia no tiene integrantes, asi que no hay nada que cargar en el
   // kernel; lo que si cambia es el firewall: su subred pasa a ser un origen
-  // habilitado para las VMs de este usuario.
+  // habilitado para las VMs que haya elegido.
   await networkEngine.syncAllRules()
 
-  await audit.record(req, { action: 'vpn.network.create', targetType: 'vpn_network', targetId: id, details: { name: req.body.name } })
-  return created(res, await loadNetwork(id))
+  await audit.record(req, { action: 'vpn.network.create', targetType: 'vpn_network', targetId: id, details: { name: req.body.name, vm_ids: req.body.vm_ids || [] } })
+  return created(res, { ...await loadNetwork(id), vms: await vmsDeLaRed(id) })
 }))
 
 router.get('/networks/:id', authorizeAny(...VER), asyncHandler(async (req, res) => {
   const network = await loadNetwork(Number(req.params.id))
   assertAccess(req.user, network.owner_user_id, 'vpn.read.own', 'vpn.read.all')
-  return ok(res, { ...network, enabled: Boolean(network.enabled), capacity: vpnAllocator.capacityPerNetwork() })
+  return ok(res, {
+    ...network,
+    enabled: Boolean(network.enabled),
+    capacity: vpnAllocator.capacityPerNetwork(),
+    vms: await vmsDeLaRed(network.id)
+  })
 }))
 
 router.patch('/networks/:id', authorizeAny(...ADMINISTRAR), validate(networkPatchSchema), asyncHandler(async (req, res) => {
@@ -192,16 +261,23 @@ router.patch('/networks/:id', authorizeAny(...ADMINISTRAR), validate(networkPatc
     if (dup) throw ApiError.conflict(`Ya existe una red VPN llamada "${req.body.name}"`)
   }
 
-  await db('vpn_networks').where({ id }).update({ ...req.body, updated_at: db.fn.now() })
+  const { vm_ids: vmIdsPedidas, ...columnas } = req.body
 
-  // Deshabilitar una red tiene que cortar los tuneles YA, no en el proximo
-  // reconcile: `syncAllPeers` saca del kernel a todos sus integrantes, y
-  // `syncAllRules` saca su subred del set de origenes del dueno.
+  await db.transaction(async (trx) => {
+    if (Object.keys(columnas).length) {
+      await trx('vpn_networks').where({ id }).update({ ...columnas, updated_at: trx.fn.now() })
+    }
+    if (vmIdsPedidas) await setVmsDeLaRed(network, vmIdsPedidas, trx)
+  })
+
+  // Deshabilitar una red, o sacarle una maquina, tiene que cortar el acceso YA y
+  // no en el proximo reconcile: `syncAllPeers` saca del kernel a los integrantes
+  // de una red deshabilitada, y `syncAllRules` rehace los sets de origenes.
   await wgEngine.syncAllPeers(network.interface)
   await networkEngine.syncAllRules()
 
   await audit.record(req, { action: 'vpn.network.update', targetType: 'vpn_network', targetId: id, details: req.body })
-  return ok(res, await loadNetwork(id))
+  return ok(res, { ...await loadNetwork(id), vms: await vmsDeLaRed(id) })
 }))
 
 router.delete('/networks/:id', authorizeAny(...ADMINISTRAR), asyncHandler(async (req, res) => {
@@ -291,7 +367,7 @@ router.post('/networks/:id/peers', authorizeAny(...ADMINISTRAR), validate(peerSc
   await networkEngine.syncAllRules()
 
   const peer = await db('vpn_peers').where({ id }).first()
-  const { text, allowedIps } = await wgConfig.buildClientConfig(peer, network, network.owner_user_id)
+  const { text, allowedIps } = await wgConfig.buildClientConfig(peer, network)
 
   await audit.record(req, { action: 'vpn.peer.create', targetType: 'vpn_peer', targetId: id, details: { label: req.body.label, address, network: network.name } })
 
@@ -360,7 +436,7 @@ router.get('/peers/:id/config', authorizeAny(...VER), asyncHandler(async (req, r
   assertAccess(req.user, peer.owner_user_id, 'vpn.read.own', 'vpn.read.all')
 
   const network = await loadNetwork(peer.vpn_network_id)
-  const { text } = await wgConfig.buildClientConfig(peer, network, peer.owner_user_id)
+  const { text } = await wgConfig.buildClientConfig(peer, network)
 
   await audit.record(req, { action: 'vpn.peer.config', targetType: 'vpn_peer', targetId: peer.id, details: { label: peer.label } })
 
@@ -374,7 +450,7 @@ router.get('/peers/:id/qr', authorizeAny(...VER), asyncHandler(async (req, res) 
   assertAccess(req.user, peer.owner_user_id, 'vpn.read.own', 'vpn.read.all')
 
   const network = await loadNetwork(peer.vpn_network_id)
-  const { text, allowedIps } = await wgConfig.buildClientConfig(peer, network, peer.owner_user_id)
+  const { text, allowedIps } = await wgConfig.buildClientConfig(peer, network)
 
   await audit.record(req, { action: 'vpn.peer.config', targetType: 'vpn_peer', targetId: peer.id, details: { label: peer.label, via: 'qr' } })
 

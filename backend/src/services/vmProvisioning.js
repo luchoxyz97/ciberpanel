@@ -722,7 +722,25 @@ async function transferVm (vm, toUserId) {
   await db.transaction(async (trx) => {
     await billing.assertCanAfford(toUserId, Number(vm.hourly_rate), trx)
     await trx('vms').where({ id: vm.id }).update({ owner_user_id: toUserId, updated_at: trx.fn.now() })
+
+    // Las redes VPN que la tenian autorizada son del dueño VIEJO. Dejarlas seria
+    // regalarle un acceso permanente a una maquina que ya no es suya, por un
+    // camino que no pasa por el panel: revocarle permisos o cerrarle la sesion
+    // no cortaria el tunel.
+    //
+    // Se sueltan todas y no se migran a una red del nuevo dueño: quien recibe la
+    // VM decide a que redes suyas sumarla, si es que quiere.
+    await trx('vpn_network_vms').where({ vm_id: vm.id }).del()
   })
+
+  // El firewall tiene que reflejar esa baja ya, no en el proximo reconcile. Va
+  // fuera de la transaccion -- escribe en el kernel, no en la base -- y no debe
+  // hacer fracasar una transferencia ya cometida: si falla, el reconcile
+  // periodico lo corrige.
+  await networkEngine.syncAllRules().catch((err) =>
+    console.error(`[vpn] no se pudo reconciliar el firewall tras transferir la VM ${vm.id}: ${err.message}`)
+  )
+
   return db('vms').where({ id: vm.id }).first()
 }
 

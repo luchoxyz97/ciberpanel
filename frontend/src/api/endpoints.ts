@@ -496,8 +496,20 @@ export interface VpnNetwork {
   created_at: string
   /** Solo en el listado. */
   peer_count?: number
+  /** Cuántas máquinas tiene autorizadas. Solo en el listado. */
+  vm_count?: number
   /** Cuántos integrantes entran en la subred de la red. */
   capacity?: number
+  /** Las máquinas que la red alcanza. Solo en el detalle y tras crear/editar. */
+  vms?: VpnNetworkVm[]
+}
+
+/** Una máquina autorizada, con lo justo para listarla. */
+export interface VpnNetworkVm {
+  id: number
+  name: string
+  private_ip: string | null
+  ip_address: string | null
 }
 
 export interface VpnPeer {
@@ -543,9 +555,13 @@ export interface VpnPeerCredentials {
 export const vpnApi = {
   listNetworks: () => apiRequest<VpnNetwork[]>('/vpn/networks'),
   getNetwork: (id: number) => apiRequest<VpnNetwork>(`/vpn/networks/${id}`),
-  createNetwork: (name: string) =>
-    apiRequest<VpnNetwork>('/vpn/networks', { method: 'POST', body: { name } }),
-  updateNetwork: (id: number, body: { name?: string, enabled?: boolean }) =>
+  createNetwork: (name: string, vm_ids: number[] = []) =>
+    apiRequest<VpnNetwork>('/vpn/networks', { method: 'POST', body: { name, vm_ids } }),
+  /**
+   * `vm_ids` REEMPLAZA la lista entera, no agrega: mandar `[]` deja la red sin
+   * alcance. Omitirlo no la toca.
+   */
+  updateNetwork: (id: number, body: { name?: string, enabled?: boolean, vm_ids?: number[] }) =>
     apiRequest<VpnNetwork>(`/vpn/networks/${id}`, { method: 'PATCH', body }),
   removeNetwork: (id: number) =>
     apiRequest(`/vpn/networks/${id}`, { method: 'DELETE' }),

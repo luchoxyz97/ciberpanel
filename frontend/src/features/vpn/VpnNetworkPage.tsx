@@ -21,6 +21,7 @@ import { PageHeader } from '../../shared/PageHeader'
 import { useToast } from '../../shared/useToast'
 import { useWindowFocused } from '../../shared/useWindowFocused'
 import { CredencialesDialog } from './CredencialesDialog'
+import { SelectorDeMaquinas } from './SelectorDeMaquinas'
 import { bytes, desdeHandshake } from './desdeHandshake'
 
 /** Cada cuánto se refresca el estado de conexión mientras se mira la pantalla. */
@@ -44,6 +45,8 @@ export function VpnNetworkPage () {
   const [nuevoNombre, setNuevoNombre] = useState('')
   const [aBorrar, setABorrar] = useState<VpnPeer | null>(null)
   const [borrarRed, setBorrarRed] = useState(false)
+  const [editandoAlcance, setEditandoAlcance] = useState(false)
+  const [maquinas, setMaquinas] = useState<number[]>([])
   const { setToast, toast } = useToast()
 
   const redQuery = useQuery({
@@ -109,6 +112,17 @@ export function VpnNetworkPage () {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.vpnNetworks })
       navigate('/vpn')
+    },
+    onError
+  })
+
+  const alcanceMutation = useMutation({
+    mutationFn: () => vpnApi.updateNetwork(networkId, { vm_ids: maquinas }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.vpnNetwork(networkId) })
+      qc.invalidateQueries({ queryKey: qk.vpnNetworks })
+      setEditandoAlcance(false)
+      setToast('Alcance actualizado: los integrantes tienen que volver a bajar su configuración')
     },
     onError
   })
@@ -183,6 +197,43 @@ export function VpnNetworkPage () {
           La red llegó a su tope de {meta?.capacity} integrantes. Para sumar más, creá otra red.
         </Alert>
       )}
+
+      <Card variant="outlined" sx={{ mb: 2 }}>
+        <CardContent>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2} sx={{ mb: 1 }}>
+            <Typography variant="subtitle1">Máquinas a las que llega</Typography>
+            {canManage && (
+              <Button
+                size="small"
+                startIcon={<EditIcon />}
+                onClick={() => { setMaquinas((red.vms ?? []).map((v) => v.id)); setEditandoAlcance(true) }}
+              >
+                Cambiar
+              </Button>
+            )}
+          </Stack>
+          {(red.vms ?? []).length === 0
+            ? (
+              <Typography variant="body2" color="warning.main">
+                Ninguna. Los integrantes se pueden conectar, pero no van a llegar a nada hasta que
+                elijas al menos una máquina.
+              </Typography>
+              )
+            : (
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                {(red.vms ?? []).map((vm) => (
+                  <Chip
+                    key={vm.id}
+                    label={`${vm.name} · ${vm.private_ip || vm.ip_address || 'sin IP'}`}
+                    size="small"
+                    variant="outlined"
+                    onClick={() => navigate(`/vms/${vm.id}`)}
+                  />
+                ))}
+              </Stack>
+              )}
+        </CardContent>
+      </Card>
 
       <Card variant="outlined">
         <CardContent sx={{ p: 0, '&:last-child': { pb: 0 } }}>
@@ -345,6 +396,33 @@ export function VpnNetworkPage () {
           onClose={() => setVerCredenciales(null)}
         />
       )}
+
+      {/* --- Alcance ----------------------------------------------------- */}
+      <Dialog open={editandoAlcance} onClose={() => setEditandoAlcance(false)} fullWidth maxWidth="sm">
+        <DialogTitle>¿A qué máquinas llega «{red.name}»?</DialogTitle>
+        <DialogContent>
+          <ErrorAlert error={error} onClose={() => setError(null)} />
+          <SelectorDeMaquinas
+            seleccionadas={maquinas}
+            onChange={setMaquinas}
+            ownerUserId={red.owner_user_id}
+          />
+          <Alert severity="info" sx={{ mt: 2 }}>
+            El cambio se aplica al instante en el firewall. Los integrantes además tienen que volver
+            a bajar su configuración: la lista de destinos viaja adentro del archivo.
+          </Alert>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setEditandoAlcance(false)}>Cancelar</Button>
+          <Button
+            variant="contained"
+            disabled={alcanceMutation.isPending}
+            onClick={() => alcanceMutation.mutate()}
+          >
+            Guardar
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* --- Bajas ------------------------------------------------------- */}
       <ConfirmDialog

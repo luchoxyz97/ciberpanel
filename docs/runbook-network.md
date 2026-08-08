@@ -207,8 +207,11 @@ Tres sets de nftables, y la distinción importa:
 | Set | Qué contesta | Contenido |
 |---|---|---|
 | `internos` | ¿es un **destino** interno? | subredes NAT + el CIDR entero de la VPN |
-| `origenes_base` | ¿este **origen** llega a una VM de un dueño **sin** VPN? | subredes NAT |
-| `origenes_u<N>` | ¿este **origen** llega a una VM del usuario N? | subredes NAT + las subredes de *sus* redes VPN |
+| `origenes_base` | ¿este **origen** llega a una VM que ninguna red autoriza? | subredes NAT |
+| `origenes_vm<N>` | ¿este **origen** llega a la VM N? | subredes NAT + las subredes de las redes VPN que la tienen elegida |
+
+El set es por **VM** y no por dueño: así una red puede llegar a dos de las tres máquinas de su
+dueño. Con un set por dueño, todas sus VMs compartían el mismo y sus redes daban el mismo acceso.
 
 El CIDR de la VPN está en `internos` porque `premark` usa `ip daddr != @internos`: sin eso la
 respuesta de una VM NAT a un peer se marca, cae en la tabla 100 y se va por `default dev wg0` —
@@ -230,7 +233,7 @@ comprueba contra el kernel (`test/nftGenerator.vpn.test.js`).
 
 ```bash
 wg show wg2                                    # peers cargados y último handshake
-nft list set inet vpscp origenes_u1            # qué orígenes alcanzan las VMs del usuario 1
+nft list set inet vpscp origenes_vm4           # qué orígenes alcanzan la VM 4
 nft list table inet vpscp | grep 'vpn:'        # los dos cortes, con sus counters
 ```
 

@@ -14,13 +14,19 @@ import { qk } from '../../shared/queryKeys'
 import { errorMessage } from '../../shared/errorMessage'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { PageHeader } from '../../shared/PageHeader'
+import { SelectorDeMaquinas } from './SelectorDeMaquinas'
 import { useToast } from '../../shared/useToast'
 
 /**
  * Las redes VPN del usuario.
  *
- * Una red es un grupo cerrado: sus integrantes llegan a las VMs de quien la
- * creó, y a nada más. No se ven entre ellos ni salen a internet por el túnel.
+ * Una red es un grupo cerrado con un alcance propio: sus integrantes llegan a
+ * las máquinas que la red tiene elegidas, y a nada más. No se ven entre ellos ni
+ * salen a internet por el túnel.
+ *
+ * El permiso es de la RED y no del integrante, que es lo que hace que dos redes
+ * del mismo usuario signifiquen algo distinto en vez de ser dos formas de
+ * agrupar a la misma gente.
  */
 export function VpnPage () {
   const qc = useQueryClient()
@@ -30,17 +36,19 @@ export function VpnPage () {
 
   const [open, setOpen] = useState(false)
   const [nombre, setNombre] = useState('')
+  const [maquinas, setMaquinas] = useState<number[]>([])
   const [error, setError] = useState<string | null>(null)
   const { setToast, toast } = useToast()
 
   const query = useQuery({ queryKey: qk.vpnNetworks, queryFn: () => vpnApi.listNetworks() })
 
   const createMutation = useMutation({
-    mutationFn: () => vpnApi.createNetwork(nombre.trim()),
+    mutationFn: () => vpnApi.createNetwork(nombre.trim(), maquinas),
     onSuccess: (red) => {
       qc.invalidateQueries({ queryKey: qk.vpnNetworks })
       setOpen(false)
       setNombre('')
+      setMaquinas([])
       setToast('Red creada')
       // Se entra directo: una red vacía no sirve de nada, lo siguiente es
       // siempre cargar el primer integrante.
@@ -51,6 +59,7 @@ export function VpnPage () {
 
   function abrir () {
     setNombre('')
+    setMaquinas([])
     setError(null)
     setOpen(true)
   }
@@ -114,9 +123,11 @@ export function VpnPage () {
             placeholder="Oficina"
             value={nombre}
             onChange={(e) => setNombre(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && nombre.trim()) createMutation.mutate() }}
             inputProps={{ maxLength: 64 }}
+            sx={{ mb: 3 }}
           />
+          <Typography variant="subtitle2" sx={{ mb: 1 }}>¿A qué máquinas llega?</Typography>
+          <SelectorDeMaquinas seleccionadas={maquinas} onChange={setMaquinas} />
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setOpen(false)}>Cancelar</Button>
@@ -139,6 +150,7 @@ function TarjetaRed ({ red }: { red: VpnNetwork }) {
   const navigate = useNavigate()
   const total = red.peer_count ?? 0
   const capacidad = red.capacity ?? 0
+  const maquinas = red.vm_count ?? 0
 
   return (
     <Grid size={{ xs: 12, sm: 6, md: 4 }}>
@@ -156,6 +168,11 @@ function TarjetaRed ({ red }: { red: VpnNetwork }) {
               {total === 0
                 ? 'Sin integrantes'
                 : `${total} integrante${total === 1 ? '' : 's'}${capacidad ? ` de ${capacidad}` : ''}`}
+            </Typography>
+            <Typography variant="body2" color={maquinas === 0 ? 'warning.main' : 'text.secondary'}>
+              {maquinas === 0
+                ? 'No llega a ninguna máquina'
+                : `Llega a ${maquinas} máquina${maquinas === 1 ? '' : 's'}`}
             </Typography>
           </CardContent>
         </CardActionArea>

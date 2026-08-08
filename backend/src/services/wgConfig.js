@@ -10,32 +10,41 @@ const wgEngine = require('./wgEngine')
 /**
  * El archivo `.conf` que baja el integrante de una VPN, y su QR.
  *
- * `AllowedIPs` del lado del CLIENTE es ruteo, no permiso: dice que destinos
- * mete el cliente por el tunel. Quien decide a que se llega de verdad es
- * nftables (ver nftGenerator). Por eso se emite la subred NAT COMPLETA en vez
- * de las /32 de cada VM: asi crear una VM NAT nueva no invalida los .conf ya
- * repartidos, y el firewall sigue siendo el unico que define el alcance real.
+ * `AllowedIPs` del lado del CLIENTE es ruteo, no permiso: dice que destinos mete
+ * el cliente por el tunel. Quien decide a que se llega de verdad sigue siendo
+ * nftables (ver nftGenerator); esto solo evita mandar por el tunel trafico que
+ * el firewall va a descartar.
  *
- * Las VMs con IP publica dedicada si van una por una: son /32 sueltas y no hay
- * ninguna subred que las agrupe sin meter en el tunel media internet.
+ * El archivo se REGENERA a pedido, nunca se guarda: el endpoint, el MTU y la
+ * lista de maquinas se arman en el momento. Por eso cambiar el alcance de una
+ * red obliga a volver a bajarlo, y por eso mismo se puede volver a bajar.
  */
 
-/** Los destinos que el cliente debe rutear por el tunel, para un dueno dado. */
-async function allowedIpsFor (ownerUserId) {
-  const natSubnets = await db('network_bridges')
-    .where({ mode: 'nat_shared', enabled: true })
-    .whereNotNull('subnet_cidr')
-    .pluck('subnet_cidr')
-
-  const dedicadas = await db('vms')
-    .join('network_bridges', 'network_bridges.id', 'vms.network_bridge_id')
+/**
+ * Los destinos que el cliente debe rutear por el tunel: las maquinas que ESTA
+ * red tiene autorizadas, una `/32` por maquina.
+ *
+ * Antes se emitia la subred NAT completa, para que crear una VM no invalidara
+ * los `.conf` ya repartidos. Con el alcance por red eso dejo de tener sentido:
+ * una VM nueva no queda autorizada sola -- hay que elegirla-- y esa eleccion ya
+ * obliga a volver a bajar la configuracion. Emitir la subred entera solo lograba
+ * que el cliente metiera al tunel trafico hacia maquinas que el firewall le iba
+ * a descartar igual, y que un `traceroute` mintiera sobre el alcance real.
+ */
+async function allowedIpsFor (vpnNetworkId) {
+  const vms = await db('vpn_network_vms')
+    .join('vms', 'vms.id', 'vpn_network_vms.vm_id')
     .leftJoin('ip_pool', 'ip_pool.id', 'vms.ip_pool_id')
-    .where('vms.owner_user_id', ownerUserId)
-    .andWhere('network_bridges.mode', 'dedicated_ip')
-    .whereNotNull('ip_pool.ip_address')
-    .pluck('ip_pool.ip_address')
+    .where('vpn_network_vms.vpn_network_id', vpnNetworkId)
+    .select('vms.private_ip', 'ip_pool.ip_address')
 
-  return [...natSubnets, ...dedicadas.map(ip => `${ip}/32`)]
+  return vms
+    // La privada manda: una VM NAT se alcanza por su IP del bridge. Solo las
+    // dedicadas no tienen una y se usa la publica.
+    .map(vm => vm.private_ip || vm.ip_address)
+    .filter(Boolean)
+    .map(ip => `${ip}/32`)
+    .sort()
 }
 
 /**
@@ -43,12 +52,11 @@ async function allowedIpsFor (ownerUserId) {
  *
  * @param {object} peer fila de `vpn_peers`
  * @param {object} network fila de `vpn_networks`
- * @param {number} ownerUserId dueno de la red
  */
-async function buildClientConfig (peer, network, ownerUserId) {
+async function buildClientConfig (peer, network) {
   const { endpointHost, listenPort, mtu, keepalive } = config.network.vpn
   const serverKey = await wgEngine.serverPublicKey(network.interface)
-  const allowedIps = await allowedIpsFor(ownerUserId)
+  const allowedIps = await allowedIpsFor(network.id)
 
   const lineas = [
     '[Interface]',
@@ -68,9 +76,10 @@ async function buildClientConfig (peer, network, ownerUserId) {
     '[Peer]',
     `PublicKey = ${serverKey}`,
     `Endpoint = ${endpointHost}:${listenPort}`,
-    // Sin destinos no hay tunel util, pero tampoco hay que emitir un
-    // `AllowedIPs` vacio: wg-quick lo rechaza y el usuario ve un error de
-    // sintaxis en vez de "todavia no tenes ninguna VM".
+    // Una red sin maquinas elegidas no tiene destinos, pero tampoco hay que
+    // emitir un `AllowedIPs` vacio: wg-quick lo rechaza y el usuario ve un error
+    // de sintaxis en vez de entender que le falta elegir a que llega la red. El
+    // `0.0.0.0/32` es un destino inexistente: el tunel levanta y no rutea nada.
     `AllowedIPs = ${allowedIps.length ? allowedIps.join(', ') : '0.0.0.0/32'}`,
     `PersistentKeepalive = ${keepalive}`
   ]

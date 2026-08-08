@@ -17,8 +17,8 @@
  *   los bridges NAT, cuentan como DESTINO interno. Hoy lo llena la VPN con su
  *   CIDR completo (ver `vpnCidr`).
  * @param {string|null} vpnCidr El pool entero de la VPN WireGuard.
- * @param {Object<string,string[]>} vpnSubnetsByOwner `owner_user_id` -> subredes
- *   de sus redes VPN habilitadas.
+ * @param {Object<string,string[]>} vpnSubnetsByVm `vm_id` -> subredes de las
+ *   redes VPN habilitadas que tienen autorizada ESA VM.
  *
  * SOBRE LOS DOS TIPOS DE SET. Hasta que existio la VPN, `@internos` servia para
  * las dos preguntas a la vez: "¿esto es un destino interno?" (en `premark` y en
@@ -27,21 +27,25 @@
  * manera: el CIDR de la VPN TIENE que ser destino interno -- sin eso la
  * respuesta de una VM a un peer se va por wg0 y se pierde-- pero NO puede ser
  * origen habilitado para todos, porque entonces el peer de un usuario alcanza
- * las VMs de cualquier otro. Por eso ahora son tres sets:
+ * las VMs de cualquier otro. Por eso son tres tipos de set:
  *
- *   - `internos`      destinos internos: subredes NAT + el CIDR entero de la VPN.
- *   - `origenes_base` origenes para una VM cuyo dueno no tiene VPN: subredes NAT.
- *   - `origenes_u<N>` origenes para las VMs del usuario N: subredes NAT + las
- *                     subredes de SUS redes VPN.
+ *   - `internos`       destinos internos: subredes NAT + el CIDR entero de la VPN.
+ *   - `origenes_base`  origenes para una VM que ninguna red VPN autoriza.
+ *   - `origenes_vm<N>` origenes para la VM N: subredes NAT + las subredes de las
+ *                      redes VPN que la tienen autorizada.
+ *
+ * El set es por VM y no por DUENO, que fue el primer intento. Por dueno, todas
+ * las VMs de un usuario compartian el mismo set, o sea que sus dos redes VPN
+ * daban exactamente el mismo acceso y separarlas era decorativo. Por VM, "esta
+ * red llega a estas dos maquinas" se puede expresar.
  *
  * El alcance entre VMs NAT no cambia: siguen alcanzandose todas entre si, sin
- * mirar el dueno. Eso ya era asi y acotarlo es otra discusion; lo que este
- * cambio garantiza es que un peer de VPN solo llega a las VMs de su dueno.
+ * mirar el dueno. Eso ya era asi y acotarlo es otra discusion.
  */
 
 function buildRulesetText ({
   tableName, bridges, vms, portForwards,
-  internalSources = [], vpnCidr = null, vpnSubnetsByOwner = {},
+  internalSources = [], vpnCidr = null, vpnSubnetsByVm = {},
   cutoverActive
 }) {
   const natBridges = bridges.filter(b => b.mode === 'nat_shared' && b.enabled && b.subnet_cidr && b.nat_gateway_ip)
@@ -54,17 +58,17 @@ function buildRulesetText ({
   const natSubnets = natBridges.map(b => b.subnet_cidr)
   const internalNets = [...new Set([...natSubnets, ...internalSources])]
 
-  // Los duenos que tienen al menos una red VPN habilitada. Solo para ellos se
-  // emite un set propio; las VMs del resto siguen usando `origenes_base`.
-  const ownersConVpn = new Map(
-    Object.entries(vpnSubnetsByOwner)
+  // Las VMs que al menos una red VPN tiene autorizadas. Solo para ellas se emite
+  // un set propio; el resto sigue usando `origenes_base`.
+  const vmsConVpn = new Map(
+    Object.entries(vpnSubnetsByVm)
       .filter(([, subnets]) => Array.isArray(subnets) && subnets.length > 0)
-      .map(([ownerId, subnets]) => [String(ownerId), [...new Set([...natSubnets, ...subnets])]])
+      .map(([vmId, subnets]) => [String(vmId), [...new Set([...natSubnets, ...subnets])]])
   )
 
-  /** El set de ORIGENES habilitados a alcanzar las VMs de un dueno. */
-  const origenesDe = (ownerId) =>
-    ownersConVpn.has(String(ownerId)) ? `origenes_u${ownerId}` : 'origenes_base'
+  /** El set de ORIGENES habilitados a alcanzar una VM. */
+  const origenesDe = (vmId) =>
+    vmsConVpn.has(String(vmId)) ? `origenes_vm${vmId}` : 'origenes_base'
 
   // El set se declara si ALGUNA regla lo va a referenciar, y las referencias
   // salen de dos lados distintos: `premark` (por bridge) y el bloque este-oeste
@@ -93,13 +97,13 @@ function buildRulesetText ({
   // que deja de emitirse sobrevive con sus elementos, y uno que se vuelve a
   // emitir CONSERVA los viejos y les suma los nuevos.
   //
-  // Con un unico set siempre presente eso no se notaba. Con un set por dueno si,
-  // y de la peor manera: al borrar una red VPN su subred quedaba dentro de
-  // `origenes_u<N>` para siempre. Como el allocator reparte el primer bloque
-  // libre, esa misma subred se le asigna despues a la red de OTRO usuario --
-  // cuyos peers pasarian a estar habilitados contra las VMs del primero.
-  // Comprobado: tras borrar una red, `origenes_u1` seguia conteniendo su /28, y
-  // al crear otra quedaban los dos.
+  // Con un unico set siempre presente eso no se notaba. Con un set que aparece y
+  // desaparece por VM si, y de la peor manera: al borrar una red VPN su subred
+  // quedaba dentro de `origenes_vm<N>` para siempre. Como el allocator reparte el
+  // primer bloque libre, esa misma subred se le asigna despues a la red de OTRO
+  // usuario -- cuyos peers pasarian a estar habilitados contra esa VM.
+  // Comprobado en el host: tras borrar una red, el set seguia conteniendo su /28,
+  // y al crear otra quedaban los dos.
   //
   // Los tres comandos viajan en el mismo archivo, o sea en UNA transaccion de
   // nftables: no hay instante en que la tabla no exista.
@@ -137,15 +141,16 @@ function buildRulesetText ({
     declararSet('internos', 'destinos que cuentan como red interna (no salen por el tunel)', internalNets)
   }
 
-  if (hasNat || ownersConVpn.size > 0) {
-    declararSet('origenes_base', 'origenes internos para las VMs de un dueno sin VPN', natSubnets)
+  if (hasNat || vmsConVpn.size > 0) {
+    declararSet('origenes_base', 'origenes internos para una VM que ninguna red VPN autoriza', natSubnets)
   }
 
-  // Un set por dueno con VPN. Es lo que impide que el peer de un usuario alcance
-  // la VM de otro: su subred solo esta en SU set. Nunca queda vacio -- contiene
-  // al menos las subredes de sus propias redes VPN.
-  for (const [ownerId, elementos] of ownersConVpn) {
-    declararSet(`origenes_u${ownerId}`, `origenes internos para las VMs del usuario ${ownerId}`, elementos)
+  // Un set por VM autorizada. Es lo que acota el alcance en las dos direcciones:
+  // el peer de un usuario no alcanza la VM de otro (su subred no esta en ese
+  // set), y tampoco alcanza una VM propia que su red no tiene autorizada. Nunca
+  // queda vacio -- contiene al menos las subredes que lo autorizan.
+  for (const [vmId, elementos] of vmsConVpn) {
+    declararSet(`origenes_vm${vmId}`, `origenes internos habilitados a alcanzar la VM ${vmId}`, elementos)
   }
 
   lines.push('    chain prerouting {')
@@ -248,8 +253,8 @@ function buildRulesetText ({
   // solo DNAT desde la IP compartida hacia una IP privada. Lo que sigue no es un
   // firewall de borde sino uno ESTE-OESTE: define que puertos suyos alcanzan los
   // ORIGENES INTERNOS -- las otras VMs del bridge, y los peers de las redes VPN
-  // DE SU DUENO. Esa segunda parte es la que obliga a un set por dueno
-  // (`origenes_u<N>`) en vez del `@internos` unico de antes: ver el bloque de
+  // QUE LA TENGAN AUTORIZADA. Esa segunda parte es la que obliga a un set por VM
+  // (`origenes_vm<N>`) en vez del `@internos` unico de antes: ver el bloque de
   // sets arriba.
   //
   // Para que estas reglas se evaluen de verdad hacen falta dos cosas que no
@@ -293,12 +298,12 @@ function buildRulesetText ({
       // rodeo existe porque el DNAT de `prerouting` ya reescribio el puerto
       // antes de llegar a esta cadena. Aca no hay DNAT que deshacer, el puerto
       // que se ve es el real, y el protocolo va implicito en el matcher.
-      lines.push(`        ip saddr @${origenesDe(v.owner_user_id)} ip daddr ${v.private_ip} ${protocol} dport { ${list} } ct state new counter accept comment "vm:${v.id} allowed-ports (interno)"`)
+      lines.push(`        ip saddr @${origenesDe(v.id)} ip daddr ${v.private_ip} ${protocol} dport { ${list} } ct state new counter accept comment "vm:${v.id} allowed-ports (interno)"`)
     }
     // Mismo criterio que en las dedicadas: el deny-by-default es de PUERTOS. Sin
     // esta linea el drop de abajo se lleva el ping y se pierde la herramienta
     // mas basica para saber si la VM vecina esta viva.
-    lines.push(`        ip saddr @${origenesDe(v.owner_user_id)} ip daddr ${v.private_ip} icmp type echo-request ct state new counter accept comment "vm:${v.id} icmp (interno)"`)
+    lines.push(`        ip saddr @${origenesDe(v.id)} ip daddr ${v.private_ip} icmp type echo-request ct state new counter accept comment "vm:${v.id} icmp (interno)"`)
     // Deliberadamente SIN `ip saddr`: cierra contra todo origen, no solo contra
     // los internos. Internet no deberia poder llegar igual -no hay DNAT y la
     // 172.20/16 no es ruteable-, pero eso depende de que nadie agregue un DNAT
@@ -322,12 +327,13 @@ function buildRulesetText ({
   // no lo discrimina por si solo: sin eso, abrir 53/udp abriria tambien 53/tcp.
   if (cutoverActive) {
     for (const v of dedicatedVms) {
-      // Acceso interno desde las redes VPN DEL DUENO. Va antes de las reglas de
-      // puertos porque no es un puerto mas: es acceso completo a la propia VM,
-      // que es lo que hace util entrar por el tunel en vez de por internet --
-      // llegar al servicio sin publicarlo y sin pasar por el puerto ofuscado.
+      // Acceso interno desde las redes VPN QUE TENGAN AUTORIZADA ESTA VM. Va
+      // antes de las reglas de puertos porque no es un puerto mas: es acceso
+      // completo a la maquina, que es lo que hace util entrar por el tunel en vez
+      // de por internet -- llegar al servicio sin publicarlo y sin pasar por el
+      // puerto ofuscado.
       //
-      // Solo se emite si el dueno TIENE una red VPN. Sin esa condicion caeria en
+      // Solo se emite si alguna red la autoriza. Sin esa condicion caeria en
       // `origenes_base` (las subredes NAT) y estaria abriendo las VMs dedicadas
       // a todas las VMs NAT del panel, que es un cambio de alcance que nadie
       // pidio.
@@ -335,8 +341,8 @@ function buildRulesetText ({
       // Una VM con el egress deshabilitado igual queda afuera: su corte TOTAL
       // esta mas arriba, antes del accept de established, y descarta tambien lo
       // entrante. Es deliberado -- "aislada" significa aislada.
-      if (ownersConVpn.has(String(v.owner_user_id))) {
-        lines.push(`        ip saddr @origenes_u${v.owner_user_id} ip daddr ${v.ip_address} ct state new counter accept comment "vm:${v.id} vpn (interno)"`)
+      if (vmsConVpn.has(String(v.id))) {
+        lines.push(`        ip saddr @origenes_vm${v.id} ip daddr ${v.ip_address} ct state new counter accept comment "vm:${v.id} vpn (interno)"`)
       }
 
       const byProtocol = new Map()

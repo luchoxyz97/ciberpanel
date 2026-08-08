@@ -925,17 +925,23 @@ Una VM en NAT compartida no es alcanzable desde internet — por diseño, no se 
 una IP privada. La VPN es el camino que la hace alcanzable **para quien el dueño decida**, sin abrir
 un solo puerto.
 
-El dueño crea una red, carga el nombre de cada integrante y el panel hace el resto: sortea el par de
-claves, le asigna una dirección, lo carga en el kernel y devuelve el `.conf` y el QR. Un integrante
-**no es una cuenta del panel**: es una etiqueta con sus credenciales, no inicia sesión en ningún
-lado.
+El dueño crea una red, **elige a qué máquinas llega** y carga el nombre de cada integrante; el panel
+hace el resto: sortea el par de claves, le asigna una dirección, lo carga en el kernel y devuelve el
+`.conf` y el QR. Un integrante **no es una cuenta del panel**: es una etiqueta con sus credenciales,
+no inicia sesión en ningún lado.
+
+**La unidad de permiso es la red, no el integrante.** Se autoriza una vez y todos sus integrantes
+heredan ese alcance; con 14 integrantes por red, la alternativa serían 14 listas para decir lo
+mismo. Es lo que hace que dos redes de un mismo usuario signifiquen cosas distintas — «Contadores»
+llega a la VM de facturación y «Desarrollo» a las otras dos — en vez de ser dos formas de agrupar a
+la misma gente.
 
 | | |
 |---|---|
 | Interfaz | Una sola, `wg2`, compartida por todas las redes |
 | Puerto | UDP 29000 sobre `38.180.185.97` |
 | Pool | `10.9.0.0/16`, repartido en `/28` (14 integrantes por red) |
-| Alcance de un integrante | Las VMs **de su dueño**, NAT y con IP dedicada |
+| Alcance de un integrante | Las máquinas que **su red** tiene elegidas (NAT o con IP dedicada, siempre del dueño) |
 | Entre integrantes | No se ven, ni siquiera dentro de la misma red |
 | Salida a internet | No: túnel partido |
 
@@ -950,13 +956,26 @@ adelante sin migrar nada.
 de otro; que no la *alcance* es cosa del ruleset. `@internos` no alcanzaba: sirve para dos preguntas
 distintas —"¿esto es un destino interno?" y "¿este origen puede llegar?"— y el CIDR de la VPN
 **tiene** que ser lo primero (sin eso la respuesta de una VM a un peer se va por `wg0` y se pierde)
-pero **no puede** ser lo segundo para todos. Por eso ahora hay tres sets: `internos` (destinos),
-`origenes_base` (orígenes para una VM cuyo dueño no tiene VPN) y `origenes_u<N>` (orígenes para las
-VMs del usuario N: las subredes NAT más las de *sus* redes VPN).
+pero **no puede** ser lo segundo para todos. Por eso hay tres tipos de set: `internos` (destinos),
+`origenes_base` (orígenes para una VM que ninguna red autoriza) y `origenes_vm<N>` (orígenes para la
+VM N: las subredes NAT más las de las redes VPN que la tienen elegida).
+
+> El set es por **VM** y no por dueño, que fue el primer intento. Por dueño, todas las VMs de un
+> usuario compartían el mismo set: sus dos redes VPN daban exactamente el mismo acceso y separarlas
+> era decorativo. Por VM, «esta red llega a estas dos máquinas» se puede expresar.
 
 > El alcance entre VMs NAT no cambió: siguen alcanzándose todas entre sí sin mirar el dueño. Acotar
-> eso es otra discusión; lo que este módulo garantiza es que un peer solo llega a las VMs de quien
-> creó su red.
+> eso es otra discusión.
+
+**Quién valida qué.** La ruta comprueba que cada máquina elegida sea del dueño **de la red** (no de
+quien opera, porque un administrador edita redes ajenas). Esa validación es lo único que sostiene el
+aislamiento en esa capa: el firewall traduce la tabla a reglas, no la audita. Y transferir una VM a
+otro usuario **suelta** sus autorizaciones — dejarlas le regalaría al dueño anterior un acceso
+permanente por un camino que no pasa por el panel.
+
+**El `AllowedIPs` del cliente es la lista exacta de esas máquinas**, una `/32` por cada una. Por eso
+cambiar el alcance de una red obliga a volver a bajar el `.conf`; el archivo se regenera a pedido,
+así que basta con descargarlo de nuevo.
 
 **MTU 1340, en los dos extremos.** `wg2` viaja adentro de `wg0`: `1400` (MTU real del camino) menos
 `60` de encabezado WireGuard sobre IPv4. Va en `wg2.conf` y en el `.conf` de cada cliente. Con un
