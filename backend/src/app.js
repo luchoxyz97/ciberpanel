@@ -12,10 +12,30 @@ const { asyncHandler, ok } = require('./utils/http')
 
 const app = express()
 
-// Detras de nginx local (vms./api-vms.luchoxyz97.com) ademas de la LAN directa.
-// 'loopback' confia el X-Forwarded-For solo cuando el hop inmediato es 127.0.0.1
-// (nginx en esta misma maquina) -- un origen externo no puede falsearlo.
-app.set('trust proxy', 'loopback')
+/**
+ * Detras de nginx local (vms./api-vms.luchoxyz97.com) ademas de la LAN directa.
+ *
+ * Decia 'loopback', que confia el X-Forwarded-For solo cuando el hop inmediato es
+ * 127.0.0.1 -- pero nginx hace `proxy_pass` a `BIND_ADDR:8080`, no a loopback,
+ * porque el backend no escucha ahi. O sea que el XFF no se confiaba NUNCA y
+ * `req.ip` era siempre la IP privada del host: las 463 filas que tenia
+ * `audit_log` al detectarlo estaban todas con `192.168.15.2`.
+ *
+ * Lo que se rompia de verdad no era la bitacora sino el rate limit: como
+ * `express-rate-limit` cuenta por `req.ip`, los 20 logins por 15 minutos eran un
+ * cupo GLOBAL compartido, y veinte intentos fallidos dejaban afuera a todos.
+ *
+ * Confiar el hop de nginx solo es seguro junto con las dos mitades que estan del
+ * otro lado, en `deploy/nginx/`: el XFF se PISA con `$remote_addr` (no se
+ * acumula, asi que el cliente no puede inyectar una IP), y `$remote_addr` sale de
+ * `CF-Connecting-IP` unicamente cuando la conexion viene de un rango de
+ * Cloudflare (`conf.d/cloudflare-realip.conf`). Sin esas dos, esto seria peor que
+ * lo que habia: cualquiera se saltearia el limite mandando un XFF a gusto.
+ *
+ * Se toma de `BIND_ADDR` y no de una constante para que siga valiendo en una
+ * reinstalacion sobre otra maquina, donde la IP de la LAN es otra.
+ */
+app.set('trust proxy', ['loopback', config.server.bindAddr])
 app.disable('x-powered-by')
 
 app.use(helmet())

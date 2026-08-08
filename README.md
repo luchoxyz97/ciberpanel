@@ -168,19 +168,28 @@ Lo que hay que sostener del lado del panel:
 
 Publicar frontend ahora lleva un paso más: **purgar el caché** (ver `docs/instalacion.md`).
 
-### La IP del cliente no llega al backend (pendiente)
+### La IP real del cliente
 
-`app.set('trust proxy', 'loopback')` en `app.js` confía el `X-Forwarded-For` solo cuando el proxy
-inmediato es `127.0.0.1`, pero nginx hace `proxy_pass` a `192.168.15.2:8080` — o sea que **el XFF
-nunca se confía** y `req.ip` es siempre la IP privada del host. Se comprueba en la base: todas las
-filas de `audit_log` tienen `source_ip = 192.168.15.2`.
+`req.ip` es la IP pública real de quien hace la petición, y de eso depende que el **rate limit** de
+login sea por cliente. Son **tres piezas y hacen falta las tres**; sacar cualquiera no rompe nada
+visible, solo devuelve el agujero:
 
-Lo que importa de esto no es la bitácora sino el **rate limit**: `express-rate-limit` cuenta por
-`req.ip`, así que los 20 logins por 15 minutos son un cupo **global compartido** y veinte intentos
-fallidos dejan afuera a todos. Arreglarlo es `set_real_ip_from` (rangos de Cloudflare) +
-`real_ip_header CF-Connecting-IP` en nginx y `trust proxy` confiando el hop `192.168.15.2` — pero
-completo: confiar el XFF sin restringir el origen deja que cualquiera falsee su IP y saltee el
-límite, que es peor que hoy.
+1. **`/etc/nginx/conf.d/cloudflare-realip.conf`** — `set_real_ip_from` con los rangos de Cloudflare
+   más `real_ip_header CF-Connecting-IP`, así `$remote_addr` deja de ser el edge. Lo genera
+   `deploy/nginx/cloudflare-realip.sh`; Cloudflare cambia esa lista cada tanto, y el síntoma de que
+   quedó vieja es ver una IP de Cloudflare en `audit_log`.
+2. **El vhost de la API pisa el `X-Forwarded-For`** con `$remote_addr` en vez de acumularlo con
+   `$proxy_add_x_forwarded_for`. Es lo que impide que un cliente inyecte una IP inventada.
+3. **`app.set('trust proxy', ['loopback', BIND_ADDR])`** en `app.js` — decía `'loopback'` a secas,
+   que no matchea nunca porque nginx hace `proxy_pass` a `BIND_ADDR:8080`, no a loopback.
+
+Antes de esto, **las 463 filas que tenía `audit_log` estaban todas con `192.168.15.2`** y los 20
+logins por 15 minutos eran un cupo global: veinte intentos fallidos dejaban afuera a todos.
+
+El orden importa: confiar el hop de nginx (3) sin las otras dos es **peor** que no arreglar nada,
+porque cualquiera manda un `X-Forwarded-For` a gusto y se saltea el límite. Se comprueba mandando un
+XFF falso y mirando qué quedó en `audit_log` — tiene que quedar la IP real, no la inventada.
+Cloudflare, además, rechaza con 403 a quien intente fijar `CF-Connecting-IP` por su cuenta.
 
 ## Infraestructura de este host
 

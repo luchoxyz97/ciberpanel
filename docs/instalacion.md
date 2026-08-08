@@ -220,6 +220,18 @@ apt-get install -y certbot python3-certbot-nginx
 certbot --nginx -d panel.ejemplo.com -d api.ejemplo.com
 ```
 
+**Si hay un CDN adelante (Cloudflare), falta un paso**, o todo el tráfico público
+llega con la misma IP —la del edge— y el rate limit de login se vuelve un cupo
+global compartido por todos:
+
+```bash
+deploy/nginx/cloudflare-realip.sh && systemctl reload nginx
+```
+
+Se comprueba con un login fallido y `SELECT source_ip FROM audit_log ORDER BY id
+DESC LIMIT 1`: tiene que ser la IP pública real del cliente. Si aparece una IP de
+Cloudflare, la lista de rangos quedó vieja y hay que volver a correr el script.
+
 Después hay que hacer coincidir tres cosas o el panel carga y no muestra nada:
 
 1. `frontend/.env.production` → `VITE_API_BASE_URL=https://api.ejemplo.com/api`

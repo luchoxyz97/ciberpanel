@@ -2,6 +2,16 @@
 #
 # Va en un subdominio propio (api.ejemplo.com) y no bajo /api del panel porque
 # el frontend lo consume por URL absoluta (frontend/.env.production).
+#
+# El X-Forwarded-For se PISA con $remote_addr, no se acumula con
+# $proxy_add_x_forwarded_for: el backend confia este hop (`trust proxy` en
+# `app.js`), asi que dejar pasar el valor que mande el cliente le permitiria
+# inventarse una IP y saltearse el rate limit de login.
+#
+# Si hay un CDN adelante (Cloudflare), $remote_addr es el edge y no el cliente
+# hasta que se instale `conf.d/cloudflare-realip.conf` -- lo genera
+# `deploy/nginx/cloudflare-realip.sh`. Sin ese archivo, TODO el trafico publico
+# comparte una sola IP y el rate limit se vuelve un cupo global.
 
 server {
     listen 80;
@@ -14,7 +24,7 @@ server {
 
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
@@ -28,7 +38,7 @@ server {
 
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
 
         proxy_set_header Upgrade $http_upgrade;
