@@ -143,7 +143,8 @@ export interface EditPreview {
   plan: { id: number, name: string } | null
   a_medida: boolean
   recursos: { vcpus: number, memory_mb: number, disk_gb: number }
-  red: { antes: string, despues: string, cambia: boolean }
+  /** Tener o no IP pública, que es lo único que cambia acá: el bridge no se toca. */
+  red: { tenia_publica: boolean, tendra_publica: boolean, cambia: boolean }
   puertos: Array<{
     id?: number
     public_port?: number
@@ -151,7 +152,6 @@ export interface EditPreview {
     protocol: string
     kind: string
     label?: string | null
-    nuevo_puerto?: number
     efecto: string
   }>
   tarifa: {

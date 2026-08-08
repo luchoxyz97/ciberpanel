@@ -274,9 +274,9 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                       <TableRow>
                         <TableCell>Red</TableCell>
                         <TableCell>
-                          {p.red.antes === 'dedicated_ip' ? 'IP pública' : 'IP privada (NAT)'}
+                          {p.red.tenia_publica ? 'con IP pública' : 'solo IP privada'}
                           {' → '}
-                          <b>{p.red.despues === 'dedicated_ip' ? 'IP pública' : 'IP privada (NAT)'}</b>
+                          <b>{p.red.tendra_publica ? 'con IP pública' : 'solo IP privada'}</b>
                           <Typography variant="caption" color="text.secondary" display="block">
                             La configuración de adentro de la VM se aplica al encenderla.
                           </Typography>
@@ -292,9 +292,9 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                   </TableBody>
                 </Table>
 
-                {/* Lo menos evidente del cambio de red: un puerto que hoy
-                    publica un servicio a internet mañana puede alcanzar solo a
-                    las VMs vecinas, y el número ni siquiera es el mismo. */}
+                {/* Lo menos evidente del cambio de red: quitar la IP pública
+                    borra los forwards —sin dirección pública no hay nada que
+                    publicar— y ponerla sortea el puerto de acceso. */}
                 {p.red.cambia && p.puertos.length > 0 && (
                   <>
                     <Typography variant="subtitle2">Puertos</Typography>

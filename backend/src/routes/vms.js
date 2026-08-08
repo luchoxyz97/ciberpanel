@@ -409,26 +409,33 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
       exempt: Boolean(vm.billing_exempt)
     }, settings)
 
-  // Que le pasa a cada puerto. Es lo menos evidente del cambio de red: un
-  // puerto que hoy publica un servicio a internet manaña puede alcanzar solo a
-  // las VMs vecinas, y el numero ni siquiera es el mismo.
+  // Que le pasa a cada puerto. Es lo menos evidente del cambio de red.
+  //
+  // Esto describia el modelo viejo, donde quitar la publica convertia los
+  // forwards en reglas hacia la red interna. Hoy `editVm` los BORRA, y una VM
+  // sin publica no tiene puertos ni puede tenerlos: sigue siendo alcanzable
+  // entera desde sus origenes de confianza -- las otras maquinas de su dueño y
+  // las redes VPN que la autoricen --, y eso no pasa por esta lista.
   const forwards = await db('vm_port_forwards').where({ vm_id: vm.id }).orderBy('id')
   const remotePort = vm.os_family === 'windows' ? 3389 : 22
   const puertos = forwards.map((pf) => {
     if (quierePublica === teniaPublica) return { ...pf, efecto: 'sin cambios' }
-    if (!quierePublica) {
-      return pf.kind === 'system'
-        ? { ...pf, nuevo_puerto: pf.private_port, efecto: `se reemplaza por ${pf.private_port} y pasa a ser interno` }
-        : { ...pf, nuevo_puerto: pf.private_port, efecto: 'pasa a ser interno' }
-    }
-    // Hacia internet, el puerto de acceso vuelve a ofuscarse: la spec no permite
-    // exponer el 22/3389 en su valor real, y en NAT vivia justamente ahi.
-    return pf.private_port === remotePort
-      ? { ...pf, efecto: 'se reemplaza por un puerto ofuscado' }
-      : { ...pf, efecto: 'pasa a publicarse en internet' }
+    if (!quierePublica) return { ...pf, efecto: 'se elimina: sin IP publica no hay nada que publicar' }
+    return { ...pf, efecto: 'pasa a publicarse en internet' }
   })
-  if (!quierePublica && teniaPublica && !forwards.length) {
-    puertos.push({ private_port: remotePort, nuevo_puerto: remotePort, protocol: 'tcp', kind: 'user', efecto: 'se abre para la red interna' })
+
+  // Ganar la publica sortea el puerto de acceso (`provisionDefaultPorts`). En
+  // una VM que hoy no tiene forwards -- el caso normal, porque sin publica no
+  // puede tenerlos -- es lo unico que hay para anunciar, y es justo lo que el
+  // usuario va a necesitar para entrar.
+  if (quierePublica && !teniaPublica) {
+    puertos.push({
+      private_port: remotePort,
+      protocol: 'tcp',
+      kind: 'user',
+      label: vm.os_family === 'windows' ? 'rdp-obfuscated' : 'ssh-obfuscated',
+      efecto: 'se abre en un puerto publico sorteado'
+    })
   }
 
   return ok(res, {
@@ -438,9 +445,14 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
     plan: plan ? { id: plan.id, name: plan.name } : null,
     a_medida: !plan,
     recursos: sizing,
+    // Lo que cambia es TENER o no una IP publica, no el bridge: toda VM vive en
+    // la NAT compartida y la publica se agrega con NAT 1:1 encima. Esto viajaba
+    // como 'dedicated_ip'|'nat_shared', que nombra otra cosa -- el modo del
+    // bridge --, y esa confusion ya hizo que la pantalla de detalle anunciara
+    // como privada una VM que si publicaba a internet.
     red: {
-      antes: teniaPublica ? 'dedicated_ip' : 'nat_shared',
-      despues: quierePublica ? 'dedicated_ip' : 'nat_shared',
+      tenia_publica: teniaPublica,
+      tendra_publica: quierePublica,
       cambia: quierePublica !== teniaPublica
     },
     puertos,
