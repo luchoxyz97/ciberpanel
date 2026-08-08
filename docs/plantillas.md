@@ -248,11 +248,13 @@ alto y arma el DNAT (22 o 3389 quedan solo dentro de la VM).
 puertos que abre el usuario como el rango ofuscado tienen que quedar por debajo:
 
 ```ini
-PUBLIC_PORT_MIN=1024
+PUBLIC_PORT_MIN=1
 PUBLIC_PORT_MAX=35565
 OBFUSCATED_PORT_MIN=30000
 OBFUSCATED_PORT_MAX=35565
 ```
 
-El backend rechaza con `400` cualquier `public_port` fuera de `PUBLIC_PORT_MIN..PUBLIC_PORT_MAX`:
-aceptarlo sería publicar un puerto que nunca va a recibir una conexión.
+El backend rechaza con `400` cualquier `public_port` fuera de `PUBLIC_PORT_MIN..PUBLIC_PORT_MAX`.
+El techo es un límite real de la red: por encima, el puerto quedaría publicado pero nunca recibiría
+una conexión. El piso es 1 porque cada VM publica sobre su propia IP del pool, así que no hay
+puerto privilegiado que dos VMs se disputen (ver el README).

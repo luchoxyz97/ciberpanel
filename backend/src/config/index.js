@@ -55,7 +55,16 @@ module.exports = {
     // encima de 35565 llega al host, asi que un forward mas alto se publica
     // pero nunca recibe trafico. Aplica tanto a los puertos que abre el usuario
     // como al rango ofuscado de abajo.
-    publicPortMin: Number(process.env.PUBLIC_PORT_MIN || 1024),
+    //
+    // El piso NO es un limite de la red: es 1 a proposito. Reservar los puertos
+    // privilegiados es un reflejo heredado de los hosts donde todos comparten
+    // una IP; aca cada VM publica sobre SU PROPIA IP del pool y el DNAT esta
+    // acotado por `ip daddr`, asi que abrir el 80 no se lo saca a nadie. La
+    // unica IP que si compartiria puerto con el host es 38.180.185.97 -- donde
+    // escucha nginx --, y justamente por eso figura `reserved` en `ip_pool` y el
+    // asignador nunca la entrega. Con el piso en 1024 no se podia publicar un
+    // sitio web, que es el caso mas comun de todos.
+    publicPortMin: Number(process.env.PUBLIC_PORT_MIN || 1),
     publicPortMax: Number(process.env.PUBLIC_PORT_MAX || 35565),
     // Rango para los puertos ofuscados de SSH/RDP: alto para no chocar con
     // servicios comunes, pero por debajo del techo enrutable.

@@ -299,6 +299,20 @@ export function VmDetailPage () {
   const canTransfer = hasPermission('vms.transfer')
   const canEditIp = hasPermission('ippool.write')
   const dedicated = vm.network.mode === 'dedicated_ip'
+  /**
+   * Publicar un puerto es, y es solo, exponerlo a internet: por eso la solapa
+   * existe únicamente cuando hay IP pública.
+   *
+   * Antes aparecía siempre, y en una VM sin pública abría una lista que no
+   * publicaba nada — era una regla de firewall hacia la red interna, con el
+   * mismo nombre y la misma pantalla que la función que sí publica. Hoy la red
+   * interna va abierta desde los orígenes de confianza de la VM, así que no hay
+   * ninguna lista que mantener de ese lado.
+   */
+  const tienePublica = Boolean(vm.network.ip_address)
+  // Si le quitan la IP pública mientras se mira la solapa de Puertos, esa solapa
+  // deja de existir: sin esto la pantalla quedaría en blanco.
+  const solapa = tab === 'ports' && !tienePublica ? 'overview' : tab
 
   function copy (v: string) { navigator.clipboard.writeText(v).then(() => setToast('Copiado')).catch(() => {}) }
 
@@ -383,15 +397,15 @@ export function VmDetailPage () {
         </CardContent>
       </Card>
 
-      <Tabs value={tab} onChange={(_e, v) => setTab(v)} variant="scrollable" scrollButtons="auto"
+      <Tabs value={solapa} onChange={(_e, v) => setTab(v)} variant="scrollable" scrollButtons="auto"
         sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
         <Tab value="overview" label="Resumen" />
         <Tab value="access" label="Acceso" />
         <Tab value="network" label="Red" />
-        <Tab value="ports" label="Puertos" />
+        {tienePublica && <Tab value="ports" label="Puertos" />}
       </Tabs>
 
-      {tab === 'overview' && (
+      {solapa === 'overview' && (
         <Grid container spacing={2}>
           {/* Consumo real, no lo asignado: las tarjetas de abajo ya dicen cuánto
               tiene la VM, y repetirlo acá con una barra al 100% no informaría
@@ -527,7 +541,7 @@ export function VmDetailPage () {
         </Grid>
       )}
 
-      {tab === 'access' && (
+      {solapa === 'access' && (
         <Card variant="outlined">
           <CardContent>
             {vm.os_family === 'unknown' && (
@@ -597,7 +611,7 @@ export function VmDetailPage () {
         </Card>
       )}
 
-      {tab === 'network' && (
+      {solapa === 'network' && (
         <Stack spacing={2}>
           <Card variant="outlined">
             <CardContent>
@@ -708,20 +722,13 @@ export function VmDetailPage () {
         </Stack>
       )}
 
-      {tab === 'ports' && (
+      {solapa === 'ports' && (
         <Card variant="outlined">
           <CardContent>
-            {/* La pestaña ya no se bloquea en NAT. Los dos modos administran
-                puertos; lo que cambia es contra qué. En dedicada define qué
-                llega desde internet (con DNAT, así que hay dos números); en NAT
-                define qué la alcanza desde la red interna, sin traducción, así
-                que el puerto es uno solo y el campo «público» sobra. */}
             <Alert severity="info" sx={{ mb: 2 }}>
-              {dedicated
-                ? <>Estos puertos definen qué llega a la VM <b>desde internet</b>. Lo que no esté acá se rechaza.</>
-                : <>Esta VM no es alcanzable desde internet. Estos puertos definen qué la alcanza <b>desde
-                  tu red interna</b> (hoy, las otras VMs privadas). Lo que no esté acá se rechaza,
-                  también entre VMs.</>}
+              Estos puertos definen qué llega a la VM <b>desde internet</b>. Lo que no esté acá se
+              rechaza. Tu red interna —tus otras máquinas y las redes VPN que la tengan autorizada—
+              llega igual, sin necesidad de abrir nada.
             </Alert>
             {canPorts && (
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }} alignItems={{ sm: 'center' }}>

@@ -20,27 +20,30 @@
  * @param {Object<string,string[]>} vpnSubnetsByVm `vm_id` -> subredes de las
  *   redes VPN habilitadas que tienen autorizada ESA VM.
  *
- * SOBRE LOS DOS TIPOS DE SET. Hasta que existio la VPN, `@internos` servia para
- * las dos preguntas a la vez: "¿esto es un destino interno?" (en `premark` y en
- * el corte de egress) y "¿este origen puede alcanzar los puertos de una VM?".
- * Con un solo inquilino daba igual. Con VPN multiusuario ya no, y de la peor
- * manera: el CIDR de la VPN TIENE que ser destino interno -- sin eso la
- * respuesta de una VM a un peer se va por wg0 y se pierde-- pero NO puede ser
- * origen habilitado para todos, porque entonces el peer de un usuario alcanza
- * las VMs de cualquier otro. Por eso son tres tipos de set:
+ * SOBRE LOS SETS. Hay dos preguntas distintas y NO se pueden contestar con el
+ * mismo set, aunque durante un tiempo se intento:
  *
- *   - `internos`       destinos internos: subredes NAT + el CIDR entero de la VPN.
- *   - `origenes_base`  origenes para una VM que ninguna red VPN autoriza.
- *   - `origenes_vm<N>` origenes para la VM N: subredes NAT + las subredes de las
+ *   - `internos`       ¿es un DESTINO interno? Subredes NAT + el CIDR entero de
+ *                      la VPN. Lo usan `premark` y el corte de egress.
+ *   - `origenes_vm<N>` ¿este ORIGEN es de confianza para la VM N? Las `/32` de
+ *                      las otras maquinas de su dueño + las subredes de las
  *                      redes VPN que la tienen autorizada.
  *
- * El set es por VM y no por DUENO, que fue el primer intento. Por dueno, todas
- * las VMs de un usuario compartian el mismo set, o sea que sus dos redes VPN
- * daban exactamente el mismo acceso y separarlas era decorativo. Por VM, "esta
- * red llega a estas dos maquinas" se puede expresar.
+ * El CIDR de la VPN TIENE que ser destino interno -- sin eso la respuesta de una
+ * VM a un peer se va por wg0 y se pierde -- pero NO puede ser origen de
+ * confianza para todos, o el integrante de un usuario alcanzaria las VMs de
+ * cualquier otro.
  *
- * El alcance entre VMs NAT no cambia: siguen alcanzandose todas entre si, sin
- * mirar el dueno. Eso ya era asi y acotarlo es otra discusion.
+ * `origenes_vm<N>` lleva `/32` y no la subred del bridge, y esa es la diferencia
+ * entre "mis maquinas" y "las maquinas de todos los clientes del panel":
+ * `172.20.0.0/24` es una sola subred compartida por todos.
+ *
+ * SOBRE LOS PUERTOS. La lista de puertos gobierna UNICAMENTE la exposicion a
+ * internet, y por eso solo existe en una VM con IP publica. Hacia adentro no hay
+ * lista: quien esta en `origenes_vm<N>` llega a la maquina entera. Pedir dos
+ * listas para expresar un permiso es pedir que se desincronicen, y en una VM con
+ * IP publica ni siquiera alcanzaria -- una fila de `vm_port_forwards` abre el
+ * puerto a internet y a la red interna a la vez.
  */
 
 function buildRulesetText ({
@@ -49,8 +52,24 @@ function buildRulesetText ({
   cutoverActive
 }) {
   const natBridges = bridges.filter(b => b.mode === 'nat_shared' && b.enabled && b.subnet_cidr && b.nat_gateway_ip)
-  const dedicatedVms = vms.filter(v => v.bridge_mode === 'dedicated_ip' && v.ip_address)
+
+  // DOS MODELOS CONVIVEN, y la diferencia esta en donde vive la IP publica.
+  //
+  //  - LEGACY (`dedicated_ip`): la publica esta configurada ADENTRO del huesped y
+  //    la VM cuelga de `wanip`. Es como nacieron las VMs de produccion, y sus
+  //    reglas son las de siempre. No se toca: mudarlas exigiria reconfigurarles
+  //    la red por dentro, y una de ellas es un servidor de correo cuyo saliente
+  //    depende de salir con su propia IP.
+  //  - NUEVO (`nat_shared`): el huesped SOLO conoce su IP privada, fija y para
+  //    siempre. La publica, si la tiene, es del HOST y se publica con NAT 1:1
+  //    hacia la privada. Agregarla o quitarla no toca al huesped ni la interfaz:
+  //    son reglas, y por eso tampoco invalida el .conf de la VPN.
+  //
+  // La combinacion `nat_shared` + `ip_address` no existia antes de este modelo,
+  // asi que sirve de discriminador sin agregar una columna.
+  const legacyVms = vms.filter(v => v.bridge_mode === 'dedicated_ip' && v.ip_address)
   const natVms = vms.filter(v => v.bridge_mode === 'nat_shared' && v.private_ip)
+  const natVmsConPublica = natVms.filter(v => v.ip_address)
 
   // El `Set` no es cosmetico: `flags interval` rechaza elementos solapados, y un
   // duplicado no tumba una regla sino el ruleset ENTERO al validar -- nftApply
@@ -58,27 +77,48 @@ function buildRulesetText ({
   const natSubnets = natBridges.map(b => b.subnet_cidr)
   const internalNets = [...new Set([...natSubnets, ...internalSources])]
 
-  // Las VMs que al menos una red VPN tiene autorizadas. Solo para ellas se emite
-  // un set propio; el resto sigue usando `origenes_base`.
-  const vmsConVpn = new Map(
-    Object.entries(vpnSubnetsByVm)
-      .filter(([, subnets]) => Array.isArray(subnets) && subnets.length > 0)
-      .map(([vmId, subnets]) => [String(vmId), [...new Set([...natSubnets, ...subnets])]])
-  )
+  /**
+   * Los ORIGENES en los que confia cada VM: las otras VMs de SU DUENO, mas las
+   * subredes de las redes VPN que la tienen autorizada.
+   *
+   * Son las `/32` de cada VM del dueno y NO la subred del bridge, que es la
+   * diferencia entre "mis maquinas" y "las maquinas de todos los clientes del
+   * panel": `172.20.0.0/24` es una sola subred compartida por todos.
+   */
+  const privadasPorDueno = new Map()
+  for (const v of natVms) {
+    if (!privadasPorDueno.has(v.owner_user_id)) privadasPorDueno.set(v.owner_user_id, [])
+    privadasPorDueno.get(v.owner_user_id).push(v.private_ip)
+  }
 
-  /** El set de ORIGENES habilitados a alcanzar una VM. */
-  const origenesDe = (vmId) =>
-    vmsConVpn.has(String(vmId)) ? `origenes_vm${vmId}` : 'origenes_base'
+  const origenesPorVm = new Map()
+  for (const v of natVms) {
+    const propias = (privadasPorDueno.get(v.owner_user_id) || []).filter(ip => ip !== v.private_ip)
+    const vpn = vpnSubnetsByVm[v.id] || []
+    const elementos = [...new Set([...propias, ...vpn])]
+    if (elementos.length) origenesPorVm.set(String(v.id), elementos)
+  }
 
-  // El set se declara si ALGUNA regla lo va a referenciar, y las referencias
-  // salen de dos lados distintos: `premark` (por bridge) y el bloque este-oeste
-  // (por VM). No alcanza con mirar los bridges: deshabilitar `vmlan` con VMs NAT
-  // ya creadas dejaria las reglas de esas VMs apuntando a un set inexistente, y
-  // nft rechaza el ruleset COMPLETO -- el panel se quedaria sin poder aplicar
-  // ningun cambio de red hasta que alguien lo volviera a habilitar.
+  // Las VMs legacy solo abren su acceso pleno a las redes VPN que las autorizan.
+  //
+  // Antes este set llevaba TAMBIEN las subredes NAT, porque se reusaba el mismo
+  // para dos reglas de semanticas distintas: la de puertos (donde las subredes
+  // NAT corresponden) y la de acceso pleno (donde no). El efecto era que
+  // cualquier VM NAT, de cualquier usuario, alcanzaba en TODOS los puertos a una
+  // VM legacy autorizada en alguna VPN -- sin ser su dueno ni estar en la red.
+  for (const [vmId, subnets] of Object.entries(vpnSubnetsByVm)) {
+    if (!Array.isArray(subnets) || !subnets.length) continue
+    if (!legacyVms.some(v => String(v.id) === String(vmId))) continue
+    origenesPorVm.set(String(vmId), [...new Set(subnets)])
+  }
+
+  // `internos` se declara si ALGUNA regla lo va a referenciar: `premark` (por
+  // bridge), el corte de egress (por VM) y el bloque de la VPN. No alcanza con
+  // mirar los bridges -- deshabilitar `vmlan` con VMs NAT ya creadas dejaria sus
+  // reglas apuntando a un set inexistente, y nft rechaza el ruleset COMPLETO: el
+  // panel se quedaria sin poder aplicar ningun cambio de red hasta que alguien
+  // lo volviera a habilitar.
   const hasNat = natBridges.length > 0 || natVms.length > 0
-  // `internos` tambien lo referencia el bloque de la VPN, que existe aunque no
-  // haya ni un bridge NAT ni una VM.
   const hasVpn = Boolean(vpnCidr)
 
   const forwardsByVm = new Map()
@@ -141,16 +181,16 @@ function buildRulesetText ({
     declararSet('internos', 'destinos que cuentan como red interna (no salen por el tunel)', internalNets)
   }
 
-  if (hasNat || vmsConVpn.size > 0) {
-    declararSet('origenes_base', 'origenes internos para una VM que ninguna red VPN autoriza', natSubnets)
-  }
-
-  // Un set por VM autorizada. Es lo que acota el alcance en las dos direcciones:
-  // el peer de un usuario no alcanza la VM de otro (su subred no esta en ese
-  // set), y tampoco alcanza una VM propia que su red no tiene autorizada. Nunca
-  // queda vacio -- contiene al menos las subredes que lo autorizan.
-  for (const [vmId, elementos] of vmsConVpn) {
-    declararSet(`origenes_vm${vmId}`, `origenes internos habilitados a alcanzar la VM ${vmId}`, elementos)
+  // Un set por VM, con los origenes en los que ESA VM confia. Es lo que acota el
+  // alcance en las dos direcciones: el integrante de una VPN no llega a la VM de
+  // otro usuario (su subred no esta en ese set) ni a una VM propia que su red no
+  // autoriza, y la VM de un cliente no llega a la de otro (van las `/32` de las
+  // maquinas del dueno, no la subred entera del bridge).
+  //
+  // Una VM sin origenes de confianza no declara set ni regla de accept: solo
+  // recibe lo que tenga publicado.
+  for (const [vmId, elementos] of origenesPorVm) {
+    declararSet(`origenes_vm${vmId}`, `origenes de confianza de la VM ${vmId}`, elementos)
   }
 
   lines.push('    chain prerouting {')
@@ -160,16 +200,37 @@ function buildRulesetText ({
   // nada que traducir, y emitirlo igual meteria a la conexion en el camino de
   // NAT sin ganar nada -- justo lo que no se quiere para los servicios legacy
   // (correo, HTTPS) que se registran con su puerto real.
-  for (const v of dedicatedVms) {
+  for (const v of legacyVms) {
     for (const pf of (forwardsByVm.get(v.id) || [])) {
       if (pf.public_port === pf.private_port) continue
       lines.push(`        ip daddr ${v.ip_address} ${pf.protocol} dport ${pf.public_port} dnat to ${v.ip_address}:${pf.private_port} comment "vm:${v.id}"`)
+    }
+  }
+
+  // Modelo nuevo: la publica es del HOST y el huesped ni se entera. Cada puerto
+  // publicado se traduce a la privada, SIEMPRE -- aca no aplica el atajo de
+  // "publico == privado no necesita DNAT", porque la traduccion que hace falta
+  // no es de puerto sino de direccion.
+  for (const v of natVmsConPublica) {
+    for (const pf of (forwardsByVm.get(v.id) || [])) {
+      lines.push(`        ip daddr ${v.ip_address} ${pf.protocol} dport ${pf.public_port} dnat to ${v.private_ip}:${pf.private_port} comment "vm:${v.id} publicado"`)
     }
   }
   lines.push('    }')
 
   lines.push('    chain postrouting {')
   lines.push('        type nat hook postrouting priority srcnat; policy accept;')
+
+  // El SNAT por VM va ANTES del SNAT del bridge: `snat` es terminal, gana el
+  // primero que matchea. Sin esto, una VM con IP publica saldria a internet con
+  // la IP compartida del bridge, y para un servidor de correo eso significa que
+  // el SPF y el rDNS dejan de cerrar: el mensaje no rebota, se va a spam.
+  //
+  // Es la otra mitad del NAT 1:1 -- entra por su publica y sale por su publica.
+  for (const v of natVmsConPublica) {
+    lines.push(`        ip saddr ${v.private_ip} oifname "wg0" snat to ${v.ip_address} comment "vm:${v.id} salida 1:1"`)
+  }
+
   for (const b of natBridges) {
     lines.push(`        ip saddr ${b.subnet_cidr} oifname "wg0" snat to ${b.nat_gateway_ip} comment "bridge:${b.name}"`)
   }
@@ -218,7 +279,7 @@ function buildRulesetText ({
   // `counter` no cambia el comportamiento, pero es la unica forma de comprobar
   // desde el host que el bloqueo esta actuando: sin el, un toggle que funciona
   // y uno que no se ven identicos.
-  for (const v of dedicatedVms) {
+  for (const v of legacyVms) {
     if (!v.internet_egress) {
       lines.push(`        ip saddr ${v.ip_address} counter drop comment "vm:${v.id} egress-disabled (saliente)"`)
       lines.push(`        ip daddr ${v.ip_address} counter drop comment "vm:${v.id} egress-disabled (entrante)"`)
@@ -284,31 +345,49 @@ function buildRulesetText ({
   }
 
   for (const v of natVms) {
+    // 1. LA RED INTERNA VA ABIERTA, sin lista de puertos.
+    //
+    // Quien esta en `origenes_vm<N>` llego ahi porque el dueño lo puso: es otra
+    // maquina suya, o un integrante de una red VPN que el autorizo contra ESTA
+    // maquina. Pedirle ademas que enumere puertos es una segunda lista que dice
+    // lo mismo y que se olvida de actualizar; y en una VM con IP publica ni
+    // siquiera se puede expresar, porque una fila de `vm_port_forwards` abre el
+    // puerto a internet y a la red interna a la vez.
+    //
+    // Lo que hace que esto NO sea "abrir la VM al barrio" es de que esta hecho
+    // el set: las `/32` de las maquinas del dueño, nunca la subred del bridge.
+    // `172.20.0.0/24` es una sola subred compartida por todos los clientes del
+    // panel, asi que meterla ahi seria confiar en las VMs de desconocidos.
+    if (origenesPorVm.has(String(v.id))) {
+      lines.push(`        ip saddr @origenes_vm${v.id} ip daddr ${v.private_ip} ct state new counter accept comment "vm:${v.id} interno"`)
+    }
+
+    // 2. Lo publicado a internet, si tiene IP publica.
+    //
+    // `ct original proto-dst` y no `dport`: el DNAT de `prerouting` ya reescribio
+    // el puerto cuando el paquete llega a esta cadena. Con `dport <publico>` no
+    // matchearia nunca; con `dport <privado>` matchearia de mas y la ofuscacion
+    // no serviria para nada. El tuple original de conntrack es lo unico que
+    // distingue una conexion que entro por el puerto publicado de una que llego
+    // al puerto real por otro camino.
     const byProtocol = new Map()
-    for (const pf of (forwardsByVm.get(v.id) || [])) {
-      // `private_port` y no `public_port`: sin DNAT no hay traduccion, el puerto
-      // que llega es el que escucha la VM. `openPort` ya los fuerza iguales en
-      // este modo, pero leer el privado deja explicito cual es el que manda.
+    for (const pf of (v.ip_address ? forwardsByVm.get(v.id) || [] : [])) {
       if (!byProtocol.has(pf.protocol)) byProtocol.set(pf.protocol, new Set())
-      byProtocol.get(pf.protocol).add(pf.private_port)
+      byProtocol.get(pf.protocol).add(pf.public_port)
     }
     for (const [protocol, ports] of byProtocol) {
       const list = [...ports].sort((a, b) => a - b).join(', ')
-      // `dport` a secas, no `ct original proto-dst` como en las dedicadas: aquel
-      // rodeo existe porque el DNAT de `prerouting` ya reescribio el puerto
-      // antes de llegar a esta cadena. Aca no hay DNAT que deshacer, el puerto
-      // que se ve es el real, y el protocolo va implicito en el matcher.
-      lines.push(`        ip saddr @${origenesDe(v.id)} ip daddr ${v.private_ip} ${protocol} dport { ${list} } ct state new counter accept comment "vm:${v.id} allowed-ports (interno)"`)
+      lines.push(`        ip daddr ${v.private_ip} meta l4proto ${protocol} ct original proto-dst { ${list} } ct state new counter accept comment "vm:${v.id} publicados"`)
     }
-    // Mismo criterio que en las dedicadas: el deny-by-default es de PUERTOS. Sin
-    // esta linea el drop de abajo se lleva el ping y se pierde la herramienta
-    // mas basica para saber si la VM vecina esta viva.
-    lines.push(`        ip saddr @${origenesDe(v.id)} ip daddr ${v.private_ip} icmp type echo-request ct state new counter accept comment "vm:${v.id} icmp (interno)"`)
-    // Deliberadamente SIN `ip saddr`: cierra contra todo origen, no solo contra
-    // los internos. Internet no deberia poder llegar igual -no hay DNAT y la
-    // 172.20/16 no es ruteable-, pero eso depende de que nadie agregue un DNAT
-    // por error; esta linea lo hace depender de nftables.
-    lines.push(`        ip daddr ${v.private_ip} ct state new counter drop comment "vm:${v.id} default-deny (interno)"`)
+
+    // 3. ICMP. Sin esta linea el drop de abajo se lleva el ping y se pierde la
+    //    herramienta mas basica para saber si la maquina esta viva.
+    lines.push(`        ip daddr ${v.private_ip} icmp type echo-request ct state new counter accept comment "vm:${v.id} icmp"`)
+
+    // 4. Todo lo demas, no. Deliberadamente SIN `ip saddr`: cierra contra
+    //    cualquier origen, incluido internet si algun dia alguien agrega un DNAT
+    //    por error.
+    lines.push(`        ip daddr ${v.private_ip} ct state new counter drop comment "vm:${v.id} default-deny"`)
   }
   // --- Deny-by-default entrante (solo con el cutover ejecutado) --------------
   // El puerto se matchea con `ct original proto-dst`, que es el destino del
@@ -326,22 +405,20 @@ function buildRulesetText ({
   // Se agrupa por protocolo con `meta l4proto` porque `ct original proto-dst`
   // no lo discrimina por si solo: sin eso, abrir 53/udp abriria tambien 53/tcp.
   if (cutoverActive) {
-    for (const v of dedicatedVms) {
+    for (const v of legacyVms) {
       // Acceso interno desde las redes VPN QUE TENGAN AUTORIZADA ESTA VM. Va
       // antes de las reglas de puertos porque no es un puerto mas: es acceso
       // completo a la maquina, que es lo que hace util entrar por el tunel en vez
       // de por internet -- llegar al servicio sin publicarlo y sin pasar por el
       // puerto ofuscado.
       //
-      // Solo se emite si alguna red la autoriza. Sin esa condicion caeria en
-      // `origenes_base` (las subredes NAT) y estaria abriendo las VMs dedicadas
-      // a todas las VMs NAT del panel, que es un cambio de alcance que nadie
-      // pidio.
+      // Solo se emite si alguna red la autoriza, y el set lleva UNICAMENTE las
+      // subredes VPN: ver el comentario de `origenesPorVm` arriba.
       //
       // Una VM con el egress deshabilitado igual queda afuera: su corte TOTAL
       // esta mas arriba, antes del accept de established, y descarta tambien lo
       // entrante. Es deliberado -- "aislada" significa aislada.
-      if (vmsConVpn.has(String(v.id))) {
+      if (origenesPorVm.has(String(v.id))) {
         lines.push(`        ip saddr @origenes_vm${v.id} ip daddr ${v.ip_address} ct state new counter accept comment "vm:${v.id} vpn (interno)"`)
       }
 

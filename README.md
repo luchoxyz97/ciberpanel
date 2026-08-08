@@ -643,14 +643,21 @@ En esta infraestructura **no llega tráfico por encima del puerto 35565**. Tanto
 abre el usuario como el rango ofuscado de SSH/RDP tienen que quedar por debajo:
 
 ```ini
-PUBLIC_PORT_MIN=1024
+PUBLIC_PORT_MIN=1
 PUBLIC_PORT_MAX=35565
 OBFUSCATED_PORT_MIN=30000
 OBFUSCATED_PORT_MAX=35565
 ```
 
-El backend rechaza con `400` cualquier `public_port` fuera de ese rango: aceptarlo sería publicar
+El backend rechaza con `400` cualquier `public_port` por encima del techo: aceptarlo sería publicar
 un puerto que nunca va a recibir una conexión.
+
+**El piso, en cambio, es 1 y no 1024.** Reservar los puertos privilegiados tiene sentido cuando
+todos los inquilinos comparten una IP, y acá no la comparten: cada VM publica sobre **su propia** IP
+del pool y el DNAT está acotado por `ip daddr`, así que dos VMs pueden tener el 80 abierto sin
+pisarse. La única IP que sí compartiría puerto con el host es `38.180.185.97` —donde escucha
+nginx—, y por eso figura `reserved` en `ip_pool` y el asignador nunca la entrega. Con el piso en
+1024 no se podía publicar un sitio web, que es el caso más común de todos.
 
 ## Red de las VMs Windows: por qué el panel la reconcilia
 

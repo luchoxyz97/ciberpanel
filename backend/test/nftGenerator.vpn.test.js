@@ -93,11 +93,51 @@ function acceptsDeForward (texto) {
 test('cada VM se filtra con SU propio set de origenes', () => {
   const texto = generar()
 
-  assert.match(texto, /ip saddr @origenes_vm1 ip daddr 172\.20\.0\.5 tcp dport \{ 22 \}/)
-  assert.match(texto, /ip saddr @origenes_vm2 ip daddr 172\.20\.0\.6 tcp dport \{ 3389 \}/)
-  // La VM 5 no la autoriza ninguna red: cae en el set base.
-  assert.match(texto, /ip saddr @origenes_base ip daddr 172\.20\.0\.7 tcp dport \{ 80 \}/)
+  // Hacia adentro NO hay lista de puertos: quien esta en el set llega entero.
+  assert.match(texto, /ip saddr @origenes_vm1 ip daddr 172\.20\.0\.5 ct state new counter accept comment "vm:1 interno"/)
+  assert.match(texto, /ip saddr @origenes_vm2 ip daddr 172\.20\.0\.6 ct state new counter accept comment "vm:2 interno"/)
+  // La VM 5 no la autoriza ninguna red y su dueño no tiene otras maquinas: sin
+  // origenes de confianza no se emite ni el set ni la regla de accept.
   assert.doesNotMatch(texto, /origenes_vm5/)
+  assert.match(texto, /ip daddr 172\.20\.0\.7 ct state new counter drop comment "vm:5 default-deny"/)
+})
+
+test('la lista de puertos solo gobierna la exposicion a internet', () => {
+  // La VM 1 tiene un forward del 22 pero NO tiene IP publica: no se publica nada.
+  const texto = generar()
+  assert.doesNotMatch(texto, /ip daddr 172\.20\.0\.5 .*proto-dst/)
+
+  // Con IP publica si: DNAT hacia la privada, SNAT 1:1 de salida y el accept
+  // matcheado por el puerto ORIGINAL.
+  const vms = VMS.map(v => (v.id === 1 ? { ...v, ip_address: '38.180.186.12' } : v))
+  const conPublica = generar({ vms })
+  assert.match(conPublica, /ip daddr 38\.180\.186\.12 tcp dport 22 dnat to 172\.20\.0\.5:22 comment "vm:1 publicado"/)
+  assert.match(conPublica, /ip saddr 172\.20\.0\.5 oifname "wg0" snat to 38\.180\.186\.12 comment "vm:1 salida 1:1"/)
+  assert.match(conPublica, /ip daddr 172\.20\.0\.5 meta l4proto tcp ct original proto-dst \{ 22 \}/)
+})
+
+test('el SNAT por VM va antes del SNAT del bridge', () => {
+  // `snat` es terminal: gana el primero que matchea. Al reves, una VM con IP
+  // publica saldria con la compartida y el SPF/rDNS de un servidor de correo
+  // dejaria de cerrar -- el mensaje no rebota, se va a spam.
+  const vms = VMS.map(v => (v.id === 1 ? { ...v, ip_address: '38.180.186.12' } : v))
+  const post = /chain postrouting \{([\s\S]*?)\n {4}\}/.exec(generar({ vms }))[1].split('\n')
+  const iVm = post.findIndex(l => /salida 1:1/.test(l))
+  const iBridge = post.findIndex(l => /bridge:vmlan/.test(l))
+  assert.ok(iVm >= 0 && iBridge >= 0 && iVm < iBridge)
+})
+
+test('una VM no alcanza la de otro cliente de la misma subred', () => {
+  // El set lleva las /32 de las maquinas del dueño, nunca 172.20.0.0/24, que es
+  // una sola subred compartida por todos los clientes del panel.
+  const sets = parseSets(generar())
+  for (const [nombre, elementos] of Object.entries(sets)) {
+    if (nombre === 'internos') continue
+    assert.ok(
+      !elementos.includes('172.20.0.0/24'),
+      `@${nombre} confia en la subred entera: eso habilita las VMs de otros clientes`
+    )
+  }
 })
 
 test('LA PROPIEDAD: una red solo alcanza las VMs que tiene autorizadas', () => {
@@ -189,8 +229,11 @@ test('una VM dedicada autorizada recibe su accept, antes del default-deny', () =
 test('sin VPN el ruleset es el de antes', () => {
   const texto = generar({ internalSources: [], vpnCidr: null, vpnSubnetsByVm: {} })
   assert.doesNotMatch(texto, /vpn:/)
+  // Sin VPN, los unicos origenes de confianza que quedan son las maquinas
+  // hermanas; en este escenario cada dueño tiene una sola VM NAT, asi que no se
+  // emite ningun set.
   assert.doesNotMatch(texto, /origenes_vm\d/)
-  assert.match(texto, /ip saddr @origenes_base ip daddr 172\.20\.0\.5/)
+  assert.match(texto, /ip daddr 172\.20\.0\.5 ct state new counter drop comment "vm:1 default-deny"/)
 })
 
 test('una VM con el egress deshabilitado queda aislada tambien de la VPN', () => {

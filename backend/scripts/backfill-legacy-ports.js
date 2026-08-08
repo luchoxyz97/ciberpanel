@@ -16,12 +16,15 @@
  * puerto que cerraste desde el panel no reaparece.
  *
  * Por que escribe directo a la tabla y no pasa por `networkEngine.openPort`:
- * ese camino rechaza todo puerto publico menor a 1024. Ese piso es una
- * politica de cara al usuario -que un cliente no se aduene de un puerto
- * privilegiado-, no un limite de la infraestructura, y estos servicios legacy
- * viven justamente ahi (25, 443, 993...). El techo de `publicPortMax` si es un
- * limite real de la red y el script lo sigue respetando: por encima de el, el
- * trafico no llega al host y el forward seria una mentira.
+ * cuando se escribio, ese camino rechazaba todo puerto publico menor a 1024, y
+ * estos servicios legacy viven justamente ahi (25, 443, 993...). El piso
+ * despues bajo a 1 -no respondia a ningun limite de la red, ver `config`-, asi
+ * que hoy el motivo original ya no aplica; el script igual escribe directo,
+ * porque tambien tiene que saltear el limite de forwards por VM y el rango
+ * reservado de SSH/RDP, y porque hace una sola aplicacion de ruleset al final
+ * en vez de una por puerto. El techo de `publicPortMax` si es un limite real de
+ * la red y lo sigue respetando: por encima de el, el trafico no llega al host y
+ * el forward seria una mentira.
  *
  * Uso:
  *   node scripts/backfill-legacy-ports.js            # simulacion

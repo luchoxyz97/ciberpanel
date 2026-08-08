@@ -34,19 +34,45 @@ async function applyRuleset (text) {
   return enqueue(async () => {
     const finalPath = config.network.nftRulesPath
     const tmpPath = `${finalPath}.tmp-${process.pid}`
+    const seco = dryRun()
 
     await fs.mkdir(path.dirname(finalPath), { recursive: true })
     await fs.writeFile(tmpPath, text, { mode: 0o600 })
 
     try {
       await exec('nft', ['-c', '-f', tmpPath])
+      if (seco) {
+        // Se valido pero no se aplica. El ruleset queda al lado del vigente
+        // para poder leerlo, y el vigente no se toca.
+        await fs.rename(tmpPath, `${finalPath}.dryrun`)
+        console.warn(`[nft] DRY RUN: ruleset validado y NO aplicado (${finalPath}.dryrun)`)
+        return { applied: false, path: `${finalPath}.dryrun` }
+      }
       await exec('nft', ['-f', tmpPath])
       await fs.rename(tmpPath, finalPath)
+      return { applied: true, path: finalPath }
     } catch (err) {
       await fs.unlink(tmpPath).catch(() => {})
       throw new Error(`nft -f fallo: ${(err.stderr || err.message).trim()}`)
     }
   })
+}
+
+/**
+ * Modo seco: valida el ruleset con `nft -c -f` pero no lo aplica.
+ *
+ * Existe porque probar el motor de red a mano requeria pisar el `require.cache`
+ * de este modulo ANTES de que `networkEngine` lo capturara. Un `require` en el
+ * orden equivocado -que es facilisimo de escribir- convierte una prueba en una
+ * escritura real al firewall del host, con VMs ficticias adentro. Ya paso.
+ *
+ * Se lee en CADA llamada y no al cargar el modulo, para que quede claro que el
+ * interruptor es del proceso y no del import, y avisa por consola cada vez: si
+ * alguien lo deja puesto en produccion, el firewall dejaria de actualizarse en
+ * silencio y eso seria peor que el problema que resuelve.
+ */
+function dryRun () {
+  return process.env.VPSCP_NFT_DRY_RUN === '1'
 }
 
 module.exports = { applyRuleset }

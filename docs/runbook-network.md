@@ -43,33 +43,60 @@ criterio: ver «VMs en NAT compartida» más abajo.
 
 ## VMs en NAT compartida
 
-Desde el 2026-08-07 el bridge por defecto de una VM nueva es `vmlan` (IP privada + SNAT). La IP
-pública dedicada se pide explícitamente y se cobra aparte.
+Desde el 2026-08-07 toda VM nueva nace en `vmlan` con **IP privada**, y desde el 2026-08-08 esa
+privada **no se va nunca**: la IP pública es un agregado opcional que se pide explícitamente, se
+cobra aparte, y se puede sacar y volver a poner sin tocar la red de adentro de la VM.
 
-**Una VM NAT es inalcanzable desde internet, sin excepción**: el generador no emite ni un solo
-DNAT desde la IP compartida hacia una IP privada. Lo que sí tiene es un **firewall este-oeste**,
-que define qué puertos suyos alcanzan los *orígenes internos*:
+Las dos IPs se reparten el trabajo así:
+
+| | IP privada (siempre) | IP pública (opcional) |
+|---|---|---|
+| Quién llega | los orígenes de confianza del dueño | internet |
+| Qué puertos | **todos**, sin enumerar | solo los publicados |
+| Se configura | sola | pestaña Puertos |
+
+**Los puertos existen únicamente para publicar hacia internet.** Una VM sin IP pública no tiene ni
+puede tener forwards: `openPort` la rechaza con un 400 y `provisionDefaultPorts` devuelve `null`.
+Pedirle a alguien que enumere puertos para su propia red interna es una segunda lista que dice lo
+mismo que la primera y que se olvida de actualizar.
+
+Reglas por VM NAT, en orden:
 
 ```
-ip saddr @internos ip daddr <priv> tcp dport { <puertos> } ct state new counter accept
-ip saddr @internos ip daddr <priv> icmp type echo-request ct state new counter accept
-ip daddr <priv> ct state new counter drop
+ip saddr @origenes_vm<N> ip daddr <priv> ct state new counter accept   # interno: la máquina entera
+ip daddr <priv> meta l4proto tcp ct original proto-dst { <públicos> } ct state new counter accept
+ip daddr <priv> icmp type echo-request ct state new counter accept
+ip daddr <priv> ct state new counter drop                             # default-deny
 ```
 
 A diferencia del bloque de las dedicadas, este **no está detrás del cutover**: no hay ninguna VM
 NAT legacy que proteger, así que el deny-by-default entre VMs rige desde la primera que se cree.
 
-Cuatro cosas que no son obvias:
+Cinco cosas que no son obvias:
 
-**El `accept` va con `dport` y no con `ct original proto-dst`.** Aquel rodeo existe porque en las
-dedicadas el DNAT de `prerouting` ya reescribió el puerto antes de llegar al hook `filter`. Acá no
-hay DNAT que deshacer: el puerto que se ve es el que escucha la VM.
+**«Desbloqueado por defecto» significa desde los orígenes de confianza, no desde cualquiera.** La
+primera regla abre la máquina entera, pero `@origenes_vm<N>` contiene las **`/32`** de las otras VMs
+del mismo dueño más las subredes VPN que tengan **esa** VM autorizada — nunca `172.20.0.0/24`, que
+es una sola subred compartida por todos los clientes del panel. Meter ahí la subred del bridge sería
+confiar en las VMs de desconocidos, y es exactamente el bug que tuvo este set durante un rato.
+
+**El `accept` de lo publicado va con `ct original proto-dst` y no con `dport`.** Antes acá no había
+DNAT que deshacer y alcanzaba `dport`; ahora sí lo hay, y para cuando el paquete llega al hook
+`filter` el puerto destino ya fue reescrito al privado. Con `dport <público>` no matchearía nunca,
+y con `dport <privado>` matchearía de más y la ofuscación no serviría para nada.
 
 **El `drop` final va deliberadamente SIN `ip saddr`.** Cierra contra todo origen, no solo contra
-los internos. Internet no debería llegar igual —no hay DNAT y la 172.20/16 no es ruteable—, pero
-eso depende de que nadie agregue un DNAT por error; la línea lo hace depender de nftables.
-Comprobado inyectando un SYN con origen `1.2.3.4` contra el puerto **abierto** de una VM NAT: el
-contador de `allowed-ports` no se movió y el de `default-deny` subió.
+los internos, y ahora eso pesa más que antes: mientras la VM no tuvo pública, internet no llegaba
+porque no había DNAT y la `172.20/16` no es ruteable; con pública sí hay DNAT, y lo único que
+separa «llega al 443 publicado» de «llega a cualquier puerto» es esta línea. Comprobado inyectando
+un SYN con origen `1.2.3.4` contra el puerto **abierto** de una VM NAT: el contador de
+`allowed-ports` no se movió y el de `default-deny` subió.
+
+**Sacar la IP pública borra los forwards, no los guarda.** `switchNetwork` los elimina de
+`vm_port_forwards` en la misma transacción que devuelve la IP al pool. Conservarlos «por si vuelve»
+dejaría filas que apuntan a una IP que ya es de otro cliente, y el día que se le asigne otra pública
+se republicarían solos puertos que nadie pidió. La privada, en cambio, no se toca: la VM sigue
+andando y sigue alcanzable desde adentro.
 
 **El corte de egress lleva `ip daddr != @internos`.** Deshabilitar la *salida a internet* no debe
 aislar a la VM de sus pares: el vecino de al lado no es internet, y el toggle dice «internet».
@@ -118,17 +145,32 @@ Un elemento duplicado en el set no tumba una regla: `flags interval` rechaza sol
 rechaza el **ruleset completo** al validar, dejando la tabla vigente intacta sin que el panel lo
 note. Por eso el generador deduplica antes de emitirlo.
 
-### Puertos: qué cambia respecto de una VM dedicada
+### Puertos: los tres modos
 
-| | Dedicada | NAT |
-|---|---|---|
-| Público ≠ privado | sí, hay DNAT | **no**, es un solo número |
-| Techo de 35565 | aplica | **no** (el tráfico no entra por el host) |
-| Rango 30000-35565 reservado | sí | **no** (no hay nada que ofuscar) |
-| Puerto de fábrica | SSH/RDP ofuscado, `kind=system` | 22/3389 real, `kind=user` |
+| | Dedicada (legacy) | NAT + pública | NAT sin pública |
+|---|---|---|---|
+| Público ≠ privado | no, es un solo número | sí, hay DNAT | — |
+| Techo de 35565 | aplica | aplica | — |
+| Rango 30000-35565 reservado | sí | sí | — |
+| Piso de puerto | 1 | 1 | — |
+| Puerto de fábrica | SSH/RDP ofuscado | SSH/RDP ofuscado | **ninguno** |
+| Pestaña Puertos en el panel | visible | visible | **oculta** |
 
-El puerto de fábrica de una VM NAT es `kind=user` a propósito: el dueño lo tiene que poder cerrar,
-y `system` exige `network.ports.manage.system`, que un usuario común no tiene.
+`dedicated_ip` es el modo de las dos VMs que existían antes del panel, con la IP pública
+configurada adentro del huésped. No se crean más y `switchNetwork` las rechaza: migrarlas es una
+operación aparte, y una de ellas es un servidor de correo cuyo SPF y rDNS dependen de esa IP.
+
+**El piso de puerto es 1, no 1024.** Reservar los puertos privilegiados tiene sentido cuando los
+inquilinos comparten una IP; acá cada VM publica sobre la suya y el DNAT está acotado por
+`ip daddr`, así que dos VMs pueden tener el 80 abierto sin pisarse. La única IP que sí compartiría
+puerto con el host es `38.180.185.97` —donde escucha nginx—, y por eso está `reserved` en `ip_pool`
+y el asignador nunca la entrega. Con el piso en 1024 no se podía publicar un sitio web.
+
+El puerto de fábrica es `kind=user` a propósito: el dueño lo tiene que poder cerrar. Fue `system`
+—que exige `network.ports.manage.system`, permiso que un usuario común no tiene— como seguro contra
+dejarse afuera de la propia máquina. Ese seguro ya no hace falta: la consola del panel entra aunque
+la VM no tenga red, y las redes VPN llegan a la máquina entera. Querer esconder del todo el RDP y
+no poder es un caso de uso legítimo, no un error a evitar.
 
 ## Puertos preservados
 
@@ -186,6 +228,23 @@ nft list chain inet vpscp forward       # los counters son la prueba directa
 El `accept` de `allowed-ports` de una VM con tráfico real tiene que crecer, y el `default-deny`
 también — internet escanea las IPs públicas sin parar. Un contador de `default-deny` en cero
 sobre una IP pública que lleva horas arriba significa que las reglas **no** se están evaluando.
+
+## Probar el motor sin tocar el firewall del host
+
+`VPSCP_NFT_DRY_RUN=1` hace que `nftApply` valide el ruleset con `nft -c -f` y **no lo aplique**: lo
+deja en `/etc/vpscp/rules.nft.dryrun` para leerlo, sin tocar `rules.nft` ni el kernel.
+
+```bash
+VPSCP_NFT_DRY_RUN=1 node scripts/loquesea.js
+```
+
+Existe porque probar esto a mano requería pisar el `require.cache` de `nftApply` **antes** de que
+`networkEngine` lo capturara. Un `require` en el orden equivocado —que es facilísimo de escribir—
+convierte una prueba en una escritura real al firewall, con VMs ficticias adentro. Ya pasó una vez.
+
+Se lee en cada llamada, no al cargar el módulo, y **avisa por consola cada vez que actúa**: si
+alguien lo deja puesto en producción, el firewall dejaría de actualizarse en silencio, y eso sería
+peor que el problema que resuelve. Nunca va en `.env`.
 
 ```bash
 conntrack -L | grep ASSURED | grep 'dst=<ip-vm>'    # tráfico real de terceros completando handshake

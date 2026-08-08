@@ -59,16 +59,19 @@ async function resolveBridge ({ networkBridgeId, publicIp } = {}, trx = db) {
   }
 
   if (publicIp !== undefined) {
-    const mode = publicIp ? 'dedicated_ip' : 'nat_shared'
+    // La IP publica YA NO decide el bridge. Toda VM nueva nace en la NAT
+    // compartida con su privada fija, y la publica -si la pide- se publica con
+    // NAT 1:1 desde el host. Antes esto devolvia el bridge `dedicated_ip` y la
+    // publica quedaba configurada adentro del huesped, que es lo que hacia que
+    // ponerla o sacarla obligara a mudar la interfaz y reconfigurar la VM.
+    //
+    // El modo legacy sigue siendo alcanzable, pero solo indicando
+    // `network_bridge_id` a mano (via de superadmin), no por este camino.
     const bridge = await trx('network_bridges')
-      .where({ mode, enabled: true })
+      .where({ mode: 'nat_shared', enabled: true })
       .orderBy([{ column: 'is_default', order: 'desc' }, { column: 'id' }])
       .first()
-    if (!bridge) {
-      throw ApiError.badRequest(publicIp
-        ? 'No hay ningun bridge con IP publica dedicada habilitado'
-        : 'No hay ningun bridge de NAT compartida habilitado')
-    }
+    if (!bridge) throw ApiError.badRequest('No hay ningun bridge de NAT compartida habilitado')
     return bridge
   }
 
@@ -236,7 +239,20 @@ async function createVm ({ ownerId, body }) {
 
     bridge = await resolveBridge(bridgeRequestFrom(body), trx)
 
-    if (bridge.mode === 'dedicated_ip') {
+    // La privada la tiene TODA VM del modelo nuevo, tenga o no IP publica: es su
+    // direccion estable, la que conoce el huesped y la que ve la VPN. La publica
+    // es un agregado del host que se pone y se saca sin tocarla.
+    if (bridge.mode === 'nat_shared') {
+      privateIp = await privateIpAllocator.allocatePrivateIp(bridge, trx)
+    }
+
+    // Se pide IP publica cuando el body lo dice, o cuando se eligio una concreta
+    // del pool. En un bridge `dedicated_ip` (modo legacy, solo alcanzable
+    // indicando `network_bridge_id` a mano) la publica es obligatoria: ahi no hay
+    // privada que valga.
+    const quierePublica = bridge.mode === 'dedicated_ip' || Boolean(body.public_ip) || Boolean(body.ip_pool_id)
+
+    if (quierePublica) {
       // `ip_pool_id` explicito es la via del administrador (elige cual IP dar);
       // sin el, se toma la primera libre -que es el camino del usuario comun,
       // al que la IP publica se le asigna sola.
@@ -248,8 +264,6 @@ async function createVm ({ ownerId, body }) {
           ? ApiError.conflict('La IP indicada no esta libre')
           : ApiError.conflict('No hay IPs publicas libres en el pool')
       }
-    } else {
-      privateIp = await privateIpAllocator.allocatePrivateIp(bridge, trx)
     }
 
     ;[vmId] = await trx('vms').insert({
@@ -366,10 +380,10 @@ async function createVm ({ ownerId, body }) {
   // todo por un puerto que se puede reintentar despues- se avisa como nota, no
   // como error.
   //
-  // Ya no va detras de `if (ipPoolRow)`: los dos modos abren su puerto de acceso
-  // al aprovisionarse, solo que significan cosas distintas (ofuscado hacia
-  // internet en dedicada, 22/3389 hacia la red interna en NAT). Quien decide es
-  // el service, que es el que conoce el modo.
+  // Se llama siempre y devuelve `null` si la VM no tiene IP publica: sin
+  // publica no hay nada que publicar, la maquina ya es alcanzable entera desde
+  // los origenes de confianza de su dueño. Quien decide es el service, que es
+  // el que conoce el modo.
   let access = null
   try {
     access = await networkEngine.provisionDefaultPorts(vmId, { os: osFamily })
@@ -488,91 +502,56 @@ async function resolveEditSizing (vm, patch) {
 }
 
 /**
- * Cambia la red de una VM entre IP publica dedicada y NAT compartida, dentro de
- * una transaccion ya abierta. Devuelve los datos nuevos.
+ * Pone o saca la IP publica de una VM, dentro de una transaccion ya abierta.
  *
- * Los puertos se CONSERVAN, pero cambian de significado: con IP dedicada dicen
- * que entra desde internet y con NAT que la alcanza desde la red interna. Al
- * pasar a NAT se igualan publico y privado (no hay DNAT que traduzca) y el
- * SSH/RDP ofuscado se reemplaza por el puerto real, porque ofuscar algo que
- * internet no puede ver solo lograria que el vecino legitimo no lo encuentre.
+ * **Ya no muda la VM de red.** En el modelo nuevo el huesped solo conoce su IP
+ * privada, que es fija y para siempre; la publica es del HOST y se publica con
+ * NAT 1:1 (DNAT entrante + SNAT saliente, ver `nftGenerator`). Entonces ponerla
+ * o sacarla es reservar o liberar una fila de `ip_pool` y regenerar reglas: no
+ * hay interfaz que reemplazar, ni configuracion que reescribir adentro de la VM,
+ * ni por lo tanto reinicio. Tampoco cambia la direccion que ve la VPN, asi que
+ * los `.conf` ya repartidos siguen valiendo.
+ *
+ * Al SACAR la publica se borran todos los port-forwards de la VM: sin direccion
+ * publica no hay nada que publicar, y conservarlos dejaria filas que el
+ * generador ignora y la pantalla muestra. La red interna no los necesita --
+ * llega entera desde los origenes de confianza.
+ *
+ * Las VMs legacy (`dedicated_ip`, con la publica adentro del huesped) no pasan
+ * por aca: para ellas quitar la IP publica no es un cambio de reglas sino una
+ * migracion, y se hace aparte.
  */
 async function switchNetwork (vm, wantPublic, trx) {
-  const bridge = await trx('network_bridges')
-    .where({ mode: wantPublic ? 'dedicated_ip' : 'nat_shared', enabled: true })
-    .orderBy([{ column: 'is_default', order: 'desc' }, { column: 'id' }])
-    .first()
-  if (!bridge) throw ApiError.badRequest(`No hay ningun bridge ${wantPublic ? 'con IP publica' : 'de NAT compartida'} habilitado`)
+  const bridge = await trx('network_bridges').where({ id: vm.network_bridge_id }).first()
+
+  if (bridge && bridge.mode === 'dedicated_ip') {
+    throw ApiError.badRequest(
+      'Esta VM tiene la IP publica configurada adentro del huesped (modo anterior). ' +
+      'Cambiarle la red exige migrarla al modelo nuevo, que es una operacion aparte.'
+    )
+  }
 
   let ipPoolRow = null
-  let privateIp = null
 
   if (wantPublic) {
     ipPoolRow = await trx('ip_pool').where({ status: 'free' }).orderBy('id').forUpdate().first()
     if (!ipPoolRow) throw ApiError.conflict('No hay IPs publicas libres en el pool')
     await trx('ip_pool').where({ id: ipPoolRow.id })
       .update({ status: 'assigned', assigned_vm_id: vm.id, updated_at: trx.fn.now() })
-  } else {
-    privateIp = await privateIpAllocator.allocatePrivateIp(bridge, trx)
-    if (vm.ip_pool_id) {
-      await trx('ip_pool').where({ id: vm.ip_pool_id })
-        .update({ status: 'free', assigned_vm_id: null, updated_at: trx.fn.now() })
-    }
+  } else if (vm.ip_pool_id) {
+    await trx('ip_pool').where({ id: vm.ip_pool_id })
+      .update({ status: 'free', assigned_vm_id: null, updated_at: trx.fn.now() })
+    await trx('vm_port_forwards').where({ vm_id: vm.id }).del()
   }
 
+  // `private_ip`, `network_bridge_id` y `bridge` NO se tocan: son justamente lo
+  // que ahora se mantiene estable de un lado y del otro.
   await trx('vms').where({ id: vm.id }).update({
     ip_pool_id: ipPoolRow ? ipPoolRow.id : null,
-    private_ip: privateIp,
-    network_bridge_id: bridge.id,
-    bridge: bridge.name,
     updated_at: trx.fn.now()
   })
 
-  const forwards = await trx('vm_port_forwards').where({ vm_id: vm.id })
-  const remotePort = vm.os_family === 'windows' ? 3389 : 22
-
-  if (wantPublic) {
-    // De vuelta a internet, el puerto de ACCESO tiene que volver a ofuscarse: la
-    // spec es explicita en que el 22 y el 3389 nunca se exponen en su valor por
-    // defecto, y en NAT ese puerto vive justamente en su valor real porque ahi
-    // no habia de quien esconderse. Se borra para que `provisionDefaultPorts` lo
-    // vuelva a crear sorteado.
-    //
-    // Borrarlo ademas es lo que libera el `unique(vm_id, private_port, protocol)`:
-    // sin esto el insert del puerto ofuscado -- que tambien apunta al 22-- choca
-    // contra la fila vieja y la VM se queda sin ninguna via de acceso.
-    await trx('vm_port_forwards')
-      .where({ vm_id: vm.id, private_port: remotePort, protocol: 'tcp' })
-      .del()
-    // Los demas puertos de usuario quedan como estan: publicar el 443 en el 443
-    // es lo esperable, y ahi no hay nada que ofuscar.
-  } else {
-    for (const pf of forwards) {
-      if (pf.kind === 'system') {
-        // Se reemplaza en vez de borrarse para que la VM no quede sin ninguna
-        // via de entrada desde su propia red.
-        await trx('vm_port_forwards').where({ id: pf.id }).update({
-          public_port: pf.private_port,
-          kind: 'user',
-          label: vm.os_family === 'windows' ? 'rdp (red interna)' : 'ssh (red interna)',
-          updated_at: trx.fn.now()
-        })
-      } else if (pf.public_port !== pf.private_port) {
-        await trx('vm_port_forwards').where({ id: pf.id })
-          .update({ public_port: pf.private_port, updated_at: trx.fn.now() })
-      }
-    }
-    // Si no habia ninguno, la VM quedaria inaccesible incluso desde adentro.
-    if (!forwards.length) {
-      await trx('vm_port_forwards').insert({
-        vm_id: vm.id, public_port: remotePort, private_port: remotePort,
-        protocol: 'tcp', kind: 'user',
-        label: vm.os_family === 'windows' ? 'rdp (red interna)' : 'ssh (red interna)'
-      })
-    }
-  }
-
-  return { bridge, ipPoolRow, privateIp }
+  return { bridge, ipPoolRow, privateIp: vm.private_ip }
 }
 
 /**
@@ -661,15 +640,10 @@ async function editVm (vm, patch) {
   if (sizing.vcpus !== vm.vcpus) await libvirtDomain.setVcpus(oldName, sizing.vcpus)
   if (sizing.memory_mb !== vm.memory_mb) await libvirtDomain.setMemory(oldName, sizing.memory_mb)
 
-  if (cambiaRed && red) {
-    await libvirtDomain.replaceInterface(oldName, {
-      bridge: red.bridge.name,
-      mac: vm.mac_address,
-      // Solo las NAT se aislan: es la mitad de lo que hace aplicable el firewall
-      // entre VMs (la otra es el /32 del huesped).
-      isolated: red.bridge.mode === 'nat_shared'
-    })
-  }
+  // Ya no se reemplaza la interfaz al poner o sacar la IP publica: la VM se
+  // queda en su bridge con su privada y lo unico que cambia son reglas del host.
+  // Es lo que hace que la operacion sea instantanea, no toque al huesped y no
+  // invalide los `.conf` de la VPN.
 
   if (nextName) {
     const oldDisk = diskImage.vmDiskPath(oldName)
@@ -690,9 +664,10 @@ async function editVm (vm, patch) {
       // El puerto ofuscado se genera DESPUES de que la red quedo escrita: lo
       // sortea `provisionDefaultPorts` mirando el modo de la VM en la base.
       //
-      // El error NO se silencia: sin este puerto la VM queda publica pero sin
-      // ninguna via de acceso, y eso el usuario tiene que enterarse. Tampoco
-      // tumba la edicion, que ya se aplico entera.
+      // El error NO se silencia: sin este puerto la VM queda con IP publica pero
+      // sin ninguna via de acceso DESDE INTERNET -- la consola y la VPN siguen
+      // entrando --, y como acaba de pedir justamente eso, tiene que enterarse.
+      // Tampoco tumba la edicion, que ya se aplico entera.
       try {
         await networkEngine.provisionDefaultPorts(vm.id, { os: vm.os_family })
       } catch (err) {
@@ -705,8 +680,9 @@ async function editVm (vm, patch) {
 
   return {
     row: await db('vms').where({ id: vm.id }).first(),
-    // El llamador lo usa para avisarle al usuario que la red de adentro se
-    // aplica recien al encender.
+    // Sigue informandose, pero ya no significa "hay que encenderla para que la
+    // red de adentro se aplique": el huesped no se entera de este cambio. Ahora
+    // solo dice que la VM gano o perdio su direccion publica.
     network_changed: cambiaRed,
     renamed_from: nextName ? oldName : null,
     name: finalName,

@@ -106,22 +106,32 @@ async function loadVmForNetwork (vmId) {
 }
 
 /**
- * Los dos modos publican puertos, pero no significan lo mismo:
+ * Publicar un puerto es, y es SOLO, exponerlo a internet. Por lo tanto exige una
+ * IP publica.
  *
- *  - `dedicated_ip`: el puerto se publica a INTERNET, con DNAT sobre la IP
- *    propia de la VM. Hay un puerto publico (traducible, ofuscable) y uno
- *    privado, y rige el techo de la infraestructura.
- *  - `nat_shared`: el puerto se abre a los ORIGENES INTERNOS -- las otras VMs
- *    de la red privada y, mas adelante, los peers de la VPN. No hay DNAT ni IP
- *    publica: publico y privado son el mismo numero.
+ * Hubo un tiempo en que una VM sin IP publica tambien "abria puertos", pero eso
+ * no publicaba nada: era una regla de firewall hacia la red interna, disfrazada
+ * de port-forward y con la misma pantalla que la funcion que si publica. Dos
+ * cosas distintas con un solo nombre.
  *
- * Reemplaza a `assertDedicated`, que rechazaba de plano el segundo caso porque
- * cuando se escribio la unica lectura posible de "abrir un puerto" era hacia
- * internet.
+ * Ahora la red interna va abierta desde los origenes de confianza de la VM (sus
+ * maquinas hermanas y las redes VPN que la autorizan), asi que no hay ninguna
+ * lista que mantener de ese lado. La unica lista que existe gobierna la
+ * exposicion a internet, y sin direccion publica no tiene a que aplicarse.
  */
 function resolvePortMode (vm) {
+  // Legacy: la publica vive adentro del huesped y la VM cuelga de `wanip`.
   if (vm.bridge_mode === 'dedicated_ip' && vm.ip_address) return 'dedicated_ip'
-  if (vm.bridge_mode === 'nat_shared' && vm.private_ip) return 'nat_shared'
+  // Modelo nuevo: privada fija + publica del host, publicada con NAT 1:1.
+  if (vm.bridge_mode === 'nat_shared' && vm.private_ip && vm.ip_address) return 'public_nat'
+
+  if (vm.bridge_mode === 'nat_shared' && vm.private_ip) {
+    throw ApiError.badRequest(
+      'Esta VM no tiene IP publica, asi que no hay nada que publicar. Sus servicios ya son ' +
+      'alcanzables desde tus otras maquinas y desde las redes VPN que la tengan autorizada. ' +
+      'Si necesitas exponer un servicio a internet, agregale una IP publica.'
+    )
+  }
   throw ApiError.badRequest('La VM todavia no tiene una IP asignada: no se pueden abrir puertos')
 }
 
@@ -133,38 +143,28 @@ async function openPort (vmId, { publicPort, privatePort, protocol, label }) {
   const vm = await loadVmForNetwork(vmId)
   const mode = resolvePortMode(vm)
 
-  if (mode === 'nat_shared') {
-    // Sin DNAT no hay dos numeros. Pedir uno distinto seria pedir una traduccion
-    // que no existe, y aceptarlo en silencio dejaria al panel mostrando un
-    // puerto publicado que nadie abre.
-    if (publicPort !== undefined && publicPort !== privatePort) {
-      throw ApiError.badRequest('En NAT compartida el puerto es uno solo: el publico y el privado tienen que coincidir')
-    }
-    publicPort = privatePort
+  // Los dos modos que llegan hasta aca (`dedicated_ip` y `public_nat`) publican
+  // a internet, asi que valen las mismas reglas para los dos.
+  //
+  // Sin puerto publico explicito, se usa el mismo numero que el privado (caso
+  // comun: "abrime el 8080"). El check de duplicado de abajo cubre la colision.
+  if (publicPort === undefined) publicPort = privatePort
 
-    // Ni el techo de `publicPortMax` ni la reserva del rango ofuscado se
-    // aplican en este modo, y no es un olvido:
-    //  - el techo es el limite de lo que llega AL HOST desde internet, y este
-    //    trafico no entra por ahi: va de una VM a otra dentro del bridge;
-    //  - la ofuscacion existe para esconderse de los escaneos de internet, y a
-    //    una VM NAT internet no llega. Reservar el rango solo lograria prohibir
-    //    puertos validos por una razon que no aplica.
-  } else {
-    // Sin puerto publico explicito, se usa el mismo numero que el privado
-    // (caso comun: "abrime el 8080"). El check de duplicado de abajo cubre la
-    // colision si ya esta tomado.
-    if (publicPort === undefined) publicPort = privatePort
+  // Techo de la infraestructura: por encima de `publicPortMax` el trafico no
+  // llega al host, asi que aceptar el forward seria publicar un puerto muerto.
+  // El piso no responde a nada de la red (ver el comentario en `config`), asi
+  // que los dos limites se informan por separado: decirle a alguien que el 80
+  // "no llega al host" seria mentirle.
+  const { publicPortMin: minPub, publicPortMax: maxPub } = config.network
+  if (publicPort > maxPub) {
+    throw ApiError.badRequest(`El puerto publico no puede superar ${maxPub}: por encima de ese numero el trafico no llega al host y el puerto quedaria publicado pero muerto`)
+  }
+  if (publicPort < minPub) {
+    throw ApiError.badRequest(`El puerto publico debe ser ${minPub} o mayor`)
+  }
 
-    // Techo de la infraestructura: por encima de `publicPortMax` el trafico no
-    // llega al host, asi que aceptar el forward seria publicar un puerto muerto.
-    const { publicPortMin: minPub, publicPortMax: maxPub } = config.network
-    if (publicPort < minPub || publicPort > maxPub) {
-      throw ApiError.badRequest(`El puerto publico debe estar entre ${minPub} y ${maxPub}: fuera de ese rango el trafico no llega al host`)
-    }
-
-    if (publicPort >= config.network.obfuscatedPortMin && publicPort <= config.network.obfuscatedPortMax) {
-      throw ApiError.badRequest(`El rango ${config.network.obfuscatedPortMin}-${config.network.obfuscatedPortMax} esta reservado para SSH/RDP ofuscados`)
-    }
+  if (publicPort >= config.network.obfuscatedPortMin && publicPort <= config.network.obfuscatedPortMax) {
+    throw ApiError.badRequest(`El rango ${config.network.obfuscatedPortMin}-${config.network.obfuscatedPortMax} esta reservado para SSH/RDP ofuscados`)
   }
 
   const [{ count }] = await db('vm_port_forwards').where({ vm_id: vmId }).count({ count: 'id' })
@@ -369,38 +369,21 @@ function internalNetsFrom (state) {
  * (`vmProvisioning.createVm`) llama esto -- Fase 2 no toca nftables
  * directamente, delega toda la red a este servicio.
  *
- * Los dos modos lo tienen, pero apuntan a lugares distintos:
- *  - dedicada: SSH/RDP en un puerto alto sorteado, publicado a internet;
- *  - NAT: SSH/RDP en su puerto real, alcanzable solo desde la red interna.
+ * Solo lo tiene una VM CON IP publica: SSH/RDP en un puerto alto sorteado. Sin
+ * publica no se crea nada -- ver el comentario de abajo.
  *
- * Devuelve `{ mode, port, obfuscated }`, o `null` si la VM no tiene ninguna IP.
+ * Devuelve `{ mode, port, obfuscated }`, o `null` si la VM no tiene IP publica.
  */
 async function provisionDefaultPorts (vmId, { os = 'linux' } = {}) {
   const vm = await loadVmForNetwork(vmId)
   const privatePort = os === 'windows' ? 3389 : 22
 
-  if (vm.bridge_mode === 'nat_shared' && vm.private_ip) {
-    // SIN ofuscar, a proposito. La ofuscacion existe para que un escaneo de
-    // internet no encuentre el 22/3389; a una VM NAT internet no llega, asi que
-    // ofuscarlo no la esconde de nadie -- lo unico que lograria es que el vecino
-    // legitimo, la otra VM del mismo proyecto, no la encuentre.
-    //
-    // `kind: 'user'` y no 'system': este puerto el dueño lo tiene que poder
-    // cerrar, y 'system' exige `network.ports.manage.system`, que un usuario
-    // comun no tiene. Que lo haya creado el panel no lo vuelve intocable.
-    await db('vm_port_forwards').insert({
-      vm_id: vmId,
-      public_port: privatePort,
-      private_port: privatePort,
-      protocol: 'tcp',
-      kind: 'user',
-      label: os === 'windows' ? 'rdp (red interna)' : 'ssh (red interna)'
-    })
-    await syncAllRules()
-    return { mode: 'nat_shared', port: privatePort, obfuscated: false }
-  }
-
-  if (vm.bridge_mode !== 'dedicated_ip' || !vm.ip_address) return null
+  // Sin IP publica NO se crea ningun forward, y eso es el modelo, no un olvido:
+  // la VM ya es alcanzable en TODOS sus puertos desde sus origenes de confianza
+  // -- las otras maquinas de su dueño y las redes VPN que la autoricen -- y la
+  // consola del panel entra aunque no haya red. Publicar un puerto ahi seria
+  // exponer a internet lo unico que no hace falta exponer.
+  if (!vm.ip_address) return null
 
   const label = os === 'windows' ? 'rdp-obfuscated' : 'ssh-obfuscated'
   const { obfuscatedPortMin: min, obfuscatedPortMax: max } = config.network
@@ -418,9 +401,20 @@ async function provisionDefaultPorts (vmId, { os = 'linux' } = {}) {
   }
   if (publicPort === null) throw new Error('No se encontro un puerto ofuscado libre tras 20 intentos')
 
-  await db('vm_port_forwards').insert({ vm_id: vmId, public_port: publicPort, private_port: privatePort, protocol: 'tcp', kind: 'system', label })
+  // `kind: 'user'` y no 'system'. El 'system' existia como seguro contra dejarse
+  // afuera de la propia maquina: exige `network.ports.manage.system`, que el rol
+  // Usuario no tiene, asi que el dueño no podia cerrar su SSH/RDP publicado ni
+  // queriendo. Ese seguro ya no hace falta y estorba: hay dos vias de entrada que
+  // no dependen de este puerto -- la consola del panel, que anda aunque la VM no
+  // tenga red, y las redes VPN, que llegan a la maquina entera. Querer esconder
+  // del todo el RDP y no poder es un caso de uso legitimo, no un error a evitar.
+  await db('vm_port_forwards').insert({ vm_id: vmId, public_port: publicPort, private_port: privatePort, protocol: 'tcp', kind: 'user', label })
   await syncAllRules()
-  return { mode: 'dedicated_ip', port: publicPort, obfuscated: true }
+  // El modo sale de `resolvePortMode` y no de una constante: estaba fijo en
+  // 'dedicated_ip', que era cierto cuando publicar implicaba IP dedicada y hoy
+  // le miente al caso mas comun (NAT con publica). Nadie lo lee todavia, pero
+  // un campo que miente se lee tarde o temprano.
+  return { mode: resolvePortMode(vm), port: publicPort, obfuscated: true }
 }
 
 module.exports = {
