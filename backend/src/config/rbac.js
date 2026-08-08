@@ -54,7 +54,13 @@ const PERMISSIONS = {
   'network.egress.toggle.own': 'Habilitar o deshabilitar la salida a internet de las VMs propias',
   'network.egress.toggle.all': 'Habilitar o deshabilitar la salida a internet de cualquier VM',
   'network.resync': 'Forzar la reconciliacion completa de reglas de red (soporte/debug)',
-  'network.cutover': 'Ejecutar el corte a deny-by-default del firewall (operacion critica, una vez)'
+  'network.cutover': 'Ejecutar el corte a deny-by-default del firewall (operacion critica, una vez)',
+  // VPN WireGuard de acceso. Una red y sus integrantes son del usuario que la
+  // crea; los `.all` existen para soporte, no para operacion normal.
+  'vpn.read.own': 'Ver las redes VPN propias y sus integrantes',
+  'vpn.read.all': 'Ver las redes VPN de cualquier usuario',
+  'vpn.manage.own': 'Crear y administrar redes VPN propias y sus integrantes',
+  'vpn.manage.all': 'Administrar las redes VPN de cualquier usuario'
 }
 
 const USER_PERMISSIONS = [
@@ -70,7 +76,12 @@ const USER_PERMISSIONS = [
   'vms.power.own',
   'console.own',
   'network.ports.manage.own',
-  'network.egress.toggle.own'
+  'network.egress.toggle.own',
+  // La VPN es una herramienta del usuario, no de infraestructura: arma su red
+  // cerrada para llegar a SUS VMs. El aislamiento entre usuarios no depende de
+  // este permiso sino de las reglas de nftables por dueno (ver nftGenerator).
+  'vpn.read.own',
+  'vpn.manage.own'
 ]
 
 const ADMIN_PERMISSIONS = [
@@ -95,7 +106,9 @@ const ADMIN_PERMISSIONS = [
   'network.ports.manage.all',
   'network.ports.manage.system',
   'network.egress.toggle.all',
-  'network.resync'
+  'network.resync',
+  'vpn.read.all',
+  'vpn.manage.all'
   // network.bridges.manage, network.cutover, billing.manage y settings.manage
   // quedan deliberadamente afuera: la infraestructura del host, el corte a
   // deny-by-default, los precios base y la identidad del panel son exclusivos de

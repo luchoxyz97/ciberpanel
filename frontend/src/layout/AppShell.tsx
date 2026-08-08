@@ -12,6 +12,7 @@ import LayersIcon from '@mui/icons-material/LayersOutlined'
 import PublicIcon from '@mui/icons-material/PublicOutlined'
 import HistoryIcon from '@mui/icons-material/HistoryOutlined'
 import HubIcon from '@mui/icons-material/HubOutlined'
+import VpnKeyIcon from '@mui/icons-material/VpnKeyOutlined'
 import PaymentsIcon from '@mui/icons-material/PaymentsOutlined'
 import AccountCircleIcon from '@mui/icons-material/AccountCircleOutlined'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
@@ -46,7 +47,11 @@ const NAV_SECTIONS: NavSection[] = [
     title: 'Recursos',
     items: [
       { label: 'Panel', icon: <DashboardIcon />, path: '/' },
-      { label: 'Máquinas virtuales', icon: <DnsIcon />, path: '/vms' }
+      { label: 'Máquinas virtuales', icon: <DnsIcon />, path: '/vms' },
+      // En «Recursos» y no en «Administración»: una VPN la arma el propio
+      // usuario para llegar a sus VMs, igual que abre un puerto. No es
+      // infraestructura del host.
+      { label: 'VPN', icon: <VpnKeyIcon />, path: '/vpn', perm: 'vpn.read.own' }
     ]
   },
   {

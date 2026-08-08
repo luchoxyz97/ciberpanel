@@ -39,6 +39,8 @@ const VmDetailPage = lazy(() => import('./features/vms/VmDetailPage').then((m) =
 const VmWizardPage = lazy(() => import('./features/vms/VmWizardPage').then((m) => ({ default: m.VmWizardPage })))
 const ConsolePage = lazy(() => import('./features/console/ConsolePage').then((m) => ({ default: m.ConsolePage })))
 const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((m) => ({ default: m.ProfilePage })))
+const VpnPage = lazy(() => import('./features/vpn/VpnPage').then((m) => ({ default: m.VpnPage })))
+const VpnNetworkPage = lazy(() => import('./features/vpn/VpnNetworkPage').then((m) => ({ default: m.VpnNetworkPage })))
 const UsersPage = lazy(() => import('./features/admin/users/UsersPage').then((m) => ({ default: m.UsersPage })))
 const TemplatesPage = lazy(() => import('./features/admin/templates/TemplatesPage').then((m) => ({ default: m.TemplatesPage })))
 const IpPoolPage = lazy(() => import('./features/admin/ippool/IpPoolPage').then((m) => ({ default: m.IpPoolPage })))
@@ -74,6 +76,11 @@ export function App () {
             <Route path="vms/new" element={<VmWizardPage />} />
             <Route path="vms/:id" element={<VmDetailPage />} />
             <Route path="profile" element={<ProfilePage />} />
+            {/* `vpn.read.own` y no `.all`: la pantalla lista lo propio de quien
+                entra, y el backend acota la consulta por dueño. Un admin con
+                `.all` tiene el permiso igual por herencia del rol Usuario. */}
+            <Route path="vpn" element={<PermissionGuard perm="vpn.read.own"><VpnPage /></PermissionGuard>} />
+            <Route path="vpn/:id" element={<PermissionGuard perm="vpn.read.own"><VpnNetworkPage /></PermissionGuard>} />
             <Route path="admin/users" element={<PermissionGuard perm="users.read"><UsersPage /></PermissionGuard>} />
             <Route path="admin/plans" element={<PermissionGuard perm="plans.manage"><PlansPage /></PermissionGuard>} />
             {/* `templates.write`, no `.read`: el permiso de lectura lo tiene todo

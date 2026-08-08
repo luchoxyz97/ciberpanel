@@ -7,7 +7,13 @@ dist/
 # va al repositorio. Lo que se versiona es `backend/.env.example`, que documenta
 # cada variable sin valores reales.
 .env
-.env.local
+# El patron `.env` matchea SOLO un archivo llamado exactamente asi. Un backup
+# como `.env.bak.1786189460` -- lo que deja cualquiera antes de tocar el
+# archivo -- NO lo matchea, y se commitearia con las credenciales adentro.
+# `.env.*` cierra ese agujero; la excepcion deja pasar el ejemplo, que es lo
+# unico de esa familia que se versiona.
+.env.*
+!.env.example
 *.pem
 *.key
 

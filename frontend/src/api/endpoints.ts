@@ -483,3 +483,89 @@ export const networkApi = {
   // operación de una sola vez, ya ejecutada, y se corre con `curl` según el
   // runbook. Tenerla a un import de distancia de un botón era el riesgo.
 }
+
+// --- VPN WireGuard ----------------------------------------------------------
+
+export interface VpnNetwork {
+  id: number
+  owner_user_id: number
+  name: string
+  subnet_cidr: string
+  interface: string
+  enabled: boolean
+  created_at: string
+  /** Solo en el listado. */
+  peer_count?: number
+  /** Cuántos integrantes entran en la subred de la red. */
+  capacity?: number
+}
+
+export interface VpnPeer {
+  id: number
+  vpn_network_id: number
+  label: string
+  address: string
+  public_key: string
+  enabled: boolean
+  /**
+   * Epoch UNIX **en segundos**, tal como lo devuelve el kernel, o `null` si el
+   * integrante nunca se conectó.
+   *
+   * Llega crudo a propósito y se compara contra `Date.now()` del navegador, que
+   * es un reloj comparable. La otra opción —restar contra una fecha que viene de
+   * MariaDB— da tres horas de más en este host y no falla: solo miente.
+   */
+  last_handshake: number | null
+  endpoint: string | null
+  rx_bytes: number
+  tx_bytes: number
+  /** El kernel lo tiene cargado ahora mismo. */
+  in_kernel: boolean
+  created_at: string
+}
+
+/** Lo que devuelve el alta de un integrante: sus credenciales, una sola llamada. */
+export interface VpnPeerCreated extends VpnPeer {
+  config: string
+  config_filename: string
+  /** PNG en data: URI. */
+  qr: string
+  allowed_ips: string[]
+}
+
+export interface VpnPeerCredentials {
+  qr: string
+  config: string
+  config_filename: string
+  allowed_ips: string[]
+}
+
+export const vpnApi = {
+  listNetworks: () => apiRequest<VpnNetwork[]>('/vpn/networks'),
+  getNetwork: (id: number) => apiRequest<VpnNetwork>(`/vpn/networks/${id}`),
+  createNetwork: (name: string) =>
+    apiRequest<VpnNetwork>('/vpn/networks', { method: 'POST', body: { name } }),
+  updateNetwork: (id: number, body: { name?: string, enabled?: boolean }) =>
+    apiRequest<VpnNetwork>(`/vpn/networks/${id}`, { method: 'PATCH', body }),
+  removeNetwork: (id: number) =>
+    apiRequest(`/vpn/networks/${id}`, { method: 'DELETE' }),
+
+  listPeers: (networkId: number) =>
+    apiRequestWithMeta<VpnPeer[]>(`/vpn/networks/${networkId}/peers`),
+  createPeer: (networkId: number, label: string) =>
+    apiRequest<VpnPeerCreated>(`/vpn/networks/${networkId}/peers`, { method: 'POST', body: { label } }),
+  updatePeer: (id: number, body: { label?: string, enabled?: boolean }) =>
+    apiRequest<VpnPeer>(`/vpn/peers/${id}`, { method: 'PATCH', body }),
+  removePeer: (id: number) =>
+    apiRequest(`/vpn/peers/${id}`, { method: 'DELETE' }),
+
+  /** Vuelve a armar las credenciales: el .conf y el QR no se guardan, se generan. */
+  credentials: (id: number) => apiRequest<VpnPeerCredentials>(`/vpn/peers/${id}/qr`),
+  /**
+   * Descarga el `.conf`. Va por `apiDownload` y no por un `<a href>` porque la
+   * API exige el header Authorization, que un enlace del navegador no manda: el
+   * archivo bajaría con el JSON del 401 adentro.
+   */
+  downloadConfig: (id: number, filename: string) =>
+    apiDownload(`/vpn/peers/${id}/config`, filename)
+}

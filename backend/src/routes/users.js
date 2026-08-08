@@ -8,6 +8,8 @@ const db = require('../db/knex')
 const billing = require('../services/billing')
 const tokens = require('../services/tokens')
 const consoleTickets = require('../services/consoleTickets')
+const wgEngine = require('../services/wgEngine')
+const networkEngine = require('../services/networkEngine')
 const audit = require('../middleware/audit')
 const { authenticate, authorize, hasPermission } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
@@ -188,6 +190,23 @@ router.patch('/:id', authorize('users.write'), validate(updateSchema), asyncHand
   if (patch.password_hash || patch.role_id || patch.status === 'suspended') {
     await tokens.revokeAllForUser(id)
     consoleTickets.revokeForUser(id)
+  }
+
+  // La VPN es el tercer camino hacia una VM, despues de la API y la consola, y
+  // el unico que no pasa por el panel una vez establecido: un tunel abierto
+  // sigue funcionando aunque se revoquen todos los tokens. Suspender sin tocarlo
+  // dejaria a la cuenta suspendida con acceso pleno a sus VMs.
+  //
+  // No se marca nada en `vpn_networks`: tanto `wgEngine.syncAllPeers` como
+  // `networkEngine.loadState` ya filtran por `users.status = 'active'`, asi que
+  // reconciliar alcanza para cortar -- y para restituir al reactivar, sin haber
+  // perdido que redes tenia habilitadas.
+  if (patch.status !== undefined) {
+    // Que falle el corte del tunel no debe hacer fracasar la suspension: la
+    // cuenta ya quedo suspendida en la base, y el reconcile periodico vuelve a
+    // intentarlo. Se registra para que no pase inadvertido.
+    await wgEngine.syncAllPeers().catch(err => console.error(`[vpn] no se pudo reconciliar peers al cambiar el estado del usuario ${id}: ${err.message}`))
+    await networkEngine.syncAllRules().catch(err => console.error(`[vpn] no se pudo reconciliar el firewall al cambiar el estado del usuario ${id}: ${err.message}`))
   }
 
   await audit.record(req, { action: 'user.update', targetType: 'user', targetId: id, details: req.body })

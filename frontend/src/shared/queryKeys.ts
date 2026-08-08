@@ -30,5 +30,8 @@ export const qk = {
   /** El saldo del usuario de la sesión. Antes convivía con `['usage', id]`, que traía lo mismo. */
   billingMe: ['billing', 'me'] as const,
   /** `status` vacío = el pool entero, que es lo que muestra la página por defecto. */
-  ipPool: (status?: string) => ['ip-pool', status || ''] as const
+  ipPool: (status?: string) => ['ip-pool', status || ''] as const,
+  vpnNetworks: ['vpn-networks'] as const,
+  vpnNetwork: (id: number) => ['vpn-network', id] as const,
+  vpnPeers: (networkId: number) => ['vpn-peers', networkId] as const
 }

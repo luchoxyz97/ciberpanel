@@ -62,7 +62,46 @@ module.exports = {
     obfuscatedPortMin: Number(process.env.OBFUSCATED_PORT_MIN || 30000),
     obfuscatedPortMax: Number(process.env.OBFUSCATED_PORT_MAX || 35565),
     maxForwardsPerVm: Number(process.env.MAX_FORWARDS_PER_VM || 20),
-    reconcileIntervalMs: Number(process.env.NETWORK_RECONCILE_INTERVAL_MS ?? 900000)
+    reconcileIntervalMs: Number(process.env.NETWORK_RECONCILE_INTERVAL_MS ?? 900000),
+
+    // VPN WireGuard de acceso: UNA sola interfaz compartida, donde cada red de
+    // un usuario es una SUBRED logica dentro de `cidr`. El aislamiento entre
+    // redes lo hace nftables, no el kernel de WireGuard (ver nftGenerator).
+    //
+    // Una interfaz por red daria aislamiento por construccion, pero cada una
+    // necesitaria su propio puerto UDP publicado, y publicar un puerto en este
+    // host es una regla MANUAL en `ip filter` -- la cadena que el panel
+    // deliberadamente no administra. Compartir la interfaz cambia N
+    // intervenciones manuales por una sola.
+    vpn: {
+      interface: process.env.VPN_INTERFACE || 'wg2',
+      cidr: process.env.VPN_CIDR || '10.9.0.0/16',
+      // /28 = 14 direcciones asignables por red (la primera se reserva).
+      networkPrefix: Number(process.env.VPN_NETWORK_PREFIX || 28),
+      // Host y puerto que se escriben en el `Endpoint` del cliente. Tiene que
+      // ser una IP que el host tenga LOCAL: las demas del pool estan
+      // `scope link dev wanip` y el host ni las ve.
+      endpointHost: process.env.VPN_ENDPOINT_HOST || '38.180.185.97',
+      // Por DEBAJO de `obfuscatedPortMin` (30000), no solo por debajo del techo
+      // de 35565. Si cayera dentro del rango ofuscado, el panel podria sortear
+      // este mismo numero para el SSH/RDP de una VM. Hoy no chocarian -- aquel
+      // es TCP y este UDP -- pero es una coincidencia del protocolo, no una
+      // garantia, y no vale la pena depender de ella.
+      listenPort: Number(process.env.VPN_LISTEN_PORT || 29000),
+      // 1340 = 1400 (MTU real del camino de wg0) - 60 (encabezado de WireGuard
+      // sobre IPv4). No es un valor conservador elegido a ojo: el tunel de los
+      // clientes viaja ADENTRO de wg0, asi que su paquete externo tiene que
+      // entrar en el MTU de wg0. De mas, las conexiones se cuelgan solo desde
+      // algunas redes -- el mismo agujero negro que el MSS 1380 del panel.
+      mtu: Number(process.env.VPN_MTU || 1340),
+      keepalive: Number(process.env.VPN_KEEPALIVE || 25),
+      // Clave de cifrado de las privadas de los peers (32 bytes en base64).
+      // No usa `required()` a proposito: un despliegue existente que todavia no
+      // la configuro tiene que poder arrancar. Quien falla, y con un mensaje
+      // que dice como generarla, es `services/secretBox.js` la primera vez que
+      // se crea un peer.
+      keySecret: process.env.VPN_KEY_SECRET || null
+    }
   },
 
   billing: {

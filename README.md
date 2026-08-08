@@ -919,6 +919,84 @@ Si responde, la VM tuvo red funcionando (el agente se instala por `apt`/`msiexec
 arranque). El motor de red del panel solo administra la tabla `inet vpscp` y **nunca** escribe en
 `ip filter`/`ip mangle`.
 
+## VPN de acceso: redes cerradas hacia las VMs
+
+Una VM en NAT compartida no es alcanzable desde internet — por diseño, no se emite ni un DNAT hacia
+una IP privada. La VPN es el camino que la hace alcanzable **para quien el dueño decida**, sin abrir
+un solo puerto.
+
+El dueño crea una red, carga el nombre de cada integrante y el panel hace el resto: sortea el par de
+claves, le asigna una dirección, lo carga en el kernel y devuelve el `.conf` y el QR. Un integrante
+**no es una cuenta del panel**: es una etiqueta con sus credenciales, no inicia sesión en ningún
+lado.
+
+| | |
+|---|---|
+| Interfaz | Una sola, `wg2`, compartida por todas las redes |
+| Puerto | UDP 29000 sobre `38.180.185.97` |
+| Pool | `10.9.0.0/16`, repartido en `/28` (14 integrantes por red) |
+| Alcance de un integrante | Las VMs **de su dueño**, NAT y con IP dedicada |
+| Entre integrantes | No se ven, ni siquiera dentro de la misma red |
+| Salida a internet | No: túnel partido |
+
+**Una sola interfaz y no una por red.** El kernel maneja miles de peers por interfaz sin costo
+apreciable, y el *cryptokey routing* ya impide que un peer use la dirección de otro. Lo caro acá no
+es el kernel: es **publicar un puerto UDP**, que en este host es una regla manual en `ip filter` —
+la cadena que el panel deliberadamente no administra. Una interfaz por red convertiría cada alta en
+una intervención a mano. `vpn_networks.interface` queda como columna para poder separar una red más
+adelante sin migrar nada.
+
+**El aislamiento lo hace nftables, no WireGuard.** El kernel impide que un peer *use* la dirección
+de otro; que no la *alcance* es cosa del ruleset. `@internos` no alcanzaba: sirve para dos preguntas
+distintas —"¿esto es un destino interno?" y "¿este origen puede llegar?"— y el CIDR de la VPN
+**tiene** que ser lo primero (sin eso la respuesta de una VM a un peer se va por `wg0` y se pierde)
+pero **no puede** ser lo segundo para todos. Por eso ahora hay tres sets: `internos` (destinos),
+`origenes_base` (orígenes para una VM cuyo dueño no tiene VPN) y `origenes_u<N>` (orígenes para las
+VMs del usuario N: las subredes NAT más las de *sus* redes VPN).
+
+> El alcance entre VMs NAT no cambió: siguen alcanzándose todas entre sí sin mirar el dueño. Acotar
+> eso es otra discusión; lo que este módulo garantiza es que un peer solo llega a las VMs de quien
+> creó su red.
+
+**MTU 1340, en los dos extremos.** `wg2` viaja adentro de `wg0`: `1400` (MTU real del camino) menos
+`60` de encabezado WireGuard sobre IPv4. Va en `wg2.conf` y en el `.conf` de cada cliente. Con un
+valor mayor reaparece el agujero negro de la sección de MTU de más arriba, pero del lado del
+cliente: anda desde algunas redes y desde otras se cuelga. Se comprueba con `ping -M do -s 1312`
+(pasa) y `-s 1313` (falla).
+
+**Las claves privadas se guardan cifradas.** Es la excepción a la costumbre del panel de no
+persistir credenciales recuperables, y tiene motivo: el requisito es que el dueño pueda volver a
+bajar el `.conf` cuando se pierda un dispositivo, sin dar de baja al integrante. Se cifran con
+AES-256-GCM y `VPN_KEY_SECRET` del `.env` (`services/secretBox.js`). GCM y no CBC porque es
+autenticado: una fila alterada **falla** en vez de devolver bytes basura que terminarían en un
+`.conf` que no conecta y no dice por qué.
+
+**Los peers no viven en `wg2.conf`.** Viven en la base, y `wgEngine.syncAllPeers()` los repone al
+arrancar y en cada reconcile, en las dos direcciones: agrega los que faltan y **quita los que
+sobran**. Reconciliar en un solo sentido es la trampa clásica — un peer borrado mientras el proceso
+estaba caído se quedaría en el kernel para siempre. Esa misma consulta filtra por
+`users.status = 'active'`, que es lo que hace que suspender una cuenta le corte el túnel: es el
+tercer camino hacia una VM después de la API y la consola, y el único que sigue funcionando aunque
+se revoquen todos los tokens.
+
+### Puesta en marcha en el host
+
+```bash
+wg genkey                       # va en /etc/wireguard/wg2.conf
+wg-quick up wg2 && systemctl enable wg-quick@wg2
+# El puerto UDP, en la POSICIÓN 2 de INPUT:
+iptables -I INPUT 2 -d 38.180.185.97/32 -p udp --dport 29000 -j ACCEPT
+```
+
+> **La posición 2 no es un detalle.** La regla 1 de `INPUT` es `-i wanip -j DROP`, puesta a
+> propósito para que las VMs no alcancen el host por la puerta de enlace. Insertar el `ACCEPT` en la
+> posición 1 la saltearía y les abriría el puerto de la VPN justamente a las VMs.
+
+`wg2.conf` además lleva `PostUp = ip route replace 10.9.0.0/16 dev wg2 table 100`. Sin eso, una VM
+con **IP dedicada** que responde a un peer se pierde: `mangle PREROUTING -i wanip` marca *todo* lo
+que entra por `wanip`, `fwmark 0x1` lo manda a la tabla 100 y ahí el único route es
+`default dev wg0`. Se corrige desde la tabla 100 y no desde `mangle`, para no tocar `ip mangle`.
+
 ## Próximos pasos
 
 - El cutover a deny-by-default no tiene botón en el panel, y ya **tampoco** está expuesto en

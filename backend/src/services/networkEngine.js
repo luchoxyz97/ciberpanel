@@ -28,19 +28,51 @@ async function loadState () {
     .leftJoin('network_bridges', 'network_bridges.id', 'vms.network_bridge_id')
     .select(
       'vms.id', 'vms.name', 'vms.internet_egress', 'vms.private_ip',
+      // `owner_user_id` es lo que permite que el firewall distinga de quien es
+      // cada VM: sin el, las reglas de la VPN no pueden acotarse por dueno.
+      'vms.owner_user_id',
       'ip_pool.ip_address', 'network_bridges.name as bridge_name', 'network_bridges.mode as bridge_mode'
     )
   const portForwards = await db('vm_port_forwards').where({ enabled: true }).select('*')
   const settings = await db('network_settings').where({ id: 1 }).first()
 
-  // Origenes internos EXTRA: quien, ademas de las propias subredes de los
-  // bridges NAT (que el generador deriva solo), esta habilitado a alcanzar los
-  // puertos abiertos de una VM NAT. Hoy va vacio. Es un array y no una constante
-  // justamente para que el proyecto de VPN WireGuard pueda sumar sus peers
-  // -leyendolos de la base- sin tocar el generador.
-  const internalSources = []
+  // Redes VPN vivas: habilitadas Y de un usuario activo. La condicion sobre
+  // `users.status` es la que hace que suspender una cuenta le cierre tambien el
+  // tunel en el proximo sync, sin depender de que la ruta de suspension haya
+  // llegado a correr entera.
+  const vpnNetworks = await db('vpn_networks')
+    .join('users', 'users.id', 'vpn_networks.owner_user_id')
+    .where('vpn_networks.enabled', true)
+    .andWhere('users.status', 'active')
+    .select('vpn_networks.owner_user_id', 'vpn_networks.subnet_cidr')
 
-  return { bridges, vms, portForwards, internalSources, cutoverActive: Boolean(settings && settings.cutover_active) }
+  const vpnSubnetsByOwner = {}
+  for (const red of vpnNetworks) {
+    ;(vpnSubnetsByOwner[red.owner_user_id] ||= []).push(red.subnet_cidr)
+  }
+
+  // El CIDR ENTERO de la VPN entra como destino interno, y no las subredes una
+  // por una, por dos motivos distintos:
+  //
+  //  1. `premark` usa `ip daddr != @internos` para no marcar el trafico interno.
+  //     La respuesta de una VM NAT a un peer tiene que quedar en la tabla
+  //     `main`; si se marca, se va por `default dev wg0` -- fuera del host.
+  //  2. Un peer de una red deshabilitada no debe empezar a recibir respuestas
+  //     ruteadas por el tunel de salida. Con el pool completo el ruteo es
+  //     estable, y quien decide el ALCANCE real son los sets `origenes_*`, que
+  //     si se arman subred por subred y por dueno.
+  const vpnCidr = config.network.vpn.cidr
+  const internalSources = vpnCidr ? [vpnCidr] : []
+
+  return {
+    bridges,
+    vms,
+    portForwards,
+    internalSources,
+    vpnCidr,
+    vpnSubnetsByOwner,
+    cutoverActive: Boolean(settings && settings.cutover_active)
+  }
 }
 
 async function syncAllRules () {

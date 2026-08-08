@@ -199,3 +199,54 @@ conntrack -L | grep ASSURED | grep 'dst=<ip-vm>'    # tráfico real de terceros 
 responde `409` si ya está activo. `network.resync` regenera el ruleset desde la base y es la
 herramienta para cualquier sospecha de drift — el motor siempre aplica el ruleset **completo**,
 nunca incremental, así que un `resync` deja la tabla exactamente igual a lo que dice la base.
+
+## VPN de acceso (wg2)
+
+Tres sets de nftables, y la distinción importa:
+
+| Set | Qué contesta | Contenido |
+|---|---|---|
+| `internos` | ¿es un **destino** interno? | subredes NAT + el CIDR entero de la VPN |
+| `origenes_base` | ¿este **origen** llega a una VM de un dueño **sin** VPN? | subredes NAT |
+| `origenes_u<N>` | ¿este **origen** llega a una VM del usuario N? | subredes NAT + las subredes de *sus* redes VPN |
+
+El CIDR de la VPN está en `internos` porque `premark` usa `ip daddr != @internos`: sin eso la
+respuesta de una VM NAT a un peer se marca, cae en la tabla 100 y se va por `default dev wg0` —
+fuera del host. Y **no** está en `origenes_base`, porque entonces cualquier peer alcanzaría
+cualquier VM.
+
+### El ruleset se reconstruye con `delete table`, no con `flush table`
+
+`nft flush table` vacía las cadenas pero **no borra los sets**: sobreviven con sus elementos, y uno
+que se vuelve a emitir conserva los viejos y les suma los nuevos. Con un único set no se notaba;
+con un set por dueño era una **fuga entre usuarios** — al borrar una red VPN su subred quedaba en
+`origenes_u<N>` para siempre, y el allocator se la entrega después a otro usuario.
+
+El generador emite `add table` + `delete table` + definición completa, los tres en el mismo archivo,
+o sea en una sola transacción: no hay instante en que la tabla no exista. Hay un test que lo
+comprueba contra el kernel (`test/nftGenerator.vpn.test.js`).
+
+### Verificar
+
+```bash
+wg show wg2                                    # peers cargados y último handshake
+nft list set inet vpscp origenes_u1            # qué orígenes alcanzan las VMs del usuario 1
+nft list table inet vpscp | grep 'vpn:'        # los dos cortes, con sus counters
+```
+
+Los `counter` de `vpn: integrantes aislados` y `vpn: sin salida a internet` son la única forma de
+distinguir un bloqueo que actúa de uno que no existe. Como siempre en este host, **no se comprueba
+con `ping` ni `curl` desde el host**: la regla `iifname wanip drop` descarta la respuesta.
+
+### Si nadie puede conectarse
+
+1. `ip link show wg2` — ¿está levantada? Si no: `wg-quick up wg2`.
+2. `iptables -L INPUT -n --line-numbers` — el `ACCEPT` del UDP 29000 tiene que estar en la
+   **posición 2**, después del `DROP` de `wanip` y antes del catch-all de la IP del panel.
+3. `wg show wg2 peers | wc -l` contra las filas de `vpn_peers` — si no coinciden, el reconcile no
+   corrió: reiniciar el backend o esperar al ciclo.
+
+### Si conecta pero las transferencias se cuelgan
+
+Es el MTU. Desde el cliente, `ping -M do -s 1312` tiene que pasar y `-s 1313` fallar. Si pasa
+cualquier tamaño, el `.conf` se importó sin la línea `MTU = 1340` y hay que volver a bajarlo.

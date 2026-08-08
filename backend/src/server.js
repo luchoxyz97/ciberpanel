@@ -12,6 +12,7 @@ const serialConsole = require('./services/serialConsole')
 const billing = require('./services/billing')
 const libvirtDomain = require('./services/libvirtDomain')
 const networkEngine = require('./services/networkEngine')
+const wgEngine = require('./services/wgEngine')
 
 const server = app.listen(config.server.port, config.server.bindAddr, () => {
   console.log(`[vpscp] API escuchando en http://${config.server.bindAddr}:${config.server.port} (${config.env})`)
@@ -93,14 +94,48 @@ async function runNetworkReconcile () {
     for (const aviso of await networkEngine.auditIsolation()) console.warn(`[network] ${aviso}`)
   } catch (err) {
     console.error(`[network] el reconcile periodico fallo: ${err.message}`)
-  } finally {
-    networkTimer = setTimeout(runNetworkReconcile, config.network.reconcileIntervalMs)
   }
+
+  // Los peers de la VPN van en su propio try: que falle el firewall no debe
+  // dejar de reconciliar los tuneles, ni al reves. Son dos estados distintos del
+  // host y cada uno se cura solo.
+  try {
+    const r = await wgEngine.syncAllPeers()
+    if (r.skipped) {
+      // No es un error: la interfaz puede no existir todavia. Se dice una vez
+      // por ciclo para que no pase inadvertido que la VPN no esta operativa.
+      console.warn(`[vpn] reconcile omitido: ${r.reason}`)
+    } else if (r.agregados.length || r.quitados.length) {
+      // Un sync que corrige es una senal, no una operacion de rutina: en
+      // regimen no deberia mover nada.
+      console.warn(`[vpn] reconcile: +${r.agregados.length} peers, -${r.quitados.length} peers (esperados: ${r.esperados})`)
+    }
+    await wgEngine.refreshHandshakes()
+  } catch (err) {
+    console.error(`[vpn] el reconcile de peers fallo: ${err.message}`)
+  }
+
+  networkTimer = setTimeout(runNetworkReconcile, config.network.reconcileIntervalMs)
 }
 
 if (config.network.reconcileIntervalMs > 0) {
   networkTimer = setTimeout(runNetworkReconcile, config.network.reconcileIntervalMs)
 }
+
+/**
+ * Reposicion de los peers de la VPN al arrancar.
+ *
+ * `wg2.conf` NO lleva peers: los administra el panel y viven en la base. Sin
+ * esto, un `wg-quick down/up` -- o un reinicio del host -- dejaria la interfaz
+ * levantada y vacia, con todos los integrantes desconectados y sin que nada lo
+ * indique. Corre en segundo plano para no demorar el arranque de la API.
+ */
+wgEngine.syncAllPeers()
+  .then((r) => {
+    if (r.skipped) console.warn(`[vpn] sin reponer peers al arrancar: ${r.reason}`)
+    else console.log(`[vpn] ${r.esperados} peer(s) sincronizados con el kernel (+${r.agregados.length}, -${r.quitados.length})`)
+  })
+  .catch((err) => console.error(`[vpn] no se pudieron reponer los peers al arrancar: ${err.message}`))
 
 /**
  * Consolas de VM (`/ws/vnc/:id`, `/ws/ssh/:id`): fuera de Express a proposito,
