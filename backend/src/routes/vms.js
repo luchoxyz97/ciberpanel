@@ -434,7 +434,7 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
   // entera desde sus origenes de confianza -- las otras maquinas de su dueño y
   // las redes VPN que la autoricen --, y eso no pasa por esta lista.
   const forwards = await db('vm_port_forwards').where({ vm_id: vm.id }).orderBy('id')
-  const remotePort = vm.os_family === 'windows' ? 3389 : 22
+  const remotePort = networkEngine.puertoDeAcceso(vm.os_family)
   const puertos = forwards.map((pf) => {
     if (quierePublica === teniaPublica) return { ...pf, efecto: 'sin cambios' }
     if (!quierePublica) return { ...pf, efecto: 'se elimina: sin IP publica no hay nada que publicar' }

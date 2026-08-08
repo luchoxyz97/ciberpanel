@@ -272,7 +272,7 @@ async function createVm ({ ownerId, body }) {
       owner_user_id: ownerId,
       template_id: template.id,
       os_family: osFamily,
-      remote_port: osFamily === 'windows' ? 3389 : 22,
+      remote_port: networkEngine.puertoDeAcceso(osFamily),
       vcpus: body.vcpus,
       memory_mb: body.memory_mb,
       disk_gb: body.disk_gb,

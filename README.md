@@ -174,30 +174,48 @@ npm run ips:import -- --from-wireguard           # simulación; agregá --apply 
 
 ## Modelo de red vigente
 
-**La IP privada con NAT es el modo por defecto** (bridge `vmlan`, desde el 2026-08-07). La IP
-pública dedicada (bridge `wanip`) se pide explícitamente al crear la VM —un checkbox— y **se cobra
-aparte**: son 17 IPv4 en total y no se fabrican más. Antes toda VM nacía con una, y el usuario ni
-se enteraba: el selector de red se alimentaba de un endpoint que su rol no podía leer, así que le
-llegaba vacío y el backend caía en el bridge por defecto.
+### La regla fundamental: adentro del huésped siempre va la IP privada
+
+**La placa de red del sistema operativo lleva siempre la IP privada** (`172.20.0.x`), tenga la VM
+una IP pública o no. La pública **no se le configura nunca al huésped**: vive en el host y es
+únicamente un DNAT en el firewall. De esa sola regla salen las tres propiedades que definen el
+modelo:
+
+1. **Alta con IP pública** → se le configura la privada al SO y se publica el acceso (RDP/SSH)
+   como un DNAT en un **puerto sorteado** sobre la IP pública. El 22 y el 3389 no se exponen nunca
+   en su valor real.
+2. **La regla pública se borra y se rearma cuando el usuario quiera.** Cerrar el acceso publicado
+   es una acción normal, y volver a abrirlo sortea un puerto nuevo — `openPort` detecta que el
+   puerto pedido es el de acceso y lo ofusca solo, sin que haya que pedir nada especial.
+3. **Alternar pública ↔ privada no toca la red de adentro.** Como el huésped nunca tuvo la pública,
+   ponerla o sacarla es agregar o quitar reglas en el host: el acceso por la IP privada —LAN y
+   VPN— **sigue intacto** en las dos direcciones del cambio.
+
+> **Por qué está escrito tan grande.** Escribirle la pública al huésped lo deja sin red y de la
+> peor manera posible: responde ARP por una dirección que el host rutea a otro bridge, nadie
+> contesta por la privada, el DNAT entrega a una IP que no existe — y el panel sigue mostrando
+> todo bien. Pasó: ver el commit *«Al huesped se le escribia la IP publica y lo dejaba sin red»*.
+> El valor que va adentro es `network.guest_ip`, **nunca** `effective_ip`, que es la de mostrar.
+
+La IP pública se pide con un checkbox al crear la VM y **se cobra aparte**: son 17 IPv4 en total y
+no se fabrican más.
 
 Motor de NAT/firewall por VM (`vm_port_forwards`, `internet_egress`) en
 `src/services/networkEngine.js`/`nftGenerator.js` — gestiona su propia tabla `inet vpscp`, separada
 del firewall del host (`ip filter`/`ip mangle`) que usa este README para el acceso público del panel.
 
-Las dos redes se comportan muy distinto:
-
-| | IP pública dedicada | IP privada (NAT) |
+| | Sin IP pública | Con IP pública |
 |---|---|---|
-| Desde internet | alcanzable en los puertos publicados | **inalcanzable, sin excepción** |
-| Puertos | qué llega desde internet (con DNAT) | qué la alcanza **desde la red interna** |
-| Entre VMs | — | deny-by-default este-oeste |
-| Acceso del dueño | SSH/RDP en puerto ofuscado | consola VNC y terminal del panel |
-| Costo | plan **+ IP** | solo el plan |
+| IP en el huésped | privada `172.20.0.x` | **la misma privada** |
+| Desde internet | inalcanzable, sin excepción | los puertos publicados, con DNAT 1:1 |
+| Puertos | no tiene ni puede tener | qué llega **desde internet** |
+| Desde la red interna | las otras VMs del dueño y las VPN que la autoricen | igual |
+| Acceso del dueño | consola VNC, terminal del panel, VPN | + RDP/SSH en el puerto sorteado |
+| Costo | solo el plan | plan **+ IP** |
 
-**Una VM NAT no recibe ni un DNAT**: no hay forma de publicarle un puerto a internet. Lo que sus
-puertos definen es qué la alcanza desde los *orígenes internos* — hoy las otras VMs privadas, y
-mañana los peers del proyecto de VPN WireGuard, que entra por el set `internos` sin tocar el
-generador.
+**Una VM sin IP pública no tiene puertos ni puede tenerlos**: ya es alcanzable entera desde sus
+orígenes de confianza, así que pedirle además una lista de puertos para su propia red interna sería
+una segunda lista que dice lo mismo y que se olvida de actualizar.
 
 Eso último **no funcionaría solo con reglas de nftables**: dos VMs del mismo bridge con `/24` son
 on-link entre sí y su tráfico nunca pasa por el host (`br_netfilter` tampoco está cargado acá). Por

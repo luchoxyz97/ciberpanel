@@ -135,6 +135,35 @@ function resolvePortMode (vm) {
   throw ApiError.badRequest('La VM todavia no tiene una IP asignada: no se pueden abrir puertos')
 }
 
+/** El puerto de administracion de una VM segun su sistema: RDP o SSH. */
+function puertoDeAcceso (osFamily) {
+  return osFamily === 'windows' ? 3389 : 22
+}
+
+/**
+ * Sortea un puerto publico libre dentro del rango ofuscado.
+ *
+ * El 22 y el 3389 NUNCA se publican en su valor real: son los dos puertos que
+ * cualquiera escanea primero, y publicarlos tal cual anula el unico beneficio
+ * de ofuscarlos. Vale al crear la VM, al agregarle una IP publica y al volver a
+ * abrir el acceso despues de haberlo cerrado -- las tres son la misma decision.
+ *
+ * El sorteo busca duplicados en TODO el panel, y ese espacio lo comparte con
+ * los puertos de las VMs NAT (que no se ofuscan pero pueden caer en este rango
+ * si el usuario abre, digamos, el 32000). El efecto es que un candidato se
+ * descarta de mas: cuesta un reintento entre 5565 opciones y no vale un join
+ * contra network_bridges adentro del loop.
+ */
+async function sortearPuertoOfuscado () {
+  const { obfuscatedPortMin: min, obfuscatedPortMax: max } = config.network
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const candidate = min + Math.floor(Math.random() * (max - min))
+    const dup = await db('vm_port_forwards').where({ public_port: candidate, protocol: 'tcp' }).first()
+    if (!dup) return candidate
+  }
+  throw new Error('No se encontro un puerto ofuscado libre tras 20 intentos')
+}
+
 async function listPorts (vmId) {
   return db('vm_port_forwards').where({ vm_id: vmId }).orderBy('id')
 }
@@ -150,20 +179,40 @@ async function openPort (vmId, { publicPort, privatePort, protocol, label }) {
   // comun: "abrime el 8080"). El check de duplicado de abajo cubre la colision.
   if (publicPort === undefined) publicPort = privatePort
 
+  // El puerto de acceso (22/3389) se publica SIEMPRE ofuscado, se llegue por
+  // donde se llegue. Sin esto, el usuario podia borrar el forward que le armo
+  // el panel y no tenia como rehacerlo: abrir el 3389 le publicaba el 3389 en
+  // limpio -- lo que la spec no permite -- y elegir un numero del rango
+  // ofuscado lo rechazaba el propio check de mas abajo. Cerrar el acceso y
+  // volver a abrirlo es un caso previsto, no una excepcion.
+  const esAcceso = protocol === 'tcp' && privatePort === puertoDeAcceso(vm.os_family)
+  if (esAcceso) {
+    if (publicPort !== privatePort) {
+      throw ApiError.badRequest(
+        `El ${privatePort} se publica siempre en un puerto sorteado, no en uno elegido: ` +
+        'es lo que hace que no aparezca en el primer escaneo. Abrilo sin indicar puerto publico.'
+      )
+    }
+    publicPort = await sortearPuertoOfuscado()
+    if (!label) label = vm.os_family === 'windows' ? 'rdp-obfuscated' : 'ssh-obfuscated'
+  }
+
   // Techo de la infraestructura: por encima de `publicPortMax` el trafico no
   // llega al host, asi que aceptar el forward seria publicar un puerto muerto.
   // El piso no responde a nada de la red (ver el comentario en `config`), asi
   // que los dos limites se informan por separado: decirle a alguien que el 80
   // "no llega al host" seria mentirle.
   const { publicPortMin: minPub, publicPortMax: maxPub } = config.network
-  if (publicPort > maxPub) {
+  if (!esAcceso && publicPort > maxPub) {
     throw ApiError.badRequest(`El puerto publico no puede superar ${maxPub}: por encima de ese numero el trafico no llega al host y el puerto quedaria publicado pero muerto`)
   }
-  if (publicPort < minPub) {
+  if (!esAcceso && publicPort < minPub) {
     throw ApiError.badRequest(`El puerto publico debe ser ${minPub} o mayor`)
   }
 
-  if (publicPort >= config.network.obfuscatedPortMin && publicPort <= config.network.obfuscatedPortMax) {
+  // La reserva del rango vale para lo que ELIGE el usuario, no para lo que
+  // sortea el panel: si no, el acceso no se podria volver a abrir nunca.
+  if (!esAcceso && publicPort >= config.network.obfuscatedPortMin && publicPort <= config.network.obfuscatedPortMax) {
     throw ApiError.badRequest(`El rango ${config.network.obfuscatedPortMin}-${config.network.obfuscatedPortMax} esta reservado para SSH/RDP ofuscados`)
   }
 
@@ -179,6 +228,19 @@ async function openPort (vmId, { publicPort, privatePort, protocol, label }) {
   // 16 IPs del pool para siempre.
   const dup = await db('vm_port_forwards').where({ vm_id: vmId, public_port: publicPort, protocol }).first()
   if (dup) throw ApiError.conflict(`La VM ya publica el puerto ${publicPort}/${protocol}`)
+
+  // El indice unico de la tabla es (vm_id, private_port, protocol), asi que sin
+  // este chequeo abrir dos veces el mismo puerto de la VM se iba como error
+  // crudo de la base ("Ya existe un registro con ese valor unico"), que no le
+  // dice nada a nadie. Se nota sobre todo en el 22/3389: como su puerto publico
+  // se sortea, el chequeo de arriba nunca lo agarra.
+  const dupPrivado = await db('vm_port_forwards').where({ vm_id: vmId, private_port: privatePort, protocol }).first()
+  if (dupPrivado) {
+    throw ApiError.conflict(
+      `La VM ya tiene publicado su puerto ${privatePort}/${protocol}, en el ${dupPrivado.public_port}. ` +
+      'Cerra ese primero si querés volver a publicarlo.'
+    )
+  }
 
   const [id] = await db('vm_port_forwards').insert({
     vm_id: vmId, public_port: publicPort, private_port: privatePort, protocol, label: label || null, kind: 'user'
@@ -403,7 +465,7 @@ function internalNetsFrom (state) {
  */
 async function provisionDefaultPorts (vmId, { os = 'linux' } = {}) {
   const vm = await loadVmForNetwork(vmId)
-  const privatePort = os === 'windows' ? 3389 : 22
+  const privatePort = puertoDeAcceso(os)
 
   // Sin IP publica NO se crea ningun forward, y eso es el modelo, no un olvido:
   // la VM ya es alcanzable en TODOS sus puertos desde sus origenes de confianza
@@ -413,20 +475,7 @@ async function provisionDefaultPorts (vmId, { os = 'linux' } = {}) {
   if (!vm.ip_address) return null
 
   const label = os === 'windows' ? 'rdp-obfuscated' : 'ssh-obfuscated'
-  const { obfuscatedPortMin: min, obfuscatedPortMax: max } = config.network
-
-  // El sorteo busca duplicados en TODO el panel, y ese espacio ahora lo comparte
-  // con los puertos de las VMs NAT (que no se ofuscan pero pueden caer en este
-  // rango si el usuario abre, digamos, el 32000). El efecto es que un candidato
-  // se descarta de mas: cuesta un reintento entre 5565 opciones y no vale un
-  // join contra network_bridges adentro del loop.
-  let publicPort = null
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const candidate = min + Math.floor(Math.random() * (max - min))
-    const dup = await db('vm_port_forwards').where({ public_port: candidate, protocol: 'tcp' }).first()
-    if (!dup) { publicPort = candidate; break }
-  }
-  if (publicPort === null) throw new Error('No se encontro un puerto ofuscado libre tras 20 intentos')
+  const publicPort = await sortearPuertoOfuscado()
 
   // `kind: 'user'` y no 'system'. El 'system' existia como seguro contra dejarse
   // afuera de la propia maquina: exige `network.ports.manage.system`, que el rol
@@ -446,6 +495,7 @@ async function provisionDefaultPorts (vmId, { os = 'linux' } = {}) {
 
 module.exports = {
   syncAllRules,
+  puertoDeAcceso,
   cortarAccesoVpn,
   resolvePortMode,
   listPorts,
