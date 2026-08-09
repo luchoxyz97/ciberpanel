@@ -5,9 +5,8 @@
   "quotes.new": "Nuevo presupuesto",
   "quotes.builder.title": "Armar un presupuesto",
   "quotes.builder.subtitle": "Agregá lo que pensás contratar y mirá el total. No se crea ni se reserva nada.",
-
   "quotes.period.title": "¿Por cuánto tiempo?",
-  "quotes.period.help": "Los precios se cobran por hora; esto es cuántas horas son.",
+  "quotes.period.help": "Las tarifas se expresan por hora, pero se cobran prorrateadas por segundo: un minuto paga exactamente la sexagésima parte de la tarifa horaria, no una hora entera. Esto es cuántas horas son.",
   "quotes.period.amount": "Cantidad",
   "quotes.period.unit": "Período",
   "quotes.period.minute_one": "minuto",
@@ -20,7 +19,6 @@
   "quotes.period.month_other": "meses",
   "quotes.period.year_one": "año",
   "quotes.period.year_other": "años",
-
   "quotes.builder.what": "¿Qué necesitás?",
   "quotes.builder.add": "Agregar",
   "quotes.builder.empty": "Todavía no agregaste nada. Empezá por una máquina virtual.",
@@ -36,7 +34,6 @@
   "quotes.builder.save": "Guardar presupuesto",
   "quotes.builder.saved": "Presupuesto guardado",
   "quotes.builder.fixProblems": "Resolvé lo que está marcado en rojo para poder guardar",
-
   "quotes.vm.plan": "Plan",
   "quotes.vm.custom": "Recursos a medida (fuera del catálogo)",
   "quotes.vm.vcpus": "vCPU",
@@ -51,7 +48,6 @@
   "quotes.vm.noNetworksYet": "Todavía no agregaste ninguna red VPN al presupuesto",
   "quotes.vm.addNetwork": "Agregar una red VPN y enlazarla",
   "quotes.vpn.help": "Da acceso a las máquinas privadas que elijas, sin abrir un puerto a internet. Se cobra por red, no por integrante.",
-
   "quotes.report.title": "Informe",
   "quotes.report.perHour": "Total por hora",
   "quotes.report.total": "Total por {count} {unit}",
@@ -65,10 +61,8 @@
   "quotes.report.empty": "Agregá algo para ver el informe",
   "quotes.report.vpnPerNetwork": "La red VPN se cobra una sola vez, llegue a las máquinas que llegue.",
   "quotes.report.notReserved": "Este presupuesto no reserva recursos ni compromete disponibilidad.",
-
   "quotes.problem.privateNeedsVpn": "«{label}» tiene IP privada, así que no es alcanzable desde internet: elegí al menos una red VPN que llegue a ella.",
   "quotes.warning.vpnReachesNothing": "La red «{label}» no llega a ninguna máquina del presupuesto: así como está, no sirve para nada.",
-
   "quotes.kind.vm": "Máquina virtual",
   "quotes.kind.vpnNetwork": "Red VPN",
   "quotes.title.vmPlan": "plan {plan}",
@@ -82,7 +76,6 @@
   "quotes.line.compute": "Cómputo (vCPU, memoria y disco)",
   "quotes.line.publicIp": "IP pública dedicada",
   "quotes.line.vpnNetwork": "Red VPN",
-
   "quotes.list.number": "Número",
   "quotes.list.name": "Título",
   "quotes.list.period": "Período",
@@ -96,7 +89,6 @@
   "quotes.list.deleteTitle": "Eliminar el presupuesto {number}",
   "quotes.list.deleteBody": "Se borra el documento entero. Esta acción no se puede deshacer.",
   "quotes.list.deleted": "Presupuesto eliminado",
-
   "quotes.detail.download": "Descargar PDF",
   "quotes.detail.duplicate": "Duplicar y editar",
   "quotes.detail.edit": "Editar título y notas",
@@ -104,7 +96,6 @@
   "quotes.detail.saved": "Cambios guardados",
   "quotes.detail.frozen": "Los precios de este presupuesto quedaron congelados el {date}. Para actualizarlos, duplicalo.",
   "quotes.detail.notes": "Notas",
-
   "quotes.cta.title": "¿No sabés cuánto vas a gastar?",
   "quotes.cta.vmBody": "Armá un presupuesto con todas las máquinas y redes que necesites, y mirá cuántos créditos tenés que cargar antes de crear nada.",
   "quotes.cta.vpnBody": "Una red VPN también consume créditos por hora. Si querés ver el total de todo junto antes de decidir, armá un presupuesto.",

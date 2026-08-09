@@ -5,9 +5,8 @@
   "quotes.new": "New quote",
   "quotes.builder.title": "Build a quote",
   "quotes.builder.subtitle": "Add what you plan to hire and see the total. Nothing is created or reserved.",
-
   "quotes.period.title": "For how long?",
-  "quotes.period.help": "Prices are charged per hour; this is how many hours that is.",
+  "quotes.period.help": "Rates are expressed per hour but charged prorated per second: one minute pays exactly one sixtieth of the hourly rate, not a whole hour. This is how many hours that is.",
   "quotes.period.amount": "Amount",
   "quotes.period.unit": "Period",
   "quotes.period.minute_one": "minute",
@@ -20,7 +19,6 @@
   "quotes.period.month_other": "months",
   "quotes.period.year_one": "year",
   "quotes.period.year_other": "years",
-
   "quotes.builder.what": "What do you need?",
   "quotes.builder.add": "Add",
   "quotes.builder.empty": "Nothing added yet. Start with a virtual machine.",
@@ -36,7 +34,6 @@
   "quotes.builder.save": "Save quote",
   "quotes.builder.saved": "Quote saved",
   "quotes.builder.fixProblems": "Sort out what is marked in red before saving",
-
   "quotes.vm.plan": "Plan",
   "quotes.vm.custom": "Custom resources (outside the catalog)",
   "quotes.vm.vcpus": "vCPU",
@@ -51,7 +48,6 @@
   "quotes.vm.noNetworksYet": "You have not added any VPN network to the quote yet",
   "quotes.vm.addNetwork": "Add a VPN network and link it",
   "quotes.vpn.help": "Gives access to the private machines you choose, without opening a port to the internet. Charged per network, not per member.",
-
   "quotes.report.title": "Report",
   "quotes.report.perHour": "Total per hour",
   "quotes.report.total": "Total for {count} {unit}",
@@ -65,10 +61,8 @@
   "quotes.report.empty": "Add something to see the report",
   "quotes.report.vpnPerNetwork": "A VPN network is charged once, no matter how many machines it reaches.",
   "quotes.report.notReserved": "This quote does not reserve resources or guarantee availability.",
-
   "quotes.problem.privateNeedsVpn": "«{label}» has a private IP, so it is not reachable from the internet: pick at least one VPN network that reaches it.",
   "quotes.warning.vpnReachesNothing": "Network «{label}» does not reach any machine in the quote: as it stands, it is of no use.",
-
   "quotes.kind.vm": "Virtual machine",
   "quotes.kind.vpnNetwork": "VPN network",
   "quotes.title.vmPlan": "{plan} plan",
@@ -82,7 +76,6 @@
   "quotes.line.compute": "Compute (vCPU, memory and disk)",
   "quotes.line.publicIp": "Dedicated public IP",
   "quotes.line.vpnNetwork": "VPN network",
-
   "quotes.list.number": "Number",
   "quotes.list.name": "Title",
   "quotes.list.period": "Period",
@@ -96,7 +89,6 @@
   "quotes.list.deleteTitle": "Delete quote {number}",
   "quotes.list.deleteBody": "The whole document is removed. This cannot be undone.",
   "quotes.list.deleted": "Quote deleted",
-
   "quotes.detail.download": "Download PDF",
   "quotes.detail.duplicate": "Duplicate and edit",
   "quotes.detail.edit": "Edit title and notes",
@@ -104,7 +96,6 @@
   "quotes.detail.saved": "Changes saved",
   "quotes.detail.frozen": "The prices in this quote were frozen on {date}. To refresh them, duplicate it.",
   "quotes.detail.notes": "Notes",
-
   "quotes.cta.title": "Not sure how much you will spend?",
   "quotes.cta.vmBody": "Build a quote with every machine and network you need, and see how many credits you have to top up before creating anything.",
   "quotes.cta.vpnBody": "A VPN network also burns credits per hour. To see the total for everything together before deciding, build a quote.",
