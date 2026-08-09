@@ -6,6 +6,7 @@ import { billingApi } from '../../api/endpoints'
 import { formatBalance, formatDebt } from './formatBalance'
 import { describeRunway } from './runway'
 import { qk } from '../../shared/queryKeys'
+import { envolverMoneda } from '../../i18n/format'
 import { useT } from '../../i18n/t'
 
 /**
@@ -35,7 +36,7 @@ export function CreditsBadge () {
 
   if (!summary.data) return null
 
-  const { balance, currency, runway_hours: runway } = summary.data
+  const { balance, currency, currency_position: posicion, runway_hours: runway } = summary.data
   const { display, debt } = formatBalance(balance)
 
   // Rojo si hay deuda; ámbar con menos de dos días de autonomía. Sin consumo
@@ -43,11 +44,14 @@ export function CreditsBadge () {
   const critical = debt !== null
   const low = !critical && runway !== null && runway < 48
 
+  // El importe llega ya compuesto con su etiqueta: el texto del catálogo tiene
+  // un solo hueco justamente para que la moneda pueda ir de cualquiera de los
+  // dos lados sin depender de cómo esté escrita la frase.
   const tooltip = critical
-    ? t('billing.debtTooltip', { amount: formatDebt(debt), currency })
+    ? t('billing.debtTooltip', { amount: envolverMoneda(formatDebt(debt), currency, posicion) })
     : runway === null
-      ? t('billing.balanceNoBurn', { balance: display, currency })
-      : t('billing.balanceRunway', { balance: display, currency, runway: describeRunway(runway) })
+      ? t('billing.balanceNoBurn', { balance: envolverMoneda(display, currency, posicion) })
+      : t('billing.balanceRunway', { balance: envolverMoneda(display, currency, posicion), runway: describeRunway(runway) })
 
   return (
     <Tooltip title={tooltip}>

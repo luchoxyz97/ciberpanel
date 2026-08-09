@@ -1,7 +1,8 @@
 import { Alert, Box, Chip, Stack, Typography } from '@mui/material'
 
+import { HORAS_MES } from '../../shared/constants'
+import { useFormato } from '../../i18n/format'
 import { useT } from '../../i18n/t'
-import { porMes } from '../../shared/format'
 import type { EditorProps } from './cotizables'
 
 /**
@@ -16,6 +17,7 @@ import type { EditorProps } from './cotizables'
  */
 export function EditorVpn ({ item, catalog, items, enlazados }: EditorProps) {
   const t = useT()
+  const { conMoneda } = useFormato()
   const alcanza = items.filter((i) => enlazados.includes(i.ref))
 
   return (
@@ -37,7 +39,7 @@ export function EditorVpn ({ item, catalog, items, enlazados }: EditorProps) {
       <Box>
         <Chip
           size="small"
-          label={`${porMes(catalog.settings.price_per_vpn_network_hour)} ${catalog.settings.currency} / ${t('quotes.period.month_one')}`}
+          label={`${conMoneda(catalog.settings.price_per_vpn_network_hour * HORAS_MES, catalog.settings.currency, catalog.settings.currency_position)} / ${t('quotes.period.month_one')}`}
         />
       </Box>
     </Stack>

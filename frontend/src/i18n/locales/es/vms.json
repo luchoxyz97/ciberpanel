@@ -214,7 +214,7 @@
   "vms.wizard.min": "mín. {value}",
   "vms.wizard.unitPricing": "Se cobra con los precios por unidad: <b>{month}</b> por mes ({hour} por hora).",
   "vms.wizard.autoAssign": "— asignar automáticamente —",
-  "vms.wizard.perMonthWithCurrency": "{price} {currency} por mes",
+  "vms.wizard.perMonthWithCurrency": "{price} por mes",
   "vms.wizard.compute": "cómputo",
   "vms.wizard.planWord": "plan",
   "vms.wizard.costSplit": "{compute} el {what} + {ip} la IP pública",

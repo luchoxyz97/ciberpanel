@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Box, Typography, Button, Stack, Card, CardContent, Table, TableBody, TableCell,
   TableHead, TableRow, IconButton, Dialog, DialogTitle, DialogContent, DialogActions,
-  TextField, Grid2 as Grid, Alert, Chip, Switch, FormControlLabel, Tooltip, Divider
+  TextField, MenuItem, Grid2 as Grid, Alert, Chip, Switch, FormControlLabel, Tooltip, Divider
 } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
 import EditIcon from '@mui/icons-material/EditOutlined'
@@ -23,6 +23,7 @@ import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { PageHeader } from '../../../shared/PageHeader'
 import { gb, porMes, porMinuto } from '../../../shared/format'
 import { qk } from '../../../shared/queryKeys'
+import { useFormato } from '../../../i18n/format'
 import { useT } from '../../../i18n/t'
 import { Trans } from '../../../i18n/Trans'
 
@@ -51,6 +52,7 @@ export function PlansPage () {
   const [form, setForm] = useState(EMPTY)
   const [deleting, setDeleting] = useState<Plan | null>(null)
   const { setToast, toast } = useToast()
+  const { conMoneda } = useFormato()
   const [error, setError] = useState<string | null>(null)
 
   const plans = useQuery({ queryKey: qk.plans, queryFn: plansApi.list, staleTime: CATALOGO_STALE_MS })
@@ -289,6 +291,21 @@ export function PlansPage () {
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <TextField fullWidth label={t('plans.currencyName')} value={priceForm.currency ?? ''}
                   onChange={(e) => setPriceForm({ ...priceForm, currency: e.target.value })} />
+              </Grid>
+              {/* De qué lado va no se puede deducir del texto: «€» va detrás en
+                  casi toda Europa y «AR$» mide tres caracteres. Es una decisión,
+                  así que es un campo. La vista previa evita tener que guardar
+                  para ver cómo queda. */}
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <TextField select fullWidth label={t('plans.currencyPosition')}
+                  helperText={t('plans.currencyPositionHint', {
+                    example: conMoneda(1234.5, priceForm.currency, priceForm.currency_position ?? 'suffix')
+                  })}
+                  value={priceForm.currency_position ?? 'suffix'}
+                  onChange={(e) => setPriceForm({ ...priceForm, currency_position: e.target.value as 'prefix' | 'suffix' })}>
+                  <MenuItem value="suffix">{t('plans.currencySuffix')}</MenuItem>
+                  <MenuItem value="prefix">{t('plans.currencyPrefix')}</MenuItem>
+                </TextField>
               </Grid>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <TextField fullWidth type="number" label={t('plans.suspendBelow')}

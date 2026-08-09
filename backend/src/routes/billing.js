@@ -119,6 +119,9 @@ const settingsSchema = z.object({
   price_per_public_ip_hour: z.coerce.number().min(0).optional(),
   price_per_vpn_network_hour: z.coerce.number().min(0).optional(),
   currency: z.string().min(1).max(8).optional(),
+  // Dónde va la etiqueta respecto del número: «créditos» va detrás y «$»
+  // delante, y del texto no se puede deducir sin adivinar.
+  currency_position: z.enum(['prefix', 'suffix']).optional(),
   suspend_below: z.coerce.number().optional()
 })
 

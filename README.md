@@ -1484,6 +1484,45 @@ del `Accept-Language` del pedido, que hubo que agregar a `apiDownload` — manda
 `Authorization`, así que toda descarga cuyo contenido depende del idioma salía en el idioma base
 aunque el panel estuviera en inglés.
 
+### Ningún importe distinto de cero se imprime como cero
+
+Parece una obviedad y costó dos correcciones. El panel cobra por hora y prorratea por segundo, así
+que los importes de este módulo van de **0,000114 a 732,00**: seis órdenes de magnitud que ningún
+número fijo de decimales cubre. Con dos decimales, un presupuesto de **un minuto** salía impreso con
+la columna de totales entera en `0,00` —el ítem, el desglose, el total y los créditos a cargar—, o
+sea un documento que le decía a un cliente que todo era gratis.
+
+Por eso `montoAuto` usa seis decimales por debajo de 1 y dos de ahí para arriba, `monto` quedó
+privada y **sin valor por defecto** para que un sitio nuevo no pueda quedarse corto por omisión, y
+`formatearMontoAuto` del frontend aplica el mismo criterio —que es lo que hace que la pantalla y el
+papel digan el mismo número—. `test/quotePdf.test.js` lo fija.
+
+Del mismo tirón salió algo peor: `quotes.period_hours` era `decimal(14,4)`, que redondeaba
+`1/60 = 0,0166666…` a `0,0167`. El total se calcula al guardar con el valor exacto, pero el informe
+de un presupuesto ya guardado se rearma multiplicando cada tarifa congelada por esa columna: cada
+línea daba `0,000412` y el total seguía diciendo `0,000411`. **Las líneas no sumaban el total**, que
+es lo último que se quiere ver en un papel que se le manda a un cliente. Ahora es `decimal(18,10)`.
+
+### La etiqueta de la moneda NO se congela, y elige de qué lado va
+
+Es la excepción a la regla del snapshot, y tiene fundamento: `billing_settings.currency` es una
+**etiqueta libre** —por eso `i18n/format.ts` prohíbe `style: 'currency'`— que nombra la misma unidad
+interna de crédito. Renombrarla de «créditos» a «$» no re-denomina nada: 305 créditos siguen siendo
+305. Congelarla sólo lograría que los presupuestos viejos mostraran un nombre que ya no existe en el
+panel. **Los importes quedan congelados; el nombre sigue al vigente.** `quotes.currency` se conserva
+igual, como registro de cómo se llamaba al emitirlo.
+
+Y de ahí sale `billing_settings.currency_position`: «créditos» va **detrás** del número y «$»
+**delante**, y de cuál de las dos se trata no hay forma de darse cuenta mirando el texto sin
+adivinar —`€` va detrás en casi toda Europa y `AR$` mide tres caracteres—. Es una decisión de quien
+administra el panel, así que es un campo en Planes, con vista previa. El default es `suffix`, que es
+exactamente lo que el panel hacía antes: una migración no puede cambiarle el aspecto a nadie.
+
+La composición vive en **un solo lugar por lado**: `formatearConMoneda`/`envolverMoneda` en el
+frontend y `conMoneda` en el PDF. Los textos del catálogo que antes decían `{balance} {currency}`
+pasaron a tener **un solo hueco** con el importe ya compuesto — con dos, la posición dependía de cómo
+estuviera escrita cada frase, que es la forma segura de que un idioma quede al revés.
+
 ### El precio de la red VPN estaba en cero y no se podía cambiar
 
 `price_per_vpn_network_hour` existía en `billing_settings` desde que la VPN es facturable y

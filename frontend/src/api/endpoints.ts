@@ -431,6 +431,7 @@ export interface UserRow {
 export interface BillingSummary {
   balance: number
   currency: string
+  currency_position: 'prefix' | 'suffix'
   suspend_below: number
   hourly_burn: number
   daily_burn: number
@@ -496,6 +497,11 @@ export interface BillingSettings {
    */
   price_per_vpn_network_hour: number
   currency: string
+  /**
+   * Dónde va la etiqueta respecto del número. «créditos» va detrás y «$»
+   * delante, y del texto no se puede deducir sin adivinar.
+   */
+  currency_position: 'prefix' | 'suffix'
   suspend_below: number
 }
 
@@ -938,8 +944,8 @@ export interface QuoteCatalog {
   periods: QuotePeriodo[]
   plans: Array<Pick<Plan, 'id' | 'name' | 'description' | 'vcpus' | 'memory_mb' | 'disk_gb' | 'price_per_hour' | 'effective_public_ip_price_per_hour'>>
   settings: Pick<BillingSettings,
-    'currency' | 'price_per_vcpu_hour' | 'price_per_gb_ram_hour' | 'price_per_gb_disk_hour' |
-    'price_per_public_ip_hour' | 'price_per_vpn_network_hour'>
+    'currency' | 'currency_position' | 'price_per_vcpu_hour' | 'price_per_gb_ram_hour' |
+    'price_per_gb_disk_hour' | 'price_per_public_ip_hour' | 'price_per_vpn_network_hour'>
 }
 
 /** Un ítem tal como lo manda el simulador. `config` es del concepto. */
@@ -1005,7 +1011,9 @@ export interface QuoteReport {
     equivalencias: Record<QuotePeriodo, number>
   }
   credits: {
+    /** Vigente, no congelada: renombrar la etiqueta no re-denomina nada. */
     currency: string
+    currency_position: 'prefix' | 'suffix'
     balance: number
     suspend_below: number
     usable: number
@@ -1030,6 +1038,7 @@ export interface QuoteRow {
   period_unit: QuotePeriodo
   period_count: number
   currency: string
+  currency_position: 'prefix' | 'suffix'
   hourly_total: number
   period_total: number
   required_credits: number

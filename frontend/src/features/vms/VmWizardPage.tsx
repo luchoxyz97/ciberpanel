@@ -19,6 +19,8 @@ import { qk } from '../../shared/queryKeys'
 import { errorMessage } from '../../shared/errorMessage'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { gb, porMes, porMinuto } from '../../shared/format'
+import { HORAS_MES } from '../../shared/constants'
+import { useFormato } from '../../i18n/format'
 import { useT } from '../../i18n/t'
 import { Trans } from '../../i18n/Trans'
 
@@ -67,6 +69,7 @@ export function VmWizardPage () {
   const user = useAuthStore((s) => s.user)
   const hasPermission = useAuthStore((s) => s.hasPermission)
   const provisioning = useProvisioningStore()
+  const { conMoneda } = useFormato()
 
   // Elegir una IP puntual del pool es atribución de administrador; el usuario
   // común recibe la primera libre automáticamente (lo resuelve el backend).
@@ -332,7 +335,7 @@ export function VmWizardPage () {
                   </Alert>
                 ) : summary.data && (
                   <Alert severity={afford ? 'info' : 'warning'} sx={{ mt: 2 }}>
-                    {t('vms.wizard.balance')} <b>{summary.data.balance.toFixed(2)} {summary.data.currency}</b>
+                    {t('vms.wizard.balance')} <b>{conMoneda(summary.data.balance, summary.data.currency, summary.data.currency_position)}</b>
                     {hourlyRate > 0 && (
                       <Trans k="vms.wizard.costsPerMonth" c={{ b: <b /> }}
                         v={{ month: porMes(hourlyRate), minute: porMinuto(hourlyRate) }} />
@@ -576,7 +579,9 @@ export function VmWizardPage () {
                     <>
                       <Typography variant="body2">
                         {hourlyRate > 0
-                          ? t('vms.wizard.perMonthWithCurrency', { price: porMes(hourlyRate), currency: summary.data?.currency || '' })
+                          ? t('vms.wizard.perMonthWithCurrency', {
+                            price: conMoneda(hourlyRate * HORAS_MES, summary.data?.currency, summary.data?.currency_position)
+                          })
                           : '—'}
                       </Typography>
                       {hourlyRate > 0 && <PorMinuto hourly={hourlyRate} />}

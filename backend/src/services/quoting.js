@@ -238,7 +238,15 @@ function cotizar (payload, { settings, resueltos, balance, suspendBelow, burnAct
       )
     },
     credits: {
+      // El nombre de la moneda y su posición salen SIEMPRE de los ajustes
+      // vigentes, aunque el resto del presupuesto esté congelado. No es una
+      // excepción a la regla del snapshot: `currency` es una etiqueta libre que
+      // nombra la misma unidad interna de crédito, así que renombrarla de
+      // «créditos» a «$» no re-denomina nada — 305 créditos siguen siendo 305.
+      // Congelarla sólo lograría que los presupuestos viejos mostraran un
+      // nombre que ya no existe en el panel.
       currency: settings.currency,
+      currency_position: settings.currency_position || 'suffix',
       balance: r6(balance),
       suspend_below: r6(suspendBelow),
       usable: r6(usable),

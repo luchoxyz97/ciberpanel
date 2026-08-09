@@ -69,10 +69,12 @@ function registrarFuentes (doc) {
 }
 
 /**
- * Un numero como lo lee una persona. Dos decimales: la escala de 6 es la de
- * cobro, no la de lectura.
+ * Primitiva de formato. **No la llames directo: usa `montoAuto`.**
+ *
+ * Con un numero fijo de decimales es una trampa, y ya cayo una vez: ver el
+ * encabezado de `montoAuto`.
  */
-function monto (n, locale, decimales = 2) {
+function monto (n, locale, decimales) {
   return new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'es-AR', {
     minimumFractionDigits: decimales,
     maximumFractionDigits: decimales
@@ -80,16 +82,44 @@ function monto (n, locale, decimales = 2) {
 }
 
 /**
- * Como `monto`, pero con la precision que el numero necesita.
+ * Un importe con la precision que ESE numero necesita: seis decimales por
+ * debajo de 1, dos de ahi para arriba.
  *
- * Una tarifa horaria de un plan de 10 al mes son 0,013699 por hora: con dos
- * decimales sale "0,01" y con una red VPN sale "0,00", que es peor que no
- * mostrar nada -- un presupuesto que dice que algo cuesta cero. Debajo de 1 se
- * usan los 6 decimales de la escala real; de 1 para arriba, los 2 de lectura.
+ * ------------------------------------------------------------------------
+ * TODO LO QUE SE IMPRIME PASA POR ACA
+ * ------------------------------------------------------------------------
+ *
+ * No es una preferencia estetica. El panel cobra por hora y prorratea por
+ * segundo, asi que un presupuesto perfectamente normal --un plan de 10 al mes
+ * por UN MINUTO-- vale 0,000411. Con dos decimales fijos ese documento sale con
+ * la columna de totales entera en "0,00": el item, el desglose, el total y los
+ * creditos a cargar. Un presupuesto que afirma que todo es gratis.
+ *
+ * Paso exactamente eso: la correccion original toco solo tres sitios y dejo los
+ * otros seis con `monto(n, locale)` a dos decimales. Por eso ahora `monto` es
+ * privada y sin default: para que un sitio nuevo no pueda quedarse corto por
+ * omision.
+ *
+ * El mismo criterio vive en `formatearMontoAuto` del frontend, y por eso la
+ * pantalla y el papel dicen el mismo numero.
  */
 function montoAuto (n, locale) {
   const v = Math.abs(Number(n) || 0)
   return monto(n, locale, v > 0 && v < 1 ? 6 : 2)
+}
+
+/**
+ * El importe con la etiqueta de la moneda del lado que corresponde.
+ *
+ * `billing_settings.currency` es una etiqueta libre, no un codigo ISO: puede
+ * decir "creditos" --que va detras del numero-- o "$" --que va delante--. De
+ * donde va no se puede deducir mirando el texto sin adivinar, asi que lo dice
+ * `currency_position`. Espejo de `montoConMoneda` del frontend.
+ */
+function conMoneda (n, locale, moneda, posicion) {
+  const numero = montoAuto(n, locale)
+  if (!moneda) return numero
+  return posicion === 'prefix' ? `${moneda} ${numero}` : `${numero} ${moneda}`
 }
 
 function fecha (valor, locale) {
@@ -162,6 +192,9 @@ async function build ({ quote, report, owner, panelName, supportEmail, locale = 
   })
 
   const moneda = report.credits.currency || quote.currency
+  const posicion = report.credits.currency_position || 'suffix'
+  /** Un importe listo para imprimir, con su etiqueta donde va. */
+  const importe = (n) => conMoneda(n, locale, moneda, posicion)
 
   // --- Encabezado ---------------------------------------------------------
   doc.font('titulo').fontSize(18).fillColor(TINTA).text(panelName, MARGEN, MARGEN)
@@ -190,7 +223,7 @@ async function build ({ quote, report, owner, panelName, supportEmail, locale = 
     t(locale, 'quotes.pdf.periodValue', {
       count: report.period.count,
       unit: unidad(locale, report.period.unit, report.period.count),
-      hours: monto(report.period.hours, locale)
+      hours: montoAuto(report.period.hours, locale)
     })
   )
 
@@ -228,7 +261,7 @@ async function build ({ quote, report, owner, panelName, supportEmail, locale = 
       .text(String(item.quantity), COL_CANT, y, { width: 40, align: 'right' })
       .text(montoAuto(item.hourly, locale), COL_HORA - 10, y, { width: 60, align: 'right' })
     doc.font('titulo').fontSize(10)
-      .text(monto(item.period_total, locale), COL_HORA + 55, y, { width: 55, align: 'right' })
+      .text(montoAuto(item.period_total, locale), COL_HORA + 55, y, { width: 55, align: 'right' })
 
     // La posición vertical la manda la columna del concepto, que es la que
     // puede ocupar dos renglones.
@@ -246,7 +279,7 @@ async function build ({ quote, report, owner, panelName, supportEmail, locale = 
         { width: ANCHO_CONCEPTO, continued: false }
       )
       doc.font('cuerpo').fontSize(9).fillColor(GRIS)
-        .text(monto(l.period_total, locale), COL_HORA + 55, doc.y - 11, { width: 55, align: 'right' })
+        .text(montoAuto(l.period_total, locale), COL_HORA + 55, doc.y - 11, { width: 55, align: 'right' })
       doc.x = MARGEN
     }
 
@@ -276,18 +309,18 @@ async function build ({ quote, report, owner, panelName, supportEmail, locale = 
       .fillColor(destacada ? TINTA : GRIS)
       .text(etiqueta, MARGEN, y, { width: ANCHO - 150, align: 'right' })
     doc.font('titulo').fontSize(destacada ? 13 : 10).fillColor(destacada ? TINTA : GRIS)
-      .text(`${valor} ${moneda}`, MARGEN + ANCHO - 145, y, { width: 145, align: 'right' })
+      .text(valor, MARGEN + ANCHO - 145, y, { width: 145, align: 'right' })
     doc.x = MARGEN
     doc.moveDown(0.3)
   }
 
-  filaTotal(t(locale, 'quotes.pdf.hourlyTotal'), montoAuto(report.totals.hourly, locale))
+  filaTotal(t(locale, 'quotes.pdf.hourlyTotal'), importe(report.totals.hourly))
   filaTotal(
     t(locale, 'quotes.pdf.totalFor', {
       count: report.period.count,
       unit: unidad(locale, report.period.unit, report.period.count)
     }),
-    monto(report.totals.period_total, locale),
+    importe(report.totals.period_total),
     true
   )
 
@@ -296,14 +329,18 @@ async function build ({ quote, report, owner, panelName, supportEmail, locale = 
   asegurarEspacio(doc, 70)
   const yCaja = doc.y
   const altoCaja = 46
+  // Cuando no falta nada, el cartel lo DICE en vez de mostrar un "0,00" bajo el
+  // rotulo "creditos a cargar", que se lee como un error de calculo. Es el mismo
+  // texto que muestra el informe en pantalla.
+  const hayQueCargar = report.credits.required > 0
   doc.save().roundedRect(MARGEN, yCaja, ANCHO, altoCaja, 4)
-    .fillColor(report.credits.required > 0 ? '#FEF7E0' : '#E6F4EA').fill().restore()
+    .fillColor(hayQueCargar ? '#FEF7E0' : '#E6F4EA').fill().restore()
   doc.font('titulo').fontSize(9).fillColor(GRIS)
-    .text(t(locale, 'quotes.pdf.requiredCredits').toUpperCase(), MARGEN + 12, yCaja + 10)
+    .text(t(locale, hayQueCargar ? 'quotes.pdf.requiredCredits' : 'quotes.pdf.enoughBalance').toUpperCase(), MARGEN + 12, yCaja + 10)
   doc.font('titulo').fontSize(14).fillColor(TINTA)
-    .text(`${monto(report.credits.required, locale)} ${moneda}`, MARGEN + 12, yCaja + 23)
+    .text(hayQueCargar ? importe(report.credits.required) : '—', MARGEN + 12, yCaja + 23)
   doc.font('cuerpo').fontSize(8).fillColor(GRIS).text(
-    t(locale, 'quotes.pdf.balanceNote', { balance: `${monto(report.credits.balance, locale)} ${moneda}` }),
+    t(locale, 'quotes.pdf.balanceNote', { balance: importe(report.credits.balance) }),
     MARGEN + 12, yCaja + 23, { width: ANCHO - 24, align: 'right' }
   )
   doc.y = yCaja + altoCaja + 14
@@ -373,4 +410,7 @@ async function build ({ quote, report, owner, panelName, supportEmail, locale = 
   return terminado
 }
 
-module.exports = { build }
+// `montoAuto` se exporta para el test: es donde vive la regla de que ningun
+// importe distinto de cero puede imprimirse como "0,00", y esa regla ya se
+// rompio una vez.
+module.exports = { build, montoAuto, conMoneda }

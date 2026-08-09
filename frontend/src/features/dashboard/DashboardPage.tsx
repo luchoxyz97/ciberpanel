@@ -17,6 +17,7 @@ import { VmStateIcon } from './VmStateIcon'
 import { formatBalance, formatDebt } from '../billing/formatBalance'
 import { describeRunway } from '../billing/runway'
 import { gb } from '../../shared/format'
+import { envolverMoneda } from '../../i18n/format'
 import { useT } from '../../i18n/t'
 import { Trans } from '../../i18n/Trans'
 
@@ -193,11 +194,21 @@ export function DashboardPage () {
                     ver `formatBalance`. El número real se sigue usando para
                     todo el cálculo, y las vistas de administración lo muestran
                     con su signo. */}
+                {/* El orden lo decide `currency_position`: «créditos» va detrás
+                    del número y «$» delante, y de cuál es no hay forma de darse
+                    cuenta mirando el texto. */}
                 <Typography variant="h4" sx={{ fontWeight: 400, mb: 0.5 }}>
+                  {usage.data.currency_position === 'prefix' && (
+                    <Typography component="span" variant="body2" color="text.secondary" sx={{ mr: 1 }}>
+                      {usage.data.currency}
+                    </Typography>
+                  )}
                   {balanceView.display}
-                  <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
-                    {usage.data.currency}
-                  </Typography>
+                  {usage.data.currency_position !== 'prefix' && (
+                    <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
+                      {usage.data.currency}
+                    </Typography>
+                  )}
                 </Typography>
 
                 {/* La autonomía primero y en grande: es la cifra que decide si
@@ -212,7 +223,7 @@ export function DashboardPage () {
                 {balanceView.debt !== null && (
                   <Alert severity="error" sx={{ mb: 2 }}>
                     <Trans k="dashboard.debt" c={{ b: <b /> }}
-                      v={{ amount: formatDebt(balanceView.debt), currency: usage.data.currency }} />
+                      v={{ amount: envolverMoneda(formatDebt(balanceView.debt), usage.data.currency, usage.data.currency_position) }} />
                   </Alert>
                 )}
 

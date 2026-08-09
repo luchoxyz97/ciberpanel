@@ -19,8 +19,11 @@ import type { QuoteReport } from '../../api/endpoints'
  */
 export function Informe ({ report, compacto = false }: { report: QuoteReport, compacto?: boolean }) {
   const t = useT()
-  const { montoAuto } = useFormato()
+  const { montoAuto, conMoneda } = useFormato()
   const moneda = report.credits.currency
+  const posicion = report.credits.currency_position
+  /** Un importe con su etiqueta, del lado que dicen los ajustes. */
+  const importe = (n: number) => conMoneda(n, moneda, posicion)
   const alcanza = (item: QuoteReport['items'][number]) =>
     item.links.out.filter((l) => l.relation === 'vpn_reaches_vm')
   const alcanzada = (item: QuoteReport['items'][number]) =>
@@ -90,7 +93,7 @@ export function Informe ({ report, compacto = false }: { report: QuoteReport, co
       <Box>
         <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
           <Typography variant="caption" color="text.secondary">{t('quotes.report.perHour')}</Typography>
-          <Typography variant="caption" color="text.secondary">{montoAuto(report.totals.hourly)} {moneda}</Typography>
+          <Typography variant="caption" color="text.secondary">{importe(report.totals.hourly)}</Typography>
         </Box>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', mt: 0.5 }}>
           <Typography variant="subtitle2">
@@ -99,18 +102,18 @@ export function Informe ({ report, compacto = false }: { report: QuoteReport, co
               unit: t(`quotes.period.${report.period.unit}`, { count: report.period.count })
             })}
           </Typography>
-          <Typography variant="h6">{montoAuto(report.totals.period_total)} {moneda}</Typography>
+          <Typography variant="h6">{importe(report.totals.period_total)}</Typography>
         </Box>
       </Box>
 
       <Alert severity={report.credits.required > 0 ? 'warning' : 'success'}>
         <AlertTitle sx={{ mb: 0.5 }}>
           {report.credits.required > 0
-            ? `${t('quotes.report.required')}: ${montoAuto(report.credits.required)} ${moneda}`
+            ? `${t('quotes.report.required')}: ${importe(report.credits.required)}`
             : t('quotes.report.enough')}
         </AlertTitle>
         <Typography variant="caption" display="block">
-          {t('quotes.report.balance', { balance: `${montoAuto(report.credits.balance)} ${moneda}` })}
+          {t('quotes.report.balance', { balance: importe(report.credits.balance) })}
         </Typography>
         {/* La cifra honesta: quien ya tiene tres VMs andando no puede destinar
             todo su saldo a esta canasta. Va como nota y no en lugar del número
@@ -118,7 +121,7 @@ export function Informe ({ report, compacto = false }: { report: QuoteReport, co
         {report.credits.hourly_burn_actual > 0 && report.credits.required_with_current_burn > report.credits.required && (
           <Typography variant="caption" display="block">
             {t('quotes.report.withCurrentBurn', {
-              amount: `${montoAuto(report.credits.required_with_current_burn)} ${moneda}`
+              amount: importe(report.credits.required_with_current_burn)
             })}
           </Typography>
         )}

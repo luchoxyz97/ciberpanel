@@ -167,7 +167,7 @@ function payloadDe ({ quote, items, links }) {
  * Es la razón de ser de `pricing_snapshot`: reabrir un presupuesto dentro de un
  * año tiene que dar exactamente el mismo papel que se entregó.
  */
-function informeGuardado ({ quote, items, links }) {
+function informeGuardado ({ quote, items, links }, settings) {
   const refPorId = new Map(items.map((i) => [i.id, i.ref]))
   const labelPorRef = new Map(items.map((i) => [i.ref, i.label || i.ref]))
   const periodHours = Number(quote.period_hours)
@@ -204,7 +204,11 @@ function informeGuardado ({ quote, items, links }) {
       equivalencias: JSON.parse(quote.pricing_snapshot).equivalencias || {}
     },
     credits: {
-      currency: quote.currency,
+      // Vigente, no congelada: ver el comentario de `quoting.cotizar`. El
+      // presupuesto guarda `quotes.currency` como registro de cómo se llamaba
+      // al emitirlo, pero lo que se muestra es cómo se llama hoy.
+      currency: settings.currency,
+      currency_position: settings.currency_position || 'suffix',
       balance: Number(quote.balance_at_quote),
       suspend_below: Number(quote.suspend_below_at_quote),
       usable: quoting.r6(Number(quote.balance_at_quote) - Number(quote.suspend_below_at_quote)),
@@ -219,7 +223,7 @@ function informeGuardado ({ quote, items, links }) {
   }
 }
 
-function serializar ({ quote, items, links }) {
+function serializar ({ quote, items, links }, settings) {
   return {
     id: quote.id,
     number: quote.number,
@@ -229,14 +233,15 @@ function serializar ({ quote, items, links }) {
     period_unit: quote.period_unit,
     period_count: Number(quote.period_count),
     period_hours: Number(quote.period_hours),
-    currency: quote.currency,
+    currency: settings.currency,
+    currency_position: settings.currency_position || 'suffix',
     hourly_total: Number(quote.hourly_total),
     period_total: Number(quote.period_total),
     required_credits: Number(quote.required_credits),
     created_at: quote.created_at,
     updated_at: quote.updated_at,
     payload: payloadDe({ quote, items, links }),
-    report: informeGuardado({ quote, items, links })
+    report: informeGuardado({ quote, items, links }, settings)
   }
 }
 
@@ -294,6 +299,7 @@ router.get('/catalog', authorize('quotes.create'), asyncHandler(async (req, res)
     })),
     settings: {
       currency: ctx.settings.currency,
+      currency_position: ctx.settings.currency_position || 'suffix',
       price_per_vcpu_hour: Number(ctx.settings.price_per_vcpu_hour),
       price_per_gb_ram_hour: Number(ctx.settings.price_per_gb_ram_hour),
       price_per_gb_disk_hour: Number(ctx.settings.price_per_gb_disk_hour),
@@ -323,6 +329,7 @@ router.post('/', authorize('quotes.create'), validate(quoteSchema), asyncHandler
   const snapshot = {
     settings: {
       currency: ctx.settings.currency,
+      currency_position: ctx.settings.currency_position || 'suffix',
       price_per_vcpu_hour: Number(ctx.settings.price_per_vcpu_hour),
       price_per_gb_ram_hour: Number(ctx.settings.price_per_gb_ram_hour),
       price_per_gb_disk_hour: Number(ctx.settings.price_per_gb_disk_hour),
@@ -402,7 +409,7 @@ router.post('/', authorize('quotes.create'), validate(quoteSchema), asyncHandler
     targetId: id,
     details: { number: completo.quote.number, items: completo.items.length, period_total: report.totals.period_total }
   })
-  return created(res, serializar(completo))
+  return created(res, serializar(completo, ctx.settings))
 }))
 
 router.get('/', authorizeAny(...VER), validate(listQuerySchema, 'query'), asyncHandler(async (req, res) => {
@@ -431,6 +438,7 @@ router.get('/', authorizeAny(...VER), validate(listQuerySchema, 'query'), asyncH
     .orderBy('quotes.id', 'desc')
     .limit(limit).offset(offset)
 
+  const settings = await billing.getSettings()
   return ok(res, rows.map((r) => ({
     id: r.id,
     number: r.number,
@@ -440,7 +448,8 @@ router.get('/', authorizeAny(...VER), validate(listQuerySchema, 'query'), asyncH
     title: r.title,
     period_unit: r.period_unit,
     period_count: Number(r.period_count),
-    currency: r.currency,
+    currency: settings.currency,
+    currency_position: settings.currency_position || 'suffix',
     hourly_total: Number(r.hourly_total),
     period_total: Number(r.period_total),
     required_credits: Number(r.required_credits),
@@ -451,7 +460,7 @@ router.get('/', authorizeAny(...VER), validate(listQuerySchema, 'query'), asyncH
 router.get('/:id', authorizeAny(...VER), asyncHandler(async (req, res) => {
   const completo = await cargar(Number(req.params.id))
   assertAcceso(req.user, completo.quote.owner_user_id, 'quotes.read.own', 'quotes.read.all')
-  return ok(res, serializar(completo))
+  return ok(res, serializar(completo, await billing.getSettings()))
 }))
 
 router.patch('/:id', authorizeAny(...ADMINISTRAR), validate(patchSchema), asyncHandler(async (req, res) => {
@@ -460,7 +469,7 @@ router.patch('/:id', authorizeAny(...ADMINISTRAR), validate(patchSchema), asyncH
 
   await db('quotes').where({ id: completo.quote.id }).update({ ...req.body, updated_at: db.fn.now() })
   await audit.record(req, { action: 'quote.update', targetType: 'quote', targetId: completo.quote.id, details: req.body })
-  return ok(res, serializar(await cargar(completo.quote.id)))
+  return ok(res, serializar(await cargar(completo.quote.id), await billing.getSettings()))
 }))
 
 router.delete('/:id', authorizeAny(...ADMINISTRAR), asyncHandler(async (req, res) => {
@@ -479,10 +488,11 @@ router.get('/:id/pdf', authorizeAny(...VER), asyncHandler(async (req, res) => {
 
   const dueño = await db('users').where({ id: completo.quote.owner_user_id }).select('email', 'full_name').first()
   const app = await db('app_settings').where({ id: 1 }).first()
+  const settings = await billing.getSettings()
 
   const pdf = await quotePdf.build({
     quote: completo.quote,
-    report: informeGuardado(completo),
+    report: informeGuardado(completo, settings),
     owner: dueño || {},
     panelName: app?.panel_name || 'VPS Control Panel',
     supportEmail: app?.support_email || null,

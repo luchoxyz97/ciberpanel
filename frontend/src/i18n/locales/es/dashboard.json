@@ -15,7 +15,7 @@
   "dashboard.ipPool": "Pool de IPs",
   "dashboard.occupancy": "Ocupación",
   "dashboard.runway": "Te queda {runway} al ritmo actual",
-  "dashboard.debt": "Debés <b>{amount} {currency}</b> de consumo ya hecho. Se descuenta de tu próxima recarga.",
+  "dashboard.debt": "Debés <b>{amount}</b> de consumo ya hecho. Se descuenta de tu próxima recarga.",
   "dashboard.lowBalance": "Con menos de 48 h de autonomía. Al llegar a cero, tus VMs se suspenden solas.",
   "dashboard.noQuotas": "No hay topes de recursos: podés crecer mientras te alcance el saldo.",
   "dashboard.viewAll": "Ver todas",

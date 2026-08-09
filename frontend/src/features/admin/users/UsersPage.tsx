@@ -350,11 +350,21 @@ export function UsersPage () {
         <DialogContent>
           {summaryQuery.data && (
             <Box sx={{ mb: 2.5 }}>
+              {/* Con su signo, a diferencia del panel del usuario: acá es
+                  contabilidad, no tranquilidad. La etiqueta va del lado que
+                  dicen los ajustes. */}
               <Typography variant="h4" sx={{ fontWeight: 400 }}>
+                {summaryQuery.data.currency_position === 'prefix' && (
+                  <Typography component="span" variant="body2" color="text.secondary" sx={{ mr: 1 }}>
+                    {summaryQuery.data.currency}
+                  </Typography>
+                )}
                 {summaryQuery.data.balance.toFixed(2)}
-                <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
-                  {summaryQuery.data.currency}
-                </Typography>
+                {summaryQuery.data.currency_position !== 'prefix' && (
+                  <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
+                    {summaryQuery.data.currency}
+                  </Typography>
+                )}
               </Typography>
               <Typography variant="body2" color="text.secondary">
                 {t('users.dailyBurn', { amount: summaryQuery.data.daily_burn.toFixed(3) })}

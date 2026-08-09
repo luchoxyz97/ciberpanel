@@ -3,8 +3,10 @@ import {
   FormLabel, Grid2 as Grid, MenuItem, Radio, RadioGroup, Stack, Switch, TextField, Typography
 } from '@mui/material'
 
+import { HORAS_MES } from '../../shared/constants'
+import { useFormato } from '../../i18n/format'
 import { useT } from '../../i18n/t'
-import { gb, porMes } from '../../shared/format'
+import { gb } from '../../shared/format'
 import { tarifaHoraria } from '../../shared/tarifas'
 import type { EditorProps } from './cotizables'
 
@@ -27,6 +29,7 @@ import type { EditorProps } from './cotizables'
  */
 export function EditorVm ({ item, onChange, catalog, customAllowed, items, enlazados, onEnlaces, onCrearRedYEnlazar }: EditorProps) {
   const t = useT()
+  const { conMoneda } = useFormato()
   const cfg = item.config as {
     plan_id?: number | null
     vcpus?: number
@@ -83,7 +86,7 @@ export function EditorVm ({ item, onChange, catalog, customAllowed, items, enlaz
                         {`${p.vcpus} vCPU · ${gb(p.memory_mb)} GB RAM · ${p.disk_gb} GB`}
                       </Typography>
                       <Typography variant="body2" fontWeight={500} sx={{ mt: 0.5 }}>
-                        {porMes(p.price_per_hour)} {catalog.settings.currency}
+                        {conMoneda(p.price_per_hour * HORAS_MES, catalog.settings.currency, catalog.settings.currency_position)}
                       </Typography>
                     </CardContent>
                   </CardActionArea>
@@ -127,7 +130,7 @@ export function EditorVm ({ item, onChange, catalog, customAllowed, items, enlaz
             <Box>
               <Typography variant="body2">{t('quotes.vm.publicIp')}</Typography>
               <Typography variant="caption" color="text.secondary">
-                {t('quotes.vm.publicIpHint', { price: `${porMes(precioIp)} ${catalog.settings.currency}` })}
+                {t('quotes.vm.publicIpHint', { price: conMoneda(precioIp * HORAS_MES, catalog.settings.currency, catalog.settings.currency_position) })}
               </Typography>
             </Box>
           } />
@@ -164,7 +167,7 @@ export function EditorVm ({ item, onChange, catalog, customAllowed, items, enlaz
       )}
 
       <Box>
-        <Chip size="small" label={`${porMes(total)} ${catalog.settings.currency} / ${t('quotes.period.month_one')}`} />
+        <Chip size="small" label={`${conMoneda(total * HORAS_MES, catalog.settings.currency, catalog.settings.currency_position)} / ${t('quotes.period.month_one')}`} />
       </Box>
     </Stack>
   )

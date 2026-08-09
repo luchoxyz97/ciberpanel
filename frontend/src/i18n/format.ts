@@ -117,6 +117,43 @@ export function formatearMontoAuto (n: number, locale: Locale): string {
   return v > 0 && v < 1 ? formatearMontoPreciso(n, locale) : formatearMonto(n, locale)
 }
 
+/** Dónde va la etiqueta de la moneda respecto del número. */
+export type PosicionMoneda = 'prefix' | 'suffix'
+
+/**
+ * El importe con la etiqueta de la moneda del lado que corresponde.
+ *
+ * `billing_settings.currency` es una etiqueta libre y no un código ISO —por eso
+ * la trampa 1 del encabezado dice que nunca se use `style: 'currency'`—, así que
+ * puede decir «créditos», que va detrás del número, o «$», que va delante. De
+ * cuál de las dos es no hay forma de darse cuenta mirando el texto sin adivinar
+ * («€» va detrás en casi toda Europa, «AR$» mide tres), así que lo dice
+ * `currency_position` de los ajustes.
+ *
+ * Espejo de `conMoneda` del PDF: es lo que hace que la pantalla y el papel
+ * escriban el importe igual.
+ */
+export function formatearConMoneda (
+  n: number, locale: Locale, moneda: string | null | undefined, posicion: PosicionMoneda = 'suffix'
+): string {
+  return envolverMoneda(formatearMontoAuto(n, locale), moneda, posicion)
+}
+
+/**
+ * La misma composición, sobre un importe YA formateado.
+ *
+ * Existe porque el saldo no se formatea con `montoAuto`: pasa por
+ * `formatBalance`, que además decide si mostrarlo como deuda. Sin esta variante,
+ * esos lugares tendrían que volver a concatenar a mano —y ahí es donde se
+ * escapa un «{monto} {moneda}» que ignora la posición configurada.
+ */
+export function envolverMoneda (
+  texto: string, moneda: string | null | undefined, posicion: PosicionMoneda = 'suffix'
+): string {
+  if (!moneda) return texto
+  return posicion === 'prefix' ? `${moneda} ${texto}` : `${texto} ${moneda}`
+}
+
 export function formatearBytes (bytes: number, locale: Locale): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '—'
   const unidades = ['B', 'KB', 'MB', 'GB', 'TB']
@@ -138,6 +175,10 @@ export function useFormato () {
     monto: (n: number) => formatearMonto(n, locale),
     montoPreciso: (n: number) => formatearMontoPreciso(n, locale),
     montoAuto: (n: number) => formatearMontoAuto(n, locale),
+    conMoneda: (n: number, moneda: string | null | undefined, posicion: PosicionMoneda = 'suffix') =>
+      formatearConMoneda(n, locale, moneda, posicion),
+    /** Para un importe ya formateado (el saldo pasa por `formatBalance`). */
+    envolverMoneda,
     bytes: (n: number) => formatearBytes(n, locale)
   }
 }

@@ -286,6 +286,9 @@ async function getSummary (userId) {
   return {
     balance,
     currency: settings.currency,
+    // Donde va la etiqueta respecto del numero. Va junto con `currency` porque
+    // las dos son la MISMA decision: como se escribe un importe en este panel.
+    currency_position: settings.currency_position || 'suffix',
     suspend_below: Number(settings.suspend_below),
     hourly_burn: burn,
     minute_burn: burn / 60,

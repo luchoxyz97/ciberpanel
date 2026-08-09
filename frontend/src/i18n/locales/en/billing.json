@@ -1,5 +1,5 @@
 {
-  "billing.debtTooltip": "You owe {amount} {currency}. It gets deducted from your next top-up.",
-  "billing.balanceNoBurn": "Balance: {balance} {currency} — no usage",
-  "billing.balanceRunway": "Balance: {balance} {currency} — {runway} left"
+  "billing.debtTooltip": "You owe {amount}. It gets deducted from your next top-up.",
+  "billing.balanceNoBurn": "Balance: {balance} — no usage",
+  "billing.balanceRunway": "Balance: {balance} — {runway} left"
 }

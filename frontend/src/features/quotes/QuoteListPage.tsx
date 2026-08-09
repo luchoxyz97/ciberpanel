@@ -34,7 +34,7 @@ import { useAuthStore } from '../../auth/store'
  */
 export function QuoteListPage () {
   const t = useT()
-  const { fechaCorta, montoAuto } = useFormato()
+  const { fechaCorta, conMoneda } = useFormato()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { toast, setToast } = useToast()
@@ -130,7 +130,7 @@ export function QuoteListPage () {
                       {f.period_count} {t(`quotes.period.${f.period_unit}`, { count: f.period_count })}
                     </TableCell>
                     <TableCell align="right">
-                      <Typography variant="body2" fontWeight={500}>{montoAuto(f.period_total)} {f.currency}</Typography>
+                      <Typography variant="body2" fontWeight={500}>{conMoneda(f.period_total, f.currency, f.currency_position)}</Typography>
                     </TableCell>
                     <TableCell>{fechaCorta(f.created_at)}</TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
