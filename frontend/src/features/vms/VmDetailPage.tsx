@@ -15,6 +15,8 @@ import PowerIcon from '@mui/icons-material/PowerSettingsNewOutlined'
 import RestartIcon from '@mui/icons-material/RestartAltOutlined'
 import PauseIcon from '@mui/icons-material/PauseCircleOutlined'
 import SwapIcon from '@mui/icons-material/SwapHorizOutlined'
+import ReinstallIcon from '@mui/icons-material/SettingsBackupRestoreOutlined'
+import KeyIcon from '@mui/icons-material/VpnKeyOutlined'
 import TuneIcon from '@mui/icons-material/TuneOutlined'
 import SearchIcon from '@mui/icons-material/ManageSearchOutlined'
 import ContentCopyIcon from '@mui/icons-material/ContentCopyOutlined'
@@ -128,6 +130,7 @@ export function VmDetailPage () {
   // en el AppShell) o al refrescar, se pierden para siempre.
   const creds = useProvisioningStore((s) => s.creds)
   const freshCreds = creds && creds.vmId === vmId ? creds : null
+  const provisioning = useProvisioningStore()
 
   const vmQuery = useQuery({ queryKey: qk.vm(vmId), queryFn: () => vmsApi.get(vmId) })
   // Solo se pinta en la pestaña de Acceso, igual que `netQuery` y `portsQuery`:
@@ -221,6 +224,63 @@ export function VmDetailPage () {
     },
     onError
   })
+  /**
+   * Reinstalar reusa TODO el mecanismo del alta: la misma barra de progreso, el
+   * mismo cartel de credenciales de una sola vez y el mismo correo. La única
+   * diferencia real es que acá el id ya se conoce, así que la barra puede
+   * arrancar a consultar el progreso mientras el POST está en vuelo.
+   */
+  const reinstallMutation = useMutation({
+    onMutate: () => {
+      setReinstallOpen(false)
+      provisioning.startFor(vmId, vm!.name, 'reinstall')
+    },
+    mutationFn: () => vmsApi.reinstall(vmId, vm!.name),
+    onSuccess: (r) => {
+      invalidate()
+      provisioning.attach({
+        vmId: r.id,
+        vmName: r.name,
+        kind: 'reinstall',
+        osFamily: r.template?.os_family || r.os_family,
+        password: r.initial_password,
+        username: r.initial_user,
+        tienePublica: Boolean(r.network.ip_address),
+        host: r.network.effective_ip,
+        port: r.obfuscated_ssh_port ?? null
+      })
+      setToast(t('vms.toast.reinstalled'))
+    },
+    onError: (e) => { provisioning.fail(); onError(e) }
+  })
+  /**
+   * Restablecer la contraseña reusa el cartel de credenciales de una sola vez:
+   * es el mismo problema (mostrar un secreto que el panel no guarda) y ya está
+   * resuelto ahí, con acuse obligatorio incluido. No abre el diálogo de
+   * progreso: el reseteo es síncrono y tarda segundos.
+   */
+  const resetPasswordMutation = useMutation({
+    mutationFn: () => vmsApi.resetPassword(vmId, vm!.name),
+    onSuccess: (r) => {
+      setResetOpen(false)
+      provisioning.attach({
+        vmId,
+        vmName: vm!.name,
+        osFamily: vm!.template?.os_family || vm!.os_family,
+        password: r.password,
+        username: r.username,
+        tienePublica: Boolean(vm!.network.ip_address),
+        host: vm!.network.effective_ip,
+        // El puerto PUBLICADO, no `remote_port` (que es el 22/3389 interno): el
+        // cartel arma con esto el comando de acceso, y con el interno sobre una
+        // IP pública ese comando no conecta.
+        port: r.access_port,
+        notes: r.notes ?? undefined
+      })
+      setToast(t('vms.toast.passwordReset'))
+    },
+    onError
+  })
   const transferMutation = useMutation({
     mutationFn: (toUserId: number) => vmsApi.transfer(vmId, toUserId),
     onSuccess: () => { setTransferOpen(false); invalidate(); setToast(t('vms.toast.transferred')) },
@@ -261,6 +321,8 @@ export function VmDetailPage () {
   const [suspendOpen, setSuspendOpen] = useState(false)
   const [suspendReason, setSuspendReason] = useState('')
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [reinstallOpen, setReinstallOpen] = useState(false)
+  const [resetOpen, setResetOpen] = useState(false)
   const [transferOpen, setTransferOpen] = useState(false)
   const [transferTo, setTransferTo] = useState('')
   const [editOpen, setEditOpen] = useState(false)
@@ -299,6 +361,13 @@ export function VmDetailPage () {
 
   const canPower = hasPermission('vms.power.own') || hasPermission('vms.power.all')
   const canDelete = hasPermission('vms.delete.own') || hasPermission('vms.delete.all')
+  const canReinstall = hasPermission('vms.reinstall.own') || hasPermission('vms.reinstall.all')
+  const canResetPassword = hasPermission('vms.password.reset.own') || hasPermission('vms.password.reset.all')
+  // En Windows el reseteo necesita el guest agent, y el guest agent necesita la
+  // VM encendida. Decirlo con el botón deshabilitado y un tooltip es mejor que
+  // dejar que lo intente y comerse un 409.
+  const puedeResetear = canResetPassword && vm.managed &&
+    (running || (vm.template?.os_family || vm.os_family) !== 'windows')
   const canUpdate = hasPermission('vms.update.own') || hasPermission('vms.update.all')
   const canPorts = hasPermission('network.ports.manage.own') || hasPermission('network.ports.manage.all')
   const canEgress = hasPermission('network.egress.toggle.own') || hasPermission('network.egress.toggle.all')
@@ -340,7 +409,7 @@ export function VmDetailPage () {
       </Stack>
 
       {/* Credenciales del alta: arriba de todo y una sola vez. */}
-      {freshCreds && <CredentialsBanner creds={freshCreds} />}
+      {freshCreds && <CredentialsBanner creds={freshCreds} credentials={vm.credentials} />}
 
       {vm.admin_suspended && (
         <Alert severity="error" sx={{ mb: 2 }}>
@@ -395,6 +464,20 @@ export function VmDetailPage () {
             {canTransfer && (
               <Button variant="text" color="inherit" startIcon={<SwapIcon />}
                 onClick={() => setTransferOpen(true)}>{t('vms.actions.transfer')}</Button>
+            )}
+            {canResetPassword && vm.managed && (
+              <Tooltip title={puedeResetear ? '' : t('vms.resetPassword.needsRunning')}>
+                <span>
+                  <Button variant="text" color="inherit" startIcon={<KeyIcon />}
+                    disabled={!puedeResetear || resetPasswordMutation.isPending}
+                    onClick={() => setResetOpen(true)}>{t('vms.actions.resetPassword')}</Button>
+                </span>
+              </Tooltip>
+            )}
+            {canReinstall && vm.managed && (
+              <Button variant="text" color="warning" startIcon={<ReinstallIcon />}
+                disabled={vm.admin_suspended || reinstallMutation.isPending}
+                onClick={() => setReinstallOpen(true)}>{t('vms.actions.reinstall')}</Button>
             )}
             {canDelete && (
               <Button variant="text" color="error" startIcon={<DeleteIcon />}
@@ -848,6 +931,44 @@ export function VmDetailPage () {
         message={<>{t('vms.delete.body')} <b>{t('vms.actions.deleteWarning')}</b> {t('vms.delete.ipReturns')}</>}
         onConfirm={() => deleteMutation.mutate()}
         onClose={() => setDeleteOpen(false)}
+      />
+
+      {/*
+        Misma fricción que el borrado — hay que tipear el nombre — porque destruye
+        lo mismo: todo el contenido del disco. Lo que NO destruye es lo que hay que
+        decir con todas las letras, porque es la razón para elegir esto en vez de
+        borrar y crear de nuevo.
+      */}
+      <ConfirmDialog
+        open={reinstallOpen}
+        title={t('vms.reinstall.title', { name: vm.template?.name || vm.name })}
+        confirmText={vm.name}
+        confirmLabel={t('vms.actions.reinstallConfirm')}
+        loading={reinstallMutation.isPending}
+        error={reinstallMutation.isError ? errorMessage(reinstallMutation.error, t('vms.errors.reinstallFailed')) : null}
+        message={<>
+          {t('vms.reinstall.body', { template: vm.template?.name || '—' })}{' '}
+          <b>{t('vms.reinstall.warning')}</b>{' '}
+          {t('vms.reinstall.keeps')}
+        </>}
+        onConfirm={() => reinstallMutation.mutate()}
+        onClose={() => setReinstallOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={resetOpen}
+        title={t('vms.resetPassword.title')}
+        confirmText={vm.name}
+        confirmLabel={t('vms.actions.resetPasswordConfirm')}
+        destructive={false}
+        loading={resetPasswordMutation.isPending}
+        error={resetPasswordMutation.isError ? errorMessage(resetPasswordMutation.error, t('vms.errors.resetPasswordFailed')) : null}
+        message={<>
+          {t('vms.resetPassword.body', { user: vm.template?.default_user || '—' })}{' '}
+          {running ? t('vms.resetPassword.online') : t('vms.resetPassword.offline')}
+        </>}
+        onConfirm={() => resetPasswordMutation.mutate()}
+        onClose={() => setResetOpen(false)}
       />
 
       <Dialog open={transferOpen} onClose={() => setTransferOpen(false)} fullWidth maxWidth="xs">

@@ -24,6 +24,16 @@ trap {
     Start-Sleep -Seconds 86400
 }
 
+# Guardia de reentrada. Hay DOS disparadores -- `SetupComplete.cmd` y
+# `<FirstLogonCommands>` -- porque en la rama cliente de Windows el segundo no es
+# confiable (ver payload/SetupComplete.cmd). Si los dos llegaran a correr, el
+# segundo reinstalaria los MSI y volveria a lanzar sysprep sobre una imagen ya
+# generalizada.
+if (Test-Path $log) {
+    Write-Host "Ya hay un $log: la post-instalacion ya corrio o esta corriendo. Se sale."
+    exit 0
+}
+
 Log '=== VPSCP: post-instalacion iniciada ==='
 
 # --- Ubicar los medios por marcador, no por letra de unidad -----------------
@@ -110,6 +120,41 @@ if (Test-Path $smKey) { Set-ItemProperty -Path $smKey -Name 'DoNotOpenServerMana
 # IE ESC afuera: hace inusable cualquier navegador en un server recien armado.
 $escAdmin = 'HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\{A509B1A7-37EF-4b3f-8CFC-4F3A74704073}'
 if (Test-Path $escAdmin) { Set-ItemProperty -Path $escAdmin -Name 'IsInstalled' -Value 0 -ErrorAction SilentlyContinue }
+
+# --- Red de seguridad para la rama CLIENTE de Windows ------------------------
+# En los SKU cliente (Windows 10/11, LTSC incluido) la cuenta Administrator
+# integrada llega DESHABILITADA a cada clon: la apaga
+# `capisp.dll::DisableAdministratorIfApplicable`, tanto en el sysprep de esta
+# imagen como en el pase `specialize` del primer arranque de CADA clon. Una VM
+# puede terminar con la contrasena correcta y el login fallando igual, que fue
+# exactamente el sintoma de la plantilla Windows 10 LTSC.
+#
+# `SetupComplete.cmd` es el unico hook que corre DESPUES de ese `specialize`,
+# como SYSTEM y antes de cualquier inicio de sesion. El panel escribe ahi su
+# propio par de archivos al clonar (backend/src/services/windowsFirstBoot.js);
+# esto es la red de seguridad para cuando esa inyeccion no corre -- una plantilla
+# clonada a mano, un host sin libguestfs-- y para que la imagen sea correcta por
+# si sola.
+#
+# El .cmd de la plantilla NO lleva ninguna contrasena: solo habilita la cuenta y
+# le cede el paso al .ps1 del panel si esta.
+$esCliente = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name InstallationType -ErrorAction SilentlyContinue).InstallationType -eq 'Client'
+Log "InstallationType = cliente: $esCliente"
+
+if ($esCliente) {
+    Log 'Rama cliente: instalando SetupComplete.cmd de respaldo...'
+    $scriptsDir = 'C:\Windows\Setup\Scripts'
+    New-Item -ItemType Directory -Path $scriptsDir -Force | Out-Null
+    # CRLF explicito: cmd.exe con LF solo se come la ultima linea.
+    $lineas = @(
+        '@echo off',
+        'net user Administrator /active:yes',
+        'if exist "%SystemRoot%\Setup\Scripts\vpscp-firstboot.ps1" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SystemRoot%\Setup\Scripts\vpscp-firstboot.ps1" >> "%SystemRoot%\Temp\vpscp-firstboot.log" 2>&1',
+        'exit /b 0'
+    )
+    [System.IO.File]::WriteAllText("$scriptsDir\SetupComplete.cmd", ($lineas -join "`r`n") + "`r`n", [System.Text.Encoding]::ASCII)
+    Log "  escrito $scriptsDir\SetupComplete.cmd"
+}
 
 # --- Limpieza antes del sysprep ---------------------------------------------
 Log 'Limpiando...'

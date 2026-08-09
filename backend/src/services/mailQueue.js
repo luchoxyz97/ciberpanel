@@ -4,6 +4,23 @@ const db = require('../db/knex')
 const config = require('../config')
 const mailer = require('./mailer')
 const mailTemplates = require('./mailTemplates')
+const { PLANTILLAS } = require('../config/emailTemplates')
+
+/**
+ * Borra las variables de una fila cuya plantilla lleva un secreto en el cuerpo.
+ *
+ * `mail_queue.variables` guarda el JSON en claro, y para las plantillas de alta
+ * eso incluye la contraseña de la VM. Conservarlo hasta que `pruneOld` pase a
+ * los siete dias es una ventana larga para un secreto que ya no hace falta:
+ * apenas el correo salio (o se abandono), las variables no se vuelven a usar.
+ *
+ * No elimina el riesgo de fondo -- la contraseña queda en el buzon del
+ * destinatario para siempre, y eso no tiene mitigacion-- pero si acota la parte
+ * que el panel controla.
+ */
+function olvidarVariables (templateKey) {
+  return PLANTILLAS[templateKey]?.sensible ? { variables: null } : {}
+}
 
 /**
  * Cola de correo saliente.
@@ -154,6 +171,7 @@ async function drainOnce ({ batch = 10 } = {}) {
         status: 'sent',
         sent_at: db.fn.now(),
         last_error: null,
+        ...olvidarVariables(fila.template_key),
         updated_at: db.fn.now()
       })
       enviados++
@@ -165,6 +183,9 @@ async function drainOnce ({ batch = 10 } = {}) {
         attempts,
         next_attempt_at: db.raw('NOW() + INTERVAL ? SECOND', [segundosDeEspera(attempts)]),
         last_error: String(err.message || err).slice(0, 500),
+        // Solo al abandonar: mientras siga reintentando las necesita para
+        // renderizar. Si se abandona, ya no hay motivo para conservarlas.
+        ...(agotado ? olvidarVariables(fila.template_key) : {}),
         updated_at: db.fn.now()
       })
       fallados++

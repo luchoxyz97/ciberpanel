@@ -174,36 +174,157 @@ ${BOTON('{{reset_url}}', 'Choose a new password')}
   },
 
   // --- Ciclo de vida de las VMs -------------------------------------------
-  'vm.created': {
-    descripcion: 'La VM terminó de crearse y está lista.',
-    // OJO: NO lleva la contraseña, y es deliberado. `secretBox` declara que el
-    // panel no guarda credenciales recuperables y `vmProvisioning` que el cartel
-    // de credenciales no debe ofrecer un destino externo. Mandarla por correo la
-    // dejaria en un buzon para siempre, y ademas quedaria en claro en la cola.
-    vars: ['full_name', 'vm_name', 'vm_ip', 'vm_user', 'vm_port', 'vm_url'],
+  //
+  // El alta tiene DOS plantillas, no una con condicionales, porque el acceso a
+  // una VM cambia por completo segun tenga IP publica o no, y el motor de estas
+  // plantillas es `{{variable}}` a secas -- no tiene `if`, y meterle uno seria
+  // inventar un lenguaje para un solo caso. Con dos plantillas, ademas, el
+  // operador puede editar cada texto por separado desde Ajustes.
+  //
+  // SOBRE LA CONTRASENA EN EL CUERPO. Hasta el 2026-08-09 estas plantillas no la
+  // llevaban, a proposito. Se cambio por decision del operador: el usuario la
+  // necesita a mano y perderla obligaba a entrar por VNC a cambiarla desde
+  // adentro. El costo asumido es real y no tiene vuelta: **queda en el buzon del
+  // destinatario para siempre**. Lo que si se acota es la ventana del lado del
+  // panel -- `sensible: true` hace que `mailQueue` borre las variables apenas la
+  // fila deja de estar pendiente, en vez de conservarlas siete dias hasta la
+  // poda.
+  'vm.created.public': {
+    descripcion: 'La VM terminó de crearse y tiene IP pública (acceso desde internet y desde la red interna).',
+    sensible: true,
+    vars: [
+      'full_name', 'vm_name', 'vm_user', 'vm_password', 'vm_url',
+      'vm_public_ip', 'vm_public_port', 'vm_private_ip', 'vm_private_port'
+    ],
     defaults: {
       es: {
         subject: 'Tu máquina "{{vm_name}}" ya está lista',
         body_html: `<p style="${P}">Hola {{full_name}}:</p>
-<p style="${P}">Tu máquina virtual <b>{{vm_name}}</b> terminó de crearse y ya podés usarla.</p>
+<p style="${P}">Tu máquina virtual <b>{{vm_name}}</b> terminó de crearse y ya podés usarla. Como pediste <b>IP pública</b>, tenés habilitadas <b>las dos formas de entrar</b>.</p>
+
+<p style="${P}"><b>1. Desde internet</b>, con la IP pública:</p>
 <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">
-  <tr><td style="${DATO}">Dirección</td><td style="${VALOR}">{{vm_ip}}</td></tr>
-  <tr><td style="${DATO}">Usuario</td><td style="${VALOR}">{{vm_user}}</td></tr>
-  <tr><td style="${DATO}">Puerto de acceso</td><td style="${VALOR}">{{vm_port}}</td></tr>
+  <tr><td style="${DATO}">Dirección</td><td style="${VALOR}">{{vm_public_ip}}</td></tr>
+  <tr><td style="${DATO}">Puerto</td><td style="${VALOR}">{{vm_public_port}}</td></tr>
 </table>
-<p style="${P}"><b>La contraseña se muestra una sola vez en el panel</b>, en el cartel que aparece al terminar la creación. No se guarda en ningún lado ni se envía por correo, así que anotala antes de cerrarlo.</p>
+<p style="${CHICO}">El puerto no es el estándar: se sortea uno alto por seguridad, así que hay que indicarlo al conectarse.</p>
+
+<p style="${P}"><b>2. Desde tu red interna</b>, con la IP privada — tus otras máquinas y las redes VPN que la autoricen:</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">
+  <tr><td style="${DATO}">Dirección</td><td style="${VALOR}">{{vm_private_ip}}</td></tr>
+  <tr><td style="${DATO}">Puerto</td><td style="${VALOR}">{{vm_private_port}}</td></tr>
+</table>
+
+<p style="${P}">Y estas son las credenciales, iguales para los dos accesos:</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">
+  <tr><td style="${DATO}">Usuario</td><td style="${VALOR}">{{vm_user}}</td></tr>
+  <tr><td style="${DATO}">Contraseña</td><td style="${VALOR}">{{vm_password}}</td></tr>
+</table>
+<p style="${CHICO}"><b>Cambiala apenas entres.</b> Viajó por correo y va a quedar en tu buzón: cualquiera que lea este mensaje puede entrar a tu máquina.</p>
+<p style="${CHICO}">Si la contraseña no te funciona, entrá por la <b>consola del panel</b> y cambiala desde adentro: la consola anda aunque la VM no tenga red, y el panel te avisa ahí si no pudo aplicarla.</p>
 ${BOTON('{{vm_url}}', 'Ver la máquina en el panel')}`
       },
       en: {
         subject: 'Your machine "{{vm_name}}" is ready',
         body_html: `<p style="${P}">Hi {{full_name}},</p>
-<p style="${P}">Your virtual machine <b>{{vm_name}}</b> has finished provisioning and is ready to use.</p>
+<p style="${P}">Your virtual machine <b>{{vm_name}}</b> has finished provisioning and is ready to use. Since you asked for a <b>public IP</b>, <b>both ways in</b> are enabled.</p>
+
+<p style="${P}"><b>1. From the internet</b>, using the public IP:</p>
 <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">
-  <tr><td style="${DATO}">Address</td><td style="${VALOR}">{{vm_ip}}</td></tr>
-  <tr><td style="${DATO}">User</td><td style="${VALOR}">{{vm_user}}</td></tr>
-  <tr><td style="${DATO}">Access port</td><td style="${VALOR}">{{vm_port}}</td></tr>
+  <tr><td style="${DATO}">Address</td><td style="${VALOR}">{{vm_public_ip}}</td></tr>
+  <tr><td style="${DATO}">Port</td><td style="${VALOR}">{{vm_public_port}}</td></tr>
 </table>
-<p style="${P}"><b>The password is shown only once in the panel</b>, in the banner that appears when provisioning finishes. It is never stored or emailed, so write it down before closing it.</p>
+<p style="${CHICO}">The port is not the standard one: a high port is drawn at random for safety, so you have to specify it when connecting.</p>
+
+<p style="${P}"><b>2. From your internal network</b>, using the private IP — your other machines and the VPN networks allowed to reach it:</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">
+  <tr><td style="${DATO}">Address</td><td style="${VALOR}">{{vm_private_ip}}</td></tr>
+  <tr><td style="${DATO}">Port</td><td style="${VALOR}">{{vm_private_port}}</td></tr>
+</table>
+
+<p style="${P}">These are the credentials, the same for both ways in:</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">
+  <tr><td style="${DATO}">User</td><td style="${VALOR}">{{vm_user}}</td></tr>
+  <tr><td style="${DATO}">Password</td><td style="${VALOR}">{{vm_password}}</td></tr>
+</table>
+<p style="${CHICO}"><b>Change it as soon as you get in.</b> It travelled by email and will stay in your mailbox: anyone who reads this message can get into your machine.</p>
+<p style="${CHICO}">If the password doesn't work, get in through the <b>panel console</b> and change it from there: the console works even when the VM has no network, and the panel tells you there if it couldn't apply it.</p>
+${BOTON('{{vm_url}}', 'Open the machine in the panel')}`
+      }
+    }
+  },
+
+  'vm.created.private': {
+    descripcion: 'La VM terminó de crearse y NO tiene IP pública (sólo acceso por la IP privada).',
+    sensible: true,
+    vars: ['full_name', 'vm_name', 'vm_user', 'vm_password', 'vm_url', 'vm_private_ip', 'vm_private_port'],
+    defaults: {
+      es: {
+        subject: 'Tu máquina "{{vm_name}}" ya está lista',
+        body_html: `<p style="${P}">Hola {{full_name}}:</p>
+<p style="${P}">Tu máquina virtual <b>{{vm_name}}</b> terminó de crearse y ya podés usarla. Como la creaste <b>sin IP pública</b>, está habilitado <b>únicamente el acceso por la IP privada</b>: no es alcanzable desde internet.</p>
+
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">
+  <tr><td style="${DATO}">Dirección</td><td style="${VALOR}">{{vm_private_ip}}</td></tr>
+  <tr><td style="${DATO}">Puerto</td><td style="${VALOR}">{{vm_private_port}}</td></tr>
+  <tr><td style="${DATO}">Usuario</td><td style="${VALOR}">{{vm_user}}</td></tr>
+  <tr><td style="${DATO}">Contraseña</td><td style="${VALOR}">{{vm_password}}</td></tr>
+</table>
+
+<p style="${P}">Podés entrar desde <b>tus otras máquinas</b>, desde las <b>redes VPN</b> que la autoricen, y siempre desde la <b>consola del panel</b>, que funciona aunque la VM todavía no tenga red.</p>
+<p style="${CHICO}">Si más adelante querés llegar desde internet, podés agregarle una IP pública desde el panel: el acceso por la privada sigue funcionando igual.</p>
+<p style="${CHICO}"><b>Cambiá la contraseña apenas entres.</b> Viajó por correo y va a quedar en tu buzón.</p>
+<p style="${CHICO}">Si la contraseña no te funciona, entrá por la <b>consola del panel</b> y cambiala desde adentro: la consola anda aunque la VM no tenga red, y el panel te avisa ahí si no pudo aplicarla.</p>
+${BOTON('{{vm_url}}', 'Ver la máquina en el panel')}`
+      },
+      en: {
+        subject: 'Your machine "{{vm_name}}" is ready',
+        body_html: `<p style="${P}">Hi {{full_name}},</p>
+<p style="${P}">Your virtual machine <b>{{vm_name}}</b> has finished provisioning and is ready to use. Since you created it <b>without a public IP</b>, <b>only the private-IP access</b> is enabled: it cannot be reached from the internet.</p>
+
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">
+  <tr><td style="${DATO}">Address</td><td style="${VALOR}">{{vm_private_ip}}</td></tr>
+  <tr><td style="${DATO}">Port</td><td style="${VALOR}">{{vm_private_port}}</td></tr>
+  <tr><td style="${DATO}">User</td><td style="${VALOR}">{{vm_user}}</td></tr>
+  <tr><td style="${DATO}">Password</td><td style="${VALOR}">{{vm_password}}</td></tr>
+</table>
+
+<p style="${P}">You can get in from <b>your other machines</b>, from the <b>VPN networks</b> allowed to reach it, and always from the <b>panel console</b>, which works even when the VM has no network yet.</p>
+<p style="${CHICO}">If you later want to reach it from the internet, you can add a public IP from the panel: the private-IP access keeps working the same.</p>
+<p style="${CHICO}"><b>Change the password as soon as you get in.</b> It travelled by email and will stay in your mailbox.</p>
+<p style="${CHICO}">If the password doesn't work, get in through the <b>panel console</b> and change it from there: the panel tells you there if it couldn't apply it.</p>
+${BOTON('{{vm_url}}', 'Open the machine in the panel')}`
+      }
+    }
+  },
+
+  'vm.password.reset': {
+    descripcion: 'Se restableció la contraseña de acceso de la VM.',
+    sensible: true,
+    vars: ['full_name', 'vm_name', 'vm_user', 'vm_password', 'vm_url', 'applied_note'],
+    defaults: {
+      es: {
+        subject: 'Contraseña nueva para tu máquina "{{vm_name}}"',
+        body_html: `<p style="${P}">Hola {{full_name}}:</p>
+<p style="${P}">Se restableció la contraseña de acceso de tu máquina virtual <b>{{vm_name}}</b>. {{applied_note}}</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">
+  <tr><td style="${DATO}">Usuario</td><td style="${VALOR}">{{vm_user}}</td></tr>
+  <tr><td style="${DATO}">Contraseña</td><td style="${VALOR}">{{vm_password}}</td></tr>
+</table>
+<p style="${CHICO}"><b>Cambiala apenas entres.</b> Viajó por correo y va a quedar en tu buzón.</p>
+<p style="${CHICO}"><b>Si no pediste este cambio</b>, escribinos ya mismo a {{support_email}}: alguien más tiene acceso a tu cuenta del panel.</p>
+${BOTON('{{vm_url}}', 'Ver la máquina en el panel')}`
+      },
+      en: {
+        subject: 'New password for your machine "{{vm_name}}"',
+        body_html: `<p style="${P}">Hi {{full_name}},</p>
+<p style="${P}">The access password for your virtual machine <b>{{vm_name}}</b> was reset. {{applied_note}}</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">
+  <tr><td style="${DATO}">User</td><td style="${VALOR}">{{vm_user}}</td></tr>
+  <tr><td style="${DATO}">Password</td><td style="${VALOR}">{{vm_password}}</td></tr>
+</table>
+<p style="${CHICO}"><b>Change it as soon as you get in.</b> It travelled by email and will stay in your mailbox.</p>
+<p style="${CHICO}"><b>If you didn't ask for this</b>, write to us right away at {{support_email}}: someone else has access to your panel account.</p>
 ${BOTON('{{vm_url}}', 'Open the machine in the panel')}`
       }
     }

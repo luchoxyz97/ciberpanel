@@ -13,8 +13,10 @@ info:
     > todavia documenta `/users/{id}/quota` -- las cuotas de recursos se
     > eliminaron y lo que limita a un usuario es su saldo -- y le faltan
     > subsistemas enteros: `/plans`, `/billing`, `/network`, los puertos por VM
-    > (`/vms/{id}/ports`) y el toggle de egress. Tampoco refleja que el modo de
-    > red por defecto pasó a ser la IP privada con NAT.
+    > (`/vms/{id}/ports`), el toggle de egress, la VPN, los tickets de soporte,
+    > el progreso del alta (`/vms/{id}/provisioning`) y, desde el 2026-08-09,
+    > `POST /vms/{id}/reinstall` y `POST /vms/{id}/password/reset`. Tampoco
+    > refleja que el modo de red por defecto pasó a ser la IP privada con NAT.
     >
     > No se lo parchea de a pedazos a proposito: media spec al dia y media
     > mintiendo es peor que una spec que avisa que no hay que creerle. Rehacerlo

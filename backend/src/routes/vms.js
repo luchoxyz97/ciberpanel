@@ -1,6 +1,7 @@
 'use strict'
 
 const express = require('express')
+const bcrypt = require('bcrypt')
 const { z } = require('zod')
 
 const db = require('../db/knex')
@@ -12,6 +13,9 @@ const networkEngine = require('../services/networkEngine')
 const consoleTickets = require('../services/consoleTickets')
 const guestAgent = require('../services/guestAgent')
 const windowsNetwork = require('../services/windowsNetwork')
+const windowsCredentials = require('../services/windowsCredentials')
+const linuxCredentials = require('../services/linuxCredentials')
+const diskImage = require('../services/diskImage')
 const guestNetwork = require('../services/guestNetwork')
 const osDetect = require('../services/osDetect')
 const provisioningStatus = require('../services/provisioningStatus')
@@ -30,6 +34,54 @@ const { ok, created, noContent, asyncHandler, pagination, pageMeta } = require('
 const { paginationSchema, nonEmptyPatch } = require('../utils/schemas')
 
 const router = express.Router()
+
+/**
+ * Arma el aviso de alta: elige la plantilla segun el modo de red y le pasa los
+ * accesos que de verdad quedaron habilitados.
+ *
+ * Devuelve `[templateKey, armarVariables]` para desestructurar en
+ * `avisarPorCorreo`.
+ *
+ * Dos cosas que estaban mal en el correo anterior y que se arreglan aca:
+ *
+ *   - `vm_port` salia `—` en TODA VM sin IP publica, porque
+ *     `provisionDefaultPorts` devuelve `null` cuando no hay publica (no publica
+ *     ningun puerto a internet, que es el modelo). El comentario de esta misma
+ *     ruta afirmaba lo contrario -- "en NAT es el 22/3389 real"--, pero el codigo
+ *     no lo hacia. El puerto interno se calcula con `puertoDeAcceso`.
+ *   - `vm_ip` mandaba la `172.20.0.x` sin aclarar que no se alcanza desde
+ *     internet. Ahora la privada y la publica van en campos separados, y cada
+ *     plantilla explica que se puede hacer con cada una.
+ */
+function mailAltaDeVm (vm, { initialUser, initialPassword, accessPort, sshPort }) {
+  // `shape()` y no la fila cruda de `loadVm`: es quien arma `network`, con la
+  // precedencia correcta de `guest_ip` (la privada, la que va adentro del
+  // huesped). Leer `full.network` de la fila cruda da `undefined` -- ahi las
+  // columnas estan al ras-- y con optional chaining eso no explota: se degrada
+  // en silencio a "sin IP publica" y a una direccion en blanco. Que es
+  // exactamente lo que hacia el correo anterior.
+  const { network: net, os_family: osFamily, name, id } = shape(vm)
+  const tienePublica = Boolean(net.ip_address)
+  const puertoInterno = networkEngine.puertoDeAcceso(osFamily === 'windows' ? 'windows' : 'linux')
+
+  const comunes = (dueño) => ({
+    full_name: dueño.full_name,
+    vm_name: name,
+    vm_user: initialUser || 'root',
+    vm_password: initialPassword || '',
+    vm_private_ip: net.guest_ip || '—',
+    vm_private_port: String(puertoInterno),
+    vm_url: `${config.mail.panelPublicUrl || ''}/vms/${id}`
+  })
+
+  if (!tienePublica) return ['vm.created.private', comunes]
+
+  return ['vm.created.public', (dueño) => ({
+    ...comunes(dueño),
+    vm_public_ip: net.ip_address,
+    vm_public_port: String(sshPort || accessPort || puertoInterno)
+  })]
+}
 
 /**
  * Encola un aviso para el dueño de una VM.
@@ -125,6 +177,24 @@ const editSchema = nonEmptyPatch(z.object({
     { message: 'Elegí un plan o poné los recursos a mano, no las dos cosas', path: ['plan_id'] }
   )
 
+// `confirm` tiene que ser el nombre exacto de la VM. Va en el body y lo valida
+// el servidor porque reinstalar destruye el disco entero: la confirmacion del
+// dialogo no cubre una llamada directa a la API.
+const reinstallSchema = z.object({
+  confirm: z.string().min(1).max(64),
+  // Se acepta para no dejar sin su clave a una VM que se creo con una. La
+  // contrasena se genera igual (ver `buildSeed({ forcePassword })`).
+  ssh_public_key: z.string().min(1).max(4096).optional()
+})
+
+const passwordResetSchema = z.object({
+  confirm: z.string().min(1).max(64),
+  // Por si la VM tiene otro usuario administrativo que el de la plantilla.
+  username: z.string().min(1).max(64).optional(),
+  // Solo lo exige el backend cuando el actor NO es el dueno de la VM.
+  current_password: z.string().min(1).max(200).optional()
+})
+
 const transferSchema = z.object({ to_user_id: z.number().int().min(1) })
 const suspendSchema = z.object({ reason: z.string().max(255).optional() })
 const reassignIpSchema = z.object({ ip_pool_id: z.number().int().min(1) })
@@ -142,6 +212,7 @@ const consoleTicketSchema = z.object({ kind: z.enum(['vnc', 'ssh']) })
 const VM_COLUMNS = [
   'vms.id', 'vms.libvirt_uuid', 'vms.name', 'vms.owner_user_id', 'vms.template_id',
   'vms.os_family', 'vms.os_name', 'vms.remote_port', 'vms.os_detected_at',
+  'vms.windows_credentials_status', 'vms.windows_credentials_detail', 'vms.windows_credentials_at',
   'vms.vcpus', 'vms.memory_mb', 'vms.disk_gb', 'vms.ip_pool_id', 'vms.mac_address',
   'vms.bridge', 'vms.network_bridge_id', 'vms.private_ip', 'vms.internet_egress',
   'vms.admin_suspended', 'vms.suspend_reason', 'vms.vnc_port',
@@ -149,6 +220,10 @@ const VM_COLUMNS = [
   'vms.plan_id', 'vms.hourly_rate', 'vms.billing_exempt',
   'users.email as owner_email', 'ip_pool.ip_address', 'ip_pool.prefix_len', 'ip_pool.gateway', 'ip_pool.mtu',
   'os_templates.name as template_name', 'os_templates.os_family as template_os_family',
+  // El usuario administrativo sale de la PLANTILLA (`ubuntu`, `debian`,
+  // `almalinux`, `Administrator`), no de una constante: lo necesita el reseteo de
+  // contrasena para saber a quien cambiarsela.
+  'os_templates.default_user as template_default_user',
   'plans.name as plan_name',
   'network_bridges.name as bridge_name', 'network_bridges.mode as bridge_mode',
   'network_bridges.mtu as bridge_mtu', 'network_bridges.gateway_ip as bridge_gateway'
@@ -160,10 +235,14 @@ function shape (row) {
     owner_user_id: ownerId, owner_email: ownerEmail,
     ip_pool_id: ipId, ip_address: ip, prefix_len: poolPrefix, gateway, mtu,
     template_id: templateId, template_name: templateName, template_os_family: templateOsFamily,
+    template_default_user: templateDefaultUser,
     network_bridge_id: bridgeId, bridge_name: bridgeName, bridge_mode: bridgeMode,
     bridge_mtu: bridgeMtu, bridge_gateway: bridgeGateway,
     private_ip: privateIp,
     plan_id: planId, plan_name: planName, hourly_rate: hourlyRate, billing_exempt: billingExempt,
+    windows_credentials_status: credStatus,
+    windows_credentials_detail: credDetail,
+    windows_credentials_at: credAt,
     ...rest
   } = row
 
@@ -196,7 +275,10 @@ function shape (row) {
     managed: Boolean(rest.managed),
     internet_egress: Boolean(rest.internet_egress),
     owner: { id: ownerId, email: ownerEmail },
-    template: templateId ? { id: templateId, name: templateName, os_family: templateOsFamily } : null,
+    // Solo cuando hay algo que decir: en Linux, y en las VMs anteriores a la
+    // columna, va null y la UI no muestra nada.
+    credentials: credStatus ? { status: credStatus, detail: credDetail || null, at: credAt || null } : null,
+    template: templateId ? { id: templateId, name: templateName, os_family: templateOsFamily, default_user: templateDefaultUser || null } : null,
     // Sin plan, la VM es "a medida". La tarifa se manda igual: es lo que
     // realmente paga, y no tiene por que coincidir con el precio actual del
     // plan del que salio.
@@ -241,6 +323,24 @@ async function loadVm (id) {
   const row = await baseQuery().where('vms.id', id).select(VM_COLUMNS).first()
   if (!row) throw ApiError.notFound(`No existe la VM ${id}`)
   return row
+}
+
+/**
+ * Rechaza cualquier accion mientras el panel tiene una operacion de sistema en
+ * curso sobre esa VM.
+ *
+ * `beginOp` protege a las operaciones ENTRE SI -- crear, borrar, editar,
+ * reinstalar-- porque todas pasan por el, pero las rutas de encendido no lo
+ * llaman ni miran `last_known_state`. Sin este guard, un `POST /start` disparado
+ * a mano (o por otra pestaña del panel) en medio de una reinstalacion arranca el
+ * dominio justo cuando se le esta cambiando el disco por debajo: QEMU se queda
+ * con el inode viejo y el usuario ve, como fantasma, el sistema que acaba de
+ * borrar.
+ */
+function assertSinOperacionEnCurso (vm) {
+  if (['provisioning', 'deleting'].includes(vm.last_known_state)) {
+    throw ApiError.conflict('La VM tiene una operacion en curso: espera a que termine')
+  }
 }
 
 /** Exige `allPerm`, o `ownPerm` + ser el dueno. */
@@ -341,28 +441,24 @@ router.post('/', authorize('vms.create'), validate(createSchema), asyncHandler(a
 
   const full = await loadVm(row.id)
 
-  // Aviso al dueño. **SIN la contraseña**, y es deliberado: `secretBox` declara
-  // que el panel no guarda credenciales recuperables, y `vmProvisioning` que el
-  // cartel de credenciales no debe ofrecer un destino externo. Mandarla por
-  // correo la dejaria en un buzon para siempre, y ademas quedaria en claro en
-  // `mail_queue.variables` hasta que la poda la borre.
-  await avisarPorCorreo(ownerId, 'vm.created', (dueño) => ({
-    full_name: dueño.full_name,
-    vm_name: full.name,
-    vm_ip: full.network?.effective_ip || full.private_ip || full.ip_address || '—',
-    vm_user: initialUser || 'root',
-    vm_port: String(accessPort || sshPort || '—'),
-    vm_url: `${config.mail.panelPublicUrl || ''}/vms/${full.id}`
-  }))
+  // Aviso al dueño, CON la contraseña y con los accesos que le quedaron
+  // habilitados. Ver el encabezado de `vm.created.*` en config/emailTemplates.js
+  // sobre por que ahora la contraseña viaja en el cuerpo y cual es el costo.
+  await avisarPorCorreo(ownerId, ...mailAltaDeVm(full, { initialUser, initialPassword, accessPort, sshPort }))
   return created(res, {
     ...shape(full),
     initial_password: initialPassword,
     initial_user: initialUser,
     provisioning_notes: notes,
-    // `obfuscated_ssh_port` solo lleva valor cuando el puerto es realmente
-    // ofuscado (VM con IP publica). `access_port` es el puerto de acceso en
-    // cualquiera de los dos modos: en NAT es el 22/3389 real, alcanzable solo
-    // desde la red interna.
+    // Los dos son el PUERTO PUBLICADO A INTERNET, y por eso van en `null` cuando
+    // la VM no tiene IP publica: sin publica no se publica ningun puerto, que es
+    // el modelo y no un olvido.
+    //
+    // El comentario anterior afirmaba que `access_port` traia "el 22/3389 real"
+    // en modo NAT. No era cierto -- `provisionDefaultPorts` devuelve `null`-- y
+    // esa mentira se colaba al correo del alta, que mostraba el puerto como "—".
+    // El puerto interno se calcula con `networkEngine.puertoDeAcceso`; ver
+    // `mailAltaDeVm`.
     obfuscated_ssh_port: sshPort,
     access_port: accessPort
   })
@@ -544,6 +640,184 @@ router.delete('/:id', authorizeAny('vms.delete.own', 'vms.delete.all'), asyncHan
   return noContent(res)
 }))
 
+/**
+ * Reinstala el sistema operativo de la VM, con la MISMA plantilla.
+ *
+ * Destruye el contenido del disco igual que borrar la VM, pero conserva el
+ * nombre, la IP, los puertos publicados, el plan y la facturacion. Por eso pide
+ * la misma confirmacion que el borrado -- tipear el nombre-- y ademas la exige
+ * EN EL SERVIDOR: la del dialogo no protege de una llamada directa a la API ni
+ * de un script que se equivoca de id.
+ */
+router.post('/:id/reinstall', authorizeAny('vms.reinstall.own', 'vms.reinstall.all'), validate(reinstallSchema), asyncHandler(async (req, res) => {
+  const vm = await loadVm(Number(req.params.id))
+  assertVmAccess(req.user, vm, 'vms.reinstall.own', 'vms.reinstall.all')
+  assertSinOperacionEnCurso(vm)
+
+  if (req.body.confirm !== vm.name) {
+    throw ApiError.badRequest('Para reinstalar hay que confirmar con el nombre exacto de la VM')
+  }
+  if (!vm.managed) {
+    throw ApiError.conflict('Esta VM no la gestiona el panel: no tiene plantilla ni seed con los que reinstalarla')
+  }
+  if (vm.admin_suspended) {
+    throw ApiError.conflict('La VM esta suspendida administrativamente: no se puede reinstalar')
+  }
+
+  await audit.record(req, {
+    action: 'vm.reinstall.start',
+    targetType: 'vm',
+    targetId: vm.id,
+    details: { name: vm.name, template_id: vm.template_id }
+  })
+
+  const { initial_password: initialPassword, initial_user: initialUser } =
+    await vmProvisioning.reinstallVm(vm, { sshPublicKey: req.body.ssh_public_key || null })
+
+  await audit.record(req, { action: 'vm.reinstall', targetType: 'vm', targetId: vm.id, details: { name: vm.name, template_id: vm.template_id } })
+
+  const full = await loadVm(vm.id)
+  // La familia sale de la PLANTILLA y no de `vms.os_family`: la reinstalacion
+  // resetea la deteccion, y el forward se creo en su momento con la familia de
+  // la plantilla. Con la equivocada, `accessForward` busca el 22 donde hay un
+  // 3389 y devuelve null: el correo saldria sin el puerto publicado.
+  const familia = full.template?.os_family || vm.os_family
+  const acceso = await networkEngine.accessForward(vm.id, familia).catch(() => null)
+
+  await avisarPorCorreo(vm.owner_user_id, ...mailAltaDeVm(full, {
+    initialUser,
+    initialPassword,
+    accessPort: acceso ? acceso.public_port : null,
+    sshPort: acceso ? acceso.public_port : null
+  }))
+
+  return ok(res, {
+    ...shape(full),
+    initial_password: initialPassword,
+    initial_user: initialUser,
+    obfuscated_ssh_port: acceso ? acceso.public_port : null,
+    access_port: acceso ? acceso.public_port : null,
+    reinstalled: true
+  })
+}))
+
+/**
+ * Restablece la contrasena de acceso de la VM.
+ *
+ * Dos caminos, y el que se usa depende del estado de la VM:
+ *
+ *   - VM ENCENDIDA con el guest agent vivo -> se aplica y se verifica adentro,
+ *     sin reiniciar nada. Es el unico camino en Windows.
+ *   - VM APAGADA, y solo en Linux -> el host reescribe `/etc/shadow` en el disco
+ *     con libguestfs. Cubre "el agente esta muerto" y "el sistema no arranca".
+ *
+ * Por que en Windows NO hay camino offline. El unico hook que corre como SYSTEM
+ * sin necesidad de iniciar sesion es `SetupComplete.cmd`, y lo dispara el motor
+ * de *Setup*: en una VM ya instalada (`ImageState = IMAGE_STATE_COMPLETE`) no se
+ * ejecuta nunca mas. Las alternativas -- un servicio one-shot inyectado, el truco
+ * de reemplazar `utilman.exe`-- dejarian una puerta trasera permanente en la
+ * imagen del cliente, y escribir el hash NT en el SAM no es viable desde
+ * Win10 1607 (va cifrado con AES derivado del bootkey). Encender la VM y usar el
+ * agente es mas honesto y no deja nada instalado.
+ *
+ * Es sincrono con presupuesto corto, como `/network/reapply`: con la VM
+ * encendida y el agente vivo son segundos, y asi no hace falta ni cola de
+ * trabajos ni polling. Lo que NO se hace es encender la VM y esperar a que
+ * arranque -- eso pasaria de los 100 s de Cloudflare-- asi que se le pide al
+ * usuario que la encienda el.
+ */
+router.post('/:id/password/reset', authorizeAny('vms.password.reset.own', 'vms.password.reset.all'), validate(passwordResetSchema), asyncHandler(async (req, res) => {
+  const vm = await loadVm(Number(req.params.id))
+  assertVmAccess(req.user, vm, 'vms.password.reset.own', 'vms.password.reset.all')
+  assertSinOperacionEnCurso(vm)
+
+  if (req.body.confirm !== vm.name) {
+    throw ApiError.badRequest('Para restablecer la contrasena hay que confirmar con el nombre exacto de la VM')
+  }
+  if (!vm.managed) throw ApiError.conflict('Esta VM no la gestiona el panel')
+
+  // Re-autenticacion SOLO cuando el actor no es el dueno. Al dueno no se le pide:
+  // con el mismo token puede BORRAR la VM entera, asi que exigirsela para lo
+  // estrictamente menos grave es fricción sin beneficio. A un administrador
+  // sobre una maquina ajena si, que es una prueba de presencia barata.
+  if (vm.owner_user_id !== req.user.id) {
+    const actor = await db('users').where({ id: req.user.id }).select('password_hash').first()
+    const ok = req.body.current_password && actor?.password_hash &&
+      await bcrypt.compare(req.body.current_password, actor.password_hash)
+    if (!ok) throw ApiError.badRequest('Para restablecer la contrasena de una VM ajena hay que confirmar la propia')
+  }
+
+  const familia = vm.template_os_family || vm.os_family
+  const esWindows = familia === 'windows'
+  const estado = await libvirtDomain.domainState(vm.name).catch(() => null)
+  const usuario = req.body.username || vm.template_default_user || (esWindows ? 'Administrator' : 'vpscp')
+
+  const password = esWindows ? cloudInit.generateWindowsPassword() : cloudInit.generateInitialPassword()
+
+  let resultado
+  let modo
+  if (estado === 'running') {
+    modo = 'online'
+    resultado = esWindows
+      ? await windowsCredentials.ensureCredentials(vm.name, { adminUser: usuario, password }, { timeoutMs: 45_000 })
+      : await linuxCredentials.ensureCredentialsOnline(vm.name, { user: usuario, password }, { timeoutMs: 45_000 })
+  } else if (!esWindows) {
+    modo = 'offline'
+    // El lock NO es opcional en este camino. libguestfs abre el qcow2 para
+    // escritura, y un `POST /start` concurrente -- otra pestaña del panel, un
+    // script-- arrancaria QEMU sobre el mismo archivo: eso corrompe el
+    // filesystem del huesped de verdad, no es una carrera teorica.
+    // `assertSinOperacionEnCurso` en las rutas de encendido es la otra mitad.
+    await vmProvisioning.beginOp(vm.id, 'provisioning')
+    try {
+      resultado = await linuxCredentials.ensureCredentialsOffline(
+        diskImage.vmDiskPath(vm.name), { user: usuario, password }, { timeoutMs: 60_000 })
+    } finally {
+      await db('vms').where({ id: vm.id })
+        .update({ last_known_state: vm.last_known_state, updated_at: db.fn.now() })
+    }
+  } else {
+    throw ApiError.conflict('En Windows la contrasena solo se puede restablecer con la VM encendida: encendela y volve a intentar')
+  }
+
+  await audit.record(req, {
+    action: 'vm.password.reset',
+    targetType: 'vm',
+    targetId: vm.id,
+    details: { name: vm.name, modo, username: usuario, status: resultado.status, detail: resultado.detail || null }
+  })
+
+  if (resultado.status !== 'aplicada') {
+    throw ApiError.badRequest(`No se pudo restablecer la contrasena: ${resultado.detail || resultado.status}`)
+  }
+
+  // El aviso va SIEMPRE al dueno, aunque el reset lo haya hecho un administrador:
+  // un cambio de credencial que el titular no puede ver es indistinguible de un
+  // compromiso. Mismo principio que `password.changed` de la cuenta del panel.
+  await avisarPorCorreo(vm.owner_user_id, 'vm.password.reset', (dueño) => ({
+    full_name: dueño.full_name,
+    vm_name: vm.name,
+    vm_user: usuario,
+    vm_password: password,
+    applied_note: resultado.notes || 'Ya está activa.',
+    vm_url: `${config.mail.panelPublicUrl || ''}/vms/${vm.id}`
+  }))
+
+  // El puerto PUBLICADO, no el interno: el cartel del panel arma con esto el
+  // `ssh usuario@ip -p N` que el usuario copia. Con el 22 pelado sobre una IP
+  // publica ese comando no conecta -- el acceso va siempre por el puerto sorteado.
+  const acceso = await networkEngine.accessForward(vm.id, familia).catch(() => null)
+
+  return ok(res, {
+    status: resultado.status,
+    mode: modo,
+    username: usuario,
+    password,
+    access_port: acceso ? acceso.public_port : null,
+    notes: resultado.notes || null
+  })
+}))
+
 /** Reasignar la IP publica: exclusivo de quien administra el pool. */
 router.patch('/:id/ip', authorize('ippool.write'), validate(reassignIpSchema), asyncHandler(async (req, res) => {
   const vm = await loadVm(Number(req.params.id))
@@ -565,6 +839,7 @@ router.patch('/:id/ip', authorize('ippool.write'), validate(reassignIpSchema), a
 router.post('/:id/start', authorizeAny('vms.power.own', 'vms.power.all'), asyncHandler(async (req, res) => {
   const vm = await loadVm(Number(req.params.id))
   assertVmAccess(req.user, vm, 'vms.power.own', 'vms.power.all')
+  assertSinOperacionEnCurso(vm)
   if (vm.admin_suspended) throw ApiError.conflict('La VM esta suspendida administrativamente: no se puede encender')
 
   await libvirtDomain.startDomain(vm.name)
@@ -598,6 +873,7 @@ router.post('/:id/start', authorizeAny('vms.power.own', 'vms.power.all'), asyncH
 router.post('/:id/shutdown', authorizeAny('vms.power.own', 'vms.power.all'), asyncHandler(async (req, res) => {
   const vm = await loadVm(Number(req.params.id))
   assertVmAccess(req.user, vm, 'vms.power.own', 'vms.power.all')
+  assertSinOperacionEnCurso(vm)
 
   const state = await libvirtDomain.domainState(vm.name)
   if (state !== 'running') throw ApiError.conflict('La VM no esta encendida')
@@ -615,6 +891,7 @@ router.post('/:id/shutdown', authorizeAny('vms.power.own', 'vms.power.all'), asy
 router.post('/:id/poweroff', authorizeAny('vms.power.own', 'vms.power.all'), asyncHandler(async (req, res) => {
   const vm = await loadVm(Number(req.params.id))
   assertVmAccess(req.user, vm, 'vms.power.own', 'vms.power.all')
+  assertSinOperacionEnCurso(vm)
 
   const state = await libvirtDomain.domainState(vm.name)
   if (state !== 'running') throw ApiError.conflict('La VM no esta encendida')
@@ -629,6 +906,7 @@ router.post('/:id/poweroff', authorizeAny('vms.power.own', 'vms.power.all'), asy
 router.post('/:id/reboot', authorizeAny('vms.power.own', 'vms.power.all'), asyncHandler(async (req, res) => {
   const vm = await loadVm(Number(req.params.id))
   assertVmAccess(req.user, vm, 'vms.power.own', 'vms.power.all')
+  assertSinOperacionEnCurso(vm)
 
   const state = await libvirtDomain.domainState(vm.name)
   if (state !== 'running') throw ApiError.conflict('La VM no esta encendida')
@@ -642,6 +920,7 @@ router.post('/:id/reboot', authorizeAny('vms.power.own', 'vms.power.all'), async
 
 router.post('/:id/suspend', authorize('vms.suspend'), validate(suspendSchema), asyncHandler(async (req, res) => {
   const vm = await loadVm(Number(req.params.id))
+  assertSinOperacionEnCurso(vm)
 
   // Suspension ADMINISTRATIVA (mora, abuso, orden legal): apaga la VM y traba
   // el /start hasta que un admin la reanude. No es el `pause` de libvirt, que

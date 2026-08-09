@@ -23,6 +23,44 @@ const server = app.listen(config.server.port, config.server.bindAddr, () => {
 })
 
 /**
+ * Destraba las VMs que quedaron con una operacion del panel a medio camino.
+ *
+ * `beginOp` marca la fila como `provisioning` o `deleting` para que no se pisen
+ * dos operaciones sobre la misma VM. Si el proceso muere entre esa marca y el
+ * update final -- un reinicio del backend, un OOM, un deploy a destiempo-- la
+ * fila queda marcada PARA SIEMPRE, y desde ahi la VM no se puede borrar, ni
+ * editar, ni reinstalar, ni encender: todos los caminos chocan con un 409 que
+ * dice "hay una operacion en curso" sobre una operacion que ya no existe.
+ *
+ * El alta no sufria esto porque su compensacion borra la fila entera. La
+ * reinstalacion y el reseteo de contraseña si, porque la VM sobrevive.
+ *
+ * Se corre UNA vez al arrancar y solo sobre lo que lleva mas de 15 minutos
+ * marcado: una operacion normal tarda segundos, y el margen evita pisar algo que
+ * de verdad este corriendo en otro proceso. El estado se toma de libvirt, que es
+ * la unica fuente que sabe la verdad.
+ */
+async function destrabarOperacionesColgadas () {
+  const trabadas = await db('vms')
+    .whereIn('last_known_state', ['provisioning', 'deleting'])
+    .where('updated_at', '<', db.raw('NOW() - INTERVAL 15 MINUTE'))
+    .select('id', 'name')
+
+  for (const vm of trabadas) {
+    const real = await libvirtDomain.domainState(vm.name).catch(() => null)
+    await db('vms').where({ id: vm.id }).update({
+      last_known_state: real || 'shut off',
+      state_synced_at: db.fn.now(),
+      updated_at: db.fn.now()
+    })
+    console.warn(`[vm] ${vm.name} habia quedado trabada en una operacion a medio terminar: se restauro a "${real || 'shut off'}"`)
+  }
+}
+
+destrabarOperacionesColgadas().catch((err) =>
+  console.error(`[vm] no se pudieron destrabar las operaciones colgadas: ${err.message}`))
+
+/**
  * Ciclo de cobro de creditos.
  *
  * Se agenda con `setTimeout` encadenado y no con `setInterval` a proposito: si

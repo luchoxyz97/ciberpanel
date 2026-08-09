@@ -17,16 +17,25 @@ Panel web para administrar máquinas virtuales KVM sobre este host, con RBAC, cr
 │   │   ├── middleware/    auth · validate · audit · errorHandler
 │   │   ├── routes/        auth · roles · users · templates · plans · billing
 │   │   │                  ipPool · vms · networkBridges · network · audit · settings
-│   │   ├── services/      vmProvisioning · cloudInit · libvirtXml/Domain · diskImage
+│   │   ├── services/      vmProvisioning (alta, edición, REINSTALACIÓN, baja)
+│   │   │                  cloudInit (seed NoCloud) · libvirtXml/Domain · diskImage
 │   │   │                  billing (créditos, planes, cobro por hora)
 │   │   │                  networkEngine · nftGenerator/Apply · osDetect · guestAgent
 │   │   │                  guestNetwork → linuxNetwork/windowsNetwork (red del huésped)
+│   │   │                  windowsFirstBoot  credencial escrita en el DISCO del clon
+│   │   │                                    antes del primer arranque (libguestfs)
+│   │   │                  windowsCredentials/linuxCredentials  la misma credencial
+│   │   │                                    verificada por guest agent, y el reseteo
+│   │   │                  provisioningStatus (la fase que ve la barra de progreso)
+│   │   │                  mailer · mailQueue · mailTemplates · secretBox
+│   │   │                  wgEngine/wgConfig/wgKeys · vpnAllocator/vpnEligibility
+│   │   │                  supportTickets · promoCodes · avatars · authTokens
 │   │   │                  vmUsage (consumo real) · vncProxy · serialConsole
-│   │   │                  consoleTickets · hostInventory
+│   │   │                  consoleTickets · hostInventory · hostRoute
 │   │   ├── utils/         errors · http
 │   │   ├── app.js
 │   │   └── server.js
-│   ├── migrations/        18 migraciones Knex
+│   ├── migrations/        34 migraciones Knex
 │   ├── seeds/             roles+permisos · superadmin · plantillas · adopción · bridges
 │   │                      migración a gestionadas · planes y precios
 │   ├── scripts/           create-admin.js (primer superadmin — la única puerta)
@@ -46,7 +55,7 @@ Panel web para administrar máquinas virtuales KVM sobre este host, con RBAC, cr
 │   ├── fetch-linux.sh     Descarga y verifica las imagenes cloud de Linux
 │   ├── fetch-payload.sh   Baja cloudbase-init y los drivers virtio
 │   ├── make-unattend.sh · build-windows.sh · type-into-vm.sh
-│   └── payload/           setup.ps1 y configs de cloudbase-init
+│   └── payload/           setup.ps1 · SetupComplete.cmd · configs de cloudbase-init
 ├── docs/
 │   ├── instalacion.md     Instalar desde cero y reinstalar tras formatear
 │   ├── api.md             Esquema REST, permisos por endpoint, modelo de datos
@@ -69,8 +78,11 @@ Panel web para administrar máquinas virtuales KVM sobre este host, con RBAC, cr
 └── build/                 Automatización del armado de plantillas Windows
     ├── make-unattend.sh   Genera autounattend.xml + ISO de respuestas
     ├── build-windows.sh   Define y arranca la VM de build desatendido
-    ├── type-into-vm.sh    Tipea por virsh send-key (rescate manual de un build)
-    └── payload/           setup.ps1 · cloudbase-init.conf · CloudbaseInitSetup_x64.msi
+    ├── type-into-vm.sh    Tipea por virsh send-key. NO es solo un rescate: en la
+    │                      rama cliente de Windows el build SIEMPRE termina acá
+    │                      (ver docs/plantillas.md)
+    └── payload/           setup.ps1 · SetupComplete.cmd · cloudbase-init.conf
+                           CloudbaseInitSetup_x64.msi
 ```
 
 ## Puesta en marcha
@@ -658,13 +670,13 @@ libro mayor, es que alguien se salteó el servicio.
 Cinco plantillas registradas en `/var/lib/libvirt/templates`. Ver **`docs/plantillas.md`** para
 el instructivo completo de cómo armar nuevas.
 
-| Plantilla | Familia | Provisionador | Mín. disco / RAM |
-|---|---|---|---|
-| Ubuntu 26.04 LTS | linux | `cloud-init` | 10 GB / 1 GB |
-| Debian 13 | linux | `cloud-init` | 10 GB / 1 GB |
-| AlmaLinux 10 | linux | `cloud-init` | 10 GB / 1 GB |
-| Windows Server 2022 | windows | `cloudbase-init` | 40 GB / 2 GB |
-| Windows 10 Enterprise LTSC 2021 | windows | `cloudbase-init` | 40 GB / 2 GB |
+| Plantilla | Familia | Rama | Provisionador | Mín. disco / RAM |
+|---|---|---|---|---|
+| Ubuntu 26.04 LTS | linux | — | `cloud-init` | 10 GB / 1 GB |
+| Debian 13 | linux | — | `cloud-init` | 10 GB / 1 GB |
+| AlmaLinux 10 | linux | — | `cloud-init` | 10 GB / 1 GB |
+| Windows Server 2022 | windows | `server` | `cloudbase-init` | 40 GB / 2 GB |
+| Windows 10 Enterprise LTSC 2021 | windows | **`client`** | `cloudbase-init` | 40 GB / 2 GB |
 
 Las de Linux son imágenes cloud oficiales (se descargan, no se instalan). Las de Windows se
 arman con instalación desatendida + `sysprep`, automatizada en `/var/lib/libvirt/build/`.
@@ -679,7 +691,80 @@ La IP estática, la máscara, la puerta de enlace y el **MTU 1400** (tomado de
 defecto se instala **on-link**, porque con una IP `/32` el gateway queda fuera de la subred del
 huésped — con `gateway4` la VM arranca sin salida a internet.
 
-**No hay reinstalación**: cambiar el SO de una VM se hace borrándola y creándola de nuevo.
+**La rama de Windows importa, y es un dato del catálogo.** `os_templates.windows_branch` distingue
+`server` de `client` (Windows 10/11, LTSC). No es una etiqueta: en la rama cliente Windows
+**deshabilita la cuenta `Administrator` integrada** en el pase `specialize` de *cada clon* —lo hace
+`capisp.dll::DisableAdministratorIfApplicable`—, así que una VM puede quedar con la contraseña
+correcta y el login fallando igual. Fue exactamente el bug de la plantilla LTSC. El panel lo
+compensa (`services/windowsFirstBoot.js`) y `make-unattend.sh` toma la rama como parámetro y rechaza
+una combinación incoherente con los drivers virtio.
+
+## Reinstalar el sistema operativo
+
+**`POST /vms/:id/reinstall`** vuelve a instalar la **misma plantilla** sobre una VM existente. Ya no
+hace falta borrar la máquina para tener un sistema limpio, que es lo que decía este README hasta el
+2026-08-09.
+
+Lo que **se conserva**: el nombre, el UUID, la MAC, la IP privada, la IP pública, los puertos
+publicados, las autorizaciones de VPN, el plan, la tarifa y el ciclo de cobro. Lo que **se pierde**:
+todo el contenido del disco. Por eso pide la misma confirmación que el borrado —tipear el nombre— y
+el **servidor la exige**, no solo el diálogo.
+
+### Por qué antes no existía, y qué cambió
+
+El motivo era bueno: el estado más peligroso del panel es *una VM a medio reclonar, con la IP
+todavía asignada*. No se ignoró, se resolvió. El disco y el seed nuevos se construyen **completos, al
+lado** de los viejos (`<vm>.qcow2.new`, `<vm>-seed.iso.new`) y recién entonces se intercambian con
+`rename(2)`, que es atómico dentro del mismo filesystem: **nunca existe el instante «sin disco»**.
+Todo lo que puede fallar —imagen ausente, disco lleno, `cloud-localds` que no está— falla **antes**
+de tocar nada, y la VM queda intacta y corriendo con su sistema anterior. Verificado forzando el
+fallo: la VM sigue encendida, con su IP, su UUID y su disco original.
+
+Dos detalles que no son adorno:
+
+- **El seed se pone en su lugar ANTES que el disco.** Si el proceso muere entre los dos `rename`,
+  *seed nuevo + disco viejo* no hace daño: el disco viejo ya consumió su `instance-id` y cloud-init
+  no reejecuta nada. Al revés —*disco nuevo + seed viejo*— la VM se autoconfiguraría con la
+  contraseña de la instalación anterior, que ya nadie tiene, y quedaría inaccesible salvo por VNC.
+- **No se llama `billing.settleVm`.** La VM no cambia de precio ni de dueño, así que el ciclo de
+  cobro sigue corriendo solo; llamarlo dejaría un cargo agregado en el libro mayor que después nadie
+  sabe de dónde salió. Y `billed_until` no se toca: ponerlo en `NOW()` regalaría hasta un minuto de
+  consumo por reinstalación.
+
+Medido de punta a punta sobre una Ubuntu: **0,8 s**.
+
+## Restablecer la contraseña de una VM
+
+**`POST /vms/:id/password/reset`** genera una contraseña nueva y la aplica adentro. Cuál de los dos
+caminos se usa lo decide el estado de la VM:
+
+| | VM encendida | VM apagada |
+|---|---|---|
+| **Linux** | por el guest agent, sin reiniciar | el host reescribe `/etc/shadow` en el disco con libguestfs (~6 s) |
+| **Windows** | por el guest agent, sin reiniciar | **no se puede**: hay que encenderla |
+
+**Por qué en Windows no hay camino offline.** El único hook que corre como SYSTEM sin iniciar sesión
+es `SetupComplete.cmd`, y lo dispara el motor de *Setup*: en una VM ya instalada no se ejecuta nunca
+más. Las alternativas —un servicio one-shot inyectado, el truco de reemplazar `utilman.exe`— dejarían
+una **puerta trasera permanente** en la imagen del cliente, y escribir el hash NT en el SAM no es
+viable desde Windows 10 1607 (va cifrado con AES derivado del bootkey; `chntpw` solo sabe borrar).
+Encender la VM y usar el agente es más honesto y no deja nada instalado.
+
+En Linux el reseteo además **habilita `PasswordAuthentication` en sshd**, y lo informa. Sin eso, en
+una VM creada con clave SSH la contraseña queda perfecta y el login la rechaza igual: las imágenes
+cloud traen `PasswordAuthentication no`. Entregar una contraseña que no sirve para entrar es peor
+que no entregar nada, pero es un cambio en la postura de seguridad de una máquina ajena y por eso se
+dice.
+
+La contraseña **nunca viaja en el `argv` de un proceso del huésped** —ahí la leería cualquier usuario
+sin privilegios de esa VM en `/proc/*/cmdline`—: se manda el hash, y por stdin (`input-data` de
+qemu-ga).
+
+**Re-autenticación, matizada.** Al dueño sobre su propia VM no se le pide la contraseña del panel:
+con ese mismo token puede *borrar* la máquina entera, así que exigírsela para lo estrictamente menos
+grave es fricción sin beneficio. A un administrador sobre una VM ajena **sí**. Y el aviso por correo
+va siempre **al dueño**, no a quien ejecutó la acción: un cambio de credencial que el titular no
+puede ver es indistinguible de un compromiso.
 
 ## Editar una VM
 
@@ -909,6 +994,24 @@ esas dos páginas, la navegación entre ellas lo desmontaría justo a mitad del 
 | `lista` | agente vivo **y** la IP puesta (o NAT compartida) | 100 |
 
 Cuesta ~20 ms por consulta y el panel la pide cada 3 s mientras el diálogo está abierto.
+
+> **La IP que se compara es la PRIVADA**, que es la que va adentro del huésped —la misma regla que
+> gobierna todo el modelo de red—. Estuvo al revés (`ip_address || private_ip`, y `ip_address` es la
+> pública) y el efecto era grande: **toda VM creada con IP pública preguntaba por una dirección que
+> el huésped nunca iba a tener**, así que se quedaba en `configurando` para siempre, la barra se
+> clavaba en 95 %, el diálogo no se cerraba solo y el panel avisaba que «estaba tardando más de lo
+> normal» sobre una máquina que ya estaba lista. Hay un test que falla si alguien vuelve a
+> invertirlo.
+
+Mientras el panel tiene una operación en curso sobre la VM (`last_known_state = 'provisioning'`), un
+dominio apagado **no** se informa como `detenida`: durante una reinstalación queda apagado unos
+segundos porque se le está cambiando el disco por debajo, y decir «la VM figura apagada» ahí haría
+retroceder la barra en medio de una operación que va bien.
+
+En las VMs Windows la respuesta trae además `credentials`, con el veredicto de la reconciliación de
+credenciales. Que la VM esté `lista` y que la contraseña haya llegado al huésped son dos cosas
+distintas, y antes la segunda sólo existía en el journal del servidor: el panel mostraba la clave
+igual y el usuario se enteraba de que no servía cuando ya no había forma de recuperarla.
 
 Dos decisiones que parecen detalles y no lo son:
 
@@ -1197,8 +1300,20 @@ Están en `email_templates`, en español e inglés, y se editan desde Ajustes co
 botón de prueba manda **a tu propia dirección y solo ahí** — aceptar un destinatario convertiría el
 panel en un relay de spam autenticado.
 
-El aviso de alta de VM **no lleva la contraseña**, a propósito: sigue mostrándose una sola vez en el
-panel y no se guarda en ningún lado. Mandarla por correo la dejaría en un buzón para siempre.
+El aviso de alta de VM **sí lleva la contraseña**, desde el 2026-08-09. Es un cambio de política:
+antes no la llevaba, con el argumento de que mandarla por correo la deja en un buzón para siempre.
+Ese costo sigue siendo real y **no tiene mitigación** —quien lea ese correo puede entrar a la
+máquina—, y por eso el cuerpo lo dice con todas las letras y pide cambiarla al entrar. A cambio, el
+usuario deja de perder el acceso por cerrar una pestaña.
+
+Lo que sí se acotó es la parte que el panel controla: `mail_queue.variables` guarda las variables en
+claro, así que las plantillas marcadas `sensible: true` se quedan **sin variables apenas el correo
+sale**, en vez de conservarlas los siete días que tarda la poda.
+
+Y son **dos plantillas, no una**: `vm.created.public` y `vm.created.private`. El acceso a una VM
+cambia por completo según tenga IP pública o no —los dos accesos habilitados, o sólo el privado— y
+el motor de plantillas es `{{variable}}` a secas, sin condicionales. Con dos plantillas cada texto
+se edita por separado desde Ajustes y ninguna promete un acceso que no existe.
 
 ## Temas e idioma
 
@@ -1236,3 +1351,16 @@ registra por consola una vez y el ticket se abre igual.
 - Una VM no puede publicar el mismo puerto interno en dos puertos públicos: la tabla tiene un
   `unique(vm_id, private_port, protocol)`. No molestó hasta ahora, pero es una limitación real
   (por ejemplo, exponer el 443 en dos puertos distintos).
+- **El build de plantillas de la rama cliente de Windows no termina solo.** Llega al escritorio y
+  hay que disparar `setup.ps1` a mano con `type-into-vm.sh`. Se probaron los dos mecanismos que
+  Windows ofrece (`FirstLogonCommands` y `SetupComplete.cmd`) y ninguno se ejecuta en una
+  instalación fresca desde medio; el detalle está en `docs/plantillas.md`. No bloquea nada —las
+  plantillas se arman una vez— pero es el paso manual que queda en todo el sistema.
+- **La reinstalación usa siempre la misma plantilla.** Cambiar de sistema operativo sigue
+  requiriendo borrar la VM y crearla de nuevo. Permitir elegir otra plantilla implica revalidar
+  `min_disk_gb`/`min_memory_mb`, actualizar `os_family` y rotar el puerto publicado 22↔3389 si
+  cambia de familia; nada de eso es difícil, pero es trabajo propio y no hacía falta todavía.
+- **En Windows la contraseña sólo se puede restablecer con la VM encendida.** Es una limitación
+  de Windows, no del panel (ver la sección «Restablecer la contraseña de una VM»). Si alguna vez
+  hace falta cubrir la VM apagada, la única vía sin dejar una puerta trasera permanente sería
+  arrancarla en segundo plano y usar el agente, con el progreso informado aparte.

@@ -16,6 +16,7 @@ const libvirtDomain = require('./libvirtDomain')
 const networkEngine = require('./networkEngine')
 const windowsNetwork = require('./windowsNetwork')
 const windowsCredentials = require('./windowsCredentials')
+const windowsFirstBoot = require('./windowsFirstBoot')
 const { ApiError } = require('../utils/errors')
 
 /**
@@ -25,10 +26,14 @@ const { ApiError } = require('../utils/errors')
  * sistema (qemu-img, virsh, ip route). Si algo de eso falla, se compensa a
  * mano: libvirt no participa de una transaccion de MariaDB.
  *
- * No existe "reinstalar": por decision de producto, cambiar el SO de una VM se
- * hace borrandola y creandola de nuevo. Eso evita el estado intermedio mas
- * peligroso del panel (una VM a medio reclonar, con la IP todavia asignada) y
- * hace que el alta sea el unico camino que escribe un disco.
+ * `reinstallVm` vuelve a instalar la MISMA plantilla sobre una VM existente.
+ * Durante mucho tiempo no existio, y el motivo era bueno: el estado intermedio
+ * mas peligroso del panel es una VM a medio reclonar, con la IP todavia
+ * asignada. Ese miedo no se ignoro, se resolvio -- el disco y el seed nuevos se
+ * construyen COMPLETOS al lado de los viejos y recien ahi se intercambian con
+ * `rename(2)`, que es atomico. Nunca existe el instante "sin disco", y todo lo
+ * que puede fallar (imagen corrupta, disco lleno, cloud-localds ausente) falla
+ * ANTES de tocar nada, dejando la VM exactamente como estaba.
  */
 
 /** NetBIOS corta en 15 caracteres; un nombre mas largo deja la VM sin renombrar. */
@@ -108,8 +113,16 @@ async function beginOp (vmId, state, trx = db) {
  * Arma el seed NoCloud correspondiente a la plantilla. Devuelve la ruta del ISO
  * y la password inicial generada (si hubo). El mismo ISO sirve para Linux
  * (cloud-init) y Windows (cloudbase-init con datasource NoCloud).
+ *
+ * `forcePassword` genera contrasena aunque venga clave SSH. Lo usa la
+ * reinstalacion: la clave publica del usuario se conserva, pero una reinstalacion
+ * que no devuelva NINGUNA credencial deja al dueno sin forma de comprobar que su
+ * maquina volvio -- y si la clave que tenia guardada se le perdio, sin forma de
+ * entrar.
+ *
+ * `destPath` escribe el ISO en otro lado. Ver `cloudInit.generateSeedIso`.
  */
-async function buildSeed ({ template, vmName, uuid, sshPublicKey, network }) {
+async function buildSeed ({ template, vmName, uuid, sshPublicKey, network, forcePassword = false, destPath = null }) {
   const { ipAddress, prefixLen, gatewayIp, mtu, macAddress: mac } = network
 
   if (template.provisioner === 'cloud-init') {
@@ -118,13 +131,14 @@ async function buildSeed ({ template, vmName, uuid, sshPublicKey, network }) {
     let initialPassword = null
     // Con clave SSH no se genera password: deja la VM sin login por contrasena,
     // que es lo deseable. Sin clave, hace falta alguna via de entrada.
-    if (!sshPublicKey) {
+    if (!sshPublicKey || forcePassword) {
       initialPassword = cloudInit.generateInitialPassword()
       passwordHash = await cloudInit.hashPassword(initialPassword)
     }
 
     const seedIsoPath = await cloudInit.generateSeedIso({
       vmName,
+      destPath,
       userData: cloudInit.buildUserData({
         hostname: vmName,
         defaultUser,
@@ -145,6 +159,7 @@ async function buildSeed ({ template, vmName, uuid, sshPublicKey, network }) {
 
     const seedIsoPath = await cloudInit.generateSeedIso({
       vmName,
+      destPath,
       userData: cloudInit.buildWindowsUserData({
         hostname, adminUser, password: initialPassword,
         ipAddress, prefixLen, gatewayIp, mtu, sshPublicKey
@@ -331,6 +346,10 @@ async function createVm ({ ownerId, body }) {
   let initialPassword = null
   let initialUser = null
   let provisioningNotes = null
+  // 'inyectada' lo sabe el HOST (escribio la credencial en el disco); 'aplicada'
+  // lo verifica despues el guest agent adentro del huesped. Son dos hechos
+  // distintos y conviene no confundirlos.
+  let credentialsStatus = null
 
   try {
     await diskImage.cloneFromTemplate(template.image_path, diskPath)
@@ -347,6 +366,27 @@ async function createVm ({ ownerId, body }) {
     initialPassword = seed.initialPassword
     initialUser = seed.initialUser
     provisioningNotes = seed.notes
+
+    // Windows: la credencial se escribe DIRECTO EN EL DISCO antes del primer
+    // arranque, y no solo en el seed. Es lo unico que no depende de que
+    // cloudbase-init corra a tiempo -- que es la falla que se repitio dos veces--
+    // y ademas es lo unico que sobrevive a `capisp.dll`, que en los SKU cliente
+    // deshabilita la cuenta Administrator en el `specialize` de cada clon.
+    // Ver services/windowsFirstBoot.js. Va aca, con la VM todavia sin arrancar:
+    // libguestfs necesita el lock de escritura del qcow2.
+    if (osFamily === 'windows' && initialPassword) {
+      const inyeccion = await windowsFirstBoot.injectCredentials(diskPath, {
+        adminUser: initialUser, password: initialPassword
+      })
+      if (inyeccion.ok) {
+        credentialsStatus = 'inyectada'
+      } else {
+        // No se aborta el alta: la VM ya esta creada y facturando, y queda el
+        // respaldo por guest agent. Pero se deja constancia, que es justo lo que
+        // faltaba antes.
+        console.warn(`[windows-firstboot] ${body.name}: no se pudo inyectar la credencial -- ${inyeccion.detail}`)
+      }
+    }
 
     const xml = libvirtXml.buildDomainXml({
       name: body.name, uuid, vcpus: body.vcpus, memoryMb: body.memory_mb,
@@ -384,9 +424,16 @@ async function createVm ({ ownerId, body }) {
       // incorrecta". Solo aca, en el alta: ver el encabezado de
       // services/windowsCredentials.js sobre por que NO va en cada arranque.
       if (initialPassword) {
+        // El estado inicial dice lo que el HOST ya sabe: si la inyeccion offline
+        // salio bien, `inyectada`; si no, `pendiente`, y todo queda en manos del
+        // respaldo por guest agent. Sin esto la columna quedaria en NULL hasta el
+        // veredicto -- hasta nueve minutos-- e indistinguible de "no aplica".
+        await db('vms').where({ id: vmId }).update({
+          windows_credentials_status: credentialsStatus || 'pendiente', updated_at: db.fn.now()
+        })
         windowsCredentials.ensureCredentialsInBackground(body.name, {
           adminUser: initialUser, password: initialPassword
-        })
+        }, { vmId })
       }
     }
   } catch (err) {
@@ -423,7 +470,210 @@ async function createVm ({ ownerId, body }) {
     // anunciar y el cartel de credenciales no debe ofrecer un destino externo.
     obfuscated_ssh_port: access && access.obfuscated ? access.port : null,
     access_port: access ? access.port : null
+    // El estado de la credencial NO se devuelve aca: ya viaja en la fila, y el
+    // llamador vuelve a leerla con `loadVm` para armar la respuesta. Duplicarlo
+    // seria una segunda fuente del mismo dato, que es como se desincronizan.
   }
+}
+
+/**
+ * Reinstala la MISMA plantilla sobre una VM existente.
+ *
+ * ---------------------------------------------------------------------------
+ * El orden ES el diseno
+ * ---------------------------------------------------------------------------
+ *
+ * Todo lo que puede fallar -- imagen ausente o corrupta, disco lleno,
+ * `cloud-localds` que no esta-- ocurre en la FASE NO DESTRUCTIVA, contra rutas
+ * `.new`. Si algo se rompe ahi, se borran los temporales y la VM queda
+ * intacta y arrancable. Recien cuando el disco y el seed nuevos estan
+ * COMPLETOS se apaga el dominio y se intercambian los dos archivos con
+ * `rename(2)`, que es atomico.
+ *
+ * El SEED se pone en su lugar ANTES que el disco, y no al reves. Si el proceso
+ * muere entre los dos:
+ *   - seed nuevo + disco viejo: el disco viejo ya consumio su `instance-id`, asi
+ *     que cloud-init no reejecuta nada y la VM arranca como estaba. Dano cero.
+ *   - disco nuevo + seed viejo: la VM se autoconfigura con la contrasena de la
+ *     instalacion ANTERIOR, que ya nadie tiene. Queda inaccesible salvo por VNC.
+ *
+ * ---------------------------------------------------------------------------
+ * Lo que NO se toca, y por que
+ * ---------------------------------------------------------------------------
+ *
+ * La fila `vms` entera (id, nombre, MAC, `private_ip`, `ip_pool_id`, plan,
+ * `hourly_rate`, `billed_until`, `libvirt_uuid`), `vm_port_forwards`,
+ * `vpn_network_vms`, las reglas de nftables y la ruta /32 del host. Como el
+ * nombre, la MAC y las IPs se conservan, el ruleset sigue siendo correcto: no
+ * hace falta `syncAllRules()`. Eso es lo que vuelve la reinstalacion barata --
+ * y lo que la distingue de borrar y crear de nuevo, que pierde la IP publica.
+ *
+ * **No se llama `billing.settleVm`.** Lo hacen `deleteVm`, `editVm` y
+ * `transferVm` porque en los tres la VM cambia de precio o de dueno y hay que
+ * cerrar con las condiciones viejas. Aca no cambia ninguna de las dos cosas: el
+ * ciclo de cobro sigue corriendo solo, y llamarlo dejaria un cargo agregado en
+ * el libro mayor que despues nadie sabe de donde salio. Tampoco se toca
+ * `billed_until`: ponerlo en NOW() regalaria hasta un minuto de consumo por
+ * reinstalacion.
+ *
+ * El dominio se REDEFINE (`virsh define` sobre el mismo UUID es una
+ * actualizacion, no un alta) en vez de hacer `undefine` + `define`: asi no hay
+ * ninguna ventana en la que el dominio no exista, y de paso se normaliza el XML
+ * -- por ejemplo el cdrom del seed, que una VM vieja podria no tener.
+ */
+async function reinstallVm (vm, { sshPublicKey = null } = {}) {
+  const template = await db('os_templates').where({ id: vm.template_id, enabled: true }).first()
+  if (!template) throw ApiError.badRequest('La plantilla de esta VM ya no existe o esta deshabilitada')
+
+  await fs.access(template.image_path).catch(() => {
+    throw ApiError.badRequest(`La imagen de la plantilla no esta disponible (${template.image_path})`)
+  })
+
+  // Un overlay no puede ser mas chico que su backing file. Si el operador
+  // republico la plantilla con un disco mas grande, esto explota en el
+  // `qemu-img create` -- mejor decirlo antes y con un mensaje que se entienda.
+  const virtualGb = await diskImage.diskSizeGb(template.image_path).catch(() => null)
+  if (virtualGb != null && vm.disk_gb < virtualGb) {
+    throw ApiError.badRequest(`Esta plantilla necesita al menos ${virtualGb} GB y la VM tiene ${vm.disk_gb} GB: agrandale el disco desde «Editar» y volve a intentar`)
+  }
+  if (vm.disk_gb < template.min_disk_gb) {
+    throw ApiError.badRequest(`Esta plantilla necesita al menos ${template.min_disk_gb} GB de disco y la VM tiene ${vm.disk_gb} GB`)
+  }
+  if (vm.memory_mb < template.min_memory_mb) {
+    throw ApiError.badRequest(`Esta plantilla necesita al menos ${template.min_memory_mb} MB de RAM y la VM tiene ${vm.memory_mb} MB`)
+  }
+  if (template.provisioner !== 'cloud-init' && template.provisioner !== 'cloudbase-init') {
+    // Sin provisionador no hay seed que generar, y sin seed la VM arrancaria sin
+    // credenciales ni red: seria entregar una maquina a la que nadie puede
+    // entrar. Esas plantillas se configuran a mano y por eso no se reinstalan.
+    throw ApiError.badRequest(`La plantilla "${template.name}" no lleva provisionador automatico: no se puede reinstalar desde el panel`)
+  }
+
+  const net = await db('vms')
+    .join('network_bridges', 'network_bridges.id', 'vms.network_bridge_id')
+    .leftJoin('ip_pool', 'ip_pool.id', 'vms.ip_pool_id')
+    .where('vms.id', vm.id)
+    .select(
+      'network_bridges.name as bridge_name', 'network_bridges.mode as bridge_mode',
+      'network_bridges.mtu as bridge_mtu', 'network_bridges.gateway_ip as bridge_gateway',
+      // La publica se lee ACA y no de `vm.ip_address`: esa columna viene del join
+      // de `loadVm`, asi que solo existe si el llamador uso esa consulta. Depender
+      // de la forma que traiga quien llama es la clase de acoplamiento que falla
+      // el dia que alguien invoca esto desde otro lado.
+      'ip_pool.ip_address as pool_ip',
+      'ip_pool.prefix_len', 'ip_pool.gateway', 'ip_pool.mtu'
+    ).first()
+  if (!net) throw ApiError.badRequest('La VM no tiene un bridge de red asociado')
+
+  // Misma regla que en el alta: adentro del huesped va SIEMPRE la privada. La
+  // publica vive en el host como DNAT y nunca se le escribe al huesped --
+  // escribirsela lo deja sin red y de la peor manera (ver `shape()` en
+  // routes/vms.js).
+  const ipAddress = vm.private_ip || net.pool_ip
+  if (!ipAddress) throw ApiError.badRequest('La VM no tiene ninguna direccion IP asignada')
+  const prefixLen = vm.private_ip ? 32 : (net.prefix_len || 32)
+  const gatewayIp = vm.private_ip ? (net.bridge_gateway || net.gateway) : (net.gateway || net.bridge_gateway)
+  const mtu = net.mtu || net.bridge_mtu || config.infra.mtu
+
+  const osFamily = template.os_family
+  const diskPath = diskImage.vmDiskPath(vm.name)
+  const tempDisk = diskImage.vmDiskTempPath(vm.name)
+  const seedPath = cloudInit.seedIsoPathFor(vm.name)
+  const tempSeed = cloudInit.seedIsoTempPathFor(vm.name)
+
+  await beginOp(vm.id, 'provisioning')
+
+  let initialPassword = null
+  let initialUser = null
+  let credentialsStatus = null
+
+  // --- FASE NO DESTRUCTIVA: todo contra rutas .new -------------------------
+  try {
+    await diskImage.deleteDisk(tempDisk).catch(() => {})
+    await cloudInit.deleteSeedIso(tempSeed).catch(() => {})
+
+    await diskImage.cloneFromTemplate(template.image_path, tempDisk)
+    // Sin `.catch(() => {})`, a diferencia del alta: aca estamos en la fase que
+    // puede fallar limpio, y entregar 40 GB de los 300 que el cliente paga no es
+    // un detalle que se pueda tragar en silencio.
+    await diskImage.resizeDisk(tempDisk, vm.disk_gb)
+
+    const seed = await buildSeed({
+      template,
+      vmName: vm.name,
+      // `instance-id` nuevo: si repitiera el de la VM, cloud-init sobre un disco
+      // recien clonado igual correria (no tiene estado), pero dejar el mismo id
+      // en una maquina que es nueva por dentro es pedir una confusion futura.
+      uuid: crypto.randomUUID(),
+      sshPublicKey,
+      forcePassword: true,
+      destPath: tempSeed,
+      network: { ipAddress, prefixLen, gatewayIp, mtu, macAddress: vm.mac_address }
+    })
+    initialPassword = seed.initialPassword
+    initialUser = seed.initialUser
+
+    if (osFamily === 'windows' && initialPassword) {
+      const inyeccion = await windowsFirstBoot.injectCredentials(tempDisk, {
+        adminUser: initialUser, password: initialPassword
+      })
+      if (inyeccion.ok) credentialsStatus = 'inyectada'
+      else console.warn(`[windows-firstboot] ${vm.name}: no se pudo inyectar la credencial en la reinstalacion -- ${inyeccion.detail}`)
+    }
+  } catch (err) {
+    await diskImage.deleteDisk(tempDisk).catch(() => {})
+    await cloudInit.deleteSeedIso(tempSeed).catch(() => {})
+    await db('vms').where({ id: vm.id }).update({ last_known_state: vm.last_known_state, updated_at: db.fn.now() })
+    throw ApiError.badRequest(`No se pudo preparar la reinstalacion: ${err.message}`)
+  }
+
+  // --- FASE DESTRUCTIVA: a partir de aca el sistema viejo se pierde --------
+  const estado = await libvirtDomain.domainState(vm.name).catch(() => null)
+  if (estado === 'running') {
+    // Corte duro y sin apagado ordenado: todos los datos se descartan tres pasos
+    // mas abajo, asi que esperar diez segundos por un cierre limpio es gastar
+    // tiempo a cambio de nada. Y el disco tiene que quedar libre ANTES del
+    // rename, o QEMU se queda con el inode viejo.
+    await libvirtDomain.destroyDomain(vm.name).catch(() => {})
+  }
+
+  await cloudInit.promoteSeedIso(tempSeed, seedPath)
+  await diskImage.promoteDisk(tempDisk, diskPath)
+
+  const xml = libvirtXml.buildDomainXml({
+    name: vm.name, uuid: vm.libvirt_uuid, vcpus: vm.vcpus, memoryMb: vm.memory_mb,
+    diskPath, mac: vm.mac_address, bridge: net.bridge_name, osFamily,
+    isolated: net.bridge_mode === 'nat_shared',
+    seedIsoPath: seedPath
+  })
+  await libvirtDomain.defineDomain(xml)
+  await libvirtDomain.startDomain(vm.name)
+
+  await db('vms').where({ id: vm.id }).update({
+    last_known_state: 'running',
+    state_synced_at: db.fn.now(),
+    // El SO se vuelve a detectar: la familia no cambia (misma plantilla) pero el
+    // nombre y la version si pueden, y el dato viejo quedaria mintiendo.
+    os_detected_at: null,
+    windows_credentials_status: osFamily === 'windows' ? (credentialsStatus || 'pendiente') : null,
+    windows_credentials_detail: null,
+    windows_credentials_at: null,
+    updated_at: db.fn.now()
+  })
+
+  if (osFamily === 'windows') {
+    windowsNetwork.ensureNetworkInBackground(vm.name, {
+      ipAddress, prefixLen, gatewayIp, mtu, dnsServers: config.infra.dnsServers
+    })
+    if (initialPassword) {
+      windowsCredentials.ensureCredentialsInBackground(vm.name, {
+        adminUser: initialUser, password: initialPassword
+      }, { vmId: vm.id })
+    }
+  }
+
+  const row = await db('vms').where({ id: vm.id }).first()
+  return { row, initial_password: initialPassword, initial_user: initialUser }
 }
 
 async function compensateCreate ({ vmId, diskPath, seedIsoPath, ipPoolRow, name }) {
@@ -770,6 +1020,6 @@ async function reassignIp (vm, newIpPoolId) {
 }
 
 module.exports = {
-  createVm, deleteVm, editVm, transferVm, reassignIp,
+  createVm, reinstallVm, deleteVm, editVm, transferVm, reassignIp,
   beginOp, windowsHostname
 }

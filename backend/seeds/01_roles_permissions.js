@@ -28,11 +28,18 @@ exports.seed = async function seed (knex) {
     if (rows.length) await knex('role_permissions').insert(rows)
   }
 
-  // Purga de permisos que salieron del catalogo (ej. los `vms.reinstall.*`,
-  // eliminados al sacar la reinstalacion del producto). Va DESPUES de
-  // reasignar `role_permissions`, que a esta altura ya no los referencia, asi
-  // que el borrado no choca con la FK. Sin esto quedan permisos huerfanos que
+  // Purga de permisos que salieron del catalogo. Va DESPUES de reasignar
+  // `role_permissions`, que a esta altura ya no los referencia, asi que el
+  // borrado no choca con la FK. Sin esto quedan permisos huerfanos que
   // /permissions sigue publicando y la UI sigue ofreciendo.
+  //
+  // El otro lado de esta purga, que muerde: un permiso que una ruta USA pero que
+  // no esta declarado en `config/rbac.js` desaparece de la tabla en la proxima
+  // corrida, y desde ahi `authorizeAny` le devuelve 403 a todo el mundo, sin
+  // ningun error que lo explique. Declarar el slug es parte de agregar el
+  // endpoint, no un tramite posterior. (Los `vms.reinstall.*` ya pasaron por
+  // aca una vez, al sacarse la reinstalacion del producto; volvieron el
+  // 2026-08-09 cuando se reimplemento.)
   const stale = await knex('permissions').whereNotIn('slug', Object.keys(PERMISSIONS)).pluck('slug')
   if (stale.length) {
     await knex('permissions').whereIn('slug', stale).del()

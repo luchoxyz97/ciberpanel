@@ -84,17 +84,43 @@ sudo ./templates/make-unattend.sh win2022 2 2k22 VDYBN-27WPP-V4HQT-9VMD4-VMK7H
 # 3. Lanzar el build. Windows se instala solo; la VM se apaga sola al terminar.
 sudo ./templates/build-windows.sh win2022 /var/lib/libvirt/isos/win2022.iso
 
-# 4. Publicar
+# 4. Publicar CON NOMBRE VERSIONADO (ver la advertencia de más abajo)
 sudo mv /var/lib/libvirt/build/win2022/win2022.qcow2 \
-        /var/lib/libvirt/templates/win2022-cloudbase.qcow2
+        /var/lib/libvirt/templates/windows-server-2022-r2.qcow2
+#    Actualizar el campo `file:` de backend/seeds/03_os_templates.js y recién ahí:
 cd backend && npx knex seed:run --specific=03_os_templates.js
 ```
 
 > **El apagado de la VM ES la señal de que terminó.** `setup.ps1` cierra con
 > `sysprep /generalize /shutdown`, así que no hay que buscar ningún mensaje: si
-> la VM se apagó sola, el build salió bien. Si sigue encendida después de una
-> hora, algo se plantó —mirá la consola con `virsh console vpscp-build-<slug>`
-> o el VNC—.
+> la VM se apagó sola, el build salió bien.
+
+> ### ⚠️ La rama CLIENTE no se apaga sola: hay que rematarla a mano
+>
+> Lo de arriba vale tal cual para Windows **Server**. En la rama **cliente**
+> (Windows 10/11, LTSC) el build llega al escritorio y **se queda ahí**:
+> `setup.ps1` no se dispara solo, ni por `FirstLogonCommands` ni por
+> `SetupComplete.cmd`. No es un descuido de esta guía; es Windows. Probado el
+> 2026-08-09 con los dos mecanismos, y el porqué está en `docs/plantillas.md`.
+>
+> **Qué hacer**: cuando aparezca el escritorio, dispararlo a mano.
+>
+> ```bash
+> sudo ./templates/type-into-vm.sh vpscp-build-win10ltsc \
+>   'powershell -ExecutionPolicy Bypass -File D:\payload\setup.ps1'
+> ```
+>
+> La letra del payload puede no ser `D:` —depende del orden en que Windows montó
+> los cdrom—; se ve en el explorador de la VM por VNC. De ahí en más todo sigue
+> siendo automático y la VM **sí** se apaga sola al terminar el sysprep.
+
+> ### ⚠️ Nunca pises el `.qcow2` de una plantilla ya publicada
+>
+> Los discos de las VMs son *overlays* con **backing file** hacia el archivo de
+> la plantilla. Sobrescribirlo **corrompe todas las VMs creadas con ella**, en
+> silencio y sin vuelta atrás. Publicá con sufijo de versión y actualizá
+> `image_path` en la **misma fila** de `os_templates`. Procedimiento y cómo saber
+> cuándo se puede borrar el archivo viejo: `docs/plantillas.md`.
 
 Los índices de cada edición, las carpetas de drivers virtio por versión de
 Windows y las claves GVLK están tabulados en `docs/plantillas.md`.
@@ -108,8 +134,16 @@ volumen. La activación real corre por cuenta del dueño de la VM.
 
 ### Si el build se planta
 
-`type-into-vm.sh` tipea texto en la VM por `virsh send-key`. Es el rescate para
-destrabar un instalador a mano sin depender de la red del huésped.
+`type-into-vm.sh` tipea texto en la VM por `virsh send-key`. Sirve para destrabar
+un instalador a mano sin depender de la red del huésped —y en la rama cliente no
+es un rescate sino **el paso normal**, ver arriba—.
+
+Los dos plantones conocidos, y cómo se distinguen mirando el VNC:
+
+| Lo que se ve | Qué pasó |
+|---|---|
+| **«Let's start with region. Is this right?»** | Faltan los locales en el pase `oobeSystem`. Ningún `Hide*Page` cubre esa pantalla. Ya está resuelto en `make-unattend.sh`; si reaparece, es que alguien lo sacó. |
+| **Escritorio limpio, sin ventanas, sin actividad de disco** | Rama cliente: `setup.ps1` no se disparó. Es lo esperado — rematalo a mano. |
 
 > Ojo con los símbolos: QEMU infiere Shift para las **letras** pero no para
 > `!@#$%…`, así que un `#` mandado tal cual llega como `3`. El script lo
@@ -128,6 +162,8 @@ templates/
 ├── type-into-vm.sh    Tipea por send-key (rescate manual de un build)
 └── payload/           Lo que se copia adentro del Windows que se está armando
     ├── setup.ps1                     Instala virtio, cloudbase-init y hace sysprep
+    ├── SetupComplete.cmd             Dispara setup.ps1 como SYSTEM. El pase
+    │                                 `specialize` lo copia a C:\Windows\Setup\Scripts\
     ├── cloudbase-init.conf           Configuración de servicio
     └── cloudbase-init-unattend.conf  Configuración de la fase sysprep
 ```
@@ -143,7 +179,19 @@ pueden mover con `VPSCP_BUILD_DIR` y `VPSCP_PAYLOAD_DIR`.
 
 ## Verificar una plantilla nueva
 
-La prueba real es crear una VM con ella. Después, desde el panel:
+La prueba real es crear una VM con ella. Pero antes de publicarla conviene mirar
+la imagen sin arrancarla, que cuesta segundos:
+
+```bash
+D=/var/lib/libvirt/build/<slug>/<slug>.qcow2
+
+virt-cat -a $D /vpscp-setup.log | tail          # '=== VPSCP: SETUP OK, sysprep lanzado ==='
+virt-ls  -a $D /Windows/System32/Sysprep | grep succeeded
+virt-ls  -a $D /Windows/Setup/Scripts           # SetupComplete.cmd (rama cliente)
+virt-win-reg $D 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion' | grep -i EditionID
+```
+
+Y con la VM ya creada:
 
 ```bash
 # Linux — el agente responde y la IP quedó puesta
@@ -151,9 +199,20 @@ virsh qemu-agent-command <vm> '{"execute":"guest-network-get-interfaces"}'
 
 # Windows — el script del panel dejó su rastro
 #   C:\vpscp-init.log   (si NO existe, el user-data nunca corrió)
+
+# Y lo que de verdad importa en Windows: que la cuenta esté USABLE, que son DOS
+# hechos —contraseña puesta Y cuenta habilitada—. Lo más corto es mirar el
+# veredicto que el panel ya guardó:
+#   SELECT windows_credentials_status FROM vms WHERE name='<vm>';   -- 'aplicada'
 ```
 
-En Windows, que la red no quede puesta al primer arranque **es esperable**:
-cloudbase-init demostró no ser confiable y por eso el panel la reconcilia solo
-por el guest agent. Lo que importa es que termine con la IP correcta, no que la
-haya puesto cloudbase-init.
+Dos cosas que **son esperables** y no hay que perseguir:
+
+- **Que la red no quede puesta al primer arranque.** cloudbase-init demostró no
+  ser confiable y por eso el panel la reconcilia solo por el guest agent. Lo que
+  importa es que termine con la IP correcta, no quién la puso.
+- **Que en una plantilla de la rama CLIENTE la cuenta `Administrator` figure
+  deshabilitada** (flags ACB `0x0211` en el SAM). Lo hace `sysprep`, en todas.
+  No es un build fallido: el panel lo compensa en cada clon. Un chequeo que
+  exija verla habilitada rechaza imágenes sanas — el detalle, en
+  `docs/plantillas.md`.

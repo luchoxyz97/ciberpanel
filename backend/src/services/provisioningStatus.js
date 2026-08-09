@@ -47,19 +47,50 @@ async function guestHasIp (domain, ipAddress) {
   return ifaces.some((i) => i.addresses.some((a) => a.family === 'ipv4' && a.address === ipAddress))
 }
 
-function result (phase, extra = {}) {
+function baseResult (phase, extra = {}) {
   const base = PHASES[phase]
   return { phase, percent: base.percent, detail: base.detail, ready: phase === 'lista', ...extra }
+}
+
+/**
+ * Veredicto de la reconciliacion de credenciales, para las VMs Windows.
+ *
+ * Viaja con el progreso porque es el unico momento en que el usuario tiene la
+ * contrasena delante. Que la VM este `lista` y la credencial haya fallado son
+ * dos cosas distintas, y antes la segunda solo existia en `journalctl`: el panel
+ * mostraba la contrasena igual, el usuario la anotaba, y despues no entraba.
+ */
+function credentialsOf (vm) {
+  if (!vm.windows_credentials_status) return null
+  return {
+    status: vm.windows_credentials_status,
+    detail: vm.windows_credentials_detail || null,
+    at: vm.windows_credentials_at || null
+  }
 }
 
 /**
  * @param {object} vm fila de `vms` con al menos `name`, `ip_address` y `private_ip`
  */
 async function status (vm) {
+  const credentials = credentialsOf(vm)
+  const result = (phase, extra = {}) => baseResult(phase, { ...extra, ...(credentials ? { credentials } : {}) })
+
   const state = await libvirtDomain.domainState(vm.name).catch(() => null)
 
   // Todavia no existe el dominio en libvirt: el alta sigue en curso.
   if (!state) return result('creando', { guest_agent: false })
+
+  // Con una operacion del panel en curso, el estado de libvirt es transitorio y
+  // no describe nada: durante una reinstalacion el dominio queda apagado unos
+  // segundos porque se le esta cambiando el disco por debajo. Informar
+  // "detenida" ahi haria retroceder la barra y mostrar un cartel de "la VM
+  // figura apagada" en medio de una operacion que va bien. La fila manda sobre
+  // el hipervisor mientras el panel tiene el lock.
+  if (state !== 'running' && vm.last_known_state === 'provisioning') {
+    return result('creando', { guest_agent: false })
+  }
+
   if (state !== 'running') return result('detenida', { guest_agent: false, detail: `La VM esta en estado "${state}"` })
 
   const agentUp = await guestAgent.isResponsive(vm.name).catch(() => false)
@@ -71,12 +102,18 @@ async function status (vm) {
 
   // Con agente vivo el sistema ya arranco. Falta saber si la red quedo puesta.
   //
-  // Se comprueba la IP EFECTIVA, sea publica o privada. Antes, una VM sin
-  // `ip_address` se daba por lista apenas contestaba el agente: cuando el NAT no
-  // se usaba eso no molestaba a nadie, pero ahora es el modo por defecto y la
-  // barra llegaba al 100% sobre una VM que todavia podia no tener red -- que es
-  // exactamente lo que la fase "configurando" existe para mostrar.
-  const expectedIp = vm.ip_address || vm.private_ip
+  // Se comprueba la IP QUE VA ADENTRO DEL HUESPED, que es SIEMPRE la privada --
+  // la publica vive en el host y es solo un DNAT, nunca se le configura al
+  // huesped. La precedencia es la misma que la de `shape().guest_ip` en
+  // routes/vms.js; tiene que serlo, porque preguntan lo mismo.
+  //
+  // Estaba al reves (`ip_address || private_ip`), y `ip_address` es la PUBLICA:
+  // toda VM creada con IP publica preguntaba por una direccion que el huesped no
+  // iba a tener nunca, asi que `guestHasIp` daba false para siempre. La barra se
+  // quedaba clavada en "configurando" al 95%, el dialogo no se cerraba solo y el
+  // panel avisaba que "estaba tardando mas de lo normal" sobre una VM que ya
+  // estaba lista hacia rato.
+  const expectedIp = vm.private_ip || vm.ip_address
   if (!expectedIp) return result('lista', { guest_agent: true, detail: 'La VM arranco y responde' })
 
   const hasIp = await guestHasIp(vm.name, expectedIp)

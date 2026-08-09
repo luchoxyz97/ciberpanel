@@ -22,7 +22,7 @@ import { Trans } from '../../../i18n/Trans'
 const EMPTY = {
   name: '', os_family: 'linux', os_variant: '', image_path: '',
   min_disk_gb: '10', min_memory_mb: '1024', default_user: '',
-  provisioner: 'cloud-init', enabled: true
+  provisioner: 'cloud-init', windows_branch: '', enabled: true
 }
 
 const OS_ICON: Record<string, string> = {
@@ -56,6 +56,9 @@ export function TemplatesPage () {
       min_memory_mb: Number(form.min_memory_mb),
       default_user: form.default_user || undefined,
       provisioner: form.provisioner,
+      // `null` y no `undefined`: en un PATCH hay que poder BORRAR la rama, y
+      // `undefined` desaparece al serializar el JSON.
+      windows_branch: form.windows_branch || null,
       enabled: form.enabled
     }
   }
@@ -82,7 +85,8 @@ export function TemplatesPage () {
     setForm({
       name: t.name, os_family: t.os_family, os_variant: t.os_variant || '', image_path: t.image_path,
       min_disk_gb: String(t.min_disk_gb), min_memory_mb: String(t.min_memory_mb),
-      default_user: t.default_user || '', provisioner: t.provisioner, enabled: t.enabled
+      default_user: t.default_user || '', provisioner: t.provisioner,
+      windows_branch: t.windows_branch || '', enabled: t.enabled
     })
     setError(null)
     setOpen(true)
@@ -128,6 +132,17 @@ export function TemplatesPage () {
                   <Chip size="small" variant="outlined" label={tr('templates.minDisk', { gb: t.min_disk_gb })} />
                   <Chip size="small" variant="outlined" label={tr('templates.minMemory', { mb: t.min_memory_mb })} />
                   {t.default_user && <Chip size="small" variant="outlined" label={t.default_user} />}
+                  {/*
+                    La rama importa: en la CLIENTE la cuenta Administrator llega
+                    deshabilitada y el panel tiene que compensarlo. Antes las dos
+                    plantillas Windows se veían idénticas, con el mismo 🪟.
+                  */}
+                  {t.windows_branch && (
+                    <Tooltip title={tr(`templates.windowsBranch.${t.windows_branch}.hint`)}>
+                      <Chip size="small" variant="outlined" color={t.windows_branch === 'client' ? 'warning' : 'default'}
+                        label={tr(`templates.windowsBranch${t.windows_branch === 'client' ? 'Client' : 'Server'}`)} />
+                    </Tooltip>
+                  )}
                   {t.image_exists === false && (
                     <Tooltip title={tr('templates.missingImage')}>
                       <Chip size="small" color="error" label={tr('templates.missingImageChip')} />
@@ -184,12 +199,26 @@ export function TemplatesPage () {
                   // El provisioner va atado a la familia: cloud-init no corre en
                   // Windows y cloudbase-init no corre en Linux.
                   provisioner: e.target.value === 'windows' ? 'cloudbase-init' : 'cloud-init',
-                  default_user: e.target.value === 'windows' ? 'Administrator' : form.default_user
+                  default_user: e.target.value === 'windows' ? 'Administrator' : form.default_user,
+                  // La rama solo significa algo en Windows; al volver a Linux se
+                  // limpia, o el backend rechaza el alta.
+                  windows_branch: e.target.value === 'windows' ? form.windows_branch : ''
                 })}>
                 <MenuItem value="linux">Linux</MenuItem>
                 <MenuItem value="windows">Windows</MenuItem>
               </TextField>
             </Grid>
+            {form.os_family === 'windows' && (
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <TextField select fullWidth label={tr('templates.windowsBranch')} value={form.windows_branch}
+                  helperText={tr('templates.windowsBranchHint')}
+                  onChange={(e) => setForm({ ...form, windows_branch: e.target.value })}>
+                  <MenuItem value="">{tr('templates.windowsBranchUnset')}</MenuItem>
+                  <MenuItem value="server">{tr('templates.windowsBranchServer')}</MenuItem>
+                  <MenuItem value="client">{tr('templates.windowsBranchClient')}</MenuItem>
+                </TextField>
+              </Grid>
+            )}
             <Grid size={{ xs: 12, sm: 6 }}>
               <TextField select fullWidth label={tr('templates.provisioner')} value={form.provisioner}
                 onChange={(e) => setForm({ ...form, provisioner: e.target.value })}>

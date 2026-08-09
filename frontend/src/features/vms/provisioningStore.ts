@@ -15,9 +15,17 @@ import type { OsFamily } from '../../api/endpoints'
  * El backend tampoco puede volver a mostrarla: guarda solo el hash.
  */
 
+/**
+ * Qué operación está mostrando la barra. El alta y la reinstalación comparten
+ * todo el mecanismo —el mismo endpoint de progreso, el mismo cartel de
+ * credenciales— y sólo se diferencian en los textos.
+ */
+export type JobKind = 'create' | 'reinstall'
+
 export interface OneTimeCredentials {
   vmId: number
   vmName: string
+  kind?: JobKind
   osFamily: OsFamily
   /** Ausente cuando el alta fue con clave SSH: en ese caso no se genera contraseña. */
   password?: string
@@ -38,8 +46,15 @@ export interface OneTimeCredentials {
 }
 
 interface ProvisioningState {
-  /** Alta en curso. `vmId` queda en null mientras el POST está en vuelo. */
-  job: { vmId: number | null, vmName: string } | null
+  /**
+   * Alta en curso. `vmId` queda en null mientras el POST está en vuelo.
+   *
+   * `startedAt` es el momento en que empezó ESTA operación, y por eso vive acá y
+   * no en el diálogo: el diálogo está montado en el AppShell desde que el
+   * usuario entra al panel y nunca se desmonta, así que un `useState` suyo mide
+   * el tiempo que la sesión lleva abierta, no el que lleva el alta.
+   */
+  job: { vmId: number | null, vmName: string, startedAt: number, kind: JobKind } | null
   /** Credenciales a mostrar una única vez. */
   creds: OneTimeCredentials | null
   /** El diálogo de progreso se puede cerrar sin cancelar nada. */
@@ -47,6 +62,12 @@ interface ProvisioningState {
 
   /** El asistente envió el POST: abre el diálogo antes de tener el id. */
   start: (vmName: string) => void
+  /**
+   * Igual que `start` pero con el id ya conocido, que es el caso de la
+   * reinstalación: se dispara desde la página de la VM, así que la barra puede
+   * empezar a consultar el progreso mientras el POST todavía está en vuelo.
+   */
+  startFor: (vmId: number, vmName: string, kind: JobKind) => void
   /** Llegó la respuesta: ya hay id y credenciales. */
   attach: (creds: OneTimeCredentials) => void
   /** El alta falló: se cierra todo (el error lo muestra el asistente). */
@@ -67,8 +88,20 @@ export const useProvisioningStore = create<ProvisioningState>((set) => ({
   creds: null,
   modalOpen: false,
 
-  start: (vmName) => set({ job: { vmId: null, vmName }, creds: null, modalOpen: true }),
-  attach: (creds) => set({ job: { vmId: creds.vmId, vmName: creds.vmName }, creds }),
+  start: (vmName) => set({ job: { vmId: null, vmName, startedAt: Date.now(), kind: 'create' }, creds: null, modalOpen: true }),
+  startFor: (vmId, vmName, kind) => set({ job: { vmId, vmName, startedAt: Date.now(), kind }, creds: null, modalOpen: true }),
+  // `startedAt` y `kind` se conservan del job que abrió `start()`: la operación
+  // empezó cuando se envió el POST, no cuando llegó la respuesta. Si no hay job
+  // -- no debería--, se toma ahora, que es mejor que dejarlo en undefined.
+  attach: (creds) => set((s) => ({
+    job: {
+      vmId: creds.vmId,
+      vmName: creds.vmName,
+      startedAt: s.job?.startedAt ?? Date.now(),
+      kind: creds.kind ?? s.job?.kind ?? 'create'
+    },
+    creds
+  })),
   fail: () => set({ job: null, creds: null, modalOpen: false }),
   closeModal: () => set({ modalOpen: false }),
   forgetCredentials: () => set({ creds: null }),

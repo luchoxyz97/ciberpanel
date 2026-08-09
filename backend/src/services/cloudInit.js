@@ -204,9 +204,18 @@ $ErrorActionPreference = 'Continue'
 Start-Transcript -Path 'C:\\vpscp-init.log' -Append
 
 # --- Credenciales -----------------------------------------------------------
+# El /active:yes NO es defensa en profundidad: en los SKU CLIENTE de Windows
+# -- Windows 10 LTSC entre ellos-- la cuenta Administrator integrada llega
+# deshabilitada. La apaga capisp.dll::DisableAdministratorIfApplicable, que corre
+# tanto en el sysprep de la plantilla como en el pase specialize del primer
+# arranque de cada clon. Sin esta linea la contrasena se aplica igual y el login
+# falla siempre, que fue exactamente el sintoma en LTSC.
 net user ${adminUser} '${password}'
 net user ${adminUser} /active:yes
-wmic useraccount where "Name='${adminUser}'" set PasswordExpires=FALSE
+# Set-LocalUser y no wmic: wmic ya no viene en los builds recientes de Windows y
+# ahi fallaba en silencio. windowsCredentials.js ya lo habia corregido; esto
+# cierra la asimetria entre los dos caminos que ponen la misma contrasena.
+Set-LocalUser -Name '${adminUser}' -PasswordNeverExpires $true -ErrorAction SilentlyContinue
 
 # --- Nombre de equipo -------------------------------------------------------
 # NetBIOS admite 15 caracteres; el panel ya recorta, esto es defensa en fondo.
@@ -302,18 +311,29 @@ function seedIsoPathFor (vmName) {
   return path.join(config.infra.seedIsoPath, `${vmName}-seed.iso`)
 }
 
+/** Ruta de trabajo del seed de una reinstalacion, al lado del definitivo. */
+function seedIsoTempPathFor (vmName) {
+  return `${seedIsoPathFor(vmName)}.new`
+}
+
 /**
  * Arma el ISO NoCloud con `cloud-localds` y lo deja en `config.infra.seedIsoPath`.
  * Los archivos fuente se escriben en un temporal del proceso, no en el destino.
+ *
+ * `destPath` permite escribirlo en otro lado, y lo usa la reinstalacion: el seed
+ * nuevo se arma con nombre `.new` y se pone en su lugar recien cuando el disco
+ * nuevo tambien esta listo. Sobrescribir el seed de una VM antes de reemplazarle
+ * el disco la dejaria, si el proceso muere en el medio, con una configuracion
+ * que su disco viejo ya no va a ejecutar.
  */
-async function generateSeedIso ({ vmName, userData, metaData, networkConfig }) {
+async function generateSeedIso ({ vmName, userData, metaData, networkConfig, destPath: destino }) {
   await fs.mkdir(config.infra.seedIsoPath, { recursive: true })
 
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vpscp-seed-'))
   const userDataPath = path.join(tmpDir, 'user-data')
   const metaDataPath = path.join(tmpDir, 'meta-data')
   const networkConfigPath = path.join(tmpDir, 'network-config')
-  const destPath = path.join(config.infra.seedIsoPath, `${vmName}-seed.iso`)
+  const destPath = destino || seedIsoPathFor(vmName)
 
   try {
     const writes = [
@@ -341,8 +361,18 @@ async function deleteSeedIso (isoPath) {
   })
 }
 
+/**
+ * Pone en su lugar un seed que se armo aparte. Atomico dentro del mismo
+ * filesystem, igual que `diskImage.promoteDisk`, y por el mismo motivo: la
+ * reinstalacion no puede dejar a la VM ni un instante apuntando a medio seed.
+ */
+async function promoteSeedIso (tempPath, finalPath) {
+  await fs.rename(tempPath, finalPath)
+}
+
 module.exports = {
   seedIsoPathFor,
+  seedIsoTempPathFor,
   generateInitialPassword,
   generateWindowsPassword,
   hashPassword,
@@ -353,5 +383,6 @@ module.exports = {
   buildNetworkConfig,
   buildWindowsUserData,
   generateSeedIso,
-  deleteSeedIso
+  deleteSeedIso,
+  promoteSeedIso
 }

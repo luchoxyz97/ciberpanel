@@ -17,7 +17,7 @@ const { paginationSchema, nonEmptyPatch } = require('../utils/schemas')
 const router = express.Router()
 router.use(authenticate)
 
-const createSchema = z.object({
+const baseSchema = z.object({
   name: z.string().min(1).max(128),
   os_family: z.enum(['linux', 'windows']),
   os_variant: z.string().max(64).optional(),
@@ -28,10 +28,30 @@ const createSchema = z.object({
   min_memory_mb: z.number().int().min(256).default(1024),
   default_user: z.string().max(64).optional(),
   provisioner: z.enum(['cloud-init', 'cloudbase-init', 'none']).optional(),
+  // Rama de Windows. Cambia comportamiento real, no es una etiqueta: en la rama
+  // CLIENTE la cuenta Administrator integrada la deshabilita capisp.dll en cada
+  // `specialize`, y los Skip*OOBE rompen los FirstLogonCommands del build. Ver
+  // la migracion 20260809000003_rama_windows_plantillas.
+  windows_branch: z.enum(['client', 'server']).nullable().optional(),
   enabled: z.boolean().default(true)
 })
 
-const updateSchema = nonEmptyPatch(createSchema.partial())
+/**
+ * `refine` va afuera del objeto y no adentro: aplicado sobre el `z.object`
+ * devuelve un `ZodEffects`, que no tiene `.partial()`, y el schema de PATCH se
+ * arma justamente a partir de el.
+ *
+ * En el PATCH no se puede validar la coherencia con `os_family`, porque el
+ * cuerpo puede traer solo uno de los dos campos. Esa combinacion la rechaza la
+ * base: `windows_branch` es un enum y una plantilla Linux con rama declarada no
+ * rompe nada -- es un dato sin sentido, no un estado invalido.
+ */
+const createSchema = baseSchema.refine((v) => v.os_family === 'windows' || !v.windows_branch, {
+  message: 'windows_branch solo aplica a plantillas Windows',
+  path: ['windows_branch']
+})
+
+const updateSchema = nonEmptyPatch(baseSchema.partial())
 
 
 const listQuerySchema = z.object({

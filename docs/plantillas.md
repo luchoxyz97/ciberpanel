@@ -22,10 +22,12 @@ Ese seed es un ISO con etiqueta `cidata` que contiene `user-data`, `meta-data` y
 Las dos familias comparten el **mismo** mecanismo de seed, así que el backend tiene una sola
 ruta de código (`src/services/cloudInit.js`).
 
-> **No hay reinstalación.** Por decisión de producto, cambiar el sistema operativo de una VM
-> se hace **borrándola y creándola de nuevo**. Eso evita el estado intermedio más peligroso
-> (una VM a medio reclonar con la IP todavía asignada) y deja al alta como el único camino
-> que escribe un disco.
+> **Reinstalar usa la MISMA plantilla y el mismo seed.** `POST /vms/:id/reinstall` vuelve a
+> clonar la plantilla con la que se creó la VM, así que no hay una segunda ruta de código que
+> escriba discos: `buildSeed` sigue siendo una sola. El estado intermedio que se temía —una VM
+> a medio reclonar con la IP todavía asignada— se evita construyendo el disco y el seed nuevos
+> **al lado** de los viejos y cambiándolos con `rename(2)`. Detalle en el README, sección
+> «Reinstalar el sistema operativo».
 
 ---
 
@@ -96,12 +98,42 @@ wiminfo /mnt/isotest/sources/install.wim | grep -E '^(Index|Name)'
 umount /mnt/isotest
 
 # 2. Generar el ISO de respuestas
-#    templates/make-unattend.sh <slug> <índice-wim> <carpeta-drivers-virtio> <GVLK>
-./make-unattend.sh win2022 2 2k22 'VDYBN-27WPP-V4HQT-9VMD4-VMK7H'
+#    make-unattend.sh <slug> <índice-wim> <carpeta-drivers-virtio> <GVLK> [rama]
+#    La rama (client|server) se deduce de los drivers si no se pasa, y el script
+#    rechaza combinaciones incoherentes (w10 declarado como server, por ejemplo).
+./make-unattend.sh win2022 2 2k22 'VDYBN-27WPP-V4HQT-9VMD4-VMK7H' server
 
 # 3. Lanzar el build (instala solo; ~20-40 min)
 ./build-windows.sh win2022 /var/lib/libvirt/isos/<tu-iso>.iso
 ```
+
+> ### La rama CLIENTE no termina sola: hay que rematarla a mano
+>
+> En Windows **Server** el build es desatendido de punta a punta. En la rama
+> **cliente** (Windows 10/11, LTSC) **no**, y conviene saberlo antes de dejarlo
+> corriendo esperando que termine solo. Probado el 2026-08-09, tres intentos:
+>
+> | Disparador de `setup.ps1` | Qué pasó |
+> |---|---|
+> | `<FirstLogonCommands>` | El log de OOBE registra `[Shell Unattend] LogonCommands: Set command '...'` y acto seguido `UserOOBEController::Exit()`, **sin ejecutarlo**. El sistema llega al escritorio y `setup.ps1` nunca corre. Pasa **con y sin** `SkipMachineOOBE`/`SkipUserOOBE`, así que no era eso. |
+> | `SetupComplete.cmd` copiado en `specialize` | El archivo **queda escrito** en `C:\Windows\Setup\Scripts\` (verificado con `virt-ls`), pero en una instalación **fresca desde medio** Windows no lo ejecuta al terminar el setup. |
+>
+> Ojo con la asimetría, porque es la que importa: `SetupComplete.cmd` **sí se
+> ejecuta en el primer arranque de un clon ya sysprepeado**. Eso está verificado
+> y es en lo que se apoya el panel para arreglar la cuenta `Administrator` de
+> cada VM nueva (`services/windowsFirstBoot.js`). Lo que no funciona es usarlo
+> para automatizar *la construcción de la plantilla*.
+>
+> Además, sin declarar los locales en el pase `oobeSystem` el build ni siquiera
+> llega al escritorio: se queda esperando en **«Let's start with region. Is this
+> right?»**. Ningún `Hide*Page` cubre esa pantalla. Ya está resuelto en
+> `make-unattend.sh`, pero es la primera cosa a mirar si un build cliente parece
+> colgado.
+>
+> **Procedimiento para la rama cliente**: dejar correr el build hasta el
+> escritorio y disparar `setup.ps1` a mano con `templates/type-into-vm.sh`. El
+> resto (MSIs, cloudbase-init, RDP, `SetupComplete.cmd` horneado, sysprep) sigue
+> siendo automático.
 
 El **apagado del dominio es la señal de que terminó**: `setup.ps1` cierra con
 `sysprep /generalize /oobe /shutdown`.
@@ -112,11 +144,62 @@ virt-cat -a win2022/win2022.qcow2 /vpscp-setup.log | tail
 virt-ls -a win2022/win2022.qcow2 /Windows/System32/Sysprep | grep succeeded
 
 virsh undefine vpscp-build-win2022
-mv win2022/win2022.qcow2 /var/lib/libvirt/templates/windows-server-2022.qcow2
-chmod 644 /var/lib/libvirt/templates/windows-server-2022.qcow2
+# OJO con el nombre: ver la advertencia de abajo. Publicar SIEMPRE con sufijo de
+# versión y actualizar `image_path`, nunca pisar el archivo anterior.
+mv win2022/win2022.qcow2 /var/lib/libvirt/templates/windows-server-2022-r2.qcow2
+chmod 644 /var/lib/libvirt/templates/windows-server-2022-r2.qcow2
 
+# El seed toma el nombre de archivo de su propia tabla TEMPLATES: actualizalo ahí
+# antes de correrlo, o la próxima corrida revierte el `image_path`.
 cd /opt/vpscp/backend && npx knex seed:run --specific=03_os_templates.js
 ```
+
+> ### ⚠️ Nunca sobrescribas el `.qcow2` de una plantilla publicada
+>
+> Los discos de las VMs son **overlays con backing file** hacia el archivo de la plantilla
+> (`qemu-img create -b`). Pisarlo **corrompe todas las VMs creadas a partir de ella**, en
+> silencio y sin vuelta atrás: no falla nada en el momento, la corrupción aparece después.
+>
+> Publicá siempre con **nombre versionado** y actualizá `image_path` **en la misma fila** de
+> `os_templates` (no una fila nueva: el `name` es único y las VMs existentes referencian el
+> `template_id`). Las VMs viejas siguen colgadas del archivo viejo y las nuevas nacen del nuevo.
+> El archivo anterior se puede borrar recién cuando ninguna VM lo referencie:
+>
+> ```bash
+> for d in /var/lib/libvirt/images/*.qcow2; do
+>   qemu-img info -U --backing-chain "$d" | grep -H 'backing file'
+> done
+> ```
+
+### La rama cliente de Windows: qué verificar, y por qué al revés de lo obvio
+
+En los SKU **cliente** (Windows 10/11, LTSC) `sysprep` llama a
+`capisp.dll::DisableAdministratorIfApplicable` y **deshabilita la cuenta `Administrator`
+integrada**. Pasa dos veces: al generalizar esta imagen, y otra vez en el pase `specialize` del
+primer arranque de **cada clon**. En Windows Server no pasa.
+
+Consecuencia contraintuitiva: en una plantilla cliente, **el bit `ACCOUNTDISABLE` PUESTO es lo
+normal**, no la falla. Un chequeo que exija verlo limpio rechaza builds sanos.
+
+```bash
+D=/var/lib/libvirt/build/win10ltsc/win10ltsc.qcow2
+
+# Confirmar que el mecanismo es el conocido (rama cliente: la línea DEBE estar):
+virt-cat -a $D /Windows/System32/Sysprep/Panther/setupact.log | grep DisableAdministratorIfApplicable
+
+# Y que está la compensación que lo revierte en cada clon:
+virt-ls -a $D /Windows/Setup/Scripts        # tiene que aparecer SetupComplete.cmd
+
+# Referencia del flag, si hace falta mirarlo: valor `F`, byte 56 (0x38),
+# little-endian. En una plantilla cliente sana da 0x0211; en Server, 0x0010.
+virt-win-reg $D 'HKLM\SAM\SAM\Domains\Account\Users\000001F4' | head -2
+```
+
+`SetupComplete.cmd` es el **único** hook que corre después de ese `specialize`, como SYSTEM y
+antes de cualquier inicio de sesión. Lo hornea `setup.ps1` (sin ninguna contraseña: sólo
+`net user Administrator /active:yes`) y el panel escribe encima el suyo al clonar
+(`services/windowsFirstBoot.js`). No sirve para una VM **ya instalada**: ahí el motor de setup no
+vuelve a correr, y por eso el reseteo de contraseña de Windows exige la VM encendida.
 
 ### Carpetas de drivers virtio por versión
 
@@ -140,6 +223,19 @@ la activación corre por cuenta del dueño de la VM.
 | Windows Server 2022 Standard | `VDYBN-27WPP-V4HQT-9VMD4-VMK7H` |
 | Windows Server 2022 Datacenter | `WX4NM-KYWYW-QJJR4-XV3QB-6VM33` |
 | Windows 10 Enterprise LTSC 2021 | `M7XTQ-FN8P6-TTKYV-9D4CC-J462D` |
+
+> **La clave va con la EDICIÓN que instala el índice del WIM, no con el nombre del ISO.** El ISO
+> que usamos se llama `..._iot_enterprise_ltsc_...`, pero con `/IMAGE/INDEX = 1` lo que queda
+> instalado es **Enterprise LTSC** (`EditionID = EnterpriseS`; la variante IoT reportaría
+> `IoTEnterpriseS`), así que la clave de la tabla es la correcta. El nombre del archivo es lo
+> engañoso. Se comprueba **después** del build, sobre la imagen ya construida:
+>
+> ```bash
+> virt-win-reg $D 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion' | grep -i EditionID
+> ```
+>
+> Si algún día se cambia el índice a la edición IoT, hay que cambiar también la GVLK: es otra
+> clave, y hay que sacarla del listado oficial de Microsoft.
 
 ### Qué deja hecho `setup.ps1`
 

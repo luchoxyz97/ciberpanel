@@ -42,6 +42,31 @@ async function isResponsive (domain) {
 }
 
 /**
+ * Parte un presupuesto total en "esperar al agente" + "correr el script".
+ *
+ * Existe porque el reparto estaba roto de la misma forma en `windowsNetwork` y
+ * en `windowsCredentials`: los dos declaraban que su `timeoutMs` era el total
+ * -- y lo es-- pero se lo pasaban ENTERO a `waitUntilReady`, y al script le
+ * dejaban `Math.max(5_000, vence - Date.now())`. O sea que si el agente aparecia
+ * tarde, que es exactamente el caso de un Windows que arranca lento, al script le
+ * quedaban 5 segundos.
+ *
+ * Y 5 segundos no alcanzan ni para un sondeo: `guestExec` espera antes de
+ * preguntar y cada `command()` puede tardar hasta 8 s (`--timeout 5` de virsh mas
+ * 3 s de gracia del `execFile`). El resultado era `null` -> `status: 'fallo'` con
+ * el detalle "no se pudo ejecutar el script en el huesped", que es el que aparece
+ * en el journal y que no describe lo que paso: el script nunca llego a correr.
+ *
+ * Reservando el tramo del script POR ADELANTADO, el resto que le queda al
+ * llamador es siempre >= `scriptMs` sin necesidad de ningun piso artificial.
+ */
+function splitBudget (timeoutMs) {
+  const scriptMs = Math.min(90_000, Math.max(20_000, Math.round(timeoutMs * 0.4)))
+  const agentMs = Math.max(10_000, timeoutMs - scriptMs)
+  return { agentMs, scriptMs }
+}
+
+/**
  * Info de SO reportada por el propio huesped.
  * @returns {Promise<{family:'linux'|'windows', name:string}|null>}
  */
@@ -95,20 +120,51 @@ async function networkInterfaces (domain) {
  *
  * @returns {Promise<{exitcode:number, out:string, err:string}|null>}
  */
-async function guestExec (domain, path, args = [], { timeoutMs = 120_000 } = {}) {
+async function guestExec (domain, path, args = [], { timeoutMs = 120_000, inputData = null } = {}) {
   const started = await command(domain, {
     execute: 'guest-exec',
-    arguments: { path, arg: args, 'capture-output': true }
+    arguments: {
+      path,
+      arg: args,
+      'capture-output': true,
+      // `input-data` entrega el stdin del proceso por el canal del agente, en
+      // base64. Es la unica forma de pasarle un secreto a un comando del huesped
+      // SIN que quede en su `argv`, o sea legible en /proc/*/cmdline por
+      // cualquier usuario sin privilegios de la VM del cliente.
+      ...(inputData ? { 'input-data': Buffer.from(inputData).toString('base64') } : {})
+    }
   })
   if (!started || started.pid === undefined) return null
 
   const decode = (b64) => (b64 ? Buffer.from(b64, 'base64').toString('utf8') : '')
   const deadline = Date.now() + timeoutMs
 
+  // Sondeo creciente y no plano de 2 s. El primer sondeo entraba siempre despues
+  // de dos segundos, asi que un script que termina en 200 ms costaba 2 s de
+  // latencia y se comia presupuesto por nada.
+  let espera = 500
+
+  // Un `command()` que devuelve null no distingue "todavia no termino" de "el
+  // dominio ya no existe": la version anterior seguia preguntando hasta agotar el
+  // plazo. Por eso en el journal el fallo llegaba SIEMPRE exactamente a los 541 s
+  // -- eran VMs de prueba borradas a mitad de camino--, y ese log no servia para
+  // diagnosticar nada. Tres nulos seguidos son suficientes: el agente venia
+  // contestando hace un instante.
+  let nulosSeguidos = 0
+
   while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 2000))
+    await new Promise((r) => setTimeout(r, Math.min(espera, Math.max(0, deadline - Date.now()))))
+    espera = Math.min(espera * 2, 2000)
+
     const status = await command(domain, { execute: 'guest-exec-status', arguments: { pid: started.pid } })
-    if (status && status.exited) {
+
+    if (status === null) {
+      if (++nulosSeguidos >= 3) return { exitcode: null, out: '', err: '', gone: true }
+      continue
+    }
+    nulosSeguidos = 0
+
+    if (status.exited) {
       return {
         exitcode: status.exitcode,
         out: decode(status['out-data']),
@@ -180,4 +236,4 @@ async function waitUntilReady (domain, { timeoutMs = 300_000, intervalMs = 5000,
   return espera
 }
 
-module.exports = { command, isResponsive, osInfo, networkInterfaces, guestExec, powershell, waitUntilReady }
+module.exports = { command, isResponsive, osInfo, networkInterfaces, guestExec, powershell, waitUntilReady, splitBudget }

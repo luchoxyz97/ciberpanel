@@ -48,10 +48,39 @@ async function deleteDisk (diskPath) {
   })
 }
 
+/** Ruta de trabajo del disco de una reinstalacion, al lado del definitivo. */
+function vmDiskTempPath (vmName) {
+  return `${vmDiskPath(vmName)}.new`
+}
+
+/**
+ * Pone en su lugar un disco que se construyo aparte.
+ *
+ * `rename(2)` y no "borrar y despues mover": dentro del mismo filesystem es
+ * ATOMICO, asi que no existe ningun instante en el que la VM no tenga disco. Es
+ * lo que hace que una reinstalacion interrumpida no pueda dejar una maquina sin
+ * nada -- el miedo que durante mucho tiempo mantuvo la reinstalacion afuera del
+ * producto.
+ *
+ * Los dos extremos pasan por `assertInsideImages`: un `rename` es tan capaz de
+ * pisar un archivo ajeno como un `unlink`.
+ *
+ * El inode viejo se libera recien cuando nadie lo tiene abierto, asi que el
+ * dominio TIENE que estar apagado antes de llamar a esto: si QEMU sigue vivo se
+ * queda con el disco anterior y el usuario ve el sistema que acaba de borrar.
+ */
+async function promoteDisk (tempPath, finalPath) {
+  assertInsideImages(tempPath)
+  assertInsideImages(finalPath)
+  await fs.rename(tempPath, finalPath)
+}
+
 module.exports = {
   vmDiskPath,
+  vmDiskTempPath,
   cloneFromTemplate,
   resizeDisk,
   deleteDisk,
+  promoteDisk,
   diskSizeGb: hostInventory.diskSizeGb
 }

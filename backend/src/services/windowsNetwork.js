@@ -79,16 +79,20 @@ async function hasExpectedIp (domain, ipAddress) {
 async function ensureNetwork (domain, params, { timeoutMs = 420_000 } = {}) {
   const vence = Date.now() + timeoutMs
 
-  const ready = await guestAgent.waitUntilReady(domain, { timeoutMs })
+  // El tramo del script se reserva POR ADELANTADO: ver `guestAgent.splitBudget`.
+  // Pasarle el presupuesto entero a `waitUntilReady` le dejaba al script el piso
+  // de 5 s cuando el agente aparecia tarde -- que es exactamente el caso de la VM
+  // que hay que reparar.
+  const { agentMs } = guestAgent.splitBudget(timeoutMs)
+
+  const ready = await guestAgent.waitUntilReady(domain, { timeoutMs: agentMs })
   if (!ready) return { status: 'sin-agente', detail: 'el qemu-guest-agent no respondio a tiempo' }
 
   if (await hasExpectedIp(domain, params.ipAddress)) return { status: 'ok' }
 
-  // Piso de 5 s: si el agente contesto sobre la hora, aplicar la red igual vale
-  // el intento. `guestExec` sondea cada 2 s, con menos no llegaria a un ciclo.
-  const restante = Math.max(5_000, vence - Date.now())
-  const result = await guestAgent.powershell(domain, buildConfigScript(params), { timeoutMs: restante })
-  if (!result) return { status: 'fallo', detail: 'no se pudo ejecutar el script en el huesped' }
+  const result = await guestAgent.powershell(domain, buildConfigScript(params), { timeoutMs: vence - Date.now() })
+  if (!result) return { status: 'fallo', detail: 'el script no termino dentro del plazo' }
+  if (result.gone) return { status: 'fallo', detail: 'la VM dejo de responder mientras se aplicaba' }
 
   const out = (result.out || '').trim()
   if (out.includes('SIN-ADAPTADOR')) return { status: 'fallo', detail: 'la VM no tiene un adaptador de red activo' }
@@ -109,12 +113,47 @@ async function ensureNetwork (domain, params, { timeoutMs = 420_000 } = {}) {
  * arranca lento es exactamente el caso que esto existe para reparar.
  */
 function ensureNetworkInBackground (domain, params) {
-  ensureNetwork(domain, params, { timeoutMs: 540_000 })
+  reintentar(domain, params)
     .then((r) => {
-      if (r.status === 'reparada') console.log(`[windows-net] ${domain}: red reparada por el panel (${params.ipAddress})`)
-      else if (r.status !== 'ok') console.warn(`[windows-net] ${domain}: ${r.status} -- ${r.detail}`)
+      if (r.status === 'reparada' || r.status === 'ok') console.log(`[windows-net] ${domain}: red en orden (${params.ipAddress})`)
+      else console.warn(`[windows-net] ${domain}: ${r.status} -- ${r.detail}`)
     })
     .catch((err) => console.warn(`[windows-net] ${domain}: error inesperado -- ${err.message}`))
 }
 
-module.exports = { ensureNetwork, ensureNetworkInBackground, buildConfigScript, hasExpectedIp }
+/**
+ * Reintenta mientras quede presupuesto.
+ *
+ * Un solo intento no alcanza y hay un caso real que lo muestra: en la VM
+ * `lechona` (2026-08-09) el agente contesto a los 24 s de creada, el script
+ * corrio, **no devolvio ninguna salida** y el modulo se dio por vencido con ocho
+ * minutos de presupuesto sin usar. La red termino bien igual, pero el panel
+ * anoto un `fallo` que no era.
+ *
+ * Windows recien arrancado es asi: el agente ya contesta pero el sistema todavia
+ * no esta en condiciones de correr un PowerShell completo. La respuesta correcta
+ * es esperar y volver a probar, no declarar el fracaso -- para eso se pidio un
+ * presupuesto de nueve minutos.
+ *
+ * `sin-agente` NO se reintenta: `waitUntilReady` ya agoto su parte esperandolo, y
+ * volver a llamar seria empezar de nuevo la misma espera.
+ */
+async function reintentar (domain, params, { totalMs = 540_000, esperaEntreIntentos = 20_000 } = {}) {
+  const vence = Date.now() + totalMs
+  let ultimo = { status: 'fallo', detail: 'no se llego a intentar' }
+
+  while (Date.now() < vence) {
+    const restante = vence - Date.now()
+    ultimo = await ensureNetwork(domain, params, { timeoutMs: restante })
+    if (ultimo.status === 'ok' || ultimo.status === 'reparada' || ultimo.status === 'sin-agente') return ultimo
+
+    const queda = vence - Date.now()
+    if (queda <= esperaEntreIntentos) break
+    console.warn(`[windows-net] ${domain}: ${ultimo.detail}; se reintenta en ${esperaEntreIntentos / 1000} s`)
+    await new Promise((r) => setTimeout(r, esperaEntreIntentos))
+  }
+
+  return ultimo
+}
+
+module.exports = { ensureNetwork, ensureNetworkInBackground, buildConfigScript, hasExpectedIp, reintentar }

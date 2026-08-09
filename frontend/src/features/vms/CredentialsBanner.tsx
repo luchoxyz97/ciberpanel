@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import {
-  Box, Paper, Stack, Typography, IconButton, Button, Checkbox, FormControlLabel,
+  Alert, Box, Paper, Stack, Typography, IconButton, Button, Checkbox, FormControlLabel,
   Tooltip, Divider, Snackbar
 } from '@mui/material'
 import WarningIcon from '@mui/icons-material/WarningAmberRounded'
 import ContentCopyIcon from '@mui/icons-material/ContentCopyOutlined'
 import { useProvisioningStore, sshCommand, rdpTarget, type OneTimeCredentials } from './provisioningStore'
+import type { CredentialsState } from '../../api/endpoints'
 import { useT } from '../../i18n/t'
 import { Trans } from '../../i18n/Trans'
 
@@ -59,7 +60,17 @@ function Field ({ label, value, mono, onCopy }: {
   )
 }
 
-export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
+export function CredentialsBanner ({ creds, credentials }: {
+  creds: OneTimeCredentials
+  /**
+   * Veredicto de la reconciliación de credenciales, que viene de la VM y no del
+   * store: el store guarda lo que el panel GENERÓ, y esto dice si eso llegó de
+   * verdad al huésped. Son dos cosas distintas y es justo la diferencia que el
+   * usuario necesita saber antes de anotar la contraseña.
+   */
+  credentials?: CredentialsState | null
+}) {
+  const credProblema = credentials?.status === 'fallo' || credentials?.status === 'sin-agente'
   const tr = useT()
   const forget = useProvisioningStore((s) => s.forgetCredentials)
   const [acknowledged, setAcknowledged] = useState(false)
@@ -158,6 +169,19 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
 
         {creds.notes && (
           <Typography variant="body2" sx={{ mb: 2, color: (t) => t.palette.banner.text }}>{creds.notes}</Typography>
+        )}
+
+        {/*
+          El aviso va acá y no sólo en el diálogo de progreso porque acá es donde
+          el usuario lee y copia la contraseña — y porque la reconciliación puede
+          tardar varios minutos, o sea mucho después de que el diálogo se cerró
+          solo. Sin esto el usuario guarda una clave que en el huésped no existe.
+        */}
+        {credProblema && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            {tr('vms.credentials.notApplied')}
+            {credentials?.detail ? ` (${credentials.detail})` : ''}
+          </Alert>
         )}
 
         <Divider sx={{ my: 1.5 }} />

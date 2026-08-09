@@ -62,7 +62,8 @@ const TEMPLATES = [
     min_disk_gb: 40,
     min_memory_mb: 2048,
     default_user: 'Administrator',
-    provisioner: 'cloudbase-init'
+    provisioner: 'cloudbase-init',
+    windows_branch: 'server'
   },
   {
     name: 'Windows 10 Enterprise LTSC 2021',
@@ -72,7 +73,11 @@ const TEMPLATES = [
     min_disk_gb: 40,
     min_memory_mb: 2048,
     default_user: 'Administrator',
-    provisioner: 'cloudbase-init'
+    provisioner: 'cloudbase-init',
+    // Rama CLIENTE: la cuenta Administrator integrada llega DESHABILITADA porque
+    // `capisp.dll::DisableAdministratorIfApplicable` la apaga en cada
+    // `specialize`. Ver la migracion 20260809000003_rama_windows_plantillas.
+    windows_branch: 'client'
   }
 ]
 
@@ -96,6 +101,7 @@ exports.seed = async function seed (knex) {
       min_disk_gb: tpl.min_disk_gb,
       min_memory_mb: tpl.min_memory_mb,
       default_user: tpl.default_user,
+      windows_branch: tpl.windows_branch || null,
       provisioner: tpl.provisioner,
       enabled: true
     }

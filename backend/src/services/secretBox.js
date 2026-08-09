@@ -7,13 +7,21 @@ const config = require('../config')
  * Cifrado simetrico para los secretos que el panel SI tiene que poder volver a
  * leer.
  *
- * Es la excepcion, no la regla: el panel no guarda credenciales recuperables --
- * las contrasenas de las VMs se muestran una vez y no se persisten, y los
- * refresh tokens se guardan como sha256, que es de una sola via. La clave
- * privada de un peer de VPN no puede seguir ese camino, porque el requisito es
- * que el dueno vuelva a bajar el .conf o el QR cuando se le pierda el
- * dispositivo. Entonces se guarda, pero cifrada: un volcado de la base sin la
- * clave del `.env` no entrega ninguna VPN.
+ * Es la excepcion, no la regla: el panel NO GUARDA las contrasenas de las VMs --
+ * se muestran una vez y despues solo queda su hash-- y los refresh tokens se
+ * guardan como sha256, que es de una sola via. La clave privada de un peer de
+ * VPN no puede seguir ese camino, porque el requisito es que el dueno vuelva a
+ * bajar el .conf o el QR cuando se le pierda el dispositivo. Entonces se guarda,
+ * pero cifrada: un volcado de la base sin la clave del `.env` no entrega ninguna
+ * VPN.
+ *
+ * Matiz que cambio el 2026-08-09 y que conviene no confundir con lo anterior:
+ * desde entonces la contrasena inicial de una VM SI SALE del panel, por correo
+ * (ver `config/emailTemplates.js`, `vm.created.*`). Eso no altera lo de arriba
+ * -- la contrasena sigue sin persistirse, y el panel no puede volver a mostrarla--
+ * pero si significa que ahora vive en el buzon del destinatario. Lo unico que
+ * queda acotado del lado del panel es la ventana en `mail_queue.variables`, que
+ * `mailQueue` borra apenas el correo sale.
  *
  * AES-256-GCM y no CBC ni CTR porque es autenticado: si alguien edita el
  * ciphertext en la base, el descifrado FALLA en vez de devolver bytes basura

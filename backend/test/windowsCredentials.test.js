@@ -23,13 +23,39 @@ test('pasa la credencial a net user por variable, no interpolada en el comando',
   assert.doesNotMatch(script, /net user Administrator VpZZ#7/)
 })
 
-test('verifica el resultado y lo informa con OK/FALLO', () => {
+test('informa por separado si la contrasena entro y si la cuenta quedo habilitada', () => {
   // Sin este eco no se puede distinguir "se aplico" de "corrio y no hizo nada",
-  // que es exactamente el modo de falla de cloudbase-init que motivo el modulo.
+  // que es el modo de falla de cloudbase-init que motivo el modulo. Y son DOS
+  // hechos, no uno: en los SKU CLIENTE de Windows la cuenta Administrator llega
+  // deshabilitada (capisp.dll), asi que la contrasena puede quedar perfecta y el
+  // login fallar igual. Un unico OK/FALLO no puede nombrar ese caso, que es el
+  // que se dio en Windows 10 LTSC.
   const script = buildCredentialScript({ adminUser: 'Administrator', password: 'VpQQ#7' })
-  assert.match(script, /ValidateCredentials\(\$u, \$p\)/)
-  assert.match(script, /Write-Output 'OK'/)
-  assert.match(script, /Write-Output 'FALLO'/)
+  assert.match(script, /VPSCP pwd=\{0\} enabled=\{1\}/)
+  assert.match(script, /\$pwdOk = \(\$LASTEXITCODE -eq 0\)/)
+  assert.match(script, /Get-LocalUser -Name \$u/)
+})
+
+test('habilita la cuenta, que es la mitad que faltaba en Windows 10 LTSC', () => {
+  const script = buildCredentialScript({ adminUser: 'Administrator', password: 'VpEE#7' })
+  assert.match(script, /net user \$u \/active:yes/)
+})
+
+test('no usa ValidateCredentials, que da falso negativo sobre una cuenta deshabilitada', () => {
+  // Ademas de no separar los dos hechos, su `Add-Type` dispara verificacion
+  // Authenticode y se cuelga en un huesped sin salida a internet -- que es
+  // exactamente el estado que este modulo existe para reparar.
+  const script = buildCredentialScript({ adminUser: 'Administrator', password: 'VpRR#7' })
+  assert.doesNotMatch(script, /ValidateCredentials/)
+  assert.doesNotMatch(script, /AccountManagement/)
+})
+
+test('el codigo de salida de net user, no su texto, decide si la contrasena entro', () => {
+  // La salida de `net user` esta traducida al idioma del huesped: buscar "command
+  // completed successfully" funcionaria solo en ingles.
+  const script = buildCredentialScript({ adminUser: 'Administrator', password: 'VpTT#7' })
+  assert.match(script, /\$LASTEXITCODE/)
+  assert.doesNotMatch(script, /completed successfully/i)
 })
 
 test('no usa wmic, que ya no viene en los builds recientes de Windows', () => {

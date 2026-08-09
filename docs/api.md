@@ -277,6 +277,8 @@ La contraseña se hashea con bcrypt (cost 12) y nunca vuelve en ninguna respuest
 | ✅ | `POST /vms` | `vms.create` |
 | ✅ | `PATCH /vms/:id` | `vms.update.own` / `.all` |
 | ✅ | `DELETE /vms/:id` | `vms.delete.own` / `.all` |
+| ✅ | `POST /vms/:id/reinstall` | `vms.reinstall.own` / `.all` |
+| ✅ | `POST /vms/:id/password/reset` | `vms.password.reset.own` / `.all` |
 | ✅ | `POST /vms/:id/start` | `vms.power.own` / `.all` |
 | ✅ | `POST /vms/:id/shutdown` | `vms.power.own` / `.all` |
 | ✅ | `POST /vms/:id/poweroff` | `vms.power.own` / `.all` |
@@ -305,6 +307,33 @@ estar activos. Suspender una cuenta corta sus consolas abiertas en menos de medi
 
 `PATCH /users/:id` con cambio de contraseña, de rol o suspensión revoca los refresh tokens **y** los
 tickets de consola sin canjear.
+
+#### Reinstalar — `POST /vms/:id/reinstall`
+
+Vuelve a instalar la **misma plantilla**. Body: `{ confirm, ssh_public_key? }`, donde `confirm`
+tiene que ser el **nombre exacto de la VM** — lo exige el servidor, no alcanza con la confirmación
+del diálogo, porque destruye el disco igual que un borrado.
+
+Devuelve la misma forma que `POST /vms` (`initial_password`, `initial_user`, `access_port`) más
+`reinstalled: true`. Conserva nombre, UUID, MAC, IPs, puertos publicados, plan y ciclo de cobro.
+
+Códigos: **409** si hay otra operación en curso, si la VM está suspendida o no la gestiona el
+panel; **400** si `confirm` no coincide, si la plantilla ya no existe o si el disco actual no
+alcanza para la imagen.
+
+#### Restablecer la contraseña — `POST /vms/:id/password/reset`
+
+Body: `{ confirm, username?, current_password? }`. Devuelve `{ status, mode, username, password,
+notes }` — la contraseña **una sola vez**.
+
+`mode` es `online` (VM encendida, por el guest agent) u `offline` (VM apagada, el host escribe en
+el disco). **En Windows sólo hay camino online**: con la VM apagada devuelve **409** pidiendo que
+se encienda. En Linux el camino online además habilita `PasswordAuthentication` en sshd y lo
+informa en `notes`.
+
+`current_password` **sólo se exige cuando el actor no es el dueño de la VM**. Al dueño no: con ese
+mismo token puede borrar la máquina entera. El aviso por correo va siempre **al dueño**, no a quien
+ejecutó la acción.
 
 #### Editar una VM — `PATCH /vms/:id`
 

@@ -35,8 +35,17 @@ const PERMISSIONS = {
   'vms.delete.all': 'Eliminar las VMs de cualquier usuario',
   'vms.power.own': 'Encender, apagar y reiniciar las VMs propias',
   'vms.power.all': 'Encender, apagar y reiniciar cualquier VM',
-  // No hay permiso de "reinstalar": por decision de producto, cambiar el SO de
-  // una VM se hace borrandola y creandola de nuevo (ver vmProvisioning.js).
+  // Reinstalar destruye el disco entero, igual que borrar, pero conserva la IP,
+  // el nombre, los puertos publicados y la facturacion. Por eso es un permiso
+  // propio y no `vms.update.*`: cambiarle el plan a una VM y formatearla no son
+  // la misma clase de operacion.
+  'vms.reinstall.own': 'Reinstalar el sistema operativo de las VMs propias',
+  'vms.reinstall.all': 'Reinstalar el sistema operativo de cualquier VM',
+  // Separado de `vms.update.*` por lo mismo: cambiarle el plan a una VM y
+  // cambiarle la contrasena de root no son la misma clase de operacion, y un rol
+  // puede querer una sin la otra.
+  'vms.password.reset.own': 'Restablecer la contrasena de acceso de las VMs propias',
+  'vms.password.reset.all': 'Restablecer la contrasena de acceso de cualquier VM',
   'vms.suspend': 'Suspender o reanudar cualquier VM de forma administrativa',
   'vms.transfer': 'Transferir la propiedad de una VM a otro usuario',
   'console.own': 'Acceder a la consola VNC/SSH/RDP de las VMs propias',
@@ -80,6 +89,10 @@ const USER_PERMISSIONS = [
   'vms.create',
   'vms.update.own',
   'vms.delete.own',
+  // Puede borrar su VM entera, asi que negarle reinstalarla seria empujarlo al
+  // camino mas destructivo: borrar y volver a crear pierde la IP y los puertos.
+  'vms.reinstall.own',
+  'vms.password.reset.own',
   'vms.power.own',
   'console.own',
   'network.ports.manage.own',
@@ -108,6 +121,8 @@ const ADMIN_PERMISSIONS = [
   'vms.read.all',
   'vms.update.all',
   'vms.delete.all',
+  'vms.reinstall.all',
+  'vms.password.reset.all',
   'vms.power.all',
   'vms.suspend',
   'vms.transfer',

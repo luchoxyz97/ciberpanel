@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -122,6 +122,25 @@ export function SupportTicketPage () {
     enabled: Number.isFinite(ticketId)
   })
 
+  /**
+   * El hilo scrollea adentro de su caja y arranca abajo, en el mensaje más nuevo.
+   *
+   * Los mensajes vienen en orden ascendente del backend (`listMessages` ordena
+   * por id), así que lo último es lo de abajo: sin esto, un ticket con historia
+   * larga abre mostrando el primer mensaje y hay que scrollear hasta el final
+   * para leer la respuesta que uno vino a ver.
+   *
+   * Se posiciona sin animación a propósito: es la ubicación inicial correcta, no
+   * un desplazamiento que el usuario deba percibir.
+   */
+  const hilo = useRef<HTMLDivElement | null>(null)
+  const cantidadMensajes = query.data?.messages?.length ?? 0
+
+  useEffect(() => {
+    const caja = hilo.current
+    if (caja) caja.scrollTop = caja.scrollHeight
+  }, [cantidadMensajes])
+
   const invalidar = () => {
     qc.invalidateQueries({ queryKey: qk.supportTicket(ticketId) })
     qc.invalidateQueries({ queryKey: qk.supportTicketsAll })
@@ -220,7 +239,28 @@ export function SupportTicketPage () {
           </CardContent>
         </Card>
 
-        {(ticket.messages || []).map((m) => <Mensaje key={m.id} m={m} ticketId={ticket.id} />)}
+        {/*
+          Alto acotado y scroll propio: sin esto la página entera crecía con el
+          hilo y el formulario de respuesta terminaba a varias pantallas de
+          distancia. El alto va en unidades del viewport y no en píxeles para que
+          no quede una ventanita en un monitor grande ni tape el formulario en un
+          teléfono. Misma receta que `vpn/SelectorDeMaquinas.tsx`.
+        */}
+        <Box
+          ref={hilo}
+          sx={{
+            maxHeight: { xs: '55vh', md: '60vh' },
+            overflowY: 'auto',
+            border: 1,
+            borderColor: 'divider',
+            borderRadius: 1,
+            p: 2
+          }}
+        >
+          <Stack spacing={2}>
+            {(ticket.messages || []).map((m) => <Mensaje key={m.id} m={m} ticketId={ticket.id} />)}
+          </Stack>
+        </Box>
 
         <Divider />
 

@@ -111,7 +111,10 @@ export interface Vm {
   last_known_state: string
   live_state?: string | null
   owner: { id: number, email: string }
-  template: { id: number, name: string, os_family: OsFamily } | null
+  /** Solo VMs Windows; `null` cuando no hay reconciliación de credenciales que reportar. */
+  credentials?: CredentialsState | null
+  /** `default_user` es el usuario administrativo de la imagen: `ubuntu`, `debian`, `Administrator`… */
+  template: { id: number, name: string, os_family: OsFamily, default_user: string | null } | null
   network: VmNetwork
   /** `null` = VM a medida (recursos que no salen de ningún plan del catálogo). */
   plan: { id: number, name: string } | null
@@ -228,6 +231,28 @@ export interface ProvisioningStatus {
    * (el host no alcanza los puertos de sus propias VMs).
    */
   guest_agent: boolean
+  /**
+   * Veredicto de la reconciliación de credenciales (solo VMs Windows).
+   *
+   * Va acá porque el diálogo de progreso es el único momento en que el usuario
+   * tiene la contraseña delante. Que la VM esté `lista` y que la contraseña haya
+   * quedado realmente puesta son dos cosas distintas: antes la segunda solo
+   * existía en el journal del servidor, así que el panel mostraba la clave igual
+   * y el usuario descubría que no entraba cuando ya no había forma de
+   * recuperarla — no se persiste, a propósito.
+   */
+  credentials?: CredentialsState | null
+}
+
+/**
+ * `inyectada` es del host (escribió la credencial en el disco antes del primer
+ * arranque); `aplicada` la verificó el guest agent adentro del huésped, y
+ * confirma dos hechos: que la contraseña entró y que la cuenta quedó habilitada.
+ */
+export interface CredentialsState {
+  status: 'pendiente' | 'inyectada' | 'aplicada' | 'sin-agente' | 'fallo'
+  detail: string | null
+  at: string | null
 }
 
 export interface PortForward {
@@ -257,8 +282,11 @@ export const vmsApi = {
        */
       obfuscated_ssh_port?: number | null
       /**
-       * Puerto de acceso en cualquiera de los dos modos. En NAT es el 22/3389
-       * real, alcanzable solo desde la red interna.
+       * Puerto **publicado a internet**. `null` cuando la VM no tiene IP
+       * pública: sin pública no se publica ningún puerto, que es el modelo.
+       *
+       * (Antes esto decía que en NAT traía «el 22/3389 real». No era cierto, y
+       * esa mentira se colaba al correo del alta, donde el puerto salía «—».)
        */
       access_port?: number | null
     }>('/vms', { method: 'POST', body }),
@@ -270,7 +298,38 @@ export const vmsApi = {
   reboot: (id: number) => apiRequest<Vm>(`/vms/${id}/reboot`, { method: 'POST' }),
   suspend: (id: number, reason?: string) => apiRequest<Vm>(`/vms/${id}/suspend`, { method: 'POST', body: { reason } }),
   resume: (id: number) => apiRequest<Vm>(`/vms/${id}/resume`, { method: 'POST' }),
-  // No hay `reinstall`: cambiar el SO de una VM es borrarla y crearla de nuevo.
+  /**
+   * Reinstala la MISMA plantilla sobre el disco de la VM. Devuelve la contraseña
+   * nueva una sola vez, igual que el alta.
+   *
+   * `confirm` tiene que ser el nombre exacto de la VM y lo exige el servidor: la
+   * confirmación del diálogo no protege de una llamada directa a la API.
+   */
+  reinstall: (id: number, confirm: string, ssh_public_key?: string) =>
+    apiRequest<Vm & {
+      initial_password: string
+      initial_user: string
+      obfuscated_ssh_port?: number | null
+      access_port?: number | null
+      reinstalled: true
+    }>(`/vms/${id}/reinstall`, { method: 'POST', body: { confirm, ssh_public_key } }),
+  /**
+   * Restablece la contraseña de acceso de la VM y la devuelve una sola vez.
+   *
+   * `mode` dice por dónde se aplicó: `online` (VM encendida, por el guest agent)
+   * u `offline` (VM apagada, el host escribió en el disco). En Windows sólo hay
+   * camino online — ver el comentario del endpoint.
+   */
+  resetPassword: (id: number, confirm: string, current_password?: string) =>
+    apiRequest<{
+      status: string
+      mode: 'online' | 'offline'
+      username: string
+      password: string
+      /** Puerto **publicado**; `null` sin IP pública. Es el que va en el comando de acceso. */
+      access_port: number | null
+      notes: string | null
+    }>(`/vms/${id}/password/reset`, { method: 'POST', body: { confirm, current_password } }),
   transfer: (id: number, to_user_id: number) => apiRequest<Vm>(`/vms/${id}/transfer`, { method: 'POST', body: { to_user_id } }),
   reassignIp: (id: number, ip_pool_id: number) =>
     apiRequest<Vm & { warning?: string }>(`/vms/${id}/ip`, { method: 'PATCH', body: { ip_pool_id } }),
@@ -311,6 +370,14 @@ export interface OsTemplate {
   min_memory_mb: number
   default_user: string | null
   provisioner: string
+  /**
+   * Rama de Windows. `null` en Linux, donde la pregunta no significa nada.
+   *
+   * No es cosmético: en la rama `client` la cuenta `Administrator` integrada
+   * llega deshabilitada (la apaga `capisp.dll` en cada `specialize`), y los
+   * `Skip*OOBE` rompen los `FirstLogonCommands` del build de la plantilla.
+   */
+  windows_branch: 'client' | 'server' | null
   enabled: boolean
   image_exists?: boolean
 }
