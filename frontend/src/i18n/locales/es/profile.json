@@ -1,0 +1,40 @@
+{
+  "profile.title": "Perfil",
+  "profile.subtitle": "Tus datos, cómo se ve el panel y tu contraseña",
+
+  "profile.account.title": "Tu cuenta",
+  "profile.account.email": "Correo electrónico",
+  "profile.account.emailLocked": "Para cambiar el correo, escribinos a soporte",
+  "profile.account.role": "Rol",
+  "profile.account.credits": "Créditos",
+  "profile.account.debt": "Deuda",
+  "profile.account.saved": "Datos guardados",
+
+  "profile.photo.title": "Foto de perfil",
+  "profile.photo.hint": "Se recorta cuadrada y se achica a 256 píxeles. PNG, JPEG o WebP.",
+  "profile.photo.upload": "Subir una foto",
+  "profile.photo.remove": "Quitar la foto",
+  "profile.photo.updated": "Foto actualizada",
+  "profile.photo.removed": "Foto quitada",
+  "profile.photo.tooBig": "La imagen es demasiado grande. Probá con uno más chico.",
+  "profile.photo.notImage": "Ese archivo no es una imagen",
+  "profile.photo.failed": "No se pudo procesar la imagen",
+
+  "profile.theme.title": "Tema visual",
+  "profile.theme.hint": "Se aplica al instante y queda guardado en tu cuenta.",
+  "profile.theme.applied": "Tema aplicado",
+
+  "profile.language.title": "Idioma",
+  "profile.language.hint": "Cambia los textos del panel y el formato de fechas y números.",
+  "profile.language.es": "Español",
+  "profile.language.en": "English",
+
+  "profile.password.title": "Cambiar contraseña",
+  "profile.password.current": "Contraseña actual",
+  "profile.password.new": "Contraseña nueva",
+  "profile.password.repeat": "Repetir la nueva",
+  "profile.password.hint": "Al cambiarla se cierran las sesiones de tus otros dispositivos. Esta sigue abierta.",
+  "profile.password.submit": "Cambiar la contraseña",
+  "profile.password.changed": "Contraseña cambiada",
+  "profile.password.mismatch": "Las contraseñas no coinciden"
+}

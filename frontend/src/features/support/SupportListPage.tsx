@@ -1,0 +1,290 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Box, Button, Card, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
+  InputAdornment, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow,
+  TextField, Typography
+} from '@mui/material'
+import AddIcon from '@mui/icons-material/Add'
+import SearchIcon from '@mui/icons-material/Search'
+import SupportIcon from '@mui/icons-material/SupportAgentOutlined'
+import AttachFileIcon from '@mui/icons-material/AttachFile'
+import { supportApi, vmsApi, type Ticket, type TicketFiltros } from '../../api/endpoints'
+import { useAuthStore } from '../../auth/store'
+import { qk } from '../../shared/queryKeys'
+import { PageHeader } from '../../shared/PageHeader'
+import { EmptyState } from '../../shared/EmptyState'
+import { ErrorAlert } from '../../shared/ErrorAlert'
+import { UserAvatar } from '../../shared/UserAvatar'
+import { useToast } from '../../shared/useToast'
+import { useDebounced } from '../../shared/useDebounced'
+import { errorMessage, erroresPorCampo } from '../../shared/errorMessage'
+import { useT } from '../../i18n/t'
+import { useFormato } from '../../i18n/format'
+import { MAX_ADJUNTOS, prepararAdjuntos, AdjuntosInvalidos } from './adjuntos'
+
+const ESTADOS = ['open', 'answered', 'closed'] as const
+const PRIORIDADES = ['low', 'normal', 'high', 'urgent'] as const
+const CATEGORIAS = ['general', 'billing', 'network', 'vm', 'abuse', 'other'] as const
+
+/** El color del chip por estado. Un ticket abierto tiene que saltar a la vista. */
+const COLOR_ESTADO: Record<string, 'warning' | 'success' | 'default'> = {
+  open: 'warning',
+  answered: 'success',
+  closed: 'default'
+}
+
+const EMPTY = { subject: '', body: '', category: 'general', priority: 'normal', vm_id: '' }
+
+/**
+ * Listado de tickets.
+ *
+ * La MISMA pantalla sirve para el usuario y para el equipo: quien tiene
+ * `support.read.all` ve los de todos y las columnas de dueño. Duplicar la
+ * pantalla en dos archivos casi iguales era garantizar que se desincronicen.
+ */
+export function SupportListPage () {
+  const t = useT()
+  const { fecha } = useFormato()
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+  const { toast, setToast } = useToast()
+  const hasPermission = useAuthStore((s) => s.hasPermission)
+  const esStaff = hasPermission('support.read.all')
+
+  const [busqueda, setBusqueda] = useState('')
+  const [estado, setEstado] = useState<string>('')
+  const debounced = useDebounced(busqueda, 300)
+
+  const filtros: TicketFiltros = {
+    ...(debounced ? { q: debounced } : {}),
+    ...(estado ? { status: estado as TicketFiltros['status'] } : {}),
+    limit: 100
+  }
+
+  const query = useQuery({
+    queryKey: qk.supportTickets(filtros),
+    queryFn: () => supportApi.list(filtros)
+  })
+
+  const [abierto, setAbierto] = useState(false)
+  const [form, setForm] = useState(EMPTY)
+  const [archivos, setArchivos] = useState<File[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [campos, setCampos] = useState<Record<string, string>>({})
+
+  // Solo para el selector de "¿es sobre una máquina?". Se pide al abrir el
+  // diálogo y no al montar la pantalla: la mayoría de las visitas es para leer.
+  const vms = useQuery({
+    queryKey: qk.vms,
+    // `vmsApi.list` devuelve `{ data, meta }`: se desenvuelve acá para que el
+    // selector reciba el arreglo y no el sobre.
+    queryFn: async () => (await vmsApi.list()).data,
+    enabled: abierto
+  })
+
+  const crear = useMutation({
+    mutationFn: async () => {
+      const attachments = await prepararAdjuntos(archivos)
+      return supportApi.create({
+        subject: form.subject.trim(),
+        body: form.body.trim(),
+        category: form.category,
+        priority: form.priority,
+        vm_id: form.vm_id ? Number(form.vm_id) : null,
+        attachments
+      })
+    },
+    onSuccess: (ticket) => {
+      cerrar()
+      qc.invalidateQueries({ queryKey: qk.supportTicketsAll })
+      setToast(t('support.new.created'))
+      navigate(`/soporte/${ticket.id}`)
+    },
+    onError: (e) => {
+      if (e instanceof AdjuntosInvalidos) {
+        const clave = e.motivo === 'muchos'
+          ? t('support.attach.tooMany', { max: MAX_ADJUNTOS })
+          : e.motivo === 'pesados'
+            ? t('support.attach.tooHeavy')
+            : t('support.attach.notImage')
+        setError(clave)
+        return
+      }
+      setError(errorMessage(e))
+      setCampos(erroresPorCampo(e))
+    }
+  })
+
+  function cerrar () {
+    setAbierto(false)
+    setForm(EMPTY)
+    setArchivos([])
+    setError(null)
+    setCampos({})
+  }
+
+  const tickets = query.data?.data || []
+
+  return (
+    <Box>
+      <PageHeader
+        title={esStaff ? t('support.inbox.title') : t('support.title')}
+        subtitle={esStaff ? t('support.inbox.subtitle') : t('support.subtitle')}
+      >
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+          <TextField
+            size="small"
+            placeholder={t('support.list.search')}
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }}
+          />
+          <TextField
+            size="small" select value={estado} onChange={(e) => setEstado(e.target.value)}
+            sx={{ minWidth: 150 }}
+          >
+            <MenuItem value="">{t('admin.texts.filterAll')}</MenuItem>
+            {ESTADOS.map((s) => <MenuItem key={s} value={s}>{t(`support.status.${s}`)}</MenuItem>)}
+          </TextField>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAbierto(true)}>
+            {t('support.list.new')}
+          </Button>
+        </Stack>
+      </PageHeader>
+
+      <ErrorAlert error={query.isError ? errorMessage(query.error) : null} />
+
+      {!query.isLoading && !tickets.length
+        ? (
+          <EmptyState
+            icon={<SupportIcon color="disabled" sx={{ fontSize: 48 }} />}
+            title={esStaff ? t('support.list.emptyAdmin') : t('support.list.empty')}
+            action={!esStaff
+              ? <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAbierto(true)}>{t('support.list.new')}</Button>
+              : undefined}
+          >
+            {!esStaff && t('support.list.emptyHint')}
+          </EmptyState>
+          )
+        : (
+          <Card>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>#</TableCell>
+                  <TableCell>{t('support.new.subject')}</TableCell>
+                  {esStaff && <TableCell>{t('support.list.from')}</TableCell>}
+                  <TableCell>{t('support.new.category')}</TableCell>
+                  <TableCell>{t('support.new.priority')}</TableCell>
+                  <TableCell>{t('common.form.name')}</TableCell>
+                  <TableCell>{t('support.list.updated')}</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {tickets.map((ticket: Ticket) => (
+                  <TableRow
+                    key={ticket.id} hover sx={{ cursor: 'pointer' }}
+                    onClick={() => navigate(`/soporte/${ticket.id}`)}
+                  >
+                    <TableCell>{ticket.id}</TableCell>
+                    <TableCell>{ticket.subject}</TableCell>
+                    {esStaff && (
+                      <TableCell>
+                        <Stack direction="row" spacing={1} alignItems="center">
+                          <UserAvatar
+                            name={ticket.user_name} email={ticket.user_email}
+                            avatarKey={ticket.user_avatar_key} size={24}
+                          />
+                          <span>{ticket.user_email}</span>
+                        </Stack>
+                      </TableCell>
+                    )}
+                    <TableCell>{t(`support.category.${ticket.category}`)}</TableCell>
+                    <TableCell>{t(`support.priority.${ticket.priority}`)}</TableCell>
+                    <TableCell>
+                      <Chip size="small" label={t(`support.status.${ticket.status}`)} color={COLOR_ESTADO[ticket.status]} />
+                    </TableCell>
+                    <TableCell>{fecha(ticket.last_message_at)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Card>
+          )}
+
+      <Dialog open={abierto} onClose={cerrar} fullWidth maxWidth="sm">
+        <DialogTitle>{t('support.new.title')}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2.5} sx={{ pt: 1 }}>
+            <ErrorAlert error={error} onClose={() => setError(null)} />
+
+            <TextField
+              label={t('support.new.subject')} value={form.subject}
+              onChange={(e) => setForm({ ...form, subject: e.target.value })}
+              error={Boolean(campos.subject)} helperText={campos.subject || t('support.new.subjectHint')}
+              autoFocus
+            />
+
+            <TextField
+              label={t('support.new.body')} value={form.body} multiline minRows={5}
+              onChange={(e) => setForm({ ...form, body: e.target.value })}
+              error={Boolean(campos.body)} helperText={campos.body || t('support.new.bodyHint')}
+            />
+
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField
+                select fullWidth label={t('support.new.category')} value={form.category}
+                onChange={(e) => setForm({ ...form, category: e.target.value })}
+              >
+                {CATEGORIAS.map((c) => <MenuItem key={c} value={c}>{t(`support.category.${c}`)}</MenuItem>)}
+              </TextField>
+              <TextField
+                select fullWidth label={t('support.new.priority')} value={form.priority}
+                onChange={(e) => setForm({ ...form, priority: e.target.value })}
+              >
+                {PRIORIDADES.map((p) => <MenuItem key={p} value={p}>{t(`support.priority.${p}`)}</MenuItem>)}
+              </TextField>
+            </Stack>
+
+            <TextField
+              select label={t('support.new.vm')} value={form.vm_id}
+              onChange={(e) => setForm({ ...form, vm_id: e.target.value })}
+              error={Boolean(campos.vm_id)} helperText={campos.vm_id}
+            >
+              <MenuItem value="">{t('support.new.vmNone')}</MenuItem>
+              {(vms.data || []).map((vm) => (
+                <MenuItem key={vm.id} value={String(vm.id)}>{vm.name}</MenuItem>
+              ))}
+            </TextField>
+
+            <Box>
+              <Button component="label" startIcon={<AttachFileIcon />} size="small">
+                {t('support.attach.add')}
+                <input
+                  hidden type="file" accept="image/*" multiple
+                  onChange={(e) => setArchivos(Array.from(e.target.files || []).slice(0, MAX_ADJUNTOS))}
+                />
+              </Button>
+              <Typography variant="caption" display="block" color="text.secondary">
+                {archivos.length ? archivos.map((f) => f.name).join(', ') : t('support.attach.hint', { max: MAX_ADJUNTOS })}
+              </Typography>
+            </Box>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={cerrar}>{t('common.actions.cancel')}</Button>
+          <Button
+            variant="contained" onClick={() => crear.mutate()}
+            disabled={crear.isPending || !form.subject.trim() || form.body.trim().length < 10}
+          >
+            {crear.isPending ? t('common.state.sending') : t('support.new.submit')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {toast}
+    </Box>
+  )
+}

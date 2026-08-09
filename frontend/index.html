@@ -4,6 +4,28 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>VPS Control Panel</title>
+    <script>
+      // Pinta el fondo ANTES de que baje el JavaScript.
+      //
+      // Sin esto, quien usa un tema oscuro ve un destello blanco en cada carga:
+      // el navegador pinta el fondo por defecto hasta que React monta y aplica
+      // el tema, y en una conexión lenta eso son varios cientos de milisegundos.
+      //
+      // Se lee el COLOR ya resuelto y no el id del tema, a propósito: así este
+      // script no necesita conocer el catálogo. Duplicar acá los siete colores
+      // sería garantizar que se despeinen la primera vez que alguien agregue un
+      // tema, y nadie se acordaría de tocar el HTML.
+      //
+      // El valor lo escribe `theme/themeStore.ts` en cada cambio de tema. El
+      // respaldo es el fondo del tema claro, que es el default.
+      try {
+        document.documentElement.style.backgroundColor =
+          localStorage.getItem('vpscp_theme_bg') || '#F8F9FA'
+      } catch (e) {
+        // localStorage puede fallar en modo privado. Que no se pueda pintar el
+        // fondo antes de tiempo no impide que la aplicación arranque.
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

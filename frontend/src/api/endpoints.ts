@@ -10,12 +10,65 @@ export interface LoginResponse {
   user: AuthUser
 }
 
+export interface RegisterBody {
+  email: string
+  password: string
+  full_name: string
+  locale?: string
+  promo_code?: string
+}
+
+/** Verificar el correo. Los dos campos del promo vienen `null` si el código ya no servía. */
+export interface VerifyResponse {
+  verified: boolean
+  promo_credits: number | null
+  promo_code: string | null
+}
+
+export interface PasswordChangeResponse {
+  access_token: string
+  refresh_token: string
+  refresh_expires_at: string
+}
+
 export const authApi = {
   login: (email: string, password: string) =>
     apiRequest<LoginResponse>('/auth/login', { method: 'POST', body: { email, password } }),
   logout: (refresh_token: string) =>
     apiRequest('/auth/logout', { method: 'POST', body: { refresh_token } }),
-  me: () => apiRequest<AuthUser>('/auth/me')
+  me: () => apiRequest<AuthUser>('/auth/me'),
+
+  /**
+   * Estos cuatro responden LO MISMO exista o no la cuenta, y eso no es una
+   * limitación de la API: distinguir los casos convertiría al registro y a la
+   * recuperación en un detector de direcciones registradas. El panel no puede
+   * ofrecer más detalle del que recibe.
+   */
+  register: (body: RegisterBody) =>
+    apiRequest<{ registered: boolean }>('/auth/register', { method: 'POST', body }),
+  resendVerification: (email: string) =>
+    apiRequest<{ sent: boolean }>('/auth/verify/resend', { method: 'POST', body: { email } }),
+  forgotPassword: (email: string) =>
+    apiRequest<{ sent: boolean }>('/auth/forgot', { method: 'POST', body: { email } }),
+  resetPassword: (token: string, password: string) =>
+    apiRequest<{ reset: boolean }>('/auth/reset', { method: 'POST', body: { token, password } }),
+
+  verify: (token: string) =>
+    apiRequest<VerifyResponse>('/auth/verify', { method: 'POST', body: { token } }),
+
+  /** Devuelve tokens nuevos: la sesión actual sobrevive, las de otros dispositivos no. */
+  changePassword: (current_password: string, new_password: string) =>
+    apiRequest<PasswordChangeResponse>('/auth/password', { method: 'POST', body: { current_password, new_password } }),
+
+  /** Auto-edición. `role`, `status` y `credits` ni siquiera existen en el schema del backend. */
+  updateMe: (body: { full_name?: string, locale?: string, theme?: string }) =>
+    apiRequest<AuthUser>('/auth/me', { method: 'PATCH', body }),
+
+  /** La imagen ya viene redimensionada por el navegador (ver `resizeAvatar`). */
+  setAvatar: (data_url: string) =>
+    apiRequest<{ avatar_key: string }>('/auth/me/avatar', { method: 'PUT', body: { data_url } }),
+  removeAvatar: () =>
+    apiRequest<{ avatar_key: null }>('/auth/me/avatar', { method: 'DELETE' })
 }
 
 // --- VMs ------------------------------------------------------------------
@@ -482,16 +535,190 @@ export interface AppSettings {
   panel_name: string
   /** A dónde escribir. `null` si no hay ninguna dirección cargada. */
   support_email: string | null
+  /**
+   * En `/settings/public` esto ya viene combinado con "¿hay SMTP?": si el correo
+   * no está configurado llega en `false` aunque el interruptor esté prendido,
+   * porque sin correo el alta no puede completarse nunca.
+   */
+  registration_enabled: boolean
+  /** Separados por coma. `null` o vacío = cualquier dominio, no ninguno. */
+  allowed_email_domains: string | null
+}
+
+/** Diagnóstico del correo saliente. Nunca incluye la contraseña. */
+export interface SmtpStatus {
+  configured: boolean
+  host: string | null
+  port: number
+  secure: boolean
+  user_masked: string | null
+  has_password: boolean
+  tls_reject_unauthorized: boolean
+  from: string | null
+  reply_to: string | null
+  panel_public_url: string | null
+}
+
+export interface EmailTemplate {
+  template_key: string
+  locale: 'es' | 'en'
+  subject: string
+  body_html: string
+  updated_at: string | null
+  descripcion: string | null
+  variables: string[]
+  /** Si difiere del texto que trae el panel. Para ofrecer "restaurar" solo en esas. */
+  personalizada: boolean
+  avisos?: string[]
 }
 
 export const settingsApi = {
   /**
    * Sin autenticar a propósito: la pantalla de login muestra el nombre del
    * panel y la de cuenta suspendida el correo de contacto — hacen falta antes
-   * de que exista un token, o justo cuando ya dejó de existir.
+   * de que exista un token, o justo cuando ya dejó de existir. El registro se
+   * suma por lo mismo: el botón "Crear cuenta" tiene que saber si mostrarse.
    */
   public: () => apiRequest<AppSettings>('/settings/public'),
-  update: (body: AppSettings) => apiRequest<AppSettings>('/settings', { method: 'PUT', body })
+  get: () => apiRequest<AppSettings>('/settings'),
+  update: (body: Partial<AppSettings>) => apiRequest<AppSettings>('/settings', { method: 'PUT', body }),
+
+  smtp: () => apiRequest<SmtpStatus>('/settings/smtp'),
+  /** Único envío síncrono del panel, y siempre a la propia dirección. */
+  smtpTest: (body?: { template_key?: string, locale?: string }) =>
+    apiRequest<{ to: string, message_id: string, response: string }>('/settings/smtp/test', { method: 'POST', body: body || {} }),
+
+  templates: () => apiRequest<EmailTemplate[]>('/settings/email-templates'),
+  saveTemplate: (key: string, locale: string, body: { subject: string, body_html: string }) =>
+    apiRequest<EmailTemplate>(`/settings/email-templates/${key}/${locale}`, { method: 'PUT', body }),
+  resetTemplate: (key: string, locale: string) =>
+    apiRequest<EmailTemplate>(`/settings/email-templates/${key}/${locale}/reset`, { method: 'POST' }),
+  /** Previsualiza el BORRADOR del editor: no toca la base ni envía nada. */
+  previewTemplate: (body: { template_key: string, locale: string, subject: string, body_html: string }) =>
+    apiRequest<{ subject: string, html: string, text: string }>('/settings/email-templates/preview', { method: 'POST', body })
+}
+
+// --- Códigos promocionales -----------------------------------------------
+
+export interface PromoCode {
+  id: number
+  code: string
+  credits: number
+  description: string | null
+  enabled: boolean
+  max_uses: number | null
+  uses_count: number
+  expires_at: string | null
+  created_at: string
+  /** Derivado en el backend, para no recalcular la regla en dos lados. */
+  agotado: boolean
+}
+
+export interface PromoRedemption {
+  id: number
+  code_text: string
+  credits: number
+  created_at: string
+  email: string | null
+  full_name: string | null
+}
+
+export const promoCodesApi = {
+  list: () => apiRequest<PromoCode[]>('/promo-codes'),
+  suggest: () => apiRequest<{ code: string }>('/promo-codes/suggest'),
+  create: (body: Record<string, unknown>) => apiRequest<PromoCode>('/promo-codes', { method: 'POST', body }),
+  update: (id: number, body: Record<string, unknown>) => apiRequest<PromoCode>(`/promo-codes/${id}`, { method: 'PATCH', body }),
+  remove: (id: number) => apiRequest<void>(`/promo-codes/${id}`, { method: 'DELETE' }),
+  redemptions: (id: number) => apiRequest<PromoRedemption[]>(`/promo-codes/${id}/redemptions`)
+}
+
+// --- Soporte ---------------------------------------------------------------
+
+export type TicketStatus = 'open' | 'answered' | 'closed'
+export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent'
+export type TicketCategory = 'general' | 'billing' | 'network' | 'vm' | 'abuse' | 'other'
+
+export interface TicketAttachment {
+  id: number
+  message_id: number
+  filename: string
+  mime_type: string
+  byte_size: number
+}
+
+export interface TicketMessage {
+  id: number
+  body: string
+  author_role: 'user' | 'staff'
+  author_user_id: number | null
+  author_name: string | null
+  author_avatar_key: string | null
+  /** El backend NUNCA manda estos mensajes a quien no es del equipo. */
+  internal_note: boolean
+  created_at: string
+  attachments: TicketAttachment[]
+}
+
+export interface Ticket {
+  id: number
+  user_id: number
+  vm_id: number | null
+  /** Copia del nombre: sobrevive al borrado de la VM. */
+  vm_name_snapshot: string | null
+  subject: string
+  category: TicketCategory
+  priority: TicketPriority
+  status: TicketStatus
+  assigned_admin_id: number | null
+  last_message_at: string
+  closed_at: string | null
+  created_at: string
+  user_email?: string | null
+  user_name?: string | null
+  user_avatar_key?: string | null
+  messages?: TicketMessage[]
+}
+
+/** Lo que manda el navegador: la imagen ya comprimida. */
+export interface AdjuntoSubida {
+  filename?: string
+  data_url: string
+}
+
+/**
+ * Filtros del listado.
+ *
+ * La firma de índice es lo que la hace asignable a `RequestOptions['query']`:
+ * TypeScript no acepta una interfaz con propiedades concretas donde se espera un
+ * `Record<string, …>`, aunque todos sus campos sean compatibles. Los campos
+ * nombrados igual sirven: son los que autocompletan y los que se verifican.
+ */
+export interface TicketFiltros {
+  status?: TicketStatus
+  priority?: TicketPriority
+  category?: TicketCategory
+  q?: string
+  user_id?: number
+  assigned_to?: number
+  page?: number
+  limit?: number
+  [k: string]: string | number | boolean | undefined
+}
+
+export const supportApi = {
+  list: (params: TicketFiltros = {}) =>
+    apiRequestWithMeta<Ticket[]>('/support/tickets', { query: params }),
+  get: (id: number) => apiRequest<Ticket>(`/support/tickets/${id}`),
+  create: (body: {
+    subject: string, body: string, category?: string, priority?: string,
+    vm_id?: number | null, attachments?: AdjuntoSubida[]
+  }) => apiRequest<Ticket>('/support/tickets', { method: 'POST', body }),
+  reply: (id: number, body: { body: string, internal_note?: boolean, attachments?: AdjuntoSubida[] }) =>
+    apiRequest<{ id: number, status: TicketStatus }>(`/support/tickets/${id}/messages`, { method: 'POST', body }),
+  update: (id: number, body: Record<string, unknown>) =>
+    apiRequest<Ticket>(`/support/tickets/${id}`, { method: 'PATCH', body }),
+  /** Ruta del adjunto. Se baja con `apiBlob`: la URL exige Authorization. */
+  attachmentPath: (ticketId: number, attId: number) => `/support/tickets/${ticketId}/attachments/${attId}`
 }
 
 export const networkApi = {
@@ -510,7 +737,19 @@ export interface VpnNetwork {
   name: string
   subnet_cidr: string
   interface: string
+  /** Voluntad del dueño: el botón "deshabilitar" de la pantalla. */
   enabled: boolean
+  /**
+   * Suspensión del SERVICIO, decidida por el sistema. Va aparte de `enabled` a
+   * propósito: si compartieran campo, reanudar por saldo prendería redes que el
+   * usuario había apagado a propósito.
+   */
+  admin_suspended: boolean
+  /** `Sin créditos` o `Sin máquinas privadas activas`. Se arreglan distinto. */
+  suspend_reason: string | null
+  /** Tarifa congelada al crear la red. Cambiar el precio no altera las que existen. */
+  hourly_rate: number
+  billing_exempt: boolean
   created_at: string
   /** Solo en el listado. */
   peer_count?: number

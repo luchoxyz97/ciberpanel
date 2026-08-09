@@ -29,7 +29,7 @@ function Field ({ label, value, mono, onCopy }: {
 }) {
   return (
     <Box sx={{ minWidth: 0 }}>
-      <Typography variant="caption" sx={{ color: 'rgba(0,0,0,0.6)', display: 'block' }}>{label}</Typography>
+      <Typography variant="caption" sx={{ color: (t) => t.palette.banner.textMuted, display: 'block' }}>{label}</Typography>
       <Stack direction="row" spacing={0.5} alignItems="center" sx={{ minWidth: 0 }}>
         <Typography
           sx={{
@@ -38,7 +38,7 @@ function Field ({ label, value, mono, onCopy }: {
             fontWeight: mono ? 600 : 500,
             wordBreak: 'break-all',
             // Fondo propio: sobre un cartel ámbar, un texto suelto se pierde.
-            bgcolor: mono ? 'rgba(0,0,0,0.06)' : undefined,
+            bgcolor: mono ? (t) => t.palette.banner.fieldBg : undefined,
             px: mono ? 1 : 0,
             py: mono ? 0.25 : 0,
             borderRadius: 1
@@ -74,21 +74,21 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
       sx={{
         mb: 3,
         border: '2px solid',
-        borderColor: '#F9AB00',
-        bgcolor: '#FEF7E0',
+        borderColor: (t) => t.palette.banner.border,
+        bgcolor: (t) => t.palette.banner.bg,
         borderRadius: 2,
         overflow: 'hidden'
       }}
     >
-      <Stack direction="row" spacing={1.5} alignItems="center" sx={{ bgcolor: '#F9AB00', px: 2, py: 1 }}>
-        <WarningIcon sx={{ color: '#3C2E00' }} />
-        <Typography variant="subtitle1" fontWeight={700} sx={{ color: '#3C2E00' }}>
+      <Stack direction="row" spacing={1.5} alignItems="center" sx={{ bgcolor: (t) => t.palette.banner.headerBg, px: 2, py: 1 }}>
+        <WarningIcon sx={{ color: (t) => t.palette.banner.headerText }} />
+        <Typography variant="subtitle1" fontWeight={700} sx={{ color: (t) => t.palette.banner.headerText }}>
           Guardá esto ahora: no se vuelve a mostrar
         </Typography>
       </Stack>
 
       <Box sx={{ p: 2 }}>
-        <Typography variant="body2" sx={{ mb: 2, color: 'rgba(0,0,0,0.75)' }}>
+        <Typography variant="body2" sx={{ mb: 2, color: (t) => t.palette.banner.text }}>
           El panel no almacena la contraseña, solo su hash. Si cerrás esta página o
           refrescás el navegador, <b>se pierde para siempre</b> y solo vas a poder entrar
           por la consola VNC para cambiarla desde adentro.
@@ -105,7 +105,7 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
             ? <Field label="Contraseña inicial" value={creds.password} mono onCopy={copy} />
             : (
               <Box>
-                <Typography variant="caption" sx={{ color: 'rgba(0,0,0,0.6)', display: 'block' }}>
+                <Typography variant="caption" sx={{ color: (t) => t.palette.banner.textMuted, display: 'block' }}>
                   Contraseña
                 </Typography>
                 <Typography variant="body2" sx={{ fontWeight: 500 }}>
@@ -123,7 +123,7 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
         {rdp && (
           <Box sx={{ mb: 2 }}>
             <Field label="Escritorio remoto (RDP)" value={rdp} mono onCopy={copy} />
-            <Typography variant="caption" sx={{ color: 'rgba(0,0,0,0.6)' }}>
+            <Typography variant="caption" sx={{ color: (t) => t.palette.banner.textMuted }}>
               Desde la pestaña «Acceso» podés bajar el archivo .rdp ya configurado.
             </Typography>
           </Box>
@@ -139,12 +139,12 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
             {creds.host && (
               <Box sx={{ mb: 1 }}>
                 <Field label="IP privada" value={creds.host} mono onCopy={copy} />
-                <Typography variant="caption" sx={{ color: 'rgba(0,0,0,0.6)' }}>
+                <Typography variant="caption" sx={{ color: (t) => t.palette.banner.textMuted }}>
                   Solo la ven las otras VMs de tu red interna.
                 </Typography>
               </Box>
             )}
-            <Typography variant="body2" sx={{ mb: 2, color: 'rgba(0,0,0,0.75)' }}>
+            <Typography variant="body2" sx={{ mb: 2, color: (t) => t.palette.banner.text }}>
               Esta VM <b>no recibe conexiones desde internet</b>. Para entrar usá la{' '}
               <b>consola VNC</b> o la <b>terminal del panel</b>, desde la pestaña «Acceso»:
               las dos funcionan por fuera de la red del huésped, así que andan aunque la VM
@@ -154,7 +154,7 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
         )}
 
         {creds.notes && (
-          <Typography variant="body2" sx={{ mb: 2, color: 'rgba(0,0,0,0.75)' }}>{creds.notes}</Typography>
+          <Typography variant="body2" sx={{ mb: 2, color: (t) => t.palette.banner.text }}>{creds.notes}</Typography>
         )}
 
         <Divider sx={{ my: 1.5 }} />
@@ -165,7 +165,7 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
               <Checkbox
                 checked={acknowledged}
                 onChange={(e) => setAcknowledged(e.target.checked)}
-                sx={{ color: '#8C6D00', '&.Mui-checked': { color: '#8C6D00' } }}
+                sx={{ color: (t) => t.palette.banner.accent, '&.Mui-checked': { color: (t) => t.palette.banner.accent } }}
               />
             }
             label={<Typography variant="body2">Ya la guardé en un lugar seguro</Typography>}

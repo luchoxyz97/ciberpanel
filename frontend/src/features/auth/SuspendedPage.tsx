@@ -47,7 +47,7 @@ export function SuspendedPage () {
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
       {/* La barra sola: sin cajón, sin buscador, sin saldo y sin menú de
           cuenta. Nada de eso tiene sentido para quien no puede operar. */}
-      <AppBar position="fixed" color="primary" sx={{ zIndex: (t) => t.zIndex.drawer + 1 }}>
+      <AppBar position="fixed" color="appBar" sx={{ zIndex: (t) => t.zIndex.drawer + 1 }}>
         <Toolbar>
           <Typography variant="h6" noWrap sx={{ fontWeight: 400 }}>{panelName}</Typography>
         </Toolbar>

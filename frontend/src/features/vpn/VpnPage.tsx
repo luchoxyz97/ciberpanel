@@ -12,6 +12,7 @@ import { vpnApi, type VpnNetwork } from '../../api/endpoints'
 import { useAuthStore } from '../../auth/store'
 import { qk } from '../../shared/queryKeys'
 import { errorMessage } from '../../shared/errorMessage'
+import { useT } from '../../i18n/t'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { PageHeader } from '../../shared/PageHeader'
 import { EmptyState } from '../../shared/EmptyState'
@@ -145,6 +146,7 @@ export function VpnPage () {
 }
 
 function TarjetaRed ({ red }: { red: VpnNetwork }) {
+  const t = useT()
   const navigate = useNavigate()
   const total = red.peer_count ?? 0
   const capacidad = red.capacity ?? 0
@@ -157,7 +159,12 @@ function TarjetaRed ({ red }: { red: VpnNetwork }) {
           <CardContent>
             <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
               <Typography variant="h6" noWrap sx={{ minWidth: 0 }}>{red.name}</Typography>
-              {!red.enabled && <Chip size="small" label="Deshabilitada" color="warning" />}
+              {/* La suspensión del sistema y el apagado voluntario del dueño
+                  son cosas distintas: si se vieran igual, el usuario intentaría
+                  "habilitar" una red que el sistema volvería a bajar. */}
+              {red.admin_suspended
+                ? <Chip size="small" label={t('vpn.suspended.chip')} color="error" />
+                : !red.enabled && <Chip size="small" label="Deshabilitada" color="warning" />}
             </Stack>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
               {red.subnet_cidr}

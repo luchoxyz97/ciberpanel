@@ -1,0 +1,253 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Box, Button, Card, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
+  FormControlLabel, IconButton, Stack, Switch, Table, TableBody, TableCell,
+  TableHead, TableRow, TextField, Tooltip, Typography
+} from '@mui/material'
+import AddIcon from '@mui/icons-material/Add'
+import DeleteIcon from '@mui/icons-material/DeleteOutline'
+import EditIcon from '@mui/icons-material/EditOutlined'
+import CasinoIcon from '@mui/icons-material/CasinoOutlined'
+import RedeemIcon from '@mui/icons-material/RedeemOutlined'
+import { promoCodesApi, type PromoCode } from '../../../api/endpoints'
+import { qk } from '../../../shared/queryKeys'
+import { PageHeader } from '../../../shared/PageHeader'
+import { EmptyState } from '../../../shared/EmptyState'
+import { ErrorAlert } from '../../../shared/ErrorAlert'
+import { ConfirmDialog } from '../../../components/ConfirmDialog'
+import { useToast } from '../../../shared/useToast'
+import { errorMessage, erroresPorCampo } from '../../../shared/errorMessage'
+import { useT } from '../../../i18n/t'
+import { useFormato } from '../../../i18n/format'
+
+const EMPTY = { code: '', credits: '', description: '', max_uses: '', expires_at: '', enabled: true }
+
+export function PromoCodesPage () {
+  const t = useT()
+  const { fechaCorta, monto } = useFormato()
+  const qc = useQueryClient()
+  const { toast, setToast } = useToast()
+
+  const query = useQuery({ queryKey: qk.promoCodes, queryFn: promoCodesApi.list })
+
+  const [editando, setEditando] = useState<PromoCode | null>(null)
+  const [creando, setCreando] = useState(false)
+  const [borrando, setBorrando] = useState<PromoCode | null>(null)
+  const [form, setForm] = useState(EMPTY)
+  const [error, setError] = useState<string | null>(null)
+  const [campos, setCampos] = useState<Record<string, string>>({})
+
+  const dialogAbierto = creando || Boolean(editando)
+  const invalidar = () => qc.invalidateQueries({ queryKey: qk.promoCodes })
+
+  const onError = (e: unknown) => { setError(errorMessage(e)); setCampos(erroresPorCampo(e)) }
+
+  const guardar = useMutation({
+    mutationFn: () => {
+      const body: Record<string, unknown> = {
+        credits: Number(form.credits),
+        description: form.description.trim() || null,
+        enabled: form.enabled,
+        // Vacío significa "sin límite", y eso se manda como `null` EXPLÍCITO:
+        // omitir el campo querría decir "no lo cambies", así que un tope puesto
+        // antes no se podría sacar nunca.
+        max_uses: form.max_uses ? Number(form.max_uses) : null,
+        expires_at: form.expires_at ? new Date(form.expires_at).toISOString() : null
+      }
+      if (editando) return promoCodesApi.update(editando.id, body)
+      return promoCodesApi.create({ ...body, code: form.code.trim() })
+    },
+    onSuccess: () => {
+      cerrar(); invalidar()
+      setToast(editando ? t('admin.promos.updated') : t('admin.promos.created'))
+    },
+    onError
+  })
+
+  const borrar = useMutation({
+    mutationFn: (id: number) => promoCodesApi.remove(id),
+    onSuccess: () => { setBorrando(null); invalidar(); setToast(t('admin.promos.deleted')) },
+    onError
+  })
+
+  const sugerir = useMutation({
+    mutationFn: () => promoCodesApi.suggest(),
+    onSuccess: (r) => setForm((f) => ({ ...f, code: r.code })),
+    onError
+  })
+
+  function abrirNuevo () {
+    setForm(EMPTY); setError(null); setCampos({}); setCreando(true)
+  }
+
+  function abrirEdicion (p: PromoCode) {
+    setForm({
+      code: p.code,
+      credits: String(p.credits),
+      description: p.description || '',
+      max_uses: p.max_uses === null ? '' : String(p.max_uses),
+      // `datetime-local` quiere `YYYY-MM-DDTHH:mm` sin zona.
+      expires_at: p.expires_at ? new Date(p.expires_at).toISOString().slice(0, 16) : '',
+      enabled: p.enabled
+    })
+    setError(null); setCampos({}); setEditando(p)
+  }
+
+  function cerrar () {
+    setCreando(false); setEditando(null); setForm(EMPTY); setError(null); setCampos({})
+  }
+
+  const codigos = query.data || []
+
+  return (
+    <Box>
+      <PageHeader title={t('admin.promos.title')} subtitle={t('admin.promos.subtitle')}>
+        <Button variant="contained" startIcon={<AddIcon />} onClick={abrirNuevo}>
+          {t('admin.promos.new')}
+        </Button>
+      </PageHeader>
+
+      <ErrorAlert error={query.isError ? errorMessage(query.error) : error} onClose={() => setError(null)} />
+
+      {!query.isLoading && !codigos.length
+        ? (
+          <EmptyState
+            icon={<RedeemIcon color="disabled" sx={{ fontSize: 48 }} />}
+            title={t('admin.promos.empty')}
+            action={<Button variant="contained" startIcon={<AddIcon />} onClick={abrirNuevo}>{t('admin.promos.new')}</Button>}
+          >
+            {t('admin.promos.emptyHint')}
+          </EmptyState>
+          )
+        : (
+          <Card>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>{t('admin.promos.code')}</TableCell>
+                  <TableCell>{t('admin.promos.credits')}</TableCell>
+                  <TableCell>{t('admin.promos.uses')}</TableCell>
+                  <TableCell>{t('admin.promos.expiresAt')}</TableCell>
+                  <TableCell>{t('admin.promos.description')}</TableCell>
+                  <TableCell align="right" />
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {codigos.map((p) => {
+                  const vencido = Boolean(p.expires_at && new Date(p.expires_at) < new Date())
+                  return (
+                    <TableRow key={p.id} hover>
+                      <TableCell>
+                        <Stack direction="row" spacing={1} alignItems="center">
+                          <Typography variant="body2" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>{p.code}</Typography>
+                          {!p.enabled && <Chip size="small" label={t('common.state.none')} />}
+                          {p.agotado && <Chip size="small" color="default" label={t('admin.promos.exhausted')} />}
+                          {vencido && <Chip size="small" color="default" label={t('admin.promos.expired')} />}
+                        </Stack>
+                      </TableCell>
+                      <TableCell>{monto(p.credits)}</TableCell>
+                      <TableCell>
+                        {p.uses_count} / {p.max_uses === null ? '∞' : p.max_uses}
+                      </TableCell>
+                      <TableCell>{p.expires_at ? fechaCorta(p.expires_at) : '—'}</TableCell>
+                      <TableCell>{p.description || '—'}</TableCell>
+                      <TableCell align="right">
+                        <Tooltip title={t('common.actions.edit')}>
+                          <IconButton size="small" onClick={() => abrirEdicion(p)}><EditIcon fontSize="small" /></IconButton>
+                        </Tooltip>
+                        <Tooltip title={t('common.actions.delete')}>
+                          <IconButton size="small" onClick={() => setBorrando(p)}><DeleteIcon fontSize="small" /></IconButton>
+                        </Tooltip>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          </Card>
+          )}
+
+      <Dialog open={dialogAbierto} onClose={cerrar} fullWidth maxWidth="sm">
+        <DialogTitle>{editando ? t('common.actions.edit') : t('admin.promos.new')}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2.5} sx={{ pt: 1 }}>
+            <ErrorAlert error={error} onClose={() => setError(null)} />
+
+            <Stack direction="row" spacing={1} alignItems="flex-start">
+              <TextField
+                fullWidth label={t('admin.promos.code')} value={form.code}
+                onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
+                // El código no se edita: puede estar impreso o publicado, y
+                // cambiarlo dejaría muerto lo que la gente tiene anotado.
+                disabled={Boolean(editando)}
+                error={Boolean(campos.code)}
+                helperText={campos.code || (editando ? t('admin.promos.codeLocked') : undefined)}
+                inputProps={{ style: { textTransform: 'uppercase', fontFamily: 'monospace' } }}
+              />
+              {!editando && (
+                <Button onClick={() => sugerir.mutate()} startIcon={<CasinoIcon />} sx={{ mt: 0.5 }}>
+                  {t('admin.promos.suggest')}
+                </Button>
+              )}
+            </Stack>
+
+            <TextField
+              label={t('admin.promos.credits')} type="number" value={form.credits}
+              onChange={(e) => setForm({ ...form, credits: e.target.value })}
+              error={Boolean(campos.credits)} helperText={campos.credits}
+              inputProps={{ step: '0.000001', min: '0' }}
+            />
+
+            <TextField
+              label={t('admin.promos.description')} value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              helperText={t('admin.promos.descriptionHint')}
+            />
+
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField
+                fullWidth label={t('admin.promos.maxUses')} type="number" value={form.max_uses}
+                onChange={(e) => setForm({ ...form, max_uses: e.target.value })}
+                helperText={t('admin.promos.maxUsesHint')}
+                inputProps={{ min: '1', step: '1' }}
+              />
+              <TextField
+                fullWidth label={t('admin.promos.expiresAt')} type="datetime-local" value={form.expires_at}
+                onChange={(e) => setForm({ ...form, expires_at: e.target.value })}
+                helperText={t('admin.promos.expiresHint')}
+                InputLabelProps={{ shrink: true }}
+              />
+            </Stack>
+
+            <FormControlLabel
+              control={<Switch checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />}
+              label={t('admin.promos.enabled')}
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={cerrar}>{t('common.actions.cancel')}</Button>
+          <Button
+            variant="contained" onClick={() => guardar.mutate()}
+            disabled={guardar.isPending || !form.credits || (!editando && !form.code.trim())}
+          >
+            {t('common.actions.save')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(borrando)}
+        title={`${t('common.actions.delete')} ${borrando?.code || ''}`}
+        message={t('admin.promos.deleteConfirm', { n: borrando?.uses_count ?? 0 })}
+        confirmLabel={t('common.actions.delete')}
+        loading={borrar.isPending}
+        onConfirm={() => borrando && borrar.mutate(borrando.id)}
+        onClose={() => setBorrando(null)}
+      />
+
+      {toast}
+    </Box>
+  )
+}

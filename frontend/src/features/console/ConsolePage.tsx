@@ -4,7 +4,7 @@ import {
   Box, Stack, Typography, Chip, Button, ToggleButtonGroup, ToggleButton, Alert,
   IconButton, Tooltip, Card, CardContent, Table, TableBody, TableCell, TableRow,
   CircularProgress, Snackbar
-} from '@mui/material'
+, useTheme } from '@mui/material'
 import KeyboardIcon from '@mui/icons-material/KeyboardOutlined'
 import RefreshIcon from '@mui/icons-material/RefreshOutlined'
 import FullscreenIcon from '@mui/icons-material/FullscreenOutlined'
@@ -35,6 +35,11 @@ type Mode = 'vnc' | 'ssh' | 'rdp'
  * como hermano superpuesto y el div de montaje queda siempre vacio para React.
  */
 export function ConsolePage () {
+  // Los colores del visor viven en `palette.console` y valen lo mismo en los
+  // siete temas: es una excepción de VALOR (el marco tiene que quedar oscuro
+  // para que lo único brillante sea la pantalla del huésped), no de ubicación.
+  // noVNC y xterm reciben strings crudos y no saben nada de MUI.
+  const theme = useTheme()
   const { id } = useParams()
   const vmId = Number(id)
   const [params] = useSearchParams()
@@ -86,7 +91,7 @@ export function ConsolePage () {
         const rfb = new RFB(container, wsUrl)
         rfb.scaleViewport = true
         rfb.focusOnClick = true
-        rfb.background = '#000'
+        rfb.background = theme.palette.console.canvas
 
         rfb.addEventListener('connect', () => { setStatus('connected'); rfb.focus() })
         rfb.addEventListener('disconnect', (ev) => {
@@ -111,7 +116,7 @@ export function ConsolePage () {
           cursorBlink: true,
           fontSize: 14,
           fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-          theme: { background: '#0b0b0b' }
+          theme: { background: theme.palette.console.terminal }
         })
         const fit = new FitAddon()
         term.loadAddon(fit)
@@ -179,7 +184,7 @@ export function ConsolePage () {
   }
 
   return (
-    <Box sx={{ height: '100vh', display: 'flex', flexDirection: 'column', bgcolor: '#202124' }}>
+    <Box sx={{ height: '100vh', display: 'flex', flexDirection: 'column', bgcolor: 'console.surface' }}>
       {/* Barra superior */}
       <Stack
         direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap
@@ -280,14 +285,14 @@ export function ConsolePage () {
               ref={mountRef}
               sx={{
                 position: 'absolute', inset: 0,
-                bgcolor: mode === 'vnc' ? '#000' : '#0b0b0b',
+                bgcolor: mode === 'vnc' ? theme.palette.console.canvas : theme.palette.console.terminal,
                 '& canvas': { display: 'block' }
               }}
             />
             {status !== 'connected' && (
               <Box sx={{
                 position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column',
-                alignItems: 'center', justifyContent: 'center', gap: 2, pointerEvents: 'none', color: '#9aa0a6'
+                alignItems: 'center', justifyContent: 'center', gap: 2, pointerEvents: 'none', color: 'console.muted'
               }}>
                 {status === 'connecting' && <CircularProgress size={28} />}
                 <Typography variant="body2">

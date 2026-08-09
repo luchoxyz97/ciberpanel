@@ -1,0 +1,40 @@
+{
+  "profile.title": "Profile",
+  "profile.subtitle": "Your details, how the panel looks, and your password",
+
+  "profile.account.title": "Your account",
+  "profile.account.email": "Email address",
+  "profile.account.emailLocked": "To change your email, write to support",
+  "profile.account.role": "Role",
+  "profile.account.credits": "Credits",
+  "profile.account.debt": "Debt",
+  "profile.account.saved": "Details saved",
+
+  "profile.photo.title": "Profile picture",
+  "profile.photo.hint": "Cropped to a square and resized to 256 pixels. PNG, JPEG or WebP.",
+  "profile.photo.upload": "Upload a picture",
+  "profile.photo.remove": "Remove picture",
+  "profile.photo.updated": "Picture updated",
+  "profile.photo.removed": "Picture removed",
+  "profile.photo.tooBig": "That image is too large. Try a smaller one.",
+  "profile.photo.notImage": "That file isn't an image",
+  "profile.photo.failed": "We couldn't process the image",
+
+  "profile.theme.title": "Theme",
+  "profile.theme.hint": "Applies right away and is saved to your account.",
+  "profile.theme.applied": "Theme applied",
+
+  "profile.language.title": "Language",
+  "profile.language.hint": "Changes the panel's text and how dates and numbers are shown.",
+  "profile.language.es": "Español",
+  "profile.language.en": "English",
+
+  "profile.password.title": "Change password",
+  "profile.password.current": "Current password",
+  "profile.password.new": "New password",
+  "profile.password.repeat": "Repeat the new one",
+  "profile.password.hint": "Changing it signs you out of your other devices. This one stays open.",
+  "profile.password.submit": "Change password",
+  "profile.password.changed": "Password changed",
+  "profile.password.mismatch": "The passwords don't match"
+}

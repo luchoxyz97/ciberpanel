@@ -34,6 +34,15 @@ import { DashboardPage } from './features/dashboard/DashboardPage'
 // nunca lo va a renderizar. Quien sí inicia sesión paga una ida y vuelta más.
 const LoginPage = lazy(() => import('./features/auth/LoginPage').then((m) => ({ default: m.LoginPage })))
 const SuspendedPage = lazy(() => import('./features/auth/SuspendedPage').then((m) => ({ default: m.SuspendedPage })))
+const RegisterPage = lazy(() => import('./features/auth/RegisterPage').then((m) => ({ default: m.RegisterPage })))
+const VerifyPendingPage = lazy(() => import('./features/auth/VerifyPendingPage').then((m) => ({ default: m.VerifyPendingPage })))
+const VerifyEmailPage = lazy(() => import('./features/auth/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage })))
+const ForgotPasswordPage = lazy(() => import('./features/auth/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })))
+const ResetPasswordPage = lazy(() => import('./features/auth/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })))
+const SupportListPage = lazy(() => import('./features/support/SupportListPage').then((m) => ({ default: m.SupportListPage })))
+const SupportTicketPage = lazy(() => import('./features/support/SupportTicketPage').then((m) => ({ default: m.SupportTicketPage })))
+const SettingsPage = lazy(() => import('./features/admin/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+const PromoCodesPage = lazy(() => import('./features/admin/promos/PromoCodesPage').then((m) => ({ default: m.PromoCodesPage })))
 const VmListPage = lazy(() => import('./features/vms/VmListPage').then((m) => ({ default: m.VmListPage })))
 const VmDetailPage = lazy(() => import('./features/vms/VmDetailPage').then((m) => ({ default: m.VmDetailPage })))
 const VmWizardPage = lazy(() => import('./features/vms/VmWizardPage').then((m) => ({ default: m.VmWizardPage })))
@@ -66,6 +75,15 @@ export function App () {
           {/* Sin `AuthGuard`: quien llega acá ya no tiene token, y el guard lo
               mandaría al login. Ver el comentario de `SuspendedPage`. */}
           <Route path="/suspended" element={<SuspendedPage />} />
+          {/* Las cinco del alta y la recuperación. Todas públicas por
+              definición: se usan cuando no hay sesión, o justo antes de que la
+              haya. Las dos que reciben un token lo leen del query string, que es
+              lo que trae el enlace del correo. */}
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/verify-pending" element={<VerifyPendingPage />} />
+          <Route path="/verify" element={<VerifyEmailPage />} />
+          <Route path="/forgot" element={<ForgotPasswordPage />} />
+          <Route path="/reset" element={<ResetPasswordPage />} />
           {/* La consola vive fuera del AppShell: se abre en una ventana aparte
               (window.open desde el detalle de la VM) y necesita toda la pantalla,
               sin barra lateral ni encabezado del panel. */}
@@ -76,6 +94,12 @@ export function App () {
             <Route path="vms/new" element={<VmWizardPage />} />
             <Route path="vms/:id" element={<VmDetailPage />} />
             <Route path="profile" element={<ProfilePage />} />
+            {/* `support.read.own` lo tiene todo usuario: abrir un ticket es lo
+                mínimo que tiene que poder hacer cualquiera. La bandeja completa
+                la habilita el backend con `support.read.all`, en la misma
+                pantalla. */}
+            <Route path="soporte" element={<PermissionGuard perm="support.read.own"><SupportListPage /></PermissionGuard>} />
+            <Route path="soporte/:id" element={<PermissionGuard perm="support.read.own"><SupportTicketPage /></PermissionGuard>} />
             {/* `vpn.read.own` y no `.all`: la pantalla lista lo propio de quien
                 entra, y el backend acota la consulta por dueño. Un admin con
                 `.all` tiene el permiso igual por herencia del rol Usuario. */}
@@ -90,6 +114,11 @@ export function App () {
             <Route path="admin/ip-pool" element={<PermissionGuard perm="ippool.read"><IpPoolPage /></PermissionGuard>} />
             <Route path="admin/audit" element={<PermissionGuard perm="audit.read"><AuditPage /></PermissionGuard>} />
             <Route path="admin/network" element={<PermissionGuard perm="network.bridges.read"><BridgesPage /></PermissionGuard>} />
+            {/* Los dos, con `billing.manage` y `settings.manage`: son
+                exclusivos del superadmin. Crear un código promocional ES
+                acreditar saldo, solo que diferido y en lote. */}
+            <Route path="admin/promos" element={<PermissionGuard perm="billing.manage"><PromoCodesPage /></PermissionGuard>} />
+            <Route path="admin/settings" element={<PermissionGuard perm="settings.manage"><SettingsPage /></PermissionGuard>} />
           </Route>
         </Routes>
       </Suspense>

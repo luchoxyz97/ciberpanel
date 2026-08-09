@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Dialog, DialogActions,
+  Alert, AlertTitle, Box, Button, Card, CardContent, Chip, CircularProgress, Dialog, DialogActions,
   DialogContent, DialogContentText, DialogTitle, IconButton, Stack, Switch, Table,
   TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography
 } from '@mui/material'
@@ -16,6 +16,7 @@ import { useAuthStore } from '../../auth/store'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { qk } from '../../shared/queryKeys'
 import { errorMessage } from '../../shared/errorMessage'
+import { useT } from '../../i18n/t'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { PageHeader } from '../../shared/PageHeader'
 import { useToast } from '../../shared/useToast'
@@ -47,6 +48,7 @@ export function VpnNetworkPage () {
   const [borrarRed, setBorrarRed] = useState(false)
   const [editandoAlcance, setEditandoAlcance] = useState(false)
   const [maquinas, setMaquinas] = useState<number[]>([])
+  const t = useT()
   const { setToast, toast } = useToast()
 
   const redQuery = useQuery({
@@ -173,6 +175,21 @@ export function VpnNetworkPage () {
       </PageHeader>
 
       <ErrorAlert error={error} onClose={() => setError(null)} />
+
+      {/* La suspensión del SERVICIO va primero: cuando está, todo lo demás es
+          ruido — la interfaz puede estar perfecta y la red no conectar igual.
+          Y hay DOS motivos que se arreglan en lugares distintos, así que el
+          cartel dice cuál es en vez de un genérico. */}
+      {red.admin_suspended && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          <AlertTitle>{t('vpn.suspended.title')}</AlertTitle>
+          {red.suspend_reason === 'Sin créditos'
+            ? t('vpn.suspended.noCredits')
+            : red.suspend_reason === 'Sin máquinas privadas activas'
+              ? t('vpn.suspended.noPrivateVm')
+              : t('vpn.suspended.generic', { reason: red.suspend_reason || '' })}
+        </Alert>
+      )}
 
       {meta?.interface_up === false && (
         <Alert severity="warning" sx={{ mb: 2 }}>

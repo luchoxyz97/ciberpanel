@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   AppBar, Box, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText,
-  Toolbar, Typography, useMediaQuery, useTheme, Avatar, Menu, MenuItem, Divider, Tooltip
+  Toolbar, Typography, useMediaQuery, useTheme, Menu, MenuItem, Divider, Tooltip, alpha
 } from '@mui/material'
 import MenuIcon from '@mui/icons-material/Menu'
 import DashboardIcon from '@mui/icons-material/DashboardOutlined'
@@ -14,6 +14,9 @@ import HistoryIcon from '@mui/icons-material/HistoryOutlined'
 import HubIcon from '@mui/icons-material/HubOutlined'
 import VpnKeyIcon from '@mui/icons-material/VpnKeyOutlined'
 import PaymentsIcon from '@mui/icons-material/PaymentsOutlined'
+import SupportIcon from '@mui/icons-material/SupportAgentOutlined'
+import RedeemIcon from '@mui/icons-material/RedeemOutlined'
+import SettingsIcon from '@mui/icons-material/SettingsOutlined'
 import AccountCircleIcon from '@mui/icons-material/AccountCircleOutlined'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
@@ -25,6 +28,8 @@ import { GlobalSearch } from '../features/search/GlobalSearch'
 import { usePanelName } from '../app/usePanelName'
 import { resetAppQueries } from '../app/queryClient'
 import { CreditsBadge } from '../features/billing/CreditsBadge'
+import { UserAvatar } from '../shared/UserAvatar'
+import { useT } from '../i18n/t'
 
 const DRAWER_WIDTH = 260
 const DRAWER_MINI = 72
@@ -42,36 +47,47 @@ interface NavSection {
   items: NavItem[]
 }
 
+/**
+ * El menú. Los `label` son CLAVES del catálogo, no textos: se traducen al
+ * pintar, dentro del componente. Con textos literales acá, el menú se quedaría
+ * en el idioma que hubiera al importar el módulo.
+ */
 const NAV_SECTIONS: NavSection[] = [
   {
-    title: 'Recursos',
+    title: 'common.nav.sectionResources',
     items: [
-      { label: 'Panel', icon: <DashboardIcon />, path: '/' },
-      { label: 'Máquinas virtuales', icon: <DnsIcon />, path: '/vms' },
+      { label: 'common.nav.dashboard', icon: <DashboardIcon />, path: '/' },
+      { label: 'common.nav.vms', icon: <DnsIcon />, path: '/vms' },
       // En «Recursos» y no en «Administración»: una VPN la arma el propio
       // usuario para llegar a sus VMs, igual que abre un puerto. No es
       // infraestructura del host.
-      { label: 'VPN', icon: <VpnKeyIcon />, path: '/vpn', perm: 'vpn.read.own' }
+      { label: 'common.nav.vpn', icon: <VpnKeyIcon />, path: '/vpn', perm: 'vpn.read.own' },
+      // Todo usuario tiene `support.read.own`: abrir un ticket es lo mínimo que
+      // tiene que poder hacer cualquiera.
+      { label: 'common.nav.support', icon: <SupportIcon />, path: '/soporte', perm: 'support.read.own' }
     ]
   },
   {
-    title: 'Administración',
+    title: 'common.nav.sectionAdmin',
     items: [
-      { label: 'Usuarios', icon: <PeopleIcon />, path: '/admin/users', perm: 'users.read' },
-      { label: 'Planes y precios', icon: <PaymentsIcon />, path: '/admin/plans', perm: 'plans.manage' },
+      { label: 'common.nav.users', icon: <PeopleIcon />, path: '/admin/users', perm: 'users.read' },
+      { label: 'common.nav.plans', icon: <PaymentsIcon />, path: '/admin/plans', perm: 'plans.manage' },
+      { label: 'common.nav.promos', icon: <RedeemIcon />, path: '/admin/promos', perm: 'billing.manage' },
       // `templates.write` y no `templates.read`: el permiso de lectura lo tiene
       // TODO usuario porque lo necesita para elegir el sistema operativo al
       // crear una VM. Gatear el menú con él dejaba el catálogo de administración
       // a la vista de cualquiera.
-      { label: 'Plantillas', icon: <LayersIcon />, path: '/admin/templates', perm: 'templates.write' },
-      { label: 'Pool de IPs', icon: <PublicIcon />, path: '/admin/ip-pool', perm: 'ippool.read' },
-      { label: 'Bridges de red', icon: <HubIcon />, path: '/admin/network', perm: 'network.bridges.read' },
-      { label: 'Auditoría', icon: <HistoryIcon />, path: '/admin/audit', perm: 'audit.read' }
+      { label: 'common.nav.templates', icon: <LayersIcon />, path: '/admin/templates', perm: 'templates.write' },
+      { label: 'common.nav.ipPool', icon: <PublicIcon />, path: '/admin/ip-pool', perm: 'ippool.read' },
+      { label: 'common.nav.bridges', icon: <HubIcon />, path: '/admin/network', perm: 'network.bridges.read' },
+      { label: 'common.nav.audit', icon: <HistoryIcon />, path: '/admin/audit', perm: 'audit.read' },
+      { label: 'common.nav.settings', icon: <SettingsIcon />, path: '/admin/settings', perm: 'settings.manage' }
     ]
   }
 ]
 
 export function AppShell () {
+  const t = useT()
   const theme = useTheme()
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'))
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -117,13 +133,13 @@ export function AppShell () {
                   color="text.secondary"
                   sx={{ px: 3, py: 1, display: 'block', fontWeight: 500 }}
                 >
-                  {section.title}
+                  {t(section.title)}
                 </Typography>
               )}
               {mini && <Divider sx={{ my: 1 }} />}
               <List disablePadding>
                 {items.map((item) => (
-                  <Tooltip key={item.path} title={mini ? item.label : ''} placement="right">
+                  <Tooltip key={item.path} title={mini ? t(item.label) : ""} placement="right">
                     <ListItemButton
                       selected={isActive(item.path)}
                       onClick={() => { navigate(item.path); setMobileOpen(false) }}
@@ -136,11 +152,14 @@ export function AppShell () {
                         borderTopRightRadius: 20,
                         borderBottomRightRadius: 20,
                         mr: mini ? 0 : 1,
+                        // Tinte del color primario y no un azul escrito a mano:
+                        // en un tema verde o violeta, aquel quedaba como una
+                        // mancha celeste sin relación con nada.
                         '&.Mui-selected': {
-                          bgcolor: 'rgba(26,115,232,.12)',
+                          bgcolor: alpha(theme.palette.primary.main, 0.12),
                           color: 'primary.main',
                           '& .MuiListItemIcon-root': { color: 'primary.main' },
-                          '&:hover': { bgcolor: 'rgba(26,115,232,.18)' }
+                          '&:hover': { bgcolor: alpha(theme.palette.primary.main, 0.2) }
                         }
                       }}
                     >
@@ -148,7 +167,7 @@ export function AppShell () {
                         {item.icon}
                       </ListItemIcon>
                       {!mini && (
-                        <ListItemText primary={item.label} slotProps={{ primary: { fontSize: 14 } }} />
+                        <ListItemText primary={t(item.label)} slotProps={{ primary: { fontSize: 14 } }} />
                       )}
                     </ListItemButton>
                   </Tooltip>
@@ -198,9 +217,13 @@ export function AppShell () {
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh' }}>
+      {/* `appBar` y no `primary`: el contenido de la barra usa texto claro por
+          `inherit`, y en los temas oscuros el `primary` es un color vivo sobre
+          el que ese texto no se lee. El token vale lo mismo que `primary` en el
+          tema claro, así que ahí no cambia nada. */}
       <AppBar
         position="fixed"
-        color="primary"
+        color="appBar"
         sx={{ zIndex: theme.zIndex.drawer + 1 }}
       >
         <Toolbar sx={{ gap: 1 }}>
@@ -227,9 +250,12 @@ export function AppShell () {
           <CreditsBadge />
 
           <IconButton edge="end" onClick={(e) => setAnchorEl(e.currentTarget)} aria-label="cuenta">
-            <Avatar sx={{ width: 32, height: 32, bgcolor: 'rgba(255,255,255,.25)', fontSize: 14, color: '#fff' }}>
-              {(user?.full_name || user?.email || '?').slice(0, 1).toUpperCase()}
-            </Avatar>
+            <UserAvatar
+              name={user?.full_name} email={user?.email} avatarKey={user?.avatar_key} size={32}
+              // Derivado del token de la barra: se autocorrige para cualquier
+              // paleta futura, en vez de asumir que el fondo es azul.
+              sx={{ bgcolor: alpha(theme.palette.appBar.contrastText, 0.25), color: 'appBar.contrastText' }}
+            />
           </IconButton>
           <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={() => setAnchorEl(null)}>
             <MenuItem disabled sx={{ opacity: '1 !important' }}>
@@ -240,9 +266,9 @@ export function AppShell () {
             </MenuItem>
             <Divider />
             <MenuItem onClick={() => { setAnchorEl(null); navigate('/profile') }}>
-              <AccountCircleIcon fontSize="small" sx={{ mr: 1 }} /> Perfil
+              <AccountCircleIcon fontSize="small" sx={{ mr: 1 }} /> {t('common.account.profile')}
             </MenuItem>
-            <MenuItem onClick={handleLogout}>Cerrar sesión</MenuItem>
+            <MenuItem onClick={handleLogout}>{t('common.account.logout')}</MenuItem>
           </Menu>
         </Toolbar>
       </AppBar>

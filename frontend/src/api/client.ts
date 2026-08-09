@@ -1,5 +1,6 @@
 import { useAuthStore, setLogoutReason, type LogoutReason } from '../auth/store'
 import { resetAppQueries } from '../app/queryClient'
+import { getLocale } from '../i18n/store'
 import { ApiError } from './ApiError'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://192.168.15.2:8080/api'
@@ -17,7 +18,19 @@ export { ApiError }
  * normal, que el `PermissionGuard` ya resuelve redirigiendo -- cerraría la
  * sesión del usuario.
  */
-const SESSION_REVOKED_CODES = new Set(['ACCOUNT_SUSPENDED'])
+const SESSION_REVOKED_CODES = new Set(['ACCOUNT_SUSPENDED', 'EMAIL_NOT_VERIFIED'])
+
+/**
+ * El motivo que se le muestra al usuario según por qué cayó la sesión.
+ *
+ * Van juntos porque son dos situaciones opuestas: una cuenta suspendida está
+ * castigada y no tiene salida propia; una sin verificar solo necesita abrir su
+ * correo. Mostrarle el cartel de suspensión a la segunda la manda a escribirle
+ * al soporte por algo que se resuelve sola.
+ */
+function motivoDeSesion (code: string): LogoutReason {
+  return code === 'EMAIL_NOT_VERIFIED' ? 'unverified' : 'suspended'
+}
 
 /** Rutas donde un 401/403 es la respuesta al pedido, no la muerte de la sesión. */
 function isAuthEndpoint (path: string) {
@@ -109,6 +122,10 @@ export async function apiRequest<T = unknown> (path: string, opts: RequestOption
   const headers: Record<string, string> = {}
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
+  // El backend traduce sus mensajes de error con esto. Es un header
+  // CORS-safelisted, así que NO dispara preflight y no hay que tocar la
+  // configuración de `cors()` del servidor.
+  headers['Accept-Language'] = getLocale()
 
   const res = await fetch(buildUrl(path, opts.query), {
     method: opts.method || 'GET',
@@ -128,7 +145,7 @@ export async function apiRequest<T = unknown> (path: string, opts: RequestOption
   if (!res.ok) {
     const err = json?.error || {}
     if (res.status === 403 && SESSION_REVOKED_CODES.has(err.code) && !isAuthEndpoint(path)) {
-      evictSession('suspended')
+      evictSession(motivoDeSesion(err.code))
     }
     throw new ApiError(res.status, err.code || 'UNKNOWN', err.message || res.statusText, err.details)
   }
@@ -176,6 +193,47 @@ export async function apiDownload (path: string, filename: string): Promise<void
   a.remove()
   // Revocar en el próximo tick: hacerlo de forma síncrona aborta la descarga.
   setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
+/**
+ * Baja un recurso autenticado y lo devuelve como object URL, para mostrarlo en
+ * pantalla en vez de descargarlo (hoy: los adjuntos de un ticket).
+ *
+ * Hermano de `apiDownload` y por el mismo motivo: un `<img src>` no manda el
+ * header Authorization. **Quien llama tiene que revocar la URL** cuando el
+ * componente se desmonta, o cada apertura deja un blob en memoria.
+ */
+export async function apiBlob (path: string): Promise<string> {
+  const { accessToken } = useAuthStore.getState()
+  const authHeaders = (token: string | null): Record<string, string> =>
+    (token ? { Authorization: `Bearer ${token}` } : {})
+
+  let res = await fetch(buildUrl(path), { headers: authHeaders(accessToken) })
+  if (res.status === 401) {
+    const newToken = await refreshOnce()
+    if (newToken) res = await fetch(buildUrl(path), { headers: authHeaders(newToken) })
+  }
+  if (!res.ok) {
+    const json = await res.json().catch(() => ({}))
+    const err = json?.error || {}
+    throw new ApiError(res.status, err.code || 'UNKNOWN', err.message || res.statusText, err.details)
+  }
+  return URL.createObjectURL(await res.blob())
+}
+
+/**
+ * URL pública de una foto de perfil.
+ *
+ * Vive acá y **no** en una página, por lo que advierte `vite.config.ts`:
+ * exportar un helper desde un archivo de página rompe el corte por ruta en
+ * silencio, y ya pasó dos veces en este proyecto. Este módulo ya está en el
+ * chunk de entrada.
+ *
+ * El endpoint es público a propósito —un `<img>` no manda Authorization— y la
+ * clave de 128 bits es lo que hace de autorización. Ver `routes/avatars.js`.
+ */
+export function avatarUrl (key: string | null | undefined): string | undefined {
+  return key ? `${BASE_URL}/avatars/${key}` : undefined
 }
 
 export { BASE_URL }

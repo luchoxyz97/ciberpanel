@@ -1,0 +1,14 @@
+{
+  "vpn.suspended.title": "Este servicio VPN está suspendido",
+  "vpn.suspended.noCredits": "Tu saldo llegó a cero. Ninguno de los integrantes puede conectarse hasta que cargues créditos.",
+  "vpn.suspended.noPrivateVm": "La VPN sirve para llegar a tus máquinas privadas y ahora mismo no tenés ninguna activa. Cuando reanudes o crees una, la red vuelve sola.",
+  "vpn.suspended.generic": "El servicio está suspendido: {reason}",
+  "vpn.suspended.chip": "Suspendida",
+
+  "vpn.create.needsPrivateVm": "Para crear una red VPN necesitás al menos una máquina con red privada activa.",
+  "vpn.create.cost": "Cuesta {price} por hora mientras exista.",
+  "vpn.create.free": "Sin cargo.",
+
+  "vpn.vm.noPrivateIp": "Sin red privada: no se puede alcanzar por la VPN",
+  "vpn.vm.suspended": "Suspendida"
+}

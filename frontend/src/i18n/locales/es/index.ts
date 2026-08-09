@@ -1,0 +1,31 @@
+import common from './common.json'
+import auth from './auth.json'
+import profile from './profile.json'
+import support from './support.json'
+import admin from './admin.json'
+import vpn from './vpn.json'
+
+/**
+ * El catálogo español, que es el idioma **base**.
+ *
+ * Un archivo por dominio y claves planas adentro. Planas y no anidadas porque la
+ * clave que ve un administrador en el editor del panel es exactamente ésta, y
+ * porque así el override de la base y el archivo son el mismo tipo
+ * (`Record<string, string>`): fusionarlos es un spread y no hay que aplanar ni
+ * desaplanar en dos lugares.
+ *
+ * Por dominio y no un único `es.json` porque `vms` solo va a tener unas 250
+ * entradas, y un archivo de 600 líneas es imposible de revisar en un diff y un
+ * imán de conflictos de merge.
+ *
+ * OJO con el spread: si dos archivos definieran la misma clave, el último gana
+ * **en silencio**. `scripts/i18n-check.mjs` lo detecta.
+ */
+export default {
+  ...common,
+  ...auth,
+  ...profile,
+  ...support,
+  ...admin,
+  ...vpn
+} as Record<string, string>

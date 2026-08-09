@@ -6,7 +6,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableRow, TextField, MenuItem, IconButton,
   Alert, CircularProgress, Tooltip, Dialog, DialogTitle, DialogContent, DialogActions,
   Switch, FormControlLabel, LinearProgress
-} from '@mui/material'
+, alpha } from '@mui/material'
 import DeleteIcon from '@mui/icons-material/DeleteOutline'
 import TerminalIcon from '@mui/icons-material/TerminalOutlined'
 import PlayIcon from '@mui/icons-material/PlayArrowOutlined'
@@ -59,13 +59,13 @@ function ConsumoTile ({ icon, label, detail, percent }: {
 }) {
   const sinDatos = percent === null
   return (
-    <Card variant="outlined" sx={{ height: '100%', bgcolor: sinDatos ? 'background.paper' : '#E8F0FE', borderColor: sinDatos ? 'divider' : '#D2E3FC' }}>
+    <Card variant="outlined" sx={{ height: '100%', bgcolor: (t) => sinDatos ? t.palette.background.paper : alpha(t.palette.primary.main, 0.09), borderColor: (t) => sinDatos ? t.palette.divider : alpha(t.palette.primary.main, 0.22) }}>
       <CardContent>
         <Stack direction="row" spacing={2} alignItems="center">
           <Box sx={{
             width: 56, height: 56, borderRadius: 2, flexShrink: 0,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            bgcolor: sinDatos ? 'action.hover' : '#D2E3FC',
+            bgcolor: (t) => sinDatos ? t.palette.action.hover : alpha(t.palette.primary.main, 0.22),
             color: sinDatos ? 'text.disabled' : 'primary.main'
           }}>
             {icon}
@@ -85,7 +85,7 @@ function ConsumoTile ({ icon, label, detail, percent }: {
               value={sinDatos ? 0 : Math.min(100, percent)}
               sx={{
                 mt: 1, height: 6, borderRadius: 3,
-                bgcolor: 'rgba(26,115,232,0.15)',
+                bgcolor: (t) => alpha(t.palette.primary.main, 0.15),
                 visibility: sinDatos ? 'hidden' : 'visible'
               }}
             />

@@ -1,0 +1,14 @@
+{
+  "vpn.suspended.title": "This VPN service is suspended",
+  "vpn.suspended.noCredits": "Your balance hit zero. No member can connect until you add credits.",
+  "vpn.suspended.noPrivateVm": "A VPN exists to reach your private machines, and right now you don't have any active. Once you resume or create one, the network comes back on its own.",
+  "vpn.suspended.generic": "The service is suspended: {reason}",
+  "vpn.suspended.chip": "Suspended",
+
+  "vpn.create.needsPrivateVm": "To create a VPN network you need at least one active machine with a private address.",
+  "vpn.create.cost": "It costs {price} per hour while it exists.",
+  "vpn.create.free": "Free of charge.",
+
+  "vpn.vm.noPrivateIp": "No private address: it can't be reached over the VPN",
+  "vpn.vm.suspended": "Suspended"
+}

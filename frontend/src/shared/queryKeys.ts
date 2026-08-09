@@ -40,5 +40,19 @@ export const qk = {
   ipPoolAll: ['ip-pool'] as const,
   vpnNetworks: ['vpn-networks'] as const,
   vpnNetwork: (id: number) => ['vpn-network', id] as const,
-  vpnPeers: (networkId: number) => ['vpn-peers', networkId] as const
+  vpnPeers: (networkId: number) => ['vpn-peers', networkId] as const,
+  promoCodes: ['promo-codes'] as const,
+  promoRedemptions: (id: number) => ['promo-redemptions', id] as const,
+  appSettings: ['app-settings'] as const,
+  smtpStatus: ['smtp-status'] as const,
+  emailTemplates: ['email-templates'] as const,
+  /**
+   * Los filtros van DENTRO de la clave: dos listados con filtros distintos traen
+   * cosas distintas, y compartir clave haría que uno pisara la caché del otro —
+   * que es exactamente el bug que explica el encabezado de este archivo.
+   */
+  supportTickets: (filtros: Record<string, unknown> = {}) => ['support-tickets', filtros] as const,
+  /** Solo para invalidar: react-query matchea por prefijo. */
+  supportTicketsAll: ['support-tickets'] as const,
+  supportTicket: (id: number) => ['support-ticket', id] as const
 }

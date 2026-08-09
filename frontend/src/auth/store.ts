@@ -25,6 +25,15 @@ export interface AuthUser {
    * porque lo manda el backend y porque `sameUser()` lo compara.
    */
   credits: number
+  /** Idioma del panel. Lo aplica `AppProviders` cuando llega `/auth/me`. */
+  locale: string
+  /** Id del tema visual. Un id desconocido cae al default al pintar. */
+  theme: string
+  /**
+   * Clave pública de la foto de perfil, o `null`. Se renueva en cada subida,
+   * que es lo que permite cachear la imagen para siempre.
+   */
+  avatar_key: string | null
   role: Role
   permissions: string[]
 }
@@ -73,6 +82,20 @@ function makeHasPermission (user: AuthUser | null) {
  * lo mismo, redibujando el árbol entero. `permissions` se compara como
  * conjunto: el orden lo decide el `pluck` de la base y no es parte del
  * significado.
+ *
+ * ------------------------------------------------------------------------
+ * TODO CAMPO NUEVO DEL USUARIO TIENE QUE ENTRAR ACÁ
+ * ------------------------------------------------------------------------
+ *
+ * Es la trampa silenciosa de este archivo. Si falta un campo: se guarda el
+ * cambio, el servidor lo acepta, la pantalla lo muestra… y en la siguiente
+ * revalidación de `/auth/me` —que `useAuthMe` dispara **al volver a la
+ * pestaña**— esta función dice "es el mismo usuario", `setUser` corta antes de
+ * escribir, el `sessionStorage` conserva el valor viejo y **la próxima recarga
+ * vuelve atrás**.
+ *
+ * El síntoma es "a veces no me guarda el tema", aparece minutos después de la
+ * acción, y sobrevive a cualquier prueba manual rápida.
  */
 function sameUser (a: AuthUser | null, b: AuthUser | null): boolean {
   if (a === b) return true
@@ -82,6 +105,9 @@ function sameUser (a: AuthUser | null, b: AuthUser | null): boolean {
     a.full_name === b.full_name &&
     a.status === b.status &&
     Number(a.credits) === Number(b.credits) &&
+    a.locale === b.locale &&
+    a.theme === b.theme &&
+    a.avatar_key === b.avatar_key &&
     a.role?.id === b.role?.id &&
     a.role?.slug === b.role?.slug &&
     a.role?.name === b.role?.name &&
@@ -131,7 +157,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
  * suspendida no puede navegar pasando `state`. `sessionStorage` es el único
  * canal que sobrevive al `clear()` y a la redirección.
  */
-export type LogoutReason = 'suspended' | 'expired'
+export type LogoutReason = 'suspended' | 'expired' | 'unverified'
 
 /** Se escribe DESPUÉS de `clear()`, que borra esta misma clave. */
 export function setLogoutReason (reason: LogoutReason) {
