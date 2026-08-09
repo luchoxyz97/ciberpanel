@@ -70,43 +70,6 @@ function montoMinimoParaCrear (hourlyRate) {
 }
 
 /**
- * Los minutos de arranque que NO se cobran, por familia de sistema operativo.
- *
- * `startDomain` vuelve cuando QEMU levanto, que no es cuando la VM se puede usar:
- * falta que arranque el huesped, que cloud-init extienda la particion y aplique
- * la red, y en Windows que cloudbase-init deje puesta la credencial.
- *
- * El panel TIENE un nombre para ese momento -la fase `lista` de
- * `provisioningStatus`, que pide agente vivo y la IP privada ya adentro- pero no
- * sirve como disparador de cobro, y conviene dejar escrito por que:
- *
- *   1. No se guarda. La calcula un solo endpoint, el de la barra de progreso, y
- *      solo mientras alguien la mira. Si el usuario cierra el dialogo -o crea la
- *      VM por API- nadie la evalua nunca.
- *   2. Depende del guest agent. Una plantilla sin `qemu-guest-agent` no llega a
- *      `lista` JAMAS, y eso seria una VM gratis para siempre por el camino
- *      normal, no por un crash.
- *   3. No es monotona: se recalcula en cada consulta, asi que un agente que deja
- *      de contestar hace retroceder la fase. El reloj de cobro no puede colgar de
- *      algo que retrocede.
- *
- * Por eso esto NO pretende adivinar si la VM esta lista: es un perdon fijo y
- * declarado. Windows se lleva los nueve minutos que `windowsCredentials` ya usa
- * como presupuesto para que el agente aparezca; a un cloud image de Linux le
- * sobra uno. `unknown` -que `vms.os_family` admite- cae en el de Linux.
- *
- * No hay que tocar el motor: un `billed_until` en el futuro le da a `settleVm` un
- * `TIMESTAMPDIFF` negativo, o sea `seconds <= 0`, y sale sin cobrar y sin
- * adelantar el reloj. Cuando el perdon vence, el primer cobro arranca desde el
- * final exacto del perdon, sin regalar ni duplicar un segundo.
- */
-const PERDON_DE_ARRANQUE_MIN = { windows: 9, linux: 1 }
-
-function perdonDeArranqueMinutos (osFamily) {
-  return PERDON_DE_ARRANQUE_MIN[osFamily] ?? PERDON_DE_ARRANQUE_MIN.linux
-}
-
-/**
  * Los precios por unidad, cacheados en memoria.
  *
  * Es una fila unica que solo cambia cuando un superadmin toca la pantalla de
@@ -813,9 +776,6 @@ module.exports = {
   // puede probar con numeros a mano. Ver `test/billing.test.js`.
   montoMinimoParaCrear,
   HORAS_POR_CICLO,
-  // La usa `vmProvisioning` al arrancar el dominio. Vive aca y no alla porque es
-  // una decision de facturacion -cuanto se regala- y no de aprovisionamiento.
-  perdonDeArranqueMinutos,
   assertSolvent,
   settleVm,
   settleVpnNetwork,

@@ -668,48 +668,40 @@ facturación expone `min_hours_to_create`: es un dato de configuración del serv
 tiene cómo conocerlo solo. El mensaje del 402 dejó de nombrar el período por el mismo motivo —
 `{necesario}` ya trae la cifra exacta y no puede quedar viejo.
 
-### Ni el aprovisionamiento ni el arranque se facturan
+### Se factura desde que la VM se crea, y no puede ser de otra manera
 
-`billed_until` **arranca en `NULL`** y lo pone el `update` que sigue a `startDomain`, no el
-`INSERT`. Clonar el qcow2, armar el seed ISO, inyectar la credencial de Windows con libguestfs y
-definir el dominio pueden llevar varios minutos, y el usuario compró una VM andando, no eso.
+`billed_until` se pone en el `INSERT`. Se cobra el aprovisionamiento —el clonado del qcow2, el seed
+ISO, la inyección de la credencial de Windows— y se cobra el arranque del huésped. Si a alguien se
+le termina el saldo justo cuando la VM terminó de instalarse, se suspende.
 
-Con una hora de mínimo el detalle no se notaba. Con un minuto sí: cobrando desde el `INSERT`, una
-VM podía **suspenderse por falta de saldo mientras todavía se estaba creando**. No hizo falta tocar
-el motor: la columna ya era nullable y el ciclo ya filtra con `whereNotNull('billed_until')`, o sea
-que una fila en NULL simplemente no devenga.
+Eso no siempre fue así, y el desvío duró un día. Al bajar la unidad mínima al minuto apareció la
+pregunta razonable de si convenía no cobrar el rato en que la VM todavía no se puede usar, y se
+probaron las dos formas: `billed_until` en `NULL` durante el aprovisionamiento, y después en el
+futuro (`NOW() + INTERVAL n MINUTE`, 1 minuto en Linux y 9 en Windows) para tampoco cobrar el
+arranque. Las dos se revirtieron.
 
-Y cuando lo pone, lo pone **en el futuro**: `NOW() + INTERVAL n MINUTE`. Que `startDomain` haya
-vuelto significa que QEMU levantó, no que se pueda entrar — falta que arranque el huésped y que
-cloud-init, o cloudbase-init que es el lento, termine. El perdón es de **1 minuto en Linux y 9 en
-Windows**, los mismos nueve que `windowsCredentials.reintentar` ya presupuesta para que aparezca el
-agente. Tampoco acá hubo que tocar el motor: un `billed_until` futuro le da a `settleVm` un
-`TIMESTAMPDIFF` negativo, sale sin cobrar y sin adelantar nada, y cuando el perdón vence el primer
-cobro arranca desde su final exacto.
+**El motivo es que cualquier ventana sin cargo al crear se cobra sola.** `deleteVm` cierra la cuenta
+con `settleVm`, que con un `billed_until` futuro obtiene un `TIMESTAMPDIFF` negativo y sale sin
+cobrar: crear una VM, usarla ocho minutos y borrarla salía **cero**, y el truco se repite sin
+límite.
 
-**Por qué es un perdón fijo y no la fase `lista`.** El panel tiene un nombre para «la VM se puede
-usar» — `provisioningStatus.status()` devuelve `lista` cuando el guest agent contesta y la IP
-privada ya está adentro del huésped. Es la definición correcta y aun así no sirve para disparar el
-cobro, por tres motivos que conviene no redescubrir:
+Y **no hay reconciliación que lo arregle**, que es la parte que no es obvia. La reparación que uno
+propone —«si borrás durante el perdón, te lo cobro»— no cierra nada: basta esperar a que el perdón
+venza y borrar un segundo después para caer en el camino normal, donde el cobro arranca recién al
+final del perdón y los nueve minutos se regalaron igual. N minutos gratis por VM creada regalan N
+minutos por VM creada; es inherente al esquema, no un defecto de implementación. Las únicas salidas
+reales son no dar la ventana, o cobrar un cargo de alta que la cubra —que es lo mismo, con más
+maquinaria—.
 
-1. **No se guarda en ningún lado.** La calcula un solo endpoint, el de la barra de progreso, y solo
-   mientras alguien la está mirando. Si el usuario cierra el diálogo —o crea la VM por API— nadie
-   la evalúa nunca.
-2. **Depende del guest agent.** Una plantilla sin `qemu-guest-agent` no llega a `lista` jamás. Sería
-   una VM gratis para siempre por el camino normal, no por un crash.
-3. **No es monótona.** Se recalcula en cada consulta, así que un agente que deja de contestar hace
-   *retroceder* la fase. El reloj de cobro no puede colgar de algo que retrocede.
+La aritmética termina de cerrarlo. El perdón protegía entre 0,001027 y 0,008219 créditos por VM
+—entre **$1,70 y $13,56**— y a cambio abría cómputo gratis ilimitado. El daño peor ni siquiera era
+la plata: cada vuelta del truco le cuesta al host un clonado de qcow2, un seed ISO, libguestfs y
+reglas de nftables. Se estaba defendiendo un peso con la puerta abierta.
 
-O sea que el perdón no pretende adivinar si la VM está lista: es una cifra declarada, monótona y
-que siempre ocurre. Se paga con precisión —el arranque típico entra holgado— y a cambio no hay
-ningún camino por el que una VM quede sin facturar.
-
-Eso mismo abre una fuga, y por eso se tapa en el mismo lugar. Si el proceso muere entre el `INSERT`
-y el arranque del dominio, la compensación del alta no corre, la fila sobrevive con el reloj en
-NULL y **esa VM no se factura nunca** — invisible, porque el ciclo la filtra por diseño.
-`destrabarOperacionesColgadas` (el barrido de arranque que ya destraba las operaciones a medio
-camino) ahora también le pone el reloj en hora. Desde ese momento y no desde `created_at`: cobrar
-el rato que estuvo trabada sería cobrar un servicio que no se prestó.
+**La consecuencia se acepta a ojos abiertos:** una VM con el saldo al límite puede suspenderse
+mientras todavía se está creando, y el usuario paga un arranque al que nunca llegó a entrar. Es
+preferible a estar en pérdida, y es además lo que hace cualquier proveedor: nadie regala el
+arranque.
 
 ### La IP pública se cobra aparte, y el plan puede fijar su precio
 

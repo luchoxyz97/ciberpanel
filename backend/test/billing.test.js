@@ -9,7 +9,7 @@ process.env.BILLING_CYCLE_INTERVAL_MS = '60000'
 const test = require('node:test')
 const assert = require('node:assert/strict')
 
-const { montoMinimoParaCrear, perdonDeArranqueMinutos } = require('../src/services/billing')
+const { montoMinimoParaCrear } = require('../src/services/billing')
 
 /**
  * Lo que hace falta tener para crear, la mitad pura de `assertCanAfford`.
@@ -45,30 +45,4 @@ test('tarifa cero no exige nada', () => {
   // llegar hasta aca. Que de 0 igual evita que un exento quede bloqueado si algun
   // dia se saca ese atajo.
   assert.equal(montoMinimoParaCrear(0), 0)
-})
-
-/**
- * El perdon de arranque.
- *
- * `startDomain` vuelve cuando QEMU levanto, no cuando la VM se puede usar. Estos
- * minutos son lo que no se cobra mientras el huesped termina de arrancar.
- */
-
-test('Windows se lleva un perdon mucho mas largo que Linux', () => {
-  // Nueve minutos es el mismo presupuesto que `windowsCredentials.reintentar`
-  // (540_000 ms) le da al agente para aparecer: cloudbase-init es el lento, y
-  // cobrarle al usuario esa espera es cobrarle una VM a la que no puede entrar.
-  assert.equal(perdonDeArranqueMinutos('windows'), 9)
-  assert.equal(perdonDeArranqueMinutos('linux'), 1)
-  assert.ok(perdonDeArranqueMinutos('windows') > perdonDeArranqueMinutos('linux'))
-})
-
-test('una familia desconocida no se queda sin perdon', () => {
-  // `vms.os_family` admite 'unknown' por la deteccion de SO, y el dia que se
-  // agregue una familia nueva nadie se va a acordar de esta tabla. Que caiga en
-  // el perdon de Linux y no en `undefined`, que en el INTERVAL seria un error de
-  // SQL en pleno alta.
-  assert.equal(perdonDeArranqueMinutos('unknown'), 1)
-  assert.equal(perdonDeArranqueMinutos(undefined), 1)
-  assert.equal(perdonDeArranqueMinutos('freebsd'), 1)
 })

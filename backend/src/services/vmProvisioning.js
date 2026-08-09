@@ -310,18 +310,17 @@ async function createVm ({ ownerId, body }) {
       plan_id: plan ? plan.id : null,
       hourly_rate: hourlyRate,
       billing_exempt: exempt,
-      // NO empieza a devengar aca. Clonar el qcow2, armar el seed, inyectar la
-      // credencial de Windows y arrancar el dominio pueden llevar varios minutos,
-      // y el usuario no compro eso: compro una VM andando. El reloj lo pone el
-      // update que sigue a `startDomain`, mas abajo, y encima adelantado: el
-      // arranque del huesped tampoco se cobra.
+      // Empieza a devengar desde ahora. Si el alta falla despues de este punto
+      // la VM se borra y con ella su `billed_until`, asi que no queda cobrando
+      // algo que no existe.
       //
-      // Mientras esta en NULL la fila es invisible para el cobro: `chargeCycle`
-      // filtra con `whereNotNull('billed_until')` y `settleVm` con NULL obtiene
-      // `elapsed_seconds` nulo y sale sin cobrar. Con el minimo para crear en un
-      // minuto esto dejo de ser un detalle: cobrando desde el INSERT, una VM
-      // podia suspenderse por falta de saldo mientras todavia se aprovisionaba.
-      billed_until: null
+      // Hubo un intento de arrancar en NULL y poner el reloj recien al levantar
+      // el dominio, para no cobrar el aprovisionamiento ni el arranque. NO
+      // REINTENTARLO: cualquier ventana sin cargo al crear se cobra sola con
+      // crear-usar-borrar en bucle, y no hay forma de reconciliarla -- basta
+      // esperar a que venza para borrar gratis igual. El detalle esta en el
+      // README, en "Se factura desde que la VM se crea".
+      billed_until: trx.fn.now()
     })
 
     if (ipPoolRow) {
@@ -397,9 +396,9 @@ async function createVm ({ ownerId, body }) {
       if (inyeccion.ok) {
         credentialsStatus = 'inyectada'
       } else {
-        // No se aborta el alta: la VM ya esta creada y queda el respaldo por
-        // guest agent. Pero se deja constancia, que es justo lo que faltaba
-        // antes.
+        // No se aborta el alta: la VM ya esta creada y facturando, y queda el
+        // respaldo por guest agent. Pero se deja constancia, que es justo lo que
+        // faltaba antes.
         console.warn(`[windows-firstboot] ${body.name}: no se pudo inyectar la credencial -- ${inyeccion.detail}`)
       }
     }
@@ -422,22 +421,7 @@ async function createVm ({ ownerId, body }) {
 
     await libvirtDomain.startDomain(body.name)
 
-    // Aca arranca el reloj, junto con el estado y en el mismo update: separarlo
-    // en dos escrituras abriria una ventana en la que la VM esta corriendo y no
-    // tiene reloj. Ver el `billed_until: null` del INSERT.
-    //
-    // Pero arranca EN EL FUTURO, no ahora. `startDomain` volvio significa que
-    // QEMU levanto, no que la VM se pueda usar: falta que arranque el huesped y
-    // que cloud-init -o cloudbase-init, que es el lento- termine. El perdon y los
-    // tres motivos por los que no se usa la fase `lista` para esto estan en
-    // `billing.perdonDeArranqueMinutos`. Mientras `billed_until` sea futuro,
-    // `settleVm` obtiene segundos negativos y sale sin cobrar.
-    await db('vms').where({ id: vmId }).update({
-      last_known_state: 'running',
-      billed_until: db.raw('NOW() + INTERVAL ? MINUTE', [billing.perdonDeArranqueMinutos(osFamily)]),
-      state_synced_at: db.fn.now(),
-      updated_at: db.fn.now()
-    })
+    await db('vms').where({ id: vmId }).update({ last_known_state: 'running', state_synced_at: db.fn.now(), updated_at: db.fn.now() })
 
     // Windows: verificar por el guest agent que la red quedo realmente
     // aplicada, y corregirla si no. cloudbase-init demostro no ser confiable

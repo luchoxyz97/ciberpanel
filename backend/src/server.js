@@ -32,13 +32,8 @@ const server = app.listen(config.server.port, config.server.bindAddr, () => {
  * editar, ni reinstalar, ni encender: todos los caminos chocan con un 409 que
  * dice "hay una operacion en curso" sobre una operacion que ya no existe.
  *
- * El alta lo sufre a medias: su compensacion borra la fila entera, pero solo
- * corre si el proceso llego a ejecutarla. Si murio antes, la fila queda ademas
- * con `billed_until` en NULL -- el alta lo deja asi a proposito para no cobrar el
- * aprovisionamiento-- y una fila en NULL es INVISIBLE para el ciclo de cobro, que
- * filtra con `whereNotNull`. O sea: una VM gratis para siempre, y sin nada que lo
- * delate. Por eso este barrido tambien le pone el reloj en hora. La reinstalacion
- * y el reseteo de contraseña solo sufren lo del estado, porque la VM sobrevive.
+ * El alta no sufria esto porque su compensacion borra la fila entera. La
+ * reinstalacion y el reseteo de contraseña si, porque la VM sobrevive.
  *
  * Se corre UNA vez al arrancar y solo sobre lo que lleva mas de 15 minutos
  * marcado: una operacion normal tarda segundos, y el margen evita pisar algo que
@@ -58,13 +53,7 @@ async function destrabarOperacionesColgadas () {
       state_synced_at: db.fn.now(),
       updated_at: db.fn.now()
     })
-    // Y si quedo sin reloj, se lo ponemos ahora: es la VM que sobrevivio a un
-    // alta a medio camino. Desde ahora y no desde `created_at`, por el mismo
-    // criterio que `billing.liftSuspension`: cobrar el rato que estuvo trabada
-    // seria cobrar un servicio que no se presto.
-    const sinReloj = await db('vms').where({ id: vm.id }).whereNull('billed_until')
-      .update({ billed_until: db.fn.now() })
-    console.warn(`[vm] ${vm.name} habia quedado trabada en una operacion a medio terminar: se restauro a "${real || 'shut off'}"${sinReloj ? ' y se le arranco la facturacion' : ''}`)
+    console.warn(`[vm] ${vm.name} habia quedado trabada en una operacion a medio terminar: se restauro a "${real || 'shut off'}"`)
   }
 }
 
