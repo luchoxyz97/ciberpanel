@@ -14,6 +14,7 @@ const libvirtDomain = require('./services/libvirtDomain')
 const networkEngine = require('./services/networkEngine')
 const wgEngine = require('./services/wgEngine')
 const vpnEligibility = require('./services/vpnEligibility')
+const mailer = require('./services/mailer')
 const mailQueue = require('./services/mailQueue')
 const authTokens = require('./services/authTokens')
 
@@ -44,6 +45,48 @@ async function runBillingCycle () {
     }
     for (const red of suspendedNetworks) {
       console.warn(`[billing] red VPN "${red.name}" (usuario ${red.email}) suspendida por falta de creditos`)
+    }
+
+    // UN correo por usuario, no uno por recurso.
+    //
+    // Alguien con cuatro VMs y una red VPN recibiria cinco mensajes identicos en
+    // el mismo minuto. Se agrupa por `userId` ANTES del bucle de apagado, y
+    // ademas `enqueue` lleva `dedupeHours: 24` como segundo cinturon: el ciclo
+    // corre cada minuto, y hoy no repite solo porque `findInsolventUsers` filtra
+    // por `admin_suspended = 0` -- una propiedad del codigo de hoy, no una
+    // garantia.
+    const porUsuario = new Map()
+    for (const item of [...suspended, ...suspendedNetworks]) {
+      if (!porUsuario.has(item.userId)) porUsuario.set(item.userId, { email: item.email, recursos: [] })
+      porUsuario.get(item.userId).recursos.push(item.name)
+    }
+    for (const [userId, datos] of porUsuario) {
+      try {
+        if (!mailer.isConfigured()) break
+        const u = await db('users').where({ id: userId }).select('full_name', 'locale').first()
+        const settings = await billing.getSettings()
+        const saldo = await db('users').where({ id: userId }).select('credits').first()
+        await mailQueue.enqueue({
+          userId,
+          to: datos.email,
+          templateKey: 'service.suspended',
+          locale: (u && u.locale) || 'es',
+          variables: {
+            full_name: (u && u.full_name) || '',
+            // El nombre de la variable lo fija la plantilla, y las variables de
+            // plantilla estan en ingles como todas las demas (`full_name`,
+            // `vm_name`). Mandar `recursos` la dejaba vacia: el correo salia sin
+            // decir QUE se suspendio, que es el unico dato que importa.
+            resources: datos.recursos.join(', '),
+            balance: Number(saldo.credits).toFixed(4),
+            currency: settings.currency,
+            billing_url: `${config.mail.panelPublicUrl || ''}/profile`
+          },
+          dedupeHours: 24
+        })
+      } catch (err) {
+        console.error(`[mail] no se pudo avisar la suspension al usuario ${userId}: ${err.message}`)
+      }
     }
     for (const vm of suspended) {
       console.warn(`[billing] ${vm.name} (usuario ${vm.email}) suspendida por falta de creditos`)

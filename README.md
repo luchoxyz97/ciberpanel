@@ -1169,6 +1169,64 @@ y la salida a internet de todas las VMs, y no hay motivo para tocarla por esto. 
 guardado con un `grep -q` porque **no es idempotente**: sin la guarda, cada `wg-quick up wg2` suma
 una regla duplicada y nadie se entera.
 
+## Cuentas: alta, verificación y contraseñas
+
+El panel dejó de ser solo-por-invitación. Hay tres piezas y las tres tienen que estar para que el
+alta funcione:
+
+1. **SMTP cargado** en `backend/.env` (`SMTP_HOST` y `MAIL_FROM` como mínimo) **y el servicio
+   reiniciado** — se leen al arrancar.
+2. **`PANEL_PUBLIC_URL`**, que es la base de los enlaces que viajan por correo. Sale de ahí y
+   **nunca** del encabezado `Host` del pedido: tomarlo del encabezado es el ataque clásico de toma
+   de cuenta por reset, donde el atacante lo pide para el correo de la víctima mandando
+   `Host: atacante.com` y el token viaja a otro lado.
+3. **El interruptor de registro**, en Ajustes. Arranca apagado, y `GET /settings/public` lo devuelve
+   como `registration_enabled && hay_smtp`: sin correo, el botón "Crear cuenta" ni se muestra.
+
+La lista de dominios aceptados también se edita desde Ajustes. **Vacía significa cualquiera**, no
+ninguno: si borrarla matara el registro, el síntoma sería un alta rota sin un mensaje que lo
+explique.
+
+Una cuenta sin verificar queda en `status = 'pending'`, y ese solo valor hace que los cinco lugares
+que ya exigían `active` la rechacen sin tocar una línea: el middleware, el login, el refresh, el
+corte de consolas y los dos reconciliadores de VPN.
+
+### Los correos que salen
+
+Están en `email_templates`, en español e inglés, y se editan desde Ajustes con previsualización. El
+botón de prueba manda **a tu propia dirección y solo ahí** — aceptar un destinatario convertiría el
+panel en un relay de spam autenticado.
+
+El aviso de alta de VM **no lleva la contraseña**, a propósito: sigue mostrándose una sola vez en el
+panel y no se guarda en ningún lado. Mandarla por correo la dejaría en un buzón para siempre.
+
+## Temas e idioma
+
+Siete temas (`Google Cloud` claro y oscuro, `Neón violeta`, `Terminal`, `Synthwave`, `Brasa`,
+`Hielo`), elegibles desde Perfil y guardados por usuario. El idioma —español o inglés— también, y
+alcanza a los mensajes de error del servidor: el panel manda `Accept-Language` y el backend los
+renderiza.
+
+Los textos del panel se pueden **pisar desde la pantalla de administración** sin tocar el servidor.
+Y por eso existe la vía de escape: **`?i18n=off` en la URL ignora todos los textos personalizados**.
+Sin ella, dejar vacío el texto del botón "Ingresar" te deja afuera del panel sin forma de arreglarlo.
+
+El tema se guarda en `localStorage` y no en `sessionStorage` donde vive la sesión. Es deliberado: si
+muriera con ella, cada login sería un destello blanco antes de que llegue la preferencia del
+servidor. En una máquina compartida, quien entra ve el tema del anterior por unos 200 ms.
+
+## Soporte
+
+Tickets con hilo, adjuntos y asociación opcional a una VM, en `/soporte`. Quien tiene
+`support.manage` ve la bandeja de todos y puede escribir **notas internas**, que el dueño del ticket
+no ve nunca — ni en el hilo ni bajando el archivo directo.
+
+Los tickets no se borran: son el registro de una conversación con un cliente, y es lo que hace falta
+cuando hay una disputa. Cerrar los saca de la bandeja.
+
+Los avisos van a `app_settings.support_email`; si está vacío, no se inventa un destinatario: se
+registra por consola una vez y el ticket se abre igual.
+
 ## Próximos pasos
 
 - El cutover a deny-by-default no tiene botón en el panel, y ya **tampoco** está expuesto en

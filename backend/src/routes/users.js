@@ -10,6 +10,9 @@ const tokens = require('../services/tokens')
 const consoleTickets = require('../services/consoleTickets')
 const wgEngine = require('../services/wgEngine')
 const networkEngine = require('../services/networkEngine')
+const config = require('../config')
+const mailer = require('../services/mailer')
+const mailQueue = require('../services/mailQueue')
 const audit = require('../middleware/audit')
 const { authenticate, authorize, hasPermission } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
@@ -18,6 +21,25 @@ const { ok, created, noContent, asyncHandler, pagination, pageMeta } = require('
 const { paginationSchema, nonEmptyPatch } = require('../utils/schemas')
 
 const router = express.Router()
+
+/** Igual que en `routes/vms.js`: nunca lanza, y no consulta si no hay correo. */
+async function avisarPorCorreo (userId, templateKey, armarVariables) {
+  try {
+    if (!mailer.isConfigured()) return
+    const u = await db('users').where({ id: userId }).select('id', 'email', 'full_name', 'locale').first()
+    if (!u) return
+    await mailQueue.enqueue({
+      userId: u.id,
+      to: u.email,
+      templateKey,
+      locale: u.locale || 'es',
+      variables: armarVariables(u)
+    })
+  } catch (err) {
+    console.error(`[mail] no se pudo encolar ${templateKey}: ${err.message}`)
+  }
+}
+
 router.use(authenticate)
 
 const USER_COLUMNS = [
@@ -214,6 +236,25 @@ router.patch('/:id', authorize('users.write'), validate(updateSchema), asyncHand
   }
 
   await audit.record(req, { action: 'user.update', targetType: 'user', targetId: id, details: req.body })
+
+  // El estado PREVIO sale de `target`, que ya estaba cargado desde antes del
+  // UPDATE: sin el no habria forma de distinguir "se suspendio ahora" de "ya
+  // estaba suspendida y se le cambio el nombre", y el usuario recibiria el mismo
+  // aviso cada vez que un admin le toca cualquier campo.
+  if (patch.status !== undefined && patch.status !== target.status) {
+    if (patch.status === 'suspended') {
+      await avisarPorCorreo(id, 'account.suspended', (u) => ({
+        full_name: u.full_name,
+        reason: req.body.reason || '—'
+      }))
+    } else if (patch.status === 'active' && target.status === 'suspended') {
+      await avisarPorCorreo(id, 'account.reactivated', (u) => ({
+        full_name: u.full_name,
+        login_url: `${config.mail.panelPublicUrl || ''}/login`
+      }))
+    }
+  }
+
   return ok(res, shape(await findUser(id)))
 }))
 
@@ -233,6 +274,24 @@ router.delete('/:id', authorize('users.delete'), asyncHandler(async (req, res) =
 
   await db('users').where({ id }).del()
   await audit.record(req, { action: 'user.delete', targetType: 'user', targetId: id, details: { email: target.email } })
+
+  // Se encola DESPUES del borrado y con los datos que ya estan en memoria: la
+  // fila ya no existe, asi que `avisarPorCorreo` no serviria -- va derecho a la
+  // cola, con `userId: null` porque la FK es SET NULL.
+  try {
+    if (mailer.isConfigured()) {
+      await mailQueue.enqueue({
+        userId: null,
+        to: target.email,
+        templateKey: 'account.deleted',
+        locale: 'es',
+        variables: { full_name: target.full_name }
+      })
+    }
+  } catch (err) {
+    console.error(`[mail] no se pudo encolar account.deleted: ${err.message}`)
+  }
+
   return noContent(res)
 }))
 

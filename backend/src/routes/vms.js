@@ -18,6 +18,8 @@ const provisioningStatus = require('../services/provisioningStatus')
 const vmUsage = require('../services/vmUsage')
 const billing = require('../services/billing')
 const cloudInit = require('../services/cloudInit')
+const mailer = require('../services/mailer')
+const mailQueue = require('../services/mailQueue')
 const audit = require('../middleware/audit')
 const { authenticate, authorize, authorizeAny, hasPermission } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
@@ -26,6 +28,34 @@ const { ok, created, noContent, asyncHandler, pagination, pageMeta } = require('
 const { paginationSchema, nonEmptyPatch } = require('../utils/schemas')
 
 const router = express.Router()
+
+/**
+ * Encola un aviso para el dueño de una VM.
+ *
+ * `variables` se arma con una funcion y no con un objeto para no ir a buscar el
+ * usuario cuando no hace falta -- si no hay correo configurado, `enqueue` corta
+ * antes y esta consulta no ocurre.
+ *
+ * NUNCA lanza: el mismo contrato que `audit.record`. Que falle un correo no
+ * puede hacer fracasar el alta ni la baja de una maquina.
+ */
+async function avisarPorCorreo (userId, templateKey, armarVariables) {
+  try {
+    if (!mailer.isConfigured()) return
+    const dueño = await db('users').where({ id: userId }).select('id', 'email', 'full_name', 'locale').first()
+    if (!dueño) return
+    await mailQueue.enqueue({
+      userId: dueño.id,
+      to: dueño.email,
+      templateKey,
+      locale: dueño.locale || 'es',
+      variables: armarVariables(dueño)
+    })
+  } catch (err) {
+    console.error(`[mail] no se pudo encolar ${templateKey}: ${err.message}`)
+  }
+}
+
 router.use(authenticate)
 
 const listQuerySchema = z.object({
@@ -308,6 +338,20 @@ router.post('/', authorize('vms.create'), validate(createSchema), asyncHandler(a
   await audit.record(req, { action: 'vm.create', targetType: 'vm', targetId: row.id, details: { name: body.name, template_id: body.template_id, owner_user_id: ownerId } })
 
   const full = await loadVm(row.id)
+
+  // Aviso al dueño. **SIN la contraseña**, y es deliberado: `secretBox` declara
+  // que el panel no guarda credenciales recuperables, y `vmProvisioning` que el
+  // cartel de credenciales no debe ofrecer un destino externo. Mandarla por
+  // correo la dejaria en un buzon para siempre, y ademas quedaria en claro en
+  // `mail_queue.variables` hasta que la poda la borre.
+  await avisarPorCorreo(ownerId, 'vm.created', (dueño) => ({
+    full_name: dueño.full_name,
+    vm_name: full.name,
+    vm_ip: full.network?.effective_ip || full.private_ip || full.ip_address || '—',
+    vm_user: initialUser || 'root',
+    vm_port: String(accessPort || sshPort || '—'),
+    vm_url: `${config.mail.panelPublicUrl || ''}/vms/${full.id}`
+  }))
   return created(res, {
     ...shape(full),
     initial_password: initialPassword,
@@ -489,6 +533,11 @@ router.delete('/:id', authorizeAny('vms.delete.own', 'vms.delete.all'), asyncHan
 
   await vmProvisioning.deleteVm(vm)
   await audit.record(req, { action: 'vm.delete', targetType: 'vm', targetId: vm.id, details: { name: vm.name } })
+
+  await avisarPorCorreo(vm.owner_user_id, 'vm.deleted', (dueño) => ({
+    full_name: dueño.full_name,
+    vm_name: vm.name
+  }))
 
   return noContent(res)
 }))

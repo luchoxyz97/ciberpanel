@@ -56,15 +56,40 @@ El JWT lleva **solo** `sub`, `email` y `role`: no transporta nombre, saldo ni pe
 
 ---
 
+### Errores y idioma
+
+El cuerpo de error lleva `code`, `message` y, cuando el error tiene una clave del
+catálogo, `message_key`:
+
+```json
+{ "error": { "code": "BAD_REQUEST", "message": "Invalid data",
+             "message_key": "errors.validation.invalidData",
+             "details": [{ "field": "email", "message": "Invalid email" }] } }
+```
+
+El `message` se renderiza según `Accept-Language` (`es` o `en`, con respaldo en
+español), incluidos los `details[].message` de validación. `message_key` está
+para que un cliente pueda renderizar por su cuenta; el panel usa `message`.
+
+Los mensajes que solo alcanza un superadmin operando infraestructura —bridges,
+cutover, pool de IPs— siguen en español: agregarlos es sumar una clave en
+`src/i18n/messages.js`, sin cambio de contrato.
+
+---
+
 ## 2. Roles y permisos
 
 Tres roles jerárquicos, con `level` numérico:
 
 | Rol | `slug` | `level` | Permisos |
 |---|---|---|---|
-| Usuario | `user` | 10 | 8 |
-| Administrador | `admin` | 50 | 22 (hereda los de Usuario) |
-| Super Administrador | `superadmin` | 100 | 25 (todos) |
+| Usuario | `user` | 10 | 15 |
+| Administrador | `admin` | 50 | 40 (hereda los de Usuario) |
+| Super Administrador | `superadmin` | 100 | 47 (todos) |
+
+> Los números salen de `src/config/rbac.js` y se verifican con
+> `SELECT role_id, COUNT(*) FROM role_permissions GROUP BY role_id`. La tabla
+> decía 8/22/25, que era lo que había cuando se escribió.
 
 **Regla de jerarquía**: nadie puede crear, promover ni editar a un usuario de nivel igual o superior al propio. El `superadmin` está exento. Además, solo un `superadmin` puede crear Administradores (`roles.assign.admin`).
 
@@ -477,9 +502,77 @@ Acciones registradas hoy: `auth.login`, `auth.login.failed`, `user.create`, `use
 
 ---
 
+### 3.11 Registro y contraseñas — `/auth`
+
+| Método | Ruta | Permiso | Notas |
+|---|---|---|---|
+| `POST` | `/auth/register` | público | Crea la cuenta en `pending` y manda el correo de verificación |
+| `POST` | `/auth/verify` | público | Consume el token, activa la cuenta y canjea el promocional |
+| `POST` | `/auth/verify/resend` | público | Reenvía el enlace |
+| `POST` | `/auth/forgot` | público | Pide el enlace de recuperación |
+| `POST` | `/auth/reset` | público | Cambia la contraseña con el token |
+| `POST` | `/auth/password` | sesión | Cambio con `current_password`; devuelve tokens nuevos |
+| `PATCH` | `/auth/me` | sesión | Nombre, idioma y tema. **No** acepta `role`, `status` ni `credits` |
+| `PUT`/`DELETE` | `/auth/me/avatar` | sesión | Foto de perfil, como data-URL en el JSON |
+| `GET` | `/avatars/:key` | **público** | La imagen. Un `<img>` no manda `Authorization`; la clave de 128 bits hace de autorización |
+
+> **Los cuatro públicos responden lo mismo exista o no la cuenta**, y el trabajo
+> ocurre después de contestar. No es una limitación de la API: distinguir los
+> casos —en el cuerpo, en el status **o en el tiempo de respuesta**— convierte al
+> registro y a la recuperación en un detector de direcciones registradas.
+
+### 3.12 Soporte — `/support`
+
+| Método | Ruta | Permiso |
+|---|---|---|
+| `GET` | `/support/tickets` | `support.read.own` / `.all` |
+| `POST` | `/support/tickets` | `support.write.own` |
+| `GET` | `/support/tickets/:id` | `support.read.own` / `.all` |
+| `POST` | `/support/tickets/:id/messages` | `support.write.own` / `support.manage` |
+| `PATCH` | `/support/tickets/:id` | idem (el dueño solo puede cerrar) |
+| `GET` | `/support/tickets/:id/attachments/:attId` | idem |
+
+> No hay `DELETE`: es el registro de una conversación con un cliente. Los
+> mensajes con `internal_note` **nunca** se le muestran a quien no tiene
+> `support.manage`, ni en el hilo ni bajando el archivo directo.
+
+### 3.13 Códigos promocionales — `/promo-codes`
+
+`GET`, `POST`, `PATCH /:id`, `DELETE /:id`, `GET /:id/redemptions` y
+`GET /suggest`, todos con `billing.manage`. El canje **no** vive acá: ocurre
+dentro de la verificación del correo. No hay endpoint público de "verificar
+código" a propósito — sería un oráculo para descubrirlos a ciegas.
+
+### 3.14 Ajustes y correo — `/settings`
+
+| Método | Ruta | Permiso |
+|---|---|---|
+| `GET` | `/settings/public` | **público** |
+| `GET`/`PUT` | `/settings` | `settings.manage` |
+| `GET` | `/settings/smtp` | `settings.manage` |
+| `POST` | `/settings/smtp/test` | `settings.manage` |
+| `GET` | `/settings/email-templates` | `settings.manage` |
+| `PUT` | `/settings/email-templates/:key/:locale` | `settings.manage` |
+| `POST` | `/settings/email-templates/:key/:locale/reset` | `settings.manage` |
+| `POST` | `/settings/email-templates/preview` | `settings.manage` |
+
+> `/settings/public` devuelve `registration_enabled` ya combinado con "¿hay
+> SMTP?": sin correo el alta no puede completarse, así que el panel no ofrece el
+> botón. **Ni la configuración de SMTP ni las plantillas asoman por ahí.**
+>
+> El de prueba manda a `req.user.email` y solo ahí: aceptar un destinatario
+> convertiría el panel en un relay de spam autenticado.
+
+---
+
 ## 4. Modelo de datos
 
-10 tablas en `luchovm`, todas en `utf8mb4_unicode_ci` (la base fue creada con `utf8_bin`/utf8mb3, así que cada migración declara el charset explícitamente en vez de heredarlo).
+29 tablas en `luchovm`, en `utf8mb4_unicode_ci` (la base fue creada con `utf8_bin`/utf8mb3, así que cada migración declara el charset explícitamente en vez de heredarlo).
+
+> Ojo: cuatro tablas creadas sin declarar collation —`app_settings`,
+> `network_settings`, `billing_settings` y las de knex— quedaron con el default
+> de MariaDB 11 (`utf8mb4_uca1400_ai_ci`). Un JOIN por columnas de texto entre
+> esas y las demás da `Illegal mix of collations`.
 
 ```
 roles ──< role_permissions >── permissions
@@ -495,7 +588,13 @@ roles ──< role_permissions >── permissions
 | Tabla | Rol |
 |---|---|
 | `roles`, `permissions`, `role_permissions` | RBAC; se resincronizan desde `src/config/rbac.js` |
-| `users` | Cuentas. `credits` DECIMAL(12,4) queda listo para el pay-as-you-go futuro |
+| `users` | Cuentas. `credits` DECIMAL(12,6). `status` es `active`/`suspended`/`pending`; `theme`, `locale` y `avatar_key` son preferencias del panel |
+| `user_avatars` | Foto de perfil (MEDIUMBLOB). Tabla aparte para que un `select *` sobre `users` no arrastre el blob |
+| `auth_tokens` | Verificación de correo y recuperación de contraseña. Guarda el sha256, nunca el token |
+| `promo_codes` / `promo_redemptions` | Códigos de saldo de regalo y sus canjes. El canje guarda una copia del texto del código, así sobrevive al borrado |
+| `email_templates` | Plantillas de correo editables, por clave e idioma |
+| `mail_queue` | Cola de envío con reintentos. `variables` puede contener un token, así que ningún endpoint la expone |
+| `support_tickets` / `..._messages` / `..._attachments` | Soporte. Los mensajes son append-only y los adjuntos van como blob |
 | `plans` | Catálogo de planes: recursos y `price_per_hour` |
 | `billing_settings` | Fila única: precios por unidad, moneda, umbral de suspensión |
 | `credit_transactions` | Libro mayor del saldo: el porqué de cada movimiento |
