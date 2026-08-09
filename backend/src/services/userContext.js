@@ -46,8 +46,22 @@ function invalidatePermissions () {
   permsCache.clear()
 }
 
+/**
+ * Lo que `authenticate` relee de la base en CADA request.
+ *
+ * Las preferencias (`locale`, `theme`, `avatar_key`) entran acá porque
+ * `GET /auth/me` las devuelve y el panel las necesita para pintar. Son tres
+ * columnas cortas; el blob de la foto vive en otra tabla justamente para que
+ * este camino caliente no lo arrastre.
+ *
+ * OJO al agregar un campo del usuario: hay que sumarlo TAMBIEN en
+ * `routes/auth.js` (`loadUserForAuth` y `publicUser`) y en `sameUser()` del
+ * store del frontend. Si falta en cualquiera de los tres, el campo llega
+ * `undefined` y no falla nada -- simplemente el panel no se entera.
+ */
 const USER_COLUMNS = [
   'users.id', 'users.email', 'users.full_name', 'users.status', 'users.credits',
+  'users.locale', 'users.theme', 'users.avatar_key',
   'users.role_id', 'roles.slug as role_slug', 'roles.name as role_name', 'roles.level as role_level'
 ]
 

@@ -82,12 +82,21 @@ app.use('/api/auth/password', limiter(20))
 // Manda un correo de verdad, de forma sincrona y con el servidor SMTP del otro
 // lado. Cinco por ventana es de sobra para diagnosticar.
 app.use('/api/settings/smtp/test', limiter(5))
+// El unico endpoint del panel que escribe cientos de KB por llamada. No es un
+// riesgo de credenciales sino de volumen: sin tope, subir la foto en un bucle
+// llena la tabla.
+app.use('/api/auth/me/avatar', limiter(30))
 
 app.get('/api/health', asyncHandler(async (req, res) => {
   await db.raw('SELECT 1')
   return ok(res, { status: 'ok', env: config.env, database: 'up' })
 }))
 
+// Es el unico endpoint de la API que se sirve SIN sesion ademas de
+// `/settings/public` y `/health`, y esta explicado en su propio archivo: un
+// `<img>` no manda el header Authorization. La clave de 128 bits es lo que hace
+// las veces de autorizacion.
+app.use('/api/avatars', require('./routes/avatars'))
 app.use('/api/auth', require('./routes/auth'))
 // Expone /api/roles y /api/permissions; aplica authenticate por ruta para no
 // interceptar las URLs inexistentes bajo /api (ver comentario en el router).

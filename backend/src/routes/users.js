@@ -22,7 +22,11 @@ router.use(authenticate)
 
 const USER_COLUMNS = [
   'users.id', 'users.email', 'users.full_name', 'users.status', 'users.credits',
-  'users.last_login_at', 'users.created_at', 'users.updated_at',
+  'users.last_login_at', 'users.created_at', 'users.updated_at', 'users.email_verified_at',
+  // Para dibujar la foto en la grilla de administracion. `theme` y `locale` NO
+  // van: son preferencias personales, no datos que un administrador necesite
+  // ver ni tocar.
+  'users.avatar_key',
   'users.role_id', 'roles.slug as role_slug', 'roles.name as role_name', 'roles.level as role_level'
 ]
 

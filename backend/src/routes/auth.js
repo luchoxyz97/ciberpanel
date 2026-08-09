@@ -13,6 +13,7 @@ const consoleTickets = require('../services/consoleTickets')
 const mailer = require('../services/mailer')
 const mailQueue = require('../services/mailQueue')
 const promoCodes = require('../services/promoCodes')
+const avatars = require('../services/avatars')
 const audit = require('../middleware/audit')
 const { authenticate } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
@@ -61,8 +62,20 @@ const changePasswordSchema = z.object({
 
 const updateMeSchema = nonEmptyPatch(z.object({
   full_name: z.string().trim().min(1).max(128).optional(),
-  locale: z.enum(['es', 'en']).optional()
+  locale: z.enum(['es', 'en']).optional(),
+  // Permisivo a proposito: el catalogo de temas vive en el frontend y una lista
+  // cerrada acá obligaria a mantener sincronizados dos archivos en dos
+  // lenguajes, con el resultado de que agregar un tema falle en el backend por
+  // un motivo que nadie relaciona. Un id desconocido cae al tema por defecto al
+  // pintar: una preferencia cosmetica no es un limite de seguridad.
+  theme: z.string().trim().min(1).max(32).optional()
 }))
+
+const avatarSchema = z.object({
+  // El limite del string acompaña al del binario (200 KB): base64 infla un 33 %,
+  // y se corta ACA para no decodificar de gusto algo que ya se sabe que sobra.
+  data_url: z.string().min(30).max(300_000)
+})
 
 async function loadUserForAuth (where) {
   return db('users')
@@ -70,7 +83,8 @@ async function loadUserForAuth (where) {
     .where(where)
     .select(
       'users.id', 'users.email', 'users.password_hash', 'users.full_name', 'users.status',
-      'users.credits', 'users.locale', 'users.role_id', 'roles.slug as role_slug',
+      'users.credits', 'users.locale', 'users.theme', 'users.avatar_key',
+      'users.role_id', 'roles.slug as role_slug',
       'roles.name as role_name', 'roles.level as role_level'
     )
     .first()
@@ -107,6 +121,8 @@ async function publicUser (user) {
     status: user.status,
     credits: Number(user.credits),
     locale: user.locale || 'es',
+    theme: user.theme || 'gcp-light',
+    avatar_key: user.avatar_key || null,
     role: { id: user.role_id, slug: user.role_slug, name: user.role_name, level: user.role_level },
     permissions: user.permissions || await userContext.permissionsForRole(user.role_id)
   }
@@ -604,6 +620,22 @@ router.patch('/me', authenticate, validate(updateMeSchema), asyncHandler(async (
 
   const user = await loadUserForAuth({ 'users.id': req.user.id })
   return ok(res, await publicUser(user))
+}))
+
+/**
+ * Sube la foto de perfil. La imagen viene ya redimensionada por el navegador,
+ * como data-URL dentro del JSON; el porque esta en `services/avatars.js`.
+ */
+router.put('/me/avatar', authenticate, validate(avatarSchema), asyncHandler(async (req, res) => {
+  const { key, mime, bytes } = await avatars.guardar(req.user.id, req.body.data_url)
+  await audit.record(req, { action: 'auth.me.avatar.update', targetType: 'user', targetId: req.user.id, details: { mime, bytes } })
+  return ok(res, { avatar_key: key })
+}))
+
+router.delete('/me/avatar', authenticate, asyncHandler(async (req, res) => {
+  await avatars.borrar(req.user.id)
+  await audit.record(req, { action: 'auth.me.avatar.delete', targetType: 'user', targetId: req.user.id })
+  return ok(res, { avatar_key: null })
 }))
 
 module.exports = router
