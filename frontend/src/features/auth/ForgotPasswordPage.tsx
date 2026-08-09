@@ -4,6 +4,7 @@ import { Alert, Box, Button, Link, Stack, TextField, Typography } from '@mui/mat
 import LockResetIcon from '@mui/icons-material/LockResetOutlined'
 import { authApi } from '../../api/endpoints'
 import { useT } from '../../i18n/t'
+import { useRecaptcha } from '../../shared/useRecaptcha'
 import { PublicLayout } from './PublicLayout'
 
 /**
@@ -18,12 +19,13 @@ export function ForgotPasswordPage () {
   const [email, setEmail] = useState('')
   const [enviado, setEnviado] = useState(false)
   const [enviando, setEnviando] = useState(false)
+  const captcha = useRecaptcha()
 
   async function onSubmit (e: React.FormEvent) {
     e.preventDefault()
     setEnviando(true)
     try {
-      await authApi.forgotPassword(email.trim())
+      await authApi.forgotPassword(email.trim(), await captcha.ejecutar('forgot'))
     } catch {
       // Un error acá tampoco se muestra: el único fallo posible es el rate
       // limit, y distinguirlo del caso normal delataría que la dirección existe.

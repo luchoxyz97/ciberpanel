@@ -7,6 +7,7 @@ const db = require('../db/knex')
 const audit = require('../middleware/audit')
 const mailer = require('../services/mailer')
 const mailTemplates = require('../services/mailTemplates')
+const captcha = require('../services/captcha')
 const { PLANTILLAS, LOCALES } = require('../config/emailTemplates')
 const { authenticate, authorize } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
@@ -94,7 +95,15 @@ router.get('/public', asyncHandler(async (_req, res) => {
     // condenado es peor que no mostrarlo. Los dominios aceptados se publican
     // para que el formulario pueda avisar antes de mandar; no son un secreto.
     registration_enabled: s.registration_enabled && mailer.isConfigured(),
-    allowed_email_domains: s.allowed_email_domains
+    allowed_email_domains: s.allowed_email_domains,
+    // La clave del sitio es publica por diseño: viaja en el HTML de cualquier
+    // pagina con reCAPTCHA. Sin captcha configurado va `provider: null` y el
+    // frontend directamente no carga el script de Google -- el mismo criterio
+    // que `registration_enabled` con el SMTP.
+    captcha: {
+      provider: captcha.isConfigured() ? 'recaptcha' : null,
+      site_key: captcha.isConfigured() ? captcha.describe().site_key : null
+    }
   })
 }))
 
@@ -120,6 +129,16 @@ router.put('/', authenticate, authorize('settings.manage'), validate(settingsSch
  */
 router.get('/smtp', authenticate, authorize('settings.manage'), asyncHandler(async (_req, res) => {
   return ok(res, mailer.describe())
+}))
+
+/**
+ * Lo mismo para el captcha, y por el mismo motivo: sin esto, "el registro sigue
+ * llenandose de bots" no distingue entre que falten las claves, que el proceso
+ * no haya releido el `.env`, o que el umbral este tan bajo que no rechaza nada.
+ * La clave secreta no sale nunca.
+ */
+router.get('/captcha', authenticate, authorize('settings.manage'), asyncHandler(async (_req, res) => {
+  return ok(res, captcha.describe())
 }))
 
 const smtpTestSchema = z.object({

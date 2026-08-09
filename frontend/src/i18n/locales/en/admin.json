@@ -1,4 +1,13 @@
 {
+  "admin.settings.captcha.title": "Anti-bot protection",
+  "admin.settings.captcha.on": "Public forms (sign in, create account, resend verification and password recovery) require an invisible captcha before being processed. It is configured with RECAPTCHA_SITE_KEY and RECAPTCHA_SECRET_KEY in the backend .env.",
+  "admin.settings.captcha.off": "No captcha configured: public forms are only limited by attempts per IP address, which is not enough against a bot that rotates addresses. Enable it by setting RECAPTCHA_SITE_KEY and RECAPTCHA_SECRET_KEY in the backend .env and restarting the service.",
+  "admin.settings.captcha.provider": "Provider",
+  "admin.settings.captcha.siteKey": "Site key",
+  "admin.settings.captcha.minScore": "Minimum score",
+  "admin.settings.captcha.onOutage": "If Google does not respond",
+  "admin.settings.captcha.failOpen": "Requests are let through",
+  "admin.settings.captcha.failClosed": "Requests are rejected",
   "admin.settings.title": "Panel settings",
   "admin.capacity.title": "Capacity",
   "admin.capacity.usageTitle": "Server usage",

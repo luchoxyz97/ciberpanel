@@ -62,6 +62,10 @@ const MESSAGES = {
     'errors.auth.samePassword': 'La contraseña nueva tiene que ser distinta de la actual',
     'errors.auth.domainNotAllowed': 'Por ahora solo aceptamos cuentas de: {dominios}',
     'errors.auth.promoInvalid': 'El código promocional no existe, ya venció o se agotó',
+    // Un solo mensaje para todos los motivos: decirle a un bot si falló por
+    // puntaje, por acción o por dominio es contarle cómo afinar el próximo
+    // intento. El detalle queda en el log del servidor.
+    'errors.captcha.failed': 'No pudimos verificar que no seas un robot. Recargá la página y probá de nuevo.',
 
     // --- Validacion y protocolo ---
     'errors.validation.invalidData': 'Datos inválidos',
@@ -205,6 +209,7 @@ const MESSAGES = {
     'errors.auth.samePassword': 'The new password has to be different from the current one',
     'errors.auth.domainNotAllowed': 'For now we only accept accounts from: {dominios}',
     'errors.auth.promoInvalid': "That promo code doesn't exist, expired or ran out",
+    'errors.captcha.failed': "We could not verify that you are not a robot. Reload the page and try again.",
 
     'errors.validation.invalidData': 'Invalid data',
     'errors.validation.email': 'Invalid email',

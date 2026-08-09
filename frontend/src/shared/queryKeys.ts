@@ -46,6 +46,7 @@ export const qk = {
   promoRedemptions: (id: number) => ['promo-redemptions', id] as const,
   appSettings: ['app-settings'] as const,
   smtpStatus: ['smtp-status'] as const,
+  captchaStatus: ['captcha-status'] as const,
   emailTemplates: ['email-templates'] as const,
   /**
    * Los filtros van DENTRO de la clave: dos listados con filtros distintos traen

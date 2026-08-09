@@ -16,6 +16,8 @@ export interface RegisterBody {
   full_name: string
   locale?: string
   promo_code?: string
+  /** Token de reCAPTCHA. `undefined` cuando el panel no tiene captcha configurado. */
+  captcha_token?: string
 }
 
 /** Verificar el correo. Los dos campos del promo vienen `null` si el código ya no servía. */
@@ -32,8 +34,8 @@ export interface PasswordChangeResponse {
 }
 
 export const authApi = {
-  login: (email: string, password: string) =>
-    apiRequest<LoginResponse>('/auth/login', { method: 'POST', body: { email, password } }),
+  login: (email: string, password: string, captcha_token?: string) =>
+    apiRequest<LoginResponse>('/auth/login', { method: 'POST', body: { email, password, captcha_token } }),
   logout: (refresh_token: string) =>
     apiRequest('/auth/logout', { method: 'POST', body: { refresh_token } }),
   me: () => apiRequest<AuthUser>('/auth/me'),
@@ -46,10 +48,10 @@ export const authApi = {
    */
   register: (body: RegisterBody) =>
     apiRequest<{ registered: boolean }>('/auth/register', { method: 'POST', body }),
-  resendVerification: (email: string) =>
-    apiRequest<{ sent: boolean }>('/auth/verify/resend', { method: 'POST', body: { email } }),
-  forgotPassword: (email: string) =>
-    apiRequest<{ sent: boolean }>('/auth/forgot', { method: 'POST', body: { email } }),
+  resendVerification: (email: string, captcha_token?: string) =>
+    apiRequest<{ sent: boolean }>('/auth/verify/resend', { method: 'POST', body: { email, captcha_token } }),
+  forgotPassword: (email: string, captcha_token?: string) =>
+    apiRequest<{ sent: boolean }>('/auth/forgot', { method: 'POST', body: { email, captcha_token } }),
   resetPassword: (token: string, password: string) =>
     apiRequest<{ reset: boolean }>('/auth/reset', { method: 'POST', body: { token, password } }),
 
@@ -651,6 +653,21 @@ export interface AppSettings {
   registration_enabled: boolean
   /** Separados por coma. `null` o vacío = cualquier dominio, no ninguno. */
   allowed_email_domains: string | null
+  /**
+   * `provider: null` = no hay captcha configurado y no hay que cargar nada.
+   * La clave del sitio es pública por diseño: viaja en el HTML de cualquier
+   * página con reCAPTCHA. La secreta no sale nunca del backend.
+   */
+  captcha: { provider: 'recaptcha' | null, site_key: string | null }
+}
+
+/** Diagnóstico del captcha, para Ajustes. Nunca incluye la clave secreta. */
+export interface CaptchaStatus {
+  configured: boolean
+  provider: 'recaptcha' | null
+  site_key: string | null
+  min_score: number
+  fail_open: boolean
 }
 
 /** Diagnóstico del correo saliente. Nunca incluye la contraseña. */
@@ -692,6 +709,7 @@ export const settingsApi = {
   update: (body: Partial<AppSettings>) => apiRequest<AppSettings>('/settings', { method: 'PUT', body }),
 
   smtp: () => apiRequest<SmtpStatus>('/settings/smtp'),
+  captcha: () => apiRequest<CaptchaStatus>('/settings/captcha'),
   /** Único envío síncrono del panel, y siempre a la propia dirección. */
   smtpTest: (body?: { template_key?: string, locale?: string }) =>
     apiRequest<{ to: string, message_id: string, response: string }>('/settings/smtp/test', { method: 'POST', body: body || {} }),

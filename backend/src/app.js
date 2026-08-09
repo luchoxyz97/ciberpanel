@@ -86,6 +86,12 @@ app.use('/api/settings/smtp/test', limiter(5))
 // riesgo de credenciales sino de volumen: sin tope, subir la foto en un bucle
 // llena la tabla.
 app.use('/api/auth/me/avatar', limiter(30))
+// Los tickets exigen sesion, asi que no llevan captcha -- quien spamea ya tuvo
+// que registrarse--, pero si un tope: aceptan 20.000 caracteres y adjuntos en
+// base64, o sea que es el otro endpoint que se mide en volumen y no en
+// credenciales. Alcanza a los mensajes de un ticket ademas del alta, que es
+// donde de verdad se puede insistir.
+app.use('/api/support/tickets', limiter(60))
 
 app.get('/api/health', asyncHandler(async (req, res) => {
   await db.raw('SELECT 1')

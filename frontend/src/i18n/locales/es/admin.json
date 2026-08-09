@@ -1,4 +1,13 @@
 {
+  "admin.settings.captcha.title": "Protección anti-bots",
+  "admin.settings.captcha.on": "Los formularios públicos (entrar, crear cuenta, reenviar verificación y recuperar contraseña) piden un captcha invisible antes de procesarse. Se configura con RECAPTCHA_SITE_KEY y RECAPTCHA_SECRET_KEY en el .env del backend.",
+  "admin.settings.captcha.off": "No hay captcha configurado: los formularios públicos solo están frenados por el límite de intentos por dirección IP, que no alcanza contra un bot que rota direcciones. Se activa poniendo RECAPTCHA_SITE_KEY y RECAPTCHA_SECRET_KEY en el .env del backend y reiniciando el servicio.",
+  "admin.settings.captcha.provider": "Proveedor",
+  "admin.settings.captcha.siteKey": "Clave del sitio",
+  "admin.settings.captcha.minScore": "Puntaje mínimo",
+  "admin.settings.captcha.onOutage": "Si Google no responde",
+  "admin.settings.captcha.failOpen": "Se deja pasar",
+  "admin.settings.captcha.failClosed": "Se rechaza",
   "admin.settings.title": "Ajustes del panel",
   "admin.capacity.title": "Capacidad",
   "admin.capacity.usageTitle": "Uso del servidor",

@@ -9,6 +9,7 @@ import { useI18nStore } from '../../i18n/store'
 import { useT } from '../../i18n/t'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { errorMessage, erroresPorCampo } from '../../shared/errorMessage'
+import { useRecaptcha } from '../../shared/useRecaptcha'
 import { PublicLayout } from './PublicLayout'
 
 const PASSWORD_MIN = 10
@@ -27,6 +28,7 @@ export function RegisterPage () {
   const navigate = useNavigate()
   const accessToken = useAuthStore((s) => s.accessToken)
   const locale = useI18nStore((s) => s.locale)
+  const captcha = useRecaptcha()
   const settings = usePublicSettings()
 
   const [form, setForm] = useState({ email: '', password: '', full_name: '', promo_code: '' })
@@ -53,7 +55,8 @@ export function RegisterPage () {
         password: form.password,
         full_name: form.full_name.trim(),
         locale,
-        promo_code: form.promo_code.trim() || undefined
+        promo_code: form.promo_code.trim() || undefined,
+        captcha_token: await captcha.ejecutar('register')
       })
       // El email viaja por `state` para que la pantalla siguiente pueda decir a
       // dónde se mandó el correo y ofrecer reenviarlo.

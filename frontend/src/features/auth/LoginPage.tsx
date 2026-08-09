@@ -8,6 +8,7 @@ import { authApi } from '../../api/endpoints'
 import { ApiError } from '../../api/client'
 import { useAuthStore, takeLogoutReason, setLogoutReason } from '../../auth/store'
 import { usePanelName, usePublicSettings } from '../../app/usePanelName'
+import { useRecaptcha } from '../../shared/useRecaptcha'
 import { queryClient } from '../../app/queryClient'
 import { AUTH_ME_KEY } from '../../auth/useAuthMe'
 import { errorMessage } from '../../shared/errorMessage'
@@ -40,11 +41,15 @@ export function LoginPage () {
   // Por qué terminó la sesión anterior, si terminó sola. Se lee una sola vez al
   // montar: si no, recargar el login repetiría el cartel para siempre.
   const [notice] = useState(() => takeLogoutReason())
+  const captcha = useRecaptcha()
 
   async function onSubmit (values: FormValues) {
     setError(null)
     try {
-      const data = await authApi.login(values.email, values.password)
+      // El token se pide ACÁ y no al montar: dura dos minutos, y quien tarda
+      // en escribir la contraseña recibiría «no pudimos verificar que no seas un
+      // robot» sobre credenciales correctas.
+      const data = await authApi.login(values.email, values.password, await captcha.ejecutar('login'))
       setSession(data.access_token, data.refresh_token, data.user)
       // La respuesta del login ES `/auth/me` recién traído: sembrar la entrada
       // evita repetir el mismo pedido apenas monta el `AuthGuard`.

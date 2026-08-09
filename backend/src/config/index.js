@@ -82,6 +82,35 @@ module.exports = {
     // negra de la que no se vuelve rapido.
     maxPerUserPerHour: Number(process.env.MAIL_MAX_PER_USER_PER_HOUR || 20)
   },
+  /**
+   * Anti-bots de los formularios publicos (reCAPTCHA v3).
+   *
+   * NINGUNA es obligatoria, con el mismo criterio que `mail` y `VPN_KEY_SECRET`:
+   * un despliegue que ya existe tiene que poder arrancar sin tocar el .env. Sin
+   * las dos claves el captcha simplemente NO EXISTE -- el frontend no carga el
+   * script de Google y el backend no pide el token--, que es lo que hace que
+   * activarlo sea poner dos variables y reiniciar.
+   *
+   * `minScore` es lo unico ajustable de verdad. v3 no da un si/no sino un
+   * puntaje de 0 a 1, y donde se corta depende del trafico de cada sitio: se
+   * mira la consola de reCAPTCHA a los pocos dias y se mueve. 0,5 es el arranque
+   * que recomienda Google.
+   *
+   * `failOpen` decide que pasa cuando Google no contesta. Va en `false`:
+   * dejar pasar ante un error de red abre una barra libre justo cuando nadie
+   * esta mirando, y el motivo de tener captcha es el spam. Es una decision
+   * incomoda -- una caida de Google bloquea tambien el "olvide mi contraseña"--
+   * y por eso es una variable y no una constante: se invierte en el momento, sin
+   * desplegar.
+   */
+  captcha: {
+    siteKey: process.env.RECAPTCHA_SITE_KEY || null,
+    secretKey: process.env.RECAPTCHA_SECRET_KEY || null,
+    minScore: Number(process.env.RECAPTCHA_MIN_SCORE || 0.5),
+    failOpen: process.env.RECAPTCHA_FAIL_OPEN === 'true',
+    timeoutMs: Number(process.env.RECAPTCHA_TIMEOUT_MS || 8000)
+  },
+
   // Datos de infraestructura relevados del host. El gateway 10.0.0.3 vive en el
   // bridge `wanip` y el MTU 1400 viene impuesto por el tunel WireGuard wg0.
   infra: {

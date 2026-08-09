@@ -6,6 +6,7 @@ import { authApi } from '../../api/endpoints'
 import { takeLogoutReason } from '../../auth/store'
 import { useT } from '../../i18n/t'
 import { Trans } from '../../i18n/Trans'
+import { useRecaptcha } from '../../shared/useRecaptcha'
 import { PublicLayout } from './PublicLayout'
 
 /**
@@ -25,6 +26,7 @@ export function VerifyPendingPage () {
 
   const [reenviado, setReenviado] = useState(false)
   const [enviando, setEnviando] = useState(false)
+  const captcha = useRecaptcha()
 
   // Se consume el motivo para que el login no repita el cartel más tarde.
   takeLogoutReason()
@@ -33,7 +35,7 @@ export function VerifyPendingPage () {
     if (!email) return
     setEnviando(true)
     try {
-      await authApi.resendVerification(email)
+      await authApi.resendVerification(email, await captcha.ejecutar('resend'))
     } catch {
       // Da igual el resultado: la respuesta es genérica por diseño y mostrar un
       // error acá filtraría si la dirección existe.

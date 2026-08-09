@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
-import { AppBar, Box, Container, Paper, Stack, Toolbar, Typography } from '@mui/material'
+import { AppBar, Box, Container, GlobalStyles, Link, Paper, Stack, Toolbar, Typography } from '@mui/material'
 import { usePanelName } from '../../app/usePanelName'
+import { useRecaptcha } from '../../shared/useRecaptcha'
+import { Trans } from '../../i18n/Trans'
 
 /**
  * El marco de las pantallas sin sesión: registro, verificación, recuperación.
@@ -20,9 +22,20 @@ export function PublicLayout ({ icon, title, children }: {
   children: ReactNode
 }) {
   const panelName = usePanelName()
+  // Acá y no en cada formulario: las cinco pantallas públicas comparten este
+  // marco, así que la atribución de Google y el precargado del script se
+  // resuelven una sola vez. `activo` es `false` cuando no hay captcha
+  // configurado, y entonces no se muestra nada ni se pide nada a Google.
+  const captcha = useRecaptcha()
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
+      {/* Google permite ocultar su insignia siempre que la atribución aparezca
+          en el formulario. Es lo que va abajo: sin esa leyenda, esconderla
+          incumple sus términos. */}
+      {captcha.activo && (
+        <GlobalStyles styles={{ '.grecaptcha-badge': { visibility: 'hidden' } }} />
+      )}
       <AppBar position="fixed" color="appBar" sx={{ zIndex: (t) => t.zIndex.drawer + 1 }}>
         <Toolbar>
           <Typography variant="h6" noWrap sx={{ fontWeight: 400 }}>{panelName}</Typography>
@@ -40,6 +53,18 @@ export function PublicLayout ({ icon, title, children }: {
                 <Typography variant="h5" color="primary">{title}</Typography>
               </Stack>
               {children}
+
+              {captcha.activo && (
+                <Typography variant="caption" color="text.secondary" sx={{ mt: 1 }}>
+                  <Trans
+                    k="auth.captcha.notice"
+                    c={{
+                      privacy: <Link href="https://policies.google.com/privacy" target="_blank" rel="noopener" />,
+                      terms: <Link href="https://policies.google.com/terms" target="_blank" rel="noopener" />
+                    }}
+                  />
+                </Typography>
+              )}
             </Stack>
           </Paper>
         </Container>

@@ -17,6 +17,7 @@ const avatars = require('../services/avatars')
 const audit = require('../middleware/audit')
 const { authenticate } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
+const { requireCaptcha } = require('../middleware/captcha')
 const { ApiError } = require('../utils/errors')
 const { ok, asyncHandler } = require('../utils/http')
 const { nonEmptyPatch } = require('../utils/schemas')
@@ -30,9 +31,20 @@ const PASSWORD_MIN = 10
 // dejaria el error del campo en español dentro de una respuesta en ingles.
 const passwordSchema = z.string().min(PASSWORD_MIN, 'errors.validation.passwordMin')
 
+/**
+ * El token de reCAPTCHA, opcional en TODOS los schemas.
+ *
+ * Quien lo vuelve obligatorio es `requireCaptcha`, y solo cuando hay claves
+ * configuradas: un panel sin captcha tiene que seguir aceptando estos mismos
+ * pedidos sin el campo. Declararlo igual es para que zod no lo borre al parsear
+ * y para que el schema documente que la ruta lo acepta.
+ */
+const captchaToken = z.string().max(4096).optional()
+
 const loginSchema = z.object({
   email: z.string().email('errors.validation.email'),
-  password: z.string().min(1, 'errors.validation.passwordRequired')
+  password: z.string().min(1, 'errors.validation.passwordRequired'),
+  captcha_token: captchaToken
 })
 
 const refreshSchema = z.object({
@@ -44,11 +56,13 @@ const registerSchema = z.object({
   password: passwordSchema,
   full_name: z.string().trim().min(1, 'errors.validation.nameRequired').max(128),
   locale: z.enum(['es', 'en']).optional(),
-  promo_code: z.string().trim().max(32).optional()
+  promo_code: z.string().trim().max(32).optional(),
+  captcha_token: captchaToken
 })
 
 const emailSchema = z.object({
-  email: z.string().trim().toLowerCase().email('errors.validation.email').max(190)
+  email: z.string().trim().toLowerCase().email('errors.validation.email').max(190),
+  captcha_token: captchaToken
 })
 
 const tokenSchema = z.object({ token: z.string().min(1, 'errors.validation.tokenMissing') })
@@ -225,7 +239,7 @@ async function appSettings (trx = db) {
  * se validan ANTES de mirar si el correo existe, asi su rechazo no depende de la
  * existencia de la cuenta.
  */
-router.post('/register', validate(registerSchema), asyncHandler(async (req, res) => {
+router.post('/register', requireCaptcha('register'), validate(registerSchema), asyncHandler(async (req, res) => {
   const settings = await appSettings()
   if (!settings || !settings.registration_enabled) {
     throw ApiError.forbiddenKey('errors.auth.registrationClosed')
@@ -360,7 +374,7 @@ router.post('/verify', validate(tokenSchema), asyncHandler(async (req, res) => {
 }))
 
 /** Reenvia el enlace de verificacion. Respuesta generica, como el registro. */
-router.post('/verify/resend', validate(emailSchema), asyncHandler(async (req, res) => {
+router.post('/verify/resend', requireCaptcha('resend'), validate(emailSchema), asyncHandler(async (req, res) => {
   const email = req.body.email
   const sourceIp = req.ip
 
@@ -395,7 +409,7 @@ router.post('/verify/resend', validate(emailSchema), asyncHandler(async (req, re
 // --- Contraseñas ------------------------------------------------------------
 
 /** Pide el enlace de recuperacion. Siempre 200, exista o no la cuenta. */
-router.post('/forgot', validate(emailSchema), asyncHandler(async (req, res) => {
+router.post('/forgot', requireCaptcha('forgot'), validate(emailSchema), asyncHandler(async (req, res) => {
   const email = req.body.email
   const sourceIp = req.ip
   // `audit.record` necesita `req`, pero solo lee `req.user` y `req.ip`: se le
@@ -528,7 +542,7 @@ router.post('/password', authenticate, validate(changePasswordSchema), asyncHand
 
 // --- Sesion -----------------------------------------------------------------
 
-router.post('/login', validate(loginSchema), asyncHandler(async (req, res) => {
+router.post('/login', requireCaptcha('login'), validate(loginSchema), asyncHandler(async (req, res) => {
   const { email, password } = req.body
   const user = await loadUserForAuth({ 'users.email': email })
 

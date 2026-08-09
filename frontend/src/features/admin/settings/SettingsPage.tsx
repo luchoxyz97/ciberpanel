@@ -8,6 +8,7 @@ import {
 import MailIcon from '@mui/icons-material/MailOutline'
 import SendIcon from '@mui/icons-material/SendOutlined'
 import RestoreIcon from '@mui/icons-material/RestoreOutlined'
+import ShieldIcon from '@mui/icons-material/ShieldOutlined'
 import { settingsApi, type EmailTemplate } from '../../../api/endpoints'
 import { CapacidadDelHost } from './CapacidadDelHost'
 import { useAuthStore } from '../../../auth/store'
@@ -39,6 +40,7 @@ export function SettingsPage () {
 
   const ajustes = useQuery({ queryKey: qk.appSettings, queryFn: settingsApi.get })
   const smtp = useQuery({ queryKey: qk.smtpStatus, queryFn: settingsApi.smtp })
+  const captcha = useQuery({ queryKey: qk.captchaStatus, queryFn: settingsApi.captcha })
 
   const [form, setForm] = useState({
     panel_name: '', support_email: '', registration_enabled: false, allowed_email_domains: ''
@@ -194,6 +196,48 @@ export function SettingsPage () {
                     {t('admin.settings.smtp.testHint', { email: email || '' })}
                   </Typography>
                 </Box>
+              </Stack>
+            </CardContent>
+          </Card>
+
+          {/* Mismo diagnóstico que el SMTP, y por el mismo motivo: sin esto,
+              «el registro se sigue llenando de bots» no distingue entre que
+              falten las claves, que el proceso no haya releído el `.env`, o que
+              el umbral esté tan bajo que no rechaza nada. */}
+          <Card>
+            <CardContent>
+              <Stack spacing={2}>
+                <Stack direction="row" spacing={1.5} alignItems="center">
+                  <ShieldIcon color="action" />
+                  <Typography variant="subtitle1">{t('admin.settings.captcha.title')}</Typography>
+                  <Chip
+                    size="small"
+                    color={captcha.data?.configured ? 'success' : 'default'}
+                    label={captcha.data?.configured
+                      ? t('admin.settings.smtp.configured')
+                      : t('admin.settings.smtp.notConfigured')}
+                  />
+                </Stack>
+
+                <Typography variant="body2" color="text.secondary">
+                  {captcha.data?.configured
+                    ? t('admin.settings.captcha.on')
+                    : t('admin.settings.captcha.off')}
+                </Typography>
+
+                {captcha.data?.configured && (
+                  <Stack spacing={0.5}>
+                    <Dato label={t('admin.settings.captcha.provider')} valor="reCAPTCHA v3" />
+                    <Dato label={t('admin.settings.captcha.siteKey')} valor={captcha.data.site_key} />
+                    <Dato label={t('admin.settings.captcha.minScore')} valor={captcha.data.min_score} />
+                    <Dato
+                      label={t('admin.settings.captcha.onOutage')}
+                      valor={captcha.data.fail_open
+                        ? t('admin.settings.captcha.failOpen')
+                        : t('admin.settings.captcha.failClosed')}
+                    />
+                  </Stack>
+                )}
               </Stack>
             </CardContent>
           </Card>
