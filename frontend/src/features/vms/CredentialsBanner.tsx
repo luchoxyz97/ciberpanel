@@ -6,6 +6,7 @@ import {
 import WarningIcon from '@mui/icons-material/WarningAmberRounded'
 import ContentCopyIcon from '@mui/icons-material/ContentCopyOutlined'
 import { useProvisioningStore, sshCommand, rdpTarget, type OneTimeCredentials } from './provisioningStore'
+import { useT } from '../../i18n/t'
 
 
 /**
@@ -27,6 +28,7 @@ function Field ({ label, value, mono, onCopy }: {
   mono?: boolean
   onCopy: (v: string) => void
 }) {
+  const tr = useT()
   return (
     <Box sx={{ minWidth: 0 }}>
       <Typography variant="caption" sx={{ color: (t) => t.palette.banner.textMuted, display: 'block' }}>{label}</Typography>
@@ -46,7 +48,7 @@ function Field ({ label, value, mono, onCopy }: {
         >
           {value}
         </Typography>
-        <Tooltip title="Copiar">
+        <Tooltip title={tr('vms.credentials.copy')}>
           <IconButton size="small" onClick={() => onCopy(value)} aria-label={`copiar ${label}`}>
             <ContentCopyIcon sx={{ fontSize: 16 }} />
           </IconButton>
@@ -57,6 +59,7 @@ function Field ({ label, value, mono, onCopy }: {
 }
 
 export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
+  const tr = useT()
   const forget = useProvisioningStore((s) => s.forgetCredentials)
   const [acknowledged, setAcknowledged] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -90,7 +93,7 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
       <Box sx={{ p: 2 }}>
         <Typography variant="body2" sx={{ mb: 2, color: (t) => t.palette.banner.text }}>
           El panel no almacena la contraseña, solo su hash. Si cerrás esta página o
-          refrescás el navegador, <b>se pierde para siempre</b> y solo vas a poder entrar
+          refrescás el navegador, <b>{tr('vms.credentials.lostForever')}</b> y solo vas a poder entrar
           por la consola VNC para cambiarla desde adentro.
         </Typography>
 
@@ -100,9 +103,9 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
           sx={{ mb: 2 }}
           divider={<Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', sm: 'block' } }} />}
         >
-          <Field label="Usuario" value={creds.username} mono onCopy={copy} />
+          <Field label={tr('vms.credentials.user')} value={creds.username} mono onCopy={copy} />
           {creds.password
-            ? <Field label="Contraseña inicial" value={creds.password} mono onCopy={copy} />
+            ? <Field label={tr('vms.credentials.initialPassword')} value={creds.password} mono onCopy={copy} />
             : (
               <Box>
                 <Typography variant="caption" sx={{ color: (t) => t.palette.banner.textMuted, display: 'block' }}>
@@ -117,12 +120,12 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
 
         {ssh && (
           <Box sx={{ mb: 2 }}>
-            <Field label="Acceso por SSH" value={ssh} mono onCopy={copy} />
+            <Field label={tr('vms.credentials.ssh')} value={ssh} mono onCopy={copy} />
           </Box>
         )}
         {rdp && (
           <Box sx={{ mb: 2 }}>
-            <Field label="Escritorio remoto (RDP)" value={rdp} mono onCopy={copy} />
+            <Field label={tr('vms.credentials.rdp')} value={rdp} mono onCopy={copy} />
             <Typography variant="caption" sx={{ color: (t) => t.palette.banner.textMuted }}>
               Desde la pestaña «Acceso» podés bajar el archivo .rdp ya configurado.
             </Typography>
@@ -138,15 +141,15 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
           <>
             {creds.host && (
               <Box sx={{ mb: 1 }}>
-                <Field label="IP privada" value={creds.host} mono onCopy={copy} />
+                <Field label={tr('vms.credentials.privateIp')} value={creds.host} mono onCopy={copy} />
                 <Typography variant="caption" sx={{ color: (t) => t.palette.banner.textMuted }}>
                   Solo la ven las otras VMs de tu red interna.
                 </Typography>
               </Box>
             )}
             <Typography variant="body2" sx={{ mb: 2, color: (t) => t.palette.banner.text }}>
-              Esta VM <b>no recibe conexiones desde internet</b>. Para entrar usá la{' '}
-              <b>consola VNC</b> o la <b>terminal del panel</b>, desde la pestaña «Acceso»:
+              Esta VM <b>{tr('vms.credentials.noInternet')}</b>. Para entrar usá la{' '}
+              <b>{tr('vms.credentials.vncConsole')}</b> o la <b>{tr('vms.credentials.panelTerminal')}</b>, desde la pestaña «Acceso»:
               las dos funcionan por fuera de la red del huésped, así que andan aunque la VM
               todavía no tenga red.
             </Typography>
@@ -168,7 +171,7 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
                 sx={{ color: (t) => t.palette.banner.accent, '&.Mui-checked': { color: (t) => t.palette.banner.accent } }}
               />
             }
-            label={<Typography variant="body2">Ya la guardé en un lugar seguro</Typography>}
+            label={<Typography variant="body2">{tr('vms.credentials.saved')}</Typography>}
           />
           <Box sx={{ flexGrow: 1 }} />
           <Button
@@ -182,7 +185,7 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
         </Stack>
       </Box>
 
-      <Snackbar open={copied} autoHideDuration={1600} onClose={() => setCopied(false)} message="Copiado" />
+      <Snackbar open={copied} autoHideDuration={1600} onClose={() => setCopied(false)} message={tr('common.actions.copied')} />
     </Paper>
   )
 }

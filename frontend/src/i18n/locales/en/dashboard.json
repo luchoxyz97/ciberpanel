@@ -1,0 +1,17 @@
+{
+  "dashboard.title": "Dashboard",
+  "dashboard.allOperational": "All services operational",
+  "dashboard.quickAccess": "Quick access",
+  "dashboard.credits": "Credits",
+  "dashboard.perDay": "Per day",
+  "dashboard.perMonth": "Per month (30 days)",
+  "dashboard.resources": "Provisioned resources",
+  "dashboard.machines": "machines",
+  "dashboard.vcpus": "vCPUs",
+  "dashboard.ramGb": "GB of RAM",
+  "dashboard.diskGb": "GB of disk",
+  "dashboard.yourVms": "Your virtual machines",
+  "dashboard.noVms": "You don't have any VMs yet.",
+  "dashboard.ipPool": "IP pool",
+  "dashboard.occupancy": "Occupancy"
+}

@@ -18,6 +18,7 @@ import { qk } from '../../shared/queryKeys'
 import { errorMessage } from '../../shared/errorMessage'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { gb, porMes, porMinuto } from '../../shared/format'
+import { useT } from '../../i18n/t'
 
 /** Presets de recursos: la mayoría de los usuarios no quiere pensar números. */
 const PRESETS = [
@@ -57,6 +58,7 @@ function Section ({ title, children }: { title: string, children: React.ReactNod
 }
 
 export function VmWizardPage () {
+  const t = useT()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
@@ -213,7 +215,7 @@ export function VmWizardPage () {
 
   return (
     <Box>
-      <Typography variant="h5" sx={{ mb: 3 }}>Crear una instancia</Typography>
+      <Typography variant="h5" sx={{ mb: 3 }}>{t('vms.wizard.title')}</Typography>
 
       <ErrorAlert error={error} onClose={() => setError(null)} />
 
@@ -221,9 +223,9 @@ export function VmWizardPage () {
         <Grid size={{ xs: 12, lg: 8 }}>
           <Card>
             <CardContent sx={{ p: 3 }}>
-              <Section title="Nombre">
+              <Section title={t('vms.wizard.name')}>
                 <TextField
-                  fullWidth label="Nombre" value={form.name}
+                  fullWidth label={t('vms.wizard.name')} value={form.name}
                   error={Boolean(form.name) && !nameValid}
                   helperText={form.name && !nameValid
                     ? 'Solo minúsculas, dígitos y guiones (3 a 64 caracteres)'
@@ -232,7 +234,7 @@ export function VmWizardPage () {
                 />
               </Section>
 
-              <Section title="Sistema operativo">
+              <Section title={t('vms.wizard.os')}>
                 {templates.data?.length === 0 && (
                   <Alert severity="warning">
                     No hay plantillas en el catálogo. Un administrador tiene que cargarlas primero.
@@ -264,7 +266,7 @@ export function VmWizardPage () {
                 </Grid>
               </Section>
 
-              <Section title="Plan">
+              <Section title={t('vms.wizard.plan')}>
                 {plans.data?.length === 0 && (
                   <Alert severity="warning">
                     No hay planes disponibles. Un administrador tiene que crearlos en «Planes y precios».
@@ -306,7 +308,7 @@ export function VmWizardPage () {
                                   <Typography variant="body2" fontWeight={500}>
                                     {p.price_per_month.toFixed(2)}
                                   </Typography>
-                                  <Typography variant="caption" color="text.secondary" display="block">por mes</Typography>
+                                  <Typography variant="caption" color="text.secondary" display="block">{t('vms.wizard.perMonth')}</Typography>
                                   {/* El mensual es el que se puede tener en la
                                       cabeza; el por minuto es la cadencia real
                                       del cobro. Los dos, en ese orden. */}
@@ -323,7 +325,7 @@ export function VmWizardPage () {
 
                 {form.billing_exempt ? (
                   <Alert severity="success" sx={{ mt: 2 }}>
-                    Esta VM se va a crear <b>sin cargo</b>: el plan define su tamaño, no su precio.
+                    Esta VM se va a crear <b>{t('vms.list.noCharge')}</b>: el plan define su tamaño, no su precio.
                   </Alert>
                 ) : summary.data && (
                   <Alert severity={afford ? 'info' : 'warning'} sx={{ mt: 2 }}>
@@ -339,7 +341,7 @@ export function VmWizardPage () {
                 )}
               </Section>
 
-              <Section title="Red">
+              <Section title={t('vms.wizard.network')}>
                 {/* Un checkbox y no el RadioGroup sobre bridges que estaba antes.
                     Aquel se le renderizaba VACÍO al usuario común: se alimentaba
                     de `GET /network/bridges`, que exige `network.bridges.read`
@@ -386,8 +388,8 @@ export function VmWizardPage () {
                     )
                   : (
                     <Alert severity="info" sx={{ mt: 1 }}>
-                      Sin IP pública, la VM recibe una <b>IP privada</b> y sale a internet compartiendo
-                      la dirección del panel. <b>No es alcanzable desde internet</b>: entrás por la
+                      Sin IP pública, la VM recibe una <b>{t('vms.wizard.privateIp')}</b> y sale a internet compartiendo
+                      la dirección del panel. <b>{t('vms.wizard.notReachable')}</b>: entrás por la
                       consola del panel (VNC o terminal). Sus puertos definen qué la alcanza desde
                       <b> tu red interna</b>, no desde afuera.
                     </Alert>
@@ -429,7 +431,7 @@ export function VmWizardPage () {
                             onChange={(e) => setForm({ ...form, billing_exempt: e.target.checked })}
                           />
                         }
-                        label="Sin cargo (infraestructura propia)"
+                        label={t('vms.wizard.exempt')}
                       />
                       <Typography variant="caption" color="text.secondary" display="block">
                         No consume créditos ni se suspende por saldo, como las VMs que ya existían
@@ -447,7 +449,7 @@ export function VmWizardPage () {
                             onChange={(e) => setForm({ ...form, custom: e.target.checked, plan_id: '' })}
                           />
                         }
-                        label="Recursos a medida (fuera del catálogo)"
+                        label={t('vms.wizard.custom')}
                       />
                       <Collapse in={form.custom}>
                         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ my: 2 }}>
@@ -467,16 +469,16 @@ export function VmWizardPage () {
                         </Stack>
                         <Grid container spacing={2}>
                           <Grid size={{ xs: 12, sm: 4 }}>
-                            <TextField fullWidth type="number" label="vCPUs" value={form.vcpus}
+                            <TextField fullWidth type="number" label={t('vms.detail.vcpus')} value={form.vcpus}
                               onChange={(e) => setForm({ ...form, vcpus: Number(e.target.value) })} />
                           </Grid>
                           <Grid size={{ xs: 12, sm: 4 }}>
-                            <TextField fullWidth type="number" label="Memoria (MB)" value={form.memory_mb}
+                            <TextField fullWidth type="number" label={t('vms.wizard.memoryMb')} value={form.memory_mb}
                               helperText={selectedTemplate ? `mín. ${selectedTemplate.min_memory_mb}` : ' '}
                               onChange={(e) => setForm({ ...form, memory_mb: Number(e.target.value) })} />
                           </Grid>
                           <Grid size={{ xs: 12, sm: 4 }}>
-                            <TextField fullWidth type="number" label="Disco (GB)" value={form.disk_gb}
+                            <TextField fullWidth type="number" label={t('vms.wizard.diskGb')} value={form.disk_gb}
                               helperText={selectedTemplate ? `mín. ${selectedTemplate.min_disk_gb}` : ' '}
                               onChange={(e) => setForm({ ...form, disk_gb: Number(e.target.value) })} />
                           </Grid>
@@ -490,8 +492,8 @@ export function VmWizardPage () {
                   )}
 
                   {canPickIp && (
-                    <TextField select fullWidth label="Dirección IP" value={form.ip_pool_id}
-                      helperText="Dejalo en automático para tomar la primera libre del pool"
+                    <TextField select fullWidth label={t('vms.wizard.ipAddress')} value={form.ip_pool_id}
+                      helperText={t('vms.wizard.autoIpHint')}
                       onChange={(e) => setForm({ ...form, ip_pool_id: e.target.value })}>
                       <MenuItem value="">— asignar automáticamente —</MenuItem>
                       {(freeIps.data?.data || []).map((ip) => (
@@ -501,14 +503,14 @@ export function VmWizardPage () {
                   )}
 
                   {selectedTemplate?.os_family === 'linux' && (
-                    <TextField fullWidth multiline minRows={2} label="Clave pública SSH (opcional)"
-                      helperText="Si la cargás, no se genera contraseña y el acceso queda solo por clave"
+                    <TextField fullWidth multiline minRows={2} label={t('vms.wizard.sshKey')}
+                      helperText={t('vms.wizard.sshKeyHint')}
                       value={form.ssh_public_key} onChange={(e) => setForm({ ...form, ssh_public_key: e.target.value })} />
                   )}
 
                   {canAssignOwner && (
-                    <TextField select fullWidth label="Dueño" value={form.owner_user_id}
-                      helperText="Dejalo vacío para que la VM quede a tu nombre"
+                    <TextField select fullWidth label={t('vms.detail.owner')} value={form.owner_user_id}
+                      helperText={t('vms.wizard.ownerHint')}
                       onChange={(e) => setForm({ ...form, owner_user_id: e.target.value })}>
                       <MenuItem value="">— yo mismo —</MenuItem>
                       {(users.data?.data || []).map((u) => (
@@ -528,7 +530,7 @@ export function VmWizardPage () {
               onClick={() => { setError(null); createMutation.mutate() }}>
               Crear
             </Button>
-            <Button disabled={createMutation.isPending} onClick={() => navigate('/vms')}>Cancelar</Button>
+            <Button disabled={createMutation.isPending} onClick={() => navigate('/vms')}>{t('common.actions.cancel')}</Button>
           </Stack>
         </Grid>
 
@@ -537,24 +539,24 @@ export function VmWizardPage () {
         <Grid size={{ xs: 12, lg: 4 }}>
           <Card sx={{ position: { lg: 'sticky' }, top: { lg: 88 } }}>
             <CardContent>
-              <Typography variant="subtitle1" fontWeight={500} sx={{ mb: 2 }}>Resumen</Typography>
+              <Typography variant="subtitle1" fontWeight={500} sx={{ mb: 2 }}>{t('common.summary')}</Typography>
               <Stack spacing={1.5}>
                 <Box>
-                  <Typography variant="caption" color="text.secondary">Nombre</Typography>
+                  <Typography variant="caption" color="text.secondary">{t('vms.wizard.name')}</Typography>
                   <Typography variant="body2">{form.name || '—'}</Typography>
                 </Box>
                 <Box>
-                  <Typography variant="caption" color="text.secondary">Sistema operativo</Typography>
+                  <Typography variant="caption" color="text.secondary">{t('vms.wizard.os')}</Typography>
                   <Typography variant="body2">{selectedTemplate?.name || '—'}</Typography>
                 </Box>
                 <Box>
-                  <Typography variant="caption" color="text.secondary">Plan</Typography>
+                  <Typography variant="caption" color="text.secondary">{t('vms.wizard.plan')}</Typography>
                   <Typography variant="body2">
                     {form.custom ? 'A medida' : (selectedPlan?.name || '—')}
                   </Typography>
                 </Box>
                 <Box>
-                  <Typography variant="caption" color="text.secondary">Recursos</Typography>
+                  <Typography variant="caption" color="text.secondary">{t('common.resources')}</Typography>
                   <Typography variant="body2">
                     {form.custom
                       ? `${form.vcpus} vCPU · ${form.memory_mb} MB RAM · ${form.disk_gb} GB disco`
@@ -564,9 +566,9 @@ export function VmWizardPage () {
                   </Typography>
                 </Box>
                 <Box>
-                  <Typography variant="caption" color="text.secondary">Costo</Typography>
+                  <Typography variant="caption" color="text.secondary">{t('common.cost')}</Typography>
                   {form.billing_exempt ? (
-                    <Typography variant="body2" color="success.main" fontWeight={500}>Sin cargo</Typography>
+                    <Typography variant="body2" color="success.main" fontWeight={500}>{t('common.noCharge')}</Typography>
                   ) : (
                     <>
                       <Typography variant="body2">
@@ -597,7 +599,7 @@ export function VmWizardPage () {
                 </Box>
                 {form.owner_user_id && (
                   <Box>
-                    <Typography variant="caption" color="text.secondary">Dueño</Typography>
+                    <Typography variant="caption" color="text.secondary">{t('vms.detail.owner')}</Typography>
                     <Typography variant="body2">
                       {users.data?.data.find((u) => String(u.id) === form.owner_user_id)?.email}
                     </Typography>

@@ -9,6 +9,7 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopyOutlined'
 import { vpnApi, type VpnPeer, type VpnPeerCredentials } from '../../api/endpoints'
 import { errorMessage } from '../../shared/errorMessage'
 import { ErrorAlert } from '../../shared/ErrorAlert'
+import { useT } from '../../i18n/t'
 
 /**
  * El QR y el `.conf` de un integrante.
@@ -26,6 +27,7 @@ export function CredencialesDialog ({ peer, precargadas, onClose }: {
   precargadas?: VpnPeerCredentials
   onClose: () => void
 }) {
+  const t = useT()
   const [tab, setTab] = useState(0)
   const [copiado, setCopiado] = useState(false)
 
@@ -60,8 +62,8 @@ export function CredencialesDialog ({ peer, precargadas, onClose }: {
           : (
             <>
               <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }}>
-                <Tab label="Código QR" />
-                <Tab label="Archivo" />
+                <Tab label={t('vpn.qrCode')} />
+                <Tab label={t('vpn.file')} />
               </Tabs>
 
               {tab === 0 && (
@@ -107,7 +109,7 @@ export function CredencialesDialog ({ peer, precargadas, onClose }: {
             )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Cerrar</Button>
+        <Button onClick={onClose}>{t('common.actions.close')}</Button>
         <Button startIcon={<ContentCopyIcon />} disabled={!cred} onClick={copiar}>
           {copiado ? 'Copiado' : 'Copiar'}
         </Button>

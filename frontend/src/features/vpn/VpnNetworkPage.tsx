@@ -168,7 +168,7 @@ export function VpnNetworkPage () {
               disabled={lleno}
               onClick={() => { setEtiqueta(''); setError(null); setAgregando(true) }}
             >
-              Agregar integrante
+              {t('vpn.addPeer')}
             </Button>
           </Stack>
         )}
@@ -213,7 +213,7 @@ export function VpnNetworkPage () {
           severity="warning"
           sx={{ mb: 2 }}
           action={canManage && (
-            <Button size="small" onClick={() => toggleRedMutation.mutate(true)}>Habilitar</Button>
+            <Button size="small" onClick={() => toggleRedMutation.mutate(true)}>{t('vpn.enable')}</Button>
           )}
         >
           Esta red está deshabilitada: ninguno de sus integrantes puede conectarse.
@@ -229,7 +229,7 @@ export function VpnNetworkPage () {
       <Card variant="outlined" sx={{ mb: 2 }}>
         <CardContent>
           <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2} sx={{ mb: 1 }}>
-            <Typography variant="subtitle1">Máquinas a las que llega</Typography>
+            <Typography variant="subtitle1">{t('vpn.reaches')}</Typography>
             {canManage && (
               <Button
                 size="small"
@@ -268,7 +268,7 @@ export function VpnNetworkPage () {
           {peers.length === 0
             ? (
               <Box sx={{ textAlign: 'center', py: 6, px: 2 }}>
-                <Typography variant="h6" gutterBottom>Todavía no hay integrantes</Typography>
+                <Typography variant="h6" gutterBottom>{t('vpn.noPeers')}</Typography>
                 <Typography variant="body2" color="text.secondary">
                   Cargá el nombre de una persona o de un dispositivo y el panel genera sus claves,
                   le asigna una dirección y arma la configuración para descargar o escanear.
@@ -280,11 +280,11 @@ export function VpnNetworkPage () {
                 <Table size="small">
                   <TableHead>
                     <TableRow>
-                      <TableCell>Integrante</TableCell>
-                      <TableCell>Dirección</TableCell>
-                      <TableCell>Estado</TableCell>
-                      <TableCell>Tráfico</TableCell>
-                      <TableCell align="right">Acciones</TableCell>
+                      <TableCell>{t('vpn.peer')}</TableCell>
+                      <TableCell>{t('vpn.address')}</TableCell>
+                      <TableCell>{t('vpn.status')}</TableCell>
+                      <TableCell>{t('vpn.traffic')}</TableCell>
+                      <TableCell align="right">{t('vpn.actions')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -301,7 +301,7 @@ export function VpnNetworkPage () {
                           <TableCell sx={{ fontFamily: 'monospace' }}>{peer.address}</TableCell>
                           <TableCell>
                             {!peer.enabled
-                              ? <Chip size="small" label="Deshabilitado" />
+                              ? <Chip size="small" label={t('vpn.peerDisabled')} />
                               : (
                                 <Chip
                                   size="small"
@@ -318,14 +318,14 @@ export function VpnNetworkPage () {
                           </TableCell>
                           <TableCell align="right">
                             <Stack direction="row" spacing={0.5} justifyContent="flex-end" alignItems="center">
-                              <Tooltip title="Ver configuración y QR">
+                              <Tooltip title={t('vpn.viewConfig')}>
                                 <IconButton size="small" onClick={() => setVerCredenciales({ peer })}>
                                   <QrCodeIcon fontSize="small" />
                                 </IconButton>
                               </Tooltip>
                               {canManage && (
                                 <>
-                                  <Tooltip title="Cambiar el nombre">
+                                  <Tooltip title={t('vpn.rename')}>
                                     <IconButton
                                       size="small"
                                       onClick={() => { setRenombrando(peer); setNuevoNombre(peer.label) }}
@@ -340,7 +340,7 @@ export function VpnNetworkPage () {
                                       onChange={(e) => toggleMutation.mutate({ peer, enabled: e.target.checked })}
                                     />
                                   </Tooltip>
-                                  <Tooltip title="Eliminar">
+                                  <Tooltip title={t('common.actions.delete')}>
                                     <IconButton size="small" color="error" onClick={() => setABorrar(peer)}>
                                       <DeleteIcon fontSize="small" />
                                     </IconButton>
@@ -361,7 +361,7 @@ export function VpnNetworkPage () {
 
       {/* --- Alta ------------------------------------------------------- */}
       <Dialog open={agregando} onClose={() => setAgregando(false)} fullWidth maxWidth="sm">
-        <DialogTitle>Agregar integrante</DialogTitle>
+        <DialogTitle>{t('vpn.addPeer')}</DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ mb: 2 }}>
             Poné un nombre que te sirva para reconocerlo: una persona o un dispositivo.
@@ -371,8 +371,8 @@ export function VpnNetworkPage () {
           <TextField
             autoFocus
             fullWidth
-            label="Nombre del integrante"
-            placeholder="Notebook de Juan"
+            label={t('vpn.peerName')}
+            placeholder={t('vpn.peerNamePlaceholder')}
             value={etiqueta}
             onChange={(e) => setEtiqueta(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && etiqueta.trim()) addMutation.mutate() }}
@@ -380,7 +380,7 @@ export function VpnNetworkPage () {
           />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setAgregando(false)}>Cancelar</Button>
+          <Button onClick={() => setAgregando(false)}>{t('common.actions.cancel')}</Button>
           <Button
             variant="contained"
             disabled={!etiqueta.trim() || addMutation.isPending}
@@ -393,11 +393,11 @@ export function VpnNetworkPage () {
 
       {/* --- Renombrar --------------------------------------------------- */}
       <Dialog open={Boolean(renombrando)} onClose={() => setRenombrando(null)} fullWidth maxWidth="xs">
-        <DialogTitle>Cambiar el nombre</DialogTitle>
+        <DialogTitle>{t('vpn.rename')}</DialogTitle>
         <DialogContent>
           <TextField
             autoFocus fullWidth sx={{ mt: 1 }}
-            label="Nombre del integrante"
+            label={t('vpn.peerName')}
             value={nuevoNombre}
             onChange={(e) => setNuevoNombre(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && nuevoNombre.trim()) renameMutation.mutate() }}
@@ -405,7 +405,7 @@ export function VpnNetworkPage () {
           />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setRenombrando(null)}>Cancelar</Button>
+          <Button onClick={() => setRenombrando(null)}>{t('common.actions.cancel')}</Button>
           <Button
             variant="contained"
             disabled={!nuevoNombre.trim() || renameMutation.isPending}
@@ -441,7 +441,7 @@ export function VpnNetworkPage () {
           </Alert>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setEditandoAlcance(false)}>Cancelar</Button>
+          <Button onClick={() => setEditandoAlcance(false)}>{t('common.actions.cancel')}</Button>
           <Button
             variant="contained"
             disabled={alcanceMutation.isPending}
@@ -455,12 +455,12 @@ export function VpnNetworkPage () {
       {/* --- Bajas ------------------------------------------------------- */}
       <ConfirmDialog
         open={Boolean(aBorrar)}
-        title="Eliminar integrante"
+        title={t('vpn.deletePeer')}
         message={<>
           <b>{aBorrar?.label}</b> pierde el acceso de inmediato y su configuración deja de servir.
           Si más adelante lo volvés a agregar, va a recibir claves y dirección nuevas.
         </>}
-        confirmLabel="Eliminar"
+        confirmLabel={t('common.actions.delete')}
         loading={deleteMutation.isPending}
         onConfirm={() => deleteMutation.mutate()}
         onClose={() => setABorrar(null)}
@@ -468,13 +468,13 @@ export function VpnNetworkPage () {
 
       <ConfirmDialog
         open={borrarRed}
-        title="Eliminar la red"
+        title={t('vpn.deleteNetwork')}
         message={<>
           Se eliminan la red <b>{red.name}</b> y sus {peers.length} integrante(s). Todos pierden
           el acceso y sus configuraciones dejan de servir. No se puede deshacer.
         </>}
         confirmText={red.name}
-        confirmLabel="Eliminar la red"
+        confirmLabel={t('vpn.deleteNetwork')}
         loading={deleteNetworkMutation.isPending}
         onConfirm={() => deleteNetworkMutation.mutate()}
         onClose={() => setBorrarRed(false)}

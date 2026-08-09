@@ -31,6 +31,7 @@ import { useToast } from '../../shared/useToast'
  * agrupar a la misma gente.
  */
 export function VpnPage () {
+  const t = useT()
   const qc = useQueryClient()
   const navigate = useNavigate()
   const hasPermission = useAuthStore((s) => s.hasPermission)
@@ -94,7 +95,7 @@ export function VpnPage () {
           : (
             <EmptyState
               icon={<VpnKeyIcon />}
-              title="Todavía no tenés ninguna red"
+              title={t('vpn.empty')}
               action={canManage && (
                 <Button variant="contained" startIcon={<AddIcon />} onClick={abrir}>
                   Crear la primera red
@@ -108,7 +109,7 @@ export function VpnPage () {
             )}
 
       <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm">
-        <DialogTitle>Crear red VPN</DialogTitle>
+        <DialogTitle>{t('vpn.create')}</DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ mb: 2 }}>
             El panel le asigna un rango de direcciones propio. Después vas a poder ir cargando
@@ -118,8 +119,8 @@ export function VpnPage () {
           <TextField
             autoFocus
             fullWidth
-            label="Nombre de la red"
-            placeholder="Oficina"
+            label={t('vpn.networkName')}
+            placeholder={t('vpn.networkNamePlaceholder')}
             value={nombre}
             onChange={(e) => setNombre(e.target.value)}
             inputProps={{ maxLength: 64 }}
@@ -129,7 +130,7 @@ export function VpnPage () {
           <SelectorDeMaquinas seleccionadas={maquinas} onChange={setMaquinas} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setOpen(false)}>Cancelar</Button>
+          <Button onClick={() => setOpen(false)}>{t('common.actions.cancel')}</Button>
           <Button
             variant="contained"
             disabled={!nombre.trim() || createMutation.isPending}
@@ -164,7 +165,7 @@ function TarjetaRed ({ red }: { red: VpnNetwork }) {
                   "habilitar" una red que el sistema volvería a bajar. */}
               {red.admin_suspended
                 ? <Chip size="small" label={t('vpn.suspended.chip')} color="error" />
-                : !red.enabled && <Chip size="small" label="Deshabilitada" color="warning" />}
+                : !red.enabled && <Chip size="small" label={t('vpn.disabled')} color="warning" />}
             </Stack>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
               {red.subnet_cidr}

@@ -18,7 +18,6 @@
   "common.actions.search": "Buscar",
   "common.actions.refresh": "Actualizar",
   "common.actions.viewMore": "Ver más",
-
   "common.state.loading": "Cargando…",
   "common.state.saving": "Guardando…",
   "common.state.sending": "Enviando…",
@@ -26,7 +25,6 @@
   "common.state.noResults": "Sin resultados",
   "common.state.error": "Algo salió mal",
   "common.state.none": "—",
-
   "common.nav.dashboard": "Panel",
   "common.nav.vms": "Máquinas virtuales",
   "common.nav.vpn": "VPN",
@@ -42,20 +40,32 @@
   "common.nav.audit": "Auditoría",
   "common.nav.settings": "Ajustes",
   "common.nav.texts": "Textos del panel",
-
   "common.account.profile": "Perfil",
   "common.account.logout": "Cerrar sesión",
-
   "common.role.user": "Usuario",
   "common.role.admin": "Administrador",
   "common.role.superadmin": "Super Administrador",
-
   "common.form.required": "Obligatorio",
   "common.form.optional": "opcional",
   "common.form.email": "Correo electrónico",
   "common.form.password": "Contraseña",
   "common.form.name": "Nombre",
-
   "common.confirm.title": "¿Confirmás?",
-  "common.confirm.typeToConfirm": "Escribí {value} para confirmar"
+  "common.confirm.typeToConfirm": "Escribí {value} para confirmar",
+  "common.errors.renderTitle": "No se pudo mostrar esta pantalla",
+  "common.errors.technicalDetail": "Detalle técnico",
+  "common.errors.noServer": "No se pudo contactar al servidor.",
+  "common.search.placeholder": "Buscar recursos",
+  "common.a11y.collapseMenu": "contraer menú",
+  "common.a11y.menu": "menú",
+  "common.a11y.account": "cuenta",
+  "common.a11y.refresh": "actualizar",
+  "common.a11y.sendText": "enviar texto",
+  "common.summary": "Resumen",
+  "common.cost": "Costo",
+  "common.resources": "Recursos",
+  "common.size": "Tamaño",
+  "common.ports": "Puertos",
+  "common.noCharge": "Sin cargo",
+  "common.errors.renderBody": "Es un error del panel, no de tus máquinas: siguen como estaban. Probá con «Reintentar», o recargá la página."
 }

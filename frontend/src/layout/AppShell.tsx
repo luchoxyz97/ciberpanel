@@ -26,6 +26,7 @@ import { ProvisioningDialog } from '../features/vms/ProvisioningDialog'
 import { useForgetCredentialsOnLeave } from '../features/vms/provisioningStore'
 import { GlobalSearch } from '../features/search/GlobalSearch'
 import { usePanelName } from '../app/usePanelName'
+import { ErrorBoundary } from '../app/ErrorBoundary'
 import { resetAppQueries } from '../app/queryClient'
 import { CreditsBadge } from '../features/billing/CreditsBadge'
 import { UserAvatar } from '../shared/UserAvatar'
@@ -183,7 +184,7 @@ export function AppShell () {
           <Divider />
           <Box sx={{ display: 'flex', justifyContent: mini ? 'center' : 'flex-start', px: mini ? 0 : 2, py: 0.5 }}>
             <Tooltip title={mini ? 'Expandir menú' : 'Contraer menú'} placement="right">
-              <IconButton size="small" onClick={toggleCollapsed} aria-label="contraer menú">
+              <IconButton size="small" onClick={toggleCollapsed} aria-label={t('common.a11y.collapseMenu')}>
                 {mini ? <ChevronRightIcon /> : <ChevronLeftIcon />}
               </IconButton>
             </Tooltip>
@@ -231,7 +232,7 @@ export function AppShell () {
             edge="start"
             color="inherit"
             onClick={() => (isDesktop ? toggleCollapsed() : setMobileOpen(true))}
-            aria-label="menú"
+            aria-label={t('common.a11y.menu')}
           >
             <MenuIcon />
           </IconButton>
@@ -249,7 +250,7 @@ export function AppShell () {
 
           <CreditsBadge />
 
-          <IconButton edge="end" onClick={(e) => setAnchorEl(e.currentTarget)} aria-label="cuenta">
+          <IconButton edge="end" onClick={(e) => setAnchorEl(e.currentTarget)} aria-label={t('common.a11y.account')}>
             <UserAvatar
               name={user?.full_name} email={user?.email} avatarKey={user?.avatar_key} size={32}
               // Derivado del token de la barra: se autocorrige para cualquier
@@ -308,7 +309,13 @@ export function AppShell () {
       >
         <Toolbar />
         <Box sx={{ p: { xs: 2, sm: 3 } }}>
-          <Outlet />
+          {/* Acota el daño de un error de renderizado a la pantalla que falla:
+              la barra, el menú y el resto del panel siguen usables, y hay un
+              cartel con un botón en vez de una pantalla en blanco. `resetKey`
+              limpia el error al navegar. */}
+          <ErrorBoundary resetKey={location.pathname}>
+            <Outlet />
+          </ErrorBoundary>
         </Box>
       </Box>
 

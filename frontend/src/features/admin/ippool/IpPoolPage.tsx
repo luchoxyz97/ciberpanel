@@ -16,6 +16,7 @@ import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { PageHeader } from '../../../shared/PageHeader'
 import { qk } from '../../../shared/queryKeys'
+import { useT } from '../../../i18n/t'
 
 const STATUS_LABEL: Record<string, string> = { free: 'libre', assigned: 'asignada', reserved: 'reservada' }
 const STATUS_COLOR: Record<string, 'success' | 'info' | 'warning'> = {
@@ -23,6 +24,7 @@ const STATUS_COLOR: Record<string, 'success' | 'info' | 'warning'> = {
 }
 
 export function IpPoolPage () {
+  const t = useT()
   const qc = useQueryClient()
   const hasPermission = useAuthStore((s) => s.hasPermission)
   const canWrite = hasPermission('ippool.write')
@@ -134,16 +136,16 @@ export function IpPoolPage () {
 
   return (
     <Box>
-      <PageHeader title="Pool de IPs públicas" subtitle="Direcciones que el panel asigna a las VMs con IP dedicada.">
+      <PageHeader title={t('ippool.title')} subtitle={t('ippool.subtitle')}>
         <Stack direction="row" spacing={1}>
-          <TextField select size="small" label="Estado" value={filter} sx={{ minWidth: 140 }}
+          <TextField select size="small" label={t('ippool.status')} value={filter} sx={{ minWidth: 140 }}
             onChange={(e) => setFilter(e.target.value)}>
-            <MenuItem value="">Todas</MenuItem>
-            <MenuItem value="free">Libres</MenuItem>
-            <MenuItem value="assigned">Asignadas</MenuItem>
-            <MenuItem value="reserved">Reservadas</MenuItem>
+            <MenuItem value="">{t('ippool.all')}</MenuItem>
+            <MenuItem value="free">{t('ippool.free')}</MenuItem>
+            <MenuItem value="assigned">{t('ippool.assigned')}</MenuItem>
+            <MenuItem value="reserved">{t('ippool.reserved')}</MenuItem>
           </TextField>
-          {canWrite && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>Agregar IP</Button>}
+          {canWrite && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>{t('ippool.add')}</Button>}
         </Stack>
       </PageHeader>
 
@@ -180,30 +182,30 @@ export function IpPoolPage () {
       />
 
       <Dialog open={createOpen} onClose={() => setCreateOpen(false)} fullWidth maxWidth="xs">
-        <DialogTitle>Agregar IP al pool</DialogTitle>
+        <DialogTitle>{t('ippool.addTitle')}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField label="Dirección IP" fullWidth value={createForm.ip_address}
+            <TextField label={t('ippool.ipAddress')} fullWidth value={createForm.ip_address}
               onChange={(e) => setCreateForm({ ...createForm, ip_address: e.target.value })} />
-            <TextField label="Prefijo" type="number" fullWidth value={createForm.prefix_len}
-              helperText="32 para una IP suelta ruteada" onChange={(e) => setCreateForm({ ...createForm, prefix_len: e.target.value })} />
-            <TextField label="Puerta de enlace" fullWidth value={createForm.gateway}
+            <TextField label={t('ippool.prefix')} type="number" fullWidth value={createForm.prefix_len}
+              helperText={t('ippool.prefixHint')} onChange={(e) => setCreateForm({ ...createForm, prefix_len: e.target.value })} />
+            <TextField label={t('ippool.gateway')} fullWidth value={createForm.gateway}
               onChange={(e) => setCreateForm({ ...createForm, gateway: e.target.value })} />
             <TextField label="MTU" type="number" fullWidth value={createForm.mtu}
-              helperText="1400 por el túnel WireGuard" onChange={(e) => setCreateForm({ ...createForm, mtu: e.target.value })} />
-            <TextField select label="Estado" fullWidth value={createForm.status}
+              helperText={t('ippool.mtuHint')} onChange={(e) => setCreateForm({ ...createForm, mtu: e.target.value })} />
+            <TextField select label={t('ippool.status')} fullWidth value={createForm.status}
               onChange={(e) => setCreateForm({ ...createForm, status: e.target.value })}>
-              <MenuItem value="free">Libre</MenuItem>
-              <MenuItem value="reserved">Reservada</MenuItem>
+              <MenuItem value="free">{t('ippool.stateFree')}</MenuItem>
+              <MenuItem value="reserved">{t('ippool.stateReserved')}</MenuItem>
             </TextField>
-            <TextField label="Notas" fullWidth value={createForm.notes}
+            <TextField label={t('ippool.notes')} fullWidth value={createForm.notes}
               onChange={(e) => setCreateForm({ ...createForm, notes: e.target.value })} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setCreateOpen(false)}>Cancelar</Button>
+          <Button onClick={() => setCreateOpen(false)}>{t('common.actions.cancel')}</Button>
           <Button variant="contained" disabled={!createForm.ip_address || createMutation.isPending}
-            onClick={() => { setError(null); createMutation.mutate() }}>Agregar</Button>
+            onClick={() => { setError(null); createMutation.mutate() }}>{t('ippool.add')}</Button>
         </DialogActions>
       </Dialog>
 
@@ -216,32 +218,32 @@ export function IpPoolPage () {
             </Alert>
           )}
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField label="Puerta de enlace" fullWidth value={editForm.gateway}
+            <TextField label={t('ippool.gateway')} fullWidth value={editForm.gateway}
               onChange={(e) => setEditForm({ ...editForm, gateway: e.target.value })} />
             <TextField label="MTU" type="number" fullWidth value={editForm.mtu}
               onChange={(e) => setEditForm({ ...editForm, mtu: e.target.value })} />
-            <TextField select label="Estado" fullWidth value={editForm.status}
+            <TextField select label={t('ippool.status')} fullWidth value={editForm.status}
               disabled={editing?.status === 'assigned'}
               onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}>
-              <MenuItem value="free">Libre</MenuItem>
-              <MenuItem value="reserved">Reservada</MenuItem>
+              <MenuItem value="free">{t('ippool.stateFree')}</MenuItem>
+              <MenuItem value="reserved">{t('ippool.stateReserved')}</MenuItem>
             </TextField>
-            <TextField label="Notas" fullWidth value={editForm.notes}
+            <TextField label={t('ippool.notes')} fullWidth value={editForm.notes}
               onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setEditing(null)}>Cancelar</Button>
+          <Button onClick={() => setEditing(null)}>{t('common.actions.cancel')}</Button>
           <Button variant="contained" disabled={updateMutation.isPending}
-            onClick={() => { setError(null); updateMutation.mutate() }}>Guardar</Button>
+            onClick={() => { setError(null); updateMutation.mutate() }}>{t('common.actions.save')}</Button>
         </DialogActions>
       </Dialog>
 
       <ConfirmDialog
         open={Boolean(toDelete)}
-        title="Quitar IP del pool"
+        title={t('ippool.removeTitle')}
         loading={deleteMutation.isPending}
-        message={<>Se quita <b>{toDelete?.ip_address}</b> del pool. La ruta en el host no se toca.</>}
+        message={<>{t('ippool.removeBody')} <b>{toDelete?.ip_address}</b> del pool. La ruta en el host no se toca.</>}
         onConfirm={() => deleteMutation.mutate()}
         onClose={() => setToDelete(null)}
       />

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Alert, Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent,
+  Alert, AlertTitle, Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent,
   DialogTitle, Divider, FormControlLabel, Stack, Switch, Tab, Tabs,
   TextField, Typography
 } from '@mui/material'
@@ -115,10 +115,6 @@ export function SettingsPage () {
               <Stack spacing={2.5}>
                 <Typography variant="subtitle1">{t('admin.settings.registration.title')}</Typography>
 
-                {!configurado && (
-                  <Alert severity="warning">{t('admin.settings.registration.needsSmtp')}</Alert>
-                )}
-
                 <FormControlLabel
                   control={
                     <Switch
@@ -128,6 +124,19 @@ export function SettingsPage () {
                   }
                   label={t('admin.settings.registration.enabled')}
                 />
+
+                {/* El ESTADO EFECTIVO, que no siempre es el del interruptor.
+                    Sin esto, prender el registro sin correo configurado no
+                    produce ningún efecto visible: el botón no aparece en el
+                    login y no hay forma de saber por qué. */}
+                <Alert severity={form.registration_enabled ? (configurado ? 'success' : 'warning') : 'info'}>
+                  <AlertTitle>{t('admin.settings.registration.effective')}</AlertTitle>
+                  {!form.registration_enabled
+                    ? t('admin.settings.registration.offByChoice')
+                    : configurado
+                      ? t('admin.settings.registration.on')
+                      : t('admin.settings.registration.blockedByMail')}
+                </Alert>
 
                 <TextField
                   label={t('admin.settings.registration.domains')}

@@ -1,0 +1,14 @@
+{
+  "console.onScreenKeyboard": "teclado en pantalla",
+  "console.reconnect": "Reconectar",
+  "console.fullscreen": "Pantalla completa",
+  "console.rdp": "Escritorio remoto (RDP)",
+  "console.address": "Dirección",
+  "console.user": "Usuario",
+  "console.password": "Contraseña",
+  "console.resizeKeyboard": "Cambiar el tamaño del teclado",
+  "console.resetSize": "Volver al tamaño que corresponde al ancho de la ventana",
+  "console.typePlaceholder": "Escribir texto en la VM (útil para contraseñas)",
+  "console.keyboardTooltip": "Teclado en pantalla (Ctrl+Alt+Supr, teclas de función…)",
+  "console.passwordHint": "La que se mostró al crear la VM (el panel no la guarda)"
+}

@@ -3,6 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom'
 import { Box, Button, CircularProgress, Stack, Typography } from '@mui/material'
 import { useAuthStore, peekLogoutReason } from './store'
 import { useAuthSync } from './useAuthMe'
+import { useT } from '../i18n/t'
 
 /**
  * Un usuario sin `permissions` no sirve: `hasPermission()` devolvería `false`
@@ -25,6 +26,7 @@ function FullScreen ({ children }: { children: ReactNode }) {
 }
 
 export function AuthGuard ({ children }: { children: ReactNode }) {
+  const t = useT()
   const accessToken = useAuthStore((s) => s.accessToken)
   const user = useAuthStore((s) => s.user)
   const location = useLocation()
@@ -55,8 +57,8 @@ export function AuthGuard ({ children }: { children: ReactNode }) {
       return (
         <FullScreen>
           <Stack spacing={2} alignItems="center">
-            <Typography color="text.secondary">No se pudo contactar al servidor.</Typography>
-            <Button variant="outlined" onClick={() => refetch()}>Reintentar</Button>
+            <Typography color="text.secondary">{t('common.errors.noServer')}</Typography>
+            <Button variant="outlined" onClick={() => refetch()}>{t('common.actions.retry')}</Button>
           </Stack>
         </FullScreen>
       )

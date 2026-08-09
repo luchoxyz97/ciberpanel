@@ -18,6 +18,8 @@ const provisioningStatus = require('../services/provisioningStatus')
 const vmUsage = require('../services/vmUsage')
 const billing = require('../services/billing')
 const cloudInit = require('../services/cloudInit')
+const vpnEligibility = require('../services/vpnEligibility')
+const wgEngine = require('../services/wgEngine')
 const mailer = require('../services/mailer')
 const mailQueue = require('../services/mailQueue')
 const audit = require('../middleware/audit')
@@ -678,6 +680,18 @@ router.post('/:id/resume', authorize('vms.suspend'), asyncHandler(async (req, re
   // dueno todo el tiempo que la VM estuvo suspendida, que es justo lo que no
   // devengó.
   await billing.liftSuspension([vm.id])
+
+  // Reanudar una VM privada puede devolverle el destino a una red VPN que se
+  // habia caido por quedarse sin maquinas. El ciclo lo detecta igual, pero
+  // dentro de un minuto: hacerlo acá lo vuelve inmediato, que es lo que espera
+  // quien acaba de apretar el boton.
+  const vpn = await vpnEligibility.reconciliarSuspensiones()
+  if (vpn.reanudadas.length) {
+    await wgEngine.syncAllPeers().catch((err) =>
+      console.error(`[vpn] no se pudieron reconciliar los peers tras reanudar ${vm.name}: ${err.message}`))
+    await networkEngine.syncAllRules().catch((err) =>
+      console.error(`[vpn] no se pudo reconciliar el firewall tras reanudar ${vm.name}: ${err.message}`))
+  }
 
   await audit.record(req, { action: 'vm.resume', targetType: 'vm', targetId: vm.id })
   return ok(res, shape(await loadVm(vm.id)))

@@ -76,11 +76,25 @@ router.post('/users/:id/credits', authorize('credits.manage'), validate(creditSc
   // Un monto negativo no es una recarga: se exige nombrarlo `adjustment` para
   // que quitar saldo sea un acto deliberado y no un signo mal tipeado.
   const kind = req.body.kind || (req.body.amount > 0 ? 'topup' : 'adjustment')
-  const balance = await billing.topUp(id, req.body.amount, {
+  const { balance, resumed } = await billing.topUp(id, req.body.amount, {
     kind,
     description: req.body.description || null,
     actorId: req.user.id
   })
+
+  // Si la recarga levantó redes VPN, hay que devolverlas al kernel AHORA.
+  //
+  // Marcar la fila no restituye el tunel: el peer sigue fuera de WireGuard y su
+  // subred fuera de nftables hasta que alguien reconcilia, y el reconciliador
+  // periodico corre cada 15 minutos. Desde el lado del usuario eso se ve como
+  // "pagué y la VPN sigue sin andar", que es de las peores cosas que puede hacer
+  // un panel que acaba de cobrar.
+  if (resumed.networks.length) {
+    await wgEngine.syncAllPeers().catch((err) =>
+      console.error(`[vpn] no se pudieron reconciliar los peers tras la recarga del usuario ${id}: ${err.message}`))
+    await networkEngine.syncAllRules().catch((err) =>
+      console.error(`[vpn] no se pudo reconciliar el firewall tras la recarga del usuario ${id}: ${err.message}`))
+  }
 
   await audit.record(req, {
     action: 'credits.movement',

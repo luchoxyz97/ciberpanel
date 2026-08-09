@@ -5,6 +5,7 @@ import {
   KEYSYM, MAIN_ROWS, NAV_GRID, NUMPAD_CELLS, needsShift,
   type KeyDef, type ModifierId
 } from './keyboardLayout'
+import { useT } from '../../i18n/t'
 
 /**
  * Teclado en pantalla para la consola VNC, con la distribucion fisica de un
@@ -73,6 +74,7 @@ function loadSavedSize (): number | null {
 }
 
 export function OnScreenKeyboard ({ target, disabled }: { target: KeyboardTarget | null, disabled?: boolean }) {
+  const t = useT()
   const [mods, setMods] = useState<Record<ModifierId, ModState>>(NO_MODS)
   const [pressed, setPressed] = useState<string | null>(null)
   const [capsOn, setCapsOn] = useState(false)
@@ -305,7 +307,7 @@ export function OnScreenKeyboard ({ target, disabled }: { target: KeyboardTarget
           "agarre" que se ve sea una pastilla chica. */}
       <Box
         role="separator"
-        aria-label="Cambiar el tamaño del teclado"
+        aria-label={t('console.resizeKeyboard')}
         aria-orientation="horizontal"
         aria-valuenow={Math.round(keyHeight)}
         aria-valuemin={DRAG_MIN}
@@ -383,7 +385,7 @@ export function OnScreenKeyboard ({ target, disabled }: { target: KeyboardTarget
         <Box sx={{ flexGrow: 1 }} />
 
         {manualSize !== null && (
-          <Tooltip title="Volver al tamaño que corresponde al ancho de la ventana">
+          <Tooltip title={t('console.resetSize')}>
             <Button size="small" sx={{ minWidth: 0, px: 1, fontSize: 11, color: '#9aa0a6' }}
               onClick={resetSize}>
               tamaño automático
@@ -393,7 +395,7 @@ export function OnScreenKeyboard ({ target, disabled }: { target: KeyboardTarget
 
         <TextField
           size="small"
-          placeholder="Escribir texto en la VM (útil para contraseñas)"
+          placeholder={t('console.typePlaceholder')}
           value={text}
           disabled={off}
           onChange={(e) => setText(e.target.value)}
@@ -405,7 +407,7 @@ export function OnScreenKeyboard ({ target, disabled }: { target: KeyboardTarget
             '& input::placeholder': { color: '#9aa0a6', opacity: 1 }
           }}
         />
-        <IconButton size="small" disabled={off || !text} onClick={sendText} aria-label="enviar texto"
+        <IconButton size="small" disabled={off || !text} onClick={sendText} aria-label={t('common.a11y.sendText')}
           sx={{ color: '#8ab4f8' }}>
           <SendIcon fontSize="small" />
         </IconButton>

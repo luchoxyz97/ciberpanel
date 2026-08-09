@@ -36,6 +36,7 @@ import { errorMessage } from '../../shared/errorMessage'
 import { useToast } from '../../shared/useToast'
 import { porMes, porMinuto } from '../../shared/format'
 import { qk } from '../../shared/queryKeys'
+import { useT } from '../../i18n/t'
 
 const TABS = ['overview', 'access', 'network', 'ports'] as const
 type TabKey = typeof TABS[number]
@@ -57,6 +58,7 @@ function ConsumoTile ({ icon, label, detail, percent }: {
   detail: string | null
   percent: number | null
 }) {
+  const t = useT()
   const sinDatos = percent === null
   return (
     <Card variant="outlined" sx={{ height: '100%', bgcolor: (t) => sinDatos ? t.palette.background.paper : alpha(t.palette.primary.main, 0.09), borderColor: (t) => sinDatos ? t.palette.divider : alpha(t.palette.primary.main, 0.22) }}>
@@ -90,7 +92,7 @@ function ConsumoTile ({ icon, label, detail, percent }: {
               }}
             />
             {sinDatos
-              ? <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>sin datos</Typography>
+              ? <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{t('vms.detail.noDataInline')}</Typography>
               : <Typography variant="h6" sx={{ mt: 0.5, fontWeight: 400 }}>{percent}%</Typography>}
           </Box>
         </Stack>
@@ -102,6 +104,7 @@ function ConsumoTile ({ icon, label, detail, percent }: {
 
 
 export function VmDetailPage () {
+  const t = useT()
   const { id } = useParams()
   const vmId = Number(id)
   const navigate = useNavigate()
@@ -285,7 +288,7 @@ export function VmDetailPage () {
   })
 
   if (vmQuery.isLoading) return <CircularProgress />
-  if (vmQuery.isError || !vmQuery.data) return <Alert severity="error">No se pudo cargar la VM</Alert>
+  if (vmQuery.isError || !vmQuery.data) return <Alert severity="error">{t('vms.detail.loadError')}</Alert>
 
   const vm = vmQuery.data
   const conn = connQuery.data
@@ -328,7 +331,7 @@ export function VmDetailPage () {
           color={vm.os_family === 'unknown' ? 'warning' : 'default'} />
         {vm.admin_suspended && (
           <Tooltip title={vm.suspend_reason || 'Suspendida por un administrador'}>
-            <Chip size="small" color="error" label="Suspendida" />
+            <Chip size="small" color="error" label={t('vms.detail.suspendedChip')} />
           </Tooltip>
         )}
       </Stack>
@@ -360,25 +363,25 @@ export function VmDetailPage () {
           <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap alignItems="center">
             <Button variant="text" color="inherit" startIcon={<PlayIcon />}
               disabled={!canPower || running || vm.admin_suspended || powerAction.isPending}
-              onClick={() => powerAction.mutate('start')}>Iniciar</Button>
+              onClick={() => powerAction.mutate('start')}>{t('vms.actions.start')}</Button>
             <Button variant="text" color="inherit" startIcon={<StopIcon />}
               disabled={!canPower || !running || powerAction.isPending}
-              onClick={() => powerAction.mutate('shutdown')}>Apagar</Button>
+              onClick={() => powerAction.mutate('shutdown')}>{t('vms.actions.stop')}</Button>
             <Button variant="text" color="inherit" startIcon={<RestartIcon />}
               disabled={!canPower || !running || powerAction.isPending}
-              onClick={() => powerAction.mutate('reboot')}>Reiniciar</Button>
+              onClick={() => powerAction.mutate('reboot')}>{t('vms.actions.reboot')}</Button>
             <Button variant="text" color="inherit" startIcon={<PowerIcon />}
               disabled={!canPower || !running || powerAction.isPending}
-              onClick={() => powerAction.mutate('poweroff')}>Forzar apagado</Button>
+              onClick={() => powerAction.mutate('poweroff')}>{t('vms.actions.forceStop')}</Button>
 
             <Button variant="text" color="inherit" startIcon={<TerminalIcon />}
-              disabled={!running} onClick={() => openConsoleWindow(vm.id, 'vnc')}>Consola</Button>
+              disabled={!running} onClick={() => openConsoleWindow(vm.id, 'vnc')}>{t('vms.actions.console')}</Button>
 
             {canSuspend && (vm.admin_suspended
               ? <Button variant="text" color="success"
-                  disabled={resumeMutation.isPending} onClick={() => resumeMutation.mutate()}>Reanudar</Button>
+                  disabled={resumeMutation.isPending} onClick={() => resumeMutation.mutate()}>{t('vms.actions.resume')}</Button>
               : <Button variant="text" color="inherit" startIcon={<PauseIcon />}
-                  onClick={() => setSuspendOpen(true)}>Suspender</Button>
+                  onClick={() => setSuspendOpen(true)}>{t('vms.actions.suspend')}</Button>
             )}
             {canUpdate && (
               <Button variant="text" color="inherit" startIcon={<TuneIcon />}
@@ -388,11 +391,11 @@ export function VmDetailPage () {
             )}
             {canTransfer && (
               <Button variant="text" color="inherit" startIcon={<SwapIcon />}
-                onClick={() => setTransferOpen(true)}>Transferir</Button>
+                onClick={() => setTransferOpen(true)}>{t('vms.actions.transfer')}</Button>
             )}
             {canDelete && (
               <Button variant="text" color="error" startIcon={<DeleteIcon />}
-                onClick={() => setDeleteOpen(true)}>Eliminar</Button>
+                onClick={() => setDeleteOpen(true)}>{t('common.actions.delete')}</Button>
             )}
           </Stack>
         </CardContent>
@@ -400,10 +403,10 @@ export function VmDetailPage () {
 
       <Tabs value={solapa} onChange={(_e, v) => setTab(v)} variant="scrollable" scrollButtons="auto"
         sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
-        <Tab value="overview" label="Resumen" />
-        <Tab value="access" label="Acceso" />
-        <Tab value="network" label="Red" />
-        {tienePublica && <Tab value="ports" label="Puertos" />}
+        <Tab value="overview" label={t('vms.detail.tabs.overview')} />
+        <Tab value="access" label={t('vms.detail.tabs.access')} />
+        <Tab value="network" label={t('vms.detail.tabs.network')} />
+        {tienePublica && <Tab value="ports" label={t('vms.detail.tabs.ports')} />}
       </Tabs>
 
       {solapa === 'overview' && (
@@ -414,7 +417,7 @@ export function VmDetailPage () {
           <Grid size={{ xs: 12, md: 4 }}>
             <ConsumoTile
               icon={<CpuIcon />}
-              label="vCPUs"
+              label={t('vms.detail.vcpus')}
               detail={usageQuery.data?.cpu
                 ? `${usageQuery.data.cpu.used_vcpus} / ${usageQuery.data.cpu.total_vcpus}`
                 : `${vm.vcpus} asignadas`}
@@ -424,7 +427,7 @@ export function VmDetailPage () {
           <Grid size={{ xs: 12, md: 4 }}>
             <ConsumoTile
               icon={<RamIcon />}
-              label="Memoria"
+              label={t('vms.detail.memory')}
               detail={usageQuery.data?.memory
                 ? `${usageQuery.data.memory.used_mb} / ${usageQuery.data.memory.total_mb} MB`
                 : `${vm.memory_mb} MB asignados`}
@@ -434,7 +437,7 @@ export function VmDetailPage () {
           <Grid size={{ xs: 12, md: 4 }}>
             <ConsumoTile
               icon={<DiskIcon />}
-              label="Disco"
+              label={t('vms.detail.disk')}
               detail={usageQuery.data?.disk
                 ? `${usageQuery.data.disk.used_gb} / ${usageQuery.data.disk.total_gb} GB`
                 : `${vm.disk_gb} GB asignados`}
@@ -458,16 +461,16 @@ export function VmDetailPage () {
           <Grid size={{ xs: 12, md: 6 }}>
             <Card variant="outlined">
               <CardContent>
-                <Typography variant="subtitle2" gutterBottom>Recursos</Typography>
+                <Typography variant="subtitle2" gutterBottom>{t('vms.detail.resources')}</Typography>
                 <Table size="small">
                   <TableBody>
                     <TableRow><TableCell>vCPUs</TableCell><TableCell>{vm.vcpus}</TableCell></TableRow>
-                    <TableRow><TableCell>Memoria</TableCell><TableCell>{vm.memory_mb} MB</TableCell></TableRow>
-                    <TableRow><TableCell>Disco</TableCell><TableCell>{vm.disk_gb} GB</TableCell></TableRow>
-                    <TableRow><TableCell>Plantilla</TableCell><TableCell>{vm.template?.name || '—'}</TableCell></TableRow>
-                    <TableRow><TableCell>Dueño</TableCell><TableCell>{vm.owner.email}</TableCell></TableRow>
+                    <TableRow><TableCell>{t('vms.detail.memory')}</TableCell><TableCell>{vm.memory_mb} MB</TableCell></TableRow>
+                    <TableRow><TableCell>{t('vms.detail.disk')}</TableCell><TableCell>{vm.disk_gb} GB</TableCell></TableRow>
+                    <TableRow><TableCell>{t('vms.detail.template')}</TableCell><TableCell>{vm.template?.name || '—'}</TableCell></TableRow>
+                    <TableRow><TableCell>{t('vms.detail.owner')}</TableCell><TableCell>{vm.owner.email}</TableCell></TableRow>
                     <TableRow>
-                      <TableCell>Plan</TableCell>
+                      <TableCell>{t('vms.detail.plan')}</TableCell>
                       <TableCell>{vm.plan?.name || 'A medida'}</TableCell>
                     </TableRow>
                     {/* La red es lo primero que hay que poder mirar de un
@@ -494,10 +497,10 @@ export function VmDetailPage () {
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell>Costo</TableCell>
+                      <TableCell>{t('vms.detail.cost')}</TableCell>
                       <TableCell>
                         {vm.billing_exempt
-                          ? <Chip size="small" variant="outlined" color="success" label="sin cargo" />
+                          ? <Chip size="small" variant="outlined" color="success" label={t('vms.list.noCharge')} />
                           : <>
                               {porMes(vm.hourly_rate)} por mes
                               {/* Por minuto porque es la cadencia real del cobro:
@@ -525,8 +528,8 @@ export function VmDetailPage () {
             <Card variant="outlined">
               <CardContent>
                 <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
-                  <Typography variant="subtitle2">Sistema</Typography>
-                  <Tooltip title="Volver a detectar el sistema operativo">
+                  <Typography variant="subtitle2">{t('vms.detail.system')}</Typography>
+                  <Tooltip title={t('vms.detail.redetect')}>
                     <span>
                       <IconButton size="small" disabled={detectOsMutation.isPending}
                         onClick={() => detectOsMutation.mutate()}><SearchIcon fontSize="small" /></IconButton>
@@ -535,11 +538,11 @@ export function VmDetailPage () {
                 </Stack>
                 <Table size="small">
                   <TableBody>
-                    <TableRow><TableCell>Sistema operativo</TableCell><TableCell>{vm.os_name || OS_LABEL[vm.os_family]}</TableCell></TableRow>
-                    <TableRow><TableCell>Acceso remoto</TableCell><TableCell>{vm.remote_port ? `puerto ${vm.remote_port} (${vm.os_family === 'windows' ? 'RDP' : 'SSH'})` : '—'}</TableCell></TableRow>
-                    <TableRow><TableCell>Estado</TableCell><TableCell>{vm.live_state || vm.last_known_state}</TableCell></TableRow>
+                    <TableRow><TableCell>{t('vms.detail.os')}</TableCell><TableCell>{vm.os_name || OS_LABEL[vm.os_family]}</TableCell></TableRow>
+                    <TableRow><TableCell>{t('vms.detail.remoteAccess')}</TableCell><TableCell>{vm.remote_port ? `puerto ${vm.remote_port} (${vm.os_family === 'windows' ? 'RDP' : 'SSH'})` : '—'}</TableCell></TableRow>
+                    <TableRow><TableCell>{t('vms.detail.status')}</TableCell><TableCell>{vm.live_state || vm.last_known_state}</TableCell></TableRow>
                     <TableRow><TableCell>MAC</TableCell><TableCell><code>{vm.mac_address || '—'}</code></TableCell></TableRow>
-                    <TableRow><TableCell>UUID</TableCell><TableCell><code style={{ fontSize: 11 }}>{vm.libvirt_uuid}</code></TableCell></TableRow>
+                    <TableRow><TableCell>{t('vms.detail.uuid')}</TableCell><TableCell><code style={{ fontSize: 11 }}>{vm.libvirt_uuid}</code></TableCell></TableRow>
                   </TableBody>
                 </Table>
               </CardContent>
@@ -553,7 +556,7 @@ export function VmDetailPage () {
           <CardContent>
             {vm.os_family === 'unknown' && (
               <Alert severity="warning" sx={{ mb: 2 }}
-                action={<Button size="small" onClick={() => detectOsMutation.mutate()}>Detectar</Button>}>
+                action={<Button size="small" onClick={() => detectOsMutation.mutate()}>{t('vms.detail.detect')}</Button>}>
                 Todavía no se detectó el sistema operativo, así que se muestran todas las vías de acceso.
                 Encendé la VM y volvé a detectar para que el panel elija la correcta.
               </Alert>
@@ -566,7 +569,7 @@ export function VmDetailPage () {
                       <Box>
                         <Stack direction="row" spacing={1} alignItems="center">
                           <Typography variant="subtitle1" fontWeight={600}>{m.label}</Typography>
-                          {m.recommended && <Chip size="small" color="primary" label="recomendado" />}
+                          {m.recommended && <Chip size="small" color="primary" label={t('vms.detail.recommended')} />}
                         </Stack>
                         {m.host && (
                           <Typography variant="body2" color="text.secondary">
@@ -601,7 +604,7 @@ export function VmDetailPage () {
                         {m.type === 'rdp' && (
                           <>
                             <Button variant="outlined" size="small" disabled={!m.available}
-                              onClick={() => openConsoleWindow(vm.id, 'rdp')}>Ver datos</Button>
+                              onClick={() => openConsoleWindow(vm.id, 'rdp')}>{t('vms.detail.viewData')}</Button>
                             <Button variant="contained" size="small" disabled={!m.available}
                               onClick={() => vmsApi.downloadRdp(vm.id, vm.name).catch(onError)}>
                               Descargar .rdp
@@ -624,7 +627,7 @@ export function VmDetailPage () {
             <CardContent>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} justifyContent="space-between">
                 <Box>
-                  <Typography variant="subtitle2">Salida a internet</Typography>
+                  <Typography variant="subtitle2">{t('vms.detail.internetEgress')}</Typography>
                   <Typography variant="body2" color="text.secondary">
                     {tienePublica
                       ? 'Bloquearla deja la IP pública sin conectividad ninguna, en los dos sentidos. Por la privada la VM sigue siendo alcanzable desde tus otras máquinas y tus redes VPN —por ahí entrás a arreglarla—, pero deja de poder iniciar conexiones.'
@@ -645,7 +648,7 @@ export function VmDetailPage () {
           <Card variant="outlined">
             <CardContent>
               <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
-                <Typography variant="subtitle2">Adaptadores de red</Typography>
+                <Typography variant="subtitle2">{t('vms.detail.adapters')}</Typography>
                 <Stack direction="row" spacing={1} alignItems="center">
                   {netQuery.data && (
                     <Chip size="small" variant="outlined"
@@ -656,7 +659,7 @@ export function VmDetailPage () {
                       Esto la reconfigura por el guest agent, que funciona
                       aunque la VM no tenga red. */}
                   {vm.os_family === 'windows' && canUpdate && (
-                    <Tooltip title="Vuelve a aplicar IP, máscara, gateway y MTU dentro de la VM">
+                    <Tooltip title={t('vms.detail.reapplyNetwork')}>
                       <span>
                         <Button size="small" variant="outlined" disabled={reapplyNetMutation.isPending}
                           onClick={() => reapplyNetMutation.mutate()}>
@@ -666,24 +669,24 @@ export function VmDetailPage () {
                     </Tooltip>
                   )}
                   {canEditIp && dedicated && (
-                    <Button size="small" variant="outlined" onClick={() => setIpOpen(true)}>Cambiar IP</Button>
+                    <Button size="small" variant="outlined" onClick={() => setIpOpen(true)}>{t('vms.detail.changeIp')}</Button>
                   )}
                 </Stack>
               </Stack>
 
               {netQuery.isLoading && <CircularProgress size={20} />}
               {netQuery.data && netQuery.data.adapters.length === 0 && (
-                <Alert severity="info">Esta VM todavía no tiene una dirección IP asignada.</Alert>
+                <Alert severity="info">{t('vms.detail.noIpYet')}</Alert>
               )}
               {netQuery.data && netQuery.data.adapters.length > 0 && (
                 <Box sx={{ overflowX: 'auto' }}>
                   <Table size="small">
                     <TableHead>
                       <TableRow>
-                        <TableCell>Adaptador</TableCell>
-                        <TableCell>Dirección IP</TableCell>
-                        <TableCell>Máscara de subred</TableCell>
-                        <TableCell>Puerta de enlace</TableCell>
+                        <TableCell>{t('vms.detail.adapter')}</TableCell>
+                        <TableCell>{t('vms.detail.ipAddress')}</TableCell>
+                        <TableCell>{t('vms.detail.netmask')}</TableCell>
+                        <TableCell>{t('vms.detail.gateway')}</TableCell>
                         <TableCell>MTU</TableCell>
                         <TableCell>MAC</TableCell>
                       </TableRow>
@@ -694,7 +697,7 @@ export function VmDetailPage () {
                           <TableCell>
                             <Stack direction="row" spacing={1} alignItems="center">
                               <code>{a.name}</code>
-                              {a.primary && <Chip size="small" label="principal" variant="outlined" />}
+                              {a.primary && <Chip size="small" label={t('vms.detail.primary')} variant="outlined" />}
                             </Stack>
                             {a.bridge && <Typography variant="caption" color="text.secondary">bridge {a.bridge}</Typography>}
                           </TableCell>
@@ -735,35 +738,35 @@ export function VmDetailPage () {
         <Card variant="outlined">
           <CardContent>
             <Alert severity="info" sx={{ mb: 2 }}>
-              Estos puertos definen qué llega a la VM <b>desde internet</b>. Lo que no esté acá se
+              Estos puertos definen qué llega a la VM <b>{t('vms.detail.fromInternetInline')}</b>. Lo que no esté acá se
               rechaza. Tu red interna —tus otras máquinas y las redes VPN que la tengan autorizada—
               llega igual, sin necesidad de abrir nada.
             </Alert>
             {canPorts && (
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }} alignItems={{ sm: 'center' }}>
-                <TextField size="small" label="Puerto en la VM" type="number" required
+                <TextField size="small" label={t('vms.ports.vmPort')} type="number" required
                   value={newPort.private_port} onChange={(e) => setNewPort({ ...newPort, private_port: e.target.value })} />
-                <TextField size="small" label="Puerto público" type="number" helperText="opcional"
+                <TextField size="small" label={t('vms.ports.publicPort')} type="number" helperText={t('vms.ports.optional')}
                   value={newPort.public_port} onChange={(e) => setNewPort({ ...newPort, public_port: e.target.value })} />
-                <TextField size="small" select label="Protocolo" value={newPort.protocol} sx={{ minWidth: 110 }}
+                <TextField size="small" select label={t('vms.ports.protocol')} value={newPort.protocol} sx={{ minWidth: 110 }}
                   onChange={(e) => setNewPort({ ...newPort, protocol: e.target.value })}>
                   <MenuItem value="tcp">TCP</MenuItem>
                   <MenuItem value="udp">UDP</MenuItem>
                 </TextField>
-                <TextField size="small" label="Etiqueta" value={newPort.label}
+                <TextField size="small" label={t('vms.ports.label')} value={newPort.label}
                   onChange={(e) => setNewPort({ ...newPort, label: e.target.value })} />
                 <Button variant="contained" disabled={!newPort.private_port || openPort.isPending}
-                  onClick={() => openPort.mutate()}>Abrir</Button>
+                  onClick={() => openPort.mutate()}>{t('vms.ports.open')}</Button>
               </Stack>
             )}
             <Box sx={{ overflowX: 'auto' }}>
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    <TableCell>Público</TableCell>
-                    <TableCell>En la VM</TableCell>
-                    <TableCell>Protocolo</TableCell>
-                    <TableCell>Etiqueta</TableCell>
+                    <TableCell>{t('vms.ports.public')}</TableCell>
+                    <TableCell>{t('vms.ports.inVm')}</TableCell>
+                    <TableCell>{t('vms.ports.protocol')}</TableCell>
+                    <TableCell>{t('vms.ports.label')}</TableCell>
                     <TableCell align="right" />
                   </TableRow>
                 </TableHead>
@@ -782,7 +785,7 @@ export function VmDetailPage () {
                       <TableCell>{p.protocol.toUpperCase()}</TableCell>
                       <TableCell>
                         {p.label || '—'}
-                        {p.kind === 'system' && <Chip size="small" sx={{ ml: 1 }} label="sistema" variant="outlined" />}
+                        {p.kind === 'system' && <Chip size="small" sx={{ ml: 1 }} label={t('vms.ports.system')} variant="outlined" />}
                       </TableCell>
                       <TableCell align="right">
                         {canPorts && (
@@ -794,7 +797,7 @@ export function VmDetailPage () {
                     </TableRow>
                   ))}
                   {portsQuery.data?.length === 0 && (
-                    <TableRow><TableCell colSpan={5}>Sin puertos abiertos</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={5}>{t('vms.ports.empty')}</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>
@@ -806,37 +809,37 @@ export function VmDetailPage () {
       {/* --- Diálogos --- */}
 
       <Dialog open={suspendOpen} onClose={() => setSuspendOpen(false)} fullWidth maxWidth="xs">
-        <DialogTitle>Suspender VM</DialogTitle>
+        <DialogTitle>{t('vms.suspend.title')}</DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             La VM se apaga y no se va a poder encender hasta que un administrador la reanude.
           </Typography>
-          <TextField autoFocus fullWidth size="small" label="Motivo (opcional)"
+          <TextField autoFocus fullWidth size="small" label={t('vms.suspend.reason')}
             value={suspendReason} onChange={(e) => setSuspendReason(e.target.value)} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setSuspendOpen(false)}>Cancelar</Button>
+          <Button onClick={() => setSuspendOpen(false)}>{t('common.actions.cancel')}</Button>
           <Button variant="contained" color="warning" disabled={suspendMutation.isPending}
-            onClick={() => suspendMutation.mutate(suspendReason)}>Suspender</Button>
+            onClick={() => suspendMutation.mutate(suspendReason)}>{t('vms.actions.suspend')}</Button>
         </DialogActions>
       </Dialog>
 
       <ConfirmDialog
         open={deleteOpen}
-        title="Eliminar VM"
+        title={t('vms.delete.title')}
         confirmText={vm.name}
-        confirmLabel="Eliminar definitivamente"
+        confirmLabel={t('vms.actions.deleteConfirm')}
         loading={deleteMutation.isPending}
         error={deleteMutation.isError ? errorMessage(deleteMutation.error, 'No se pudo eliminar') : null}
-        message={<>Se borra el dominio, su disco y su seed de configuración. <b>El disco no se puede recuperar.</b> La IP pública vuelve al pool.</>}
+        message={<>{t('vms.delete.body')} <b>{t('vms.actions.deleteWarning')}</b> La IP pública vuelve al pool.</>}
         onConfirm={() => deleteMutation.mutate()}
         onClose={() => setDeleteOpen(false)}
       />
 
       <Dialog open={transferOpen} onClose={() => setTransferOpen(false)} fullWidth maxWidth="xs">
-        <DialogTitle>Transferir VM</DialogTitle>
+        <DialogTitle>{t('vms.transfer.title')}</DialogTitle>
         <DialogContent>
-          <TextField select fullWidth size="small" sx={{ mt: 1 }} label="Nuevo dueño"
+          <TextField select fullWidth size="small" sx={{ mt: 1 }} label={t('vms.transfer.newOwner')}
             value={transferTo} onChange={(e) => setTransferTo(e.target.value)}>
             {(usersQuery.data?.data || []).filter((u) => u.id !== vm.owner.id).map((u) => (
               <MenuItem key={u.id} value={String(u.id)}>{u.email}</MenuItem>
@@ -847,9 +850,9 @@ export function VmDetailPage () {
           </Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setTransferOpen(false)}>Cancelar</Button>
+          <Button onClick={() => setTransferOpen(false)}>{t('common.actions.cancel')}</Button>
           <Button variant="contained" disabled={!transferTo || transferMutation.isPending}
-            onClick={() => transferMutation.mutate(Number(transferTo))}>Transferir</Button>
+            onClick={() => transferMutation.mutate(Number(transferTo))}>{t('vms.actions.transfer')}</Button>
         </DialogActions>
       </Dialog>
 
@@ -865,14 +868,14 @@ export function VmDetailPage () {
       />
 
       <Dialog open={ipOpen} onClose={() => setIpOpen(false)} fullWidth maxWidth="xs">
-        <DialogTitle>Cambiar IP pública</DialogTitle>
+        <DialogTitle>{t('vms.changeIp.title')}</DialogTitle>
         <DialogContent>
           <Alert severity="warning" sx={{ mb: 2 }}>
             La IP está fija dentro de la VM (se inyectó al crearla). El panel actualiza el ruteo y
             el firewall, pero vas a tener que reconfigurarla adentro o recrear la VM.
           </Alert>
-          <Typography variant="body2" sx={{ mb: 1 }}>Actual: <code>{vm.network.ip_address || '—'}</code></Typography>
-          <TextField select fullWidth size="small" label="Nueva IP" value={newIpId}
+          <Typography variant="body2" sx={{ mb: 1 }}>{t('vms.changeIp.current')} <code>{vm.network.ip_address || '—'}</code></Typography>
+          <TextField select fullWidth size="small" label={t('vms.changeIp.new')} value={newIpId}
             onChange={(e) => setNewIpId(e.target.value)}>
             {(freeIpsQuery.data?.data || []).map((ip) => (
               <MenuItem key={ip.id} value={String(ip.id)}>{ip.ip_address}</MenuItem>
@@ -880,9 +883,9 @@ export function VmDetailPage () {
           </TextField>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setIpOpen(false)}>Cancelar</Button>
+          <Button onClick={() => setIpOpen(false)}>{t('common.actions.cancel')}</Button>
           <Button variant="contained" disabled={!newIpId || reassignIpMutation.isPending}
-            onClick={() => reassignIpMutation.mutate(Number(newIpId))}>Cambiar</Button>
+            onClick={() => reassignIpMutation.mutate(Number(newIpId))}>{t('vms.changeIp.submit')}</Button>
         </DialogActions>
       </Dialog>
 

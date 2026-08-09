@@ -17,6 +17,7 @@ import { VmStateIcon } from './VmStateIcon'
 import { formatBalance, formatDebt } from '../billing/formatBalance'
 import { describeRunway } from '../billing/runway'
 import { gb } from '../../shared/format'
+import { useT } from '../../i18n/t'
 
 /** Barra de uso. Sin `max` no hay tope que mostrar: solo la cifra. */
 function UsageBar ({ label, used, max }: { label: string, used: number, max: number | null }) {
@@ -70,6 +71,7 @@ function PanelCard ({ title, children, action }: {
 }
 
 export function DashboardPage () {
+  const t = useT()
   const navigate = useNavigate()
   const user = useAuthStore((s) => s.user)
   const hasPermission = useAuthStore((s) => s.hasPermission)
@@ -153,14 +155,14 @@ export function DashboardPage () {
         <Card sx={{ px: 2, py: 1 }}>
           <Stack direction="row" spacing={1} alignItems="center">
             <CheckCircleIcon sx={{ color: 'success.main' }} fontSize="small" />
-            <Typography variant="body2">Todos los servicios operativos</Typography>
+            <Typography variant="body2">{t('dashboard.allOperational')}</Typography>
           </Stack>
         </Card>
       </Stack>
 
       {recent.length > 0 && (
         <Box sx={{ mb: 3 }}>
-          <Typography variant="subtitle1" fontWeight={500} sx={{ mb: 1.5 }}>Acceso rápido</Typography>
+          <Typography variant="subtitle1" fontWeight={500} sx={{ mb: 1.5 }}>{t('dashboard.quickAccess')}</Typography>
           <Grid container spacing={2}>
             {recent.map((r) => (
               <Grid size={{ xs: 12, sm: 6, md: 3 }} key={r.id}>
@@ -183,7 +185,7 @@ export function DashboardPage () {
 
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, md: 6, lg: 4 }}>
-          <PanelCard title="Créditos">
+          <PanelCard title={t('dashboard.credits')}>
             {usage.data ? (
               <>
                 {/* Un saldo negativo se muestra como 0.00 con la deuda al lado:
@@ -221,45 +223,45 @@ export function DashboardPage () {
 
                 <Divider sx={{ mb: 1.5 }} />
                 <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.5 }}>
-                  <Typography variant="body2" color="text.secondary">Por día</Typography>
+                  <Typography variant="body2" color="text.secondary">{t('dashboard.perDay')}</Typography>
                   <Typography variant="body2">{usage.data.daily_burn.toFixed(3)}</Typography>
                 </Stack>
                 <Stack direction="row" justifyContent="space-between">
-                  <Typography variant="body2" color="text.secondary">Por mes (30 días)</Typography>
+                  <Typography variant="body2" color="text.secondary">{t('dashboard.perMonth')}</Typography>
                   <Typography variant="body2">{usage.data.monthly_burn.toFixed(2)}</Typography>
                 </Stack>
               </>
             ) : (
-              <Typography variant="body2" color="text.secondary">Cargando…</Typography>
+              <Typography variant="body2" color="text.secondary">{t('common.state.loading')}</Typography>
             )}
           </PanelCard>
         </Grid>
 
         <Grid size={{ xs: 12, md: 6, lg: 4 }}>
-          <PanelCard title="Recursos aprovisionados">
+          <PanelCard title={t('dashboard.resources')}>
             {usage.data ? (
               <>
                 {/* Cifras sueltas, no barras: sin cuotas no hay techo contra el
                     cual medir, y una barra vacía con un ∞ al lado solo ocupa
                     lugar. Lo que importa acá es el total, no una proporción. */}
                 <Grid container spacing={2}>
-                  <Stat value={usage.data.usage.vms} label="máquinas" />
-                  <Stat value={usage.data.usage.vcpus} label="vCPUs" />
-                  <Stat value={gb(usage.data.usage.memory_mb)} label="GB de RAM" />
-                  <Stat value={usage.data.usage.disk_gb} label="GB de disco" />
+                  <Stat value={usage.data.usage.vms} label={t('dashboard.machines')} />
+                  <Stat value={usage.data.usage.vcpus} label={t('dashboard.vcpus')} />
+                  <Stat value={gb(usage.data.usage.memory_mb)} label={t('dashboard.ramGb')} />
+                  <Stat value={usage.data.usage.disk_gb} label={t('dashboard.diskGb')} />
                 </Grid>
                 <Typography variant="caption" color="text.secondary" sx={{ mt: 2, display: 'block' }}>
                   No hay topes de recursos: podés crecer mientras te alcance el saldo.
                 </Typography>
               </>
             ) : (
-              <Typography variant="body2" color="text.secondary">Cargando…</Typography>
+              <Typography variant="body2" color="text.secondary">{t('common.state.loading')}</Typography>
             )}
           </PanelCard>
         </Grid>
 
         <Grid size={{ xs: 12, md: 6, lg: 4 }}>
-          <PanelCard title="Tus máquinas virtuales" action={{ label: 'Ver todas', onClick: () => navigate('/vms') }}>
+          <PanelCard title={t('dashboard.yourVms')} action={{ label: 'Ver todas', onClick: () => navigate('/vms') }}>
             <Stack spacing={1.5}>
               {vmRows.slice(0, 6).map((vm) => (
                 <Stack key={vm.id} direction="row" spacing={1.5} alignItems="center">
@@ -277,7 +279,7 @@ export function DashboardPage () {
                 </Stack>
               ))}
               {vms.data && vmRows.length === 0 && (
-                <Typography variant="body2" color="text.secondary">Todavía no tenés VMs.</Typography>
+                <Typography variant="body2" color="text.secondary">{t('dashboard.noVms')}</Typography>
               )}
             </Stack>
           </PanelCard>
@@ -285,7 +287,7 @@ export function DashboardPage () {
 
         {canIps && (
           <Grid size={{ xs: 12, md: 6, lg: 4 }}>
-            <PanelCard title="Pool de IPs" action={{ label: 'Administrar', onClick: () => navigate('/admin/ip-pool') }}>
+            <PanelCard title={t('dashboard.ipPool')} action={{ label: 'Administrar', onClick: () => navigate('/admin/ip-pool') }}>
               {ips.data ? (
                 <>
                   <Stack direction="row" spacing={1} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
@@ -293,10 +295,10 @@ export function DashboardPage () {
                     <Chip size="small" label={`${ipStats.assigned} asignadas`} color="primary" variant="outlined" />
                     <Chip size="small" label={`${ipStats.reserved} reservadas`} variant="outlined" />
                   </Stack>
-                  <UsageBar label="Ocupación" used={ipStats.assigned + ipStats.reserved} max={ipStats.total || null} />
+                  <UsageBar label={t('dashboard.occupancy')} used={ipStats.assigned + ipStats.reserved} max={ipStats.total || null} />
                 </>
               ) : (
-                <Typography variant="body2" color="text.secondary">Cargando…</Typography>
+                <Typography variant="body2" color="text.secondary">{t('common.state.loading')}</Typography>
               )}
             </PanelCard>
           </Grid>

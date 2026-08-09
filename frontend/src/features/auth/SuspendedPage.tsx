@@ -6,6 +6,7 @@ import BlockIcon from '@mui/icons-material/BlockOutlined'
 import { useAuthStore, takeLogoutReason } from '../../auth/store'
 import { usePublicSettings, usePanelName } from '../../app/usePanelName'
 import { resetAppQueries } from '../../app/queryClient'
+import { useT } from '../../i18n/t'
 
 /**
  * La pantalla que ve una cuenta suspendida.
@@ -22,6 +23,7 @@ import { resetAppQueries } from '../../app/queryClient'
  * es un texto fijo, y por eso puede ser pública sin filtrar nada.
  */
 export function SuspendedPage () {
+  const t = useT()
   const navigate = useNavigate()
   const accessToken = useAuthStore((s) => s.accessToken)
   const clear = useAuthStore((s) => s.clear)
@@ -61,7 +63,7 @@ export function SuspendedPage () {
             <Stack spacing={2}>
               <Stack direction="row" spacing={1.5} alignItems="center">
                 <BlockIcon color="primary" />
-                <Typography variant="h5" color="primary">Cuenta suspendida</Typography>
+                <Typography variant="h5" color="primary">{t('auth.suspended.title')}</Typography>
               </Stack>
 
               <Typography variant="body1" color="text.secondary">
@@ -78,7 +80,7 @@ export function SuspendedPage () {
               </Typography>
 
               <Box>
-                <Button variant="contained" onClick={cerrarSesion}>Cerrar sesión</Button>
+                <Button variant="contained" onClick={cerrarSesion}>{t('common.account.logout')}</Button>
               </Box>
             </Stack>
           </Paper>

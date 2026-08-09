@@ -25,6 +25,7 @@ import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { PageHeader } from '../../../shared/PageHeader'
 import { qk } from '../../../shared/queryKeys'
 import { CATALOGO_STALE_MS } from '../../../app/queryClient'
+import { useT } from '../../../i18n/t'
 
 const EMPTY_CREATE = { email: '', password: '', full_name: '', role: 'user', status: 'active', credits: '0' }
 
@@ -37,6 +38,7 @@ const KIND_LABEL: Record<CreditTransaction['kind'], string> = {
 }
 
 export function UsersPage () {
+  const t = useT()
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('md'))
   const hasPermission = useAuthStore((s) => s.hasPermission)
@@ -207,11 +209,11 @@ export function UsersPage () {
 
   return (
     <Box>
-      <PageHeader title="Usuarios">
+      <PageHeader title={t('users.title')}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-          <TextField size="small" placeholder="Buscar…" value={search} onChange={(e) => setSearch(e.target.value)}
+          <TextField size="small" placeholder={t('users.search')} value={search} onChange={(e) => setSearch(e.target.value)}
             slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }} />
-          {canWrite && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>Nuevo usuario</Button>}
+          {canWrite && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>{t('users.new')}</Button>}
         </Stack>
       </PageHeader>
 
@@ -265,20 +267,20 @@ export function UsersPage () {
 
       {/* Alta */}
       <Dialog open={createOpen} onClose={() => cerrarAlta()} fullWidth maxWidth="xs">
-        <DialogTitle>Nuevo usuario</DialogTitle>
+        <DialogTitle>{t('users.new')}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             {/* El cartel va ADENTRO del diálogo. Estaba solo arriba de la grilla,
                 o sea detrás del modal: un alta rechazada no mostraba nada y el
                 motivo aparecía recién al cancelar. */}
             <ErrorAlert error={error} onClose={() => setError(null)} />
-            <TextField label="Email" type="email" fullWidth value={createForm.email}
+            <TextField label={t('users.email')} type="email" fullWidth value={createForm.email}
               error={Boolean(createErrores.email)} helperText={createErrores.email}
               onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} />
-            <TextField label="Nombre completo" fullWidth value={createForm.full_name}
+            <TextField label={t('users.fullName')} fullWidth value={createForm.full_name}
               error={Boolean(createErrores.full_name)} helperText={createErrores.full_name}
               onChange={(e) => setCreateForm({ ...createForm, full_name: e.target.value })} />
-            <TextField label="Contraseña" type="password" fullWidth
+            <TextField label={t('users.password')} type="password" fullWidth
               error={Boolean(createErrores.password)}
               helperText={createErrores.password || 'mínimo 10 caracteres'}
               value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} />
@@ -288,32 +290,32 @@ export function UsersPage () {
               {opcionesDeRol}
             </TextField>
             {canCredits && (
-              <TextField label="Saldo inicial" type="number" fullWidth value={createForm.credits}
-                helperText="Sin saldo no va a poder crear ninguna VM"
+              <TextField label={t('users.initialCredits')} type="number" fullWidth value={createForm.credits}
+                helperText={t('users.initialCreditsHint')}
                 onChange={(e) => setCreateForm({ ...createForm, credits: e.target.value })} />
             )}
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => cerrarAlta()}>Cancelar</Button>
+          <Button onClick={() => cerrarAlta()}>{t('common.actions.cancel')}</Button>
           <Button variant="contained" disabled={createMutation.isPending}
-            onClick={() => { setError(null); setCreateErrores({}); createMutation.mutate() }}>Crear</Button>
+            onClick={() => { setError(null); setCreateErrores({}); createMutation.mutate() }}>{t('common.actions.create')}</Button>
         </DialogActions>
       </Dialog>
 
       {/* Edición */}
       <Dialog open={Boolean(editUser)} onClose={() => cerrarEdicion()} fullWidth maxWidth="xs">
-        <DialogTitle>Editar usuario</DialogTitle>
+        <DialogTitle>{t('users.edit')}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <ErrorAlert error={error} onClose={() => setError(null)} />
-            <TextField label="Email" type="email" fullWidth value={editForm.email}
+            <TextField label={t('users.email')} type="email" fullWidth value={editForm.email}
               error={Boolean(editErrores.email)} helperText={editErrores.email}
               onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} />
-            <TextField label="Nombre completo" fullWidth value={editForm.full_name}
+            <TextField label={t('users.fullName')} fullWidth value={editForm.full_name}
               error={Boolean(editErrores.full_name)} helperText={editErrores.full_name}
               onChange={(e) => setEditForm({ ...editForm, full_name: e.target.value })} />
-            <TextField label="Nueva contraseña" type="password" fullWidth
+            <TextField label={t('users.newPassword')} type="password" fullWidth
               error={Boolean(editErrores.password)}
               helperText={editErrores.password || 'Dejalo vacío para no cambiarla'} value={editForm.password}
               onChange={(e) => setEditForm({ ...editForm, password: e.target.value })} />
@@ -324,21 +326,21 @@ export function UsersPage () {
             </TextField>
             {canCredits && (
               <Alert severity="info" icon={<PaymentsIcon fontSize="small" />}>
-                Los créditos se cargan desde la opción <b>Créditos</b> del menú, para que cada
+                Los créditos se cargan desde la opción <b>{t('users.credits')}</b> del menú, para que cada
                 movimiento quede asentado con su motivo.
               </Alert>
             )}
-            <TextField select label="Estado" fullWidth value={editForm.status}
+            <TextField select label={t('users.status')} fullWidth value={editForm.status}
               onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}>
-              <MenuItem value="active">Activo</MenuItem>
-              <MenuItem value="suspended">Suspendido</MenuItem>
+              <MenuItem value="active">{t('users.active')}</MenuItem>
+              <MenuItem value="suspended">{t('users.suspended')}</MenuItem>
             </TextField>
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => cerrarEdicion()}>Cancelar</Button>
+          <Button onClick={() => cerrarEdicion()}>{t('common.actions.cancel')}</Button>
           <Button variant="contained" disabled={updateMutation.isPending}
-            onClick={() => { setError(null); setEditErrores({}); updateMutation.mutate() }}>Guardar</Button>
+            onClick={() => { setError(null); setEditErrores({}); updateMutation.mutate() }}>{t('common.actions.save')}</Button>
         </DialogActions>
       </Dialog>
 
@@ -372,13 +374,13 @@ export function UsersPage () {
 
           <Grid container spacing={2} sx={{ mb: 1 }}>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <TextField fullWidth type="number" label="Monto" value={creditsForm.amount}
-                helperText="Negativo para descontar"
+              <TextField fullWidth type="number" label={t('users.amount')} value={creditsForm.amount}
+                helperText={t('users.amountHint')}
                 onChange={(e) => setCreditsForm({ ...creditsForm, amount: e.target.value })} />
             </Grid>
             <Grid size={{ xs: 12, sm: 8 }}>
-              <TextField fullWidth label="Motivo" value={creditsForm.description}
-                helperText="Queda asentado en el movimiento"
+              <TextField fullWidth label={t('users.reason')} value={creditsForm.description}
+                helperText={t('users.reasonHint')}
                 onChange={(e) => setCreditsForm({ ...creditsForm, description: e.target.value })} />
             </Grid>
           </Grid>
@@ -392,7 +394,7 @@ export function UsersPage () {
               cobraron esto?" sin salir del diálogo. */}
           {Boolean(ledgerQuery.data?.data.length) && (
             <>
-              <Typography variant="subtitle2" sx={{ mt: 1, mb: 1 }}>Últimos movimientos</Typography>
+              <Typography variant="subtitle2" sx={{ mt: 1, mb: 1 }}>{t('users.lastMovements')}</Typography>
               <Table size="small">
                 <TableBody>
                   {ledgerQuery.data!.data.map((t) => (
@@ -419,16 +421,16 @@ export function UsersPage () {
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setCreditsUser(null)}>Cerrar</Button>
+          <Button onClick={() => setCreditsUser(null)}>{t('common.actions.close')}</Button>
         </DialogActions>
       </Dialog>
 
       <ConfirmDialog
         open={Boolean(deleteUser)}
-        title="Eliminar usuario"
+        title={t('users.deleteTitle')}
         confirmText={deleteUser?.email}
         loading={deleteMutation.isPending}
-        message={<>Se elimina la cuenta de <b>{deleteUser?.email}</b>. Sus VMs deben transferirse o borrarse antes.</>}
+        message={<>{t('users.deleteBody')} <b>{deleteUser?.email}</b>. Sus VMs deben transferirse o borrarse antes.</>}
         onConfirm={() => deleteMutation.mutate()}
         onClose={() => setDeleteUser(null)}
       />

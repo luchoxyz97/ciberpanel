@@ -10,6 +10,7 @@ import PeopleIcon from '@mui/icons-material/PeopleOutline'
 import LayersIcon from '@mui/icons-material/LayersOutlined'
 import PublicIcon from '@mui/icons-material/PublicOutlined'
 import { useGlobalSearch, KIND_LABEL, type ResultKind, type SearchResult } from './useGlobalSearch'
+import { useT } from '../../i18n/t'
 
 const KIND_ICON: Record<ResultKind, JSX.Element> = {
   vm: <DnsIcon fontSize="small" />,
@@ -26,6 +27,7 @@ const KIND_ICON: Record<ResultKind, JSX.Element> = {
  * teclado, un buscador global obliga a soltar las manos y deja de usarse.
  */
 export function GlobalSearch () {
+  const t = useT()
   const navigate = useNavigate()
   const [term, setTerm] = useState('')
   const [open, setOpen] = useState(false)
@@ -97,7 +99,7 @@ export function GlobalSearch () {
             onChange={(e) => { setTerm(e.target.value); setOpen(true) }}
             onFocus={() => setOpen(true)}
             onKeyDown={onKeyDown}
-            placeholder="Buscar recursos"
+            placeholder={t('common.search.placeholder')}
             sx={{
               flexGrow: 1,
               color: 'inherit',

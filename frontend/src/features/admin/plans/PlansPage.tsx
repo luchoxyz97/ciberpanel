@@ -23,6 +23,7 @@ import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { PageHeader } from '../../../shared/PageHeader'
 import { gb, porMes, porMinuto } from '../../../shared/format'
 import { qk } from '../../../shared/queryKeys'
+import { useT } from '../../../i18n/t'
 
 /**
  * `price_per_public_ip_month` es string y arranca vacío porque tiene TRES
@@ -38,6 +39,7 @@ const EMPTY = {
 }
 
 export function PlansPage () {
+  const t = useT()
   const qc = useQueryClient()
   const hasPermission = useAuthStore((s) => s.hasPermission)
   const canManage = hasPermission('plans.manage')
@@ -147,7 +149,7 @@ export function PlansPage () {
 
   return (
     <Box>
-      <PageHeader title="Planes">
+      <PageHeader title={t('plans.title')}>
         {canManage && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setForm(EMPTY); setCreating(true) }}>
             Crear plan
@@ -166,12 +168,12 @@ export function PlansPage () {
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell>Plan</TableCell>
-              <TableCell>Recursos</TableCell>
-              <TableCell align="right">Por minuto</TableCell>
-              <TableCell align="right">Por mes</TableCell>
-              <TableCell align="right">IP pública</TableCell>
-              <TableCell>Estado</TableCell>
+              <TableCell>{t('plans.plan')}</TableCell>
+              <TableCell>{t('plans.resources')}</TableCell>
+              <TableCell align="right">{t('plans.perMinute')}</TableCell>
+              <TableCell align="right">{t('plans.perMonth')}</TableCell>
+              <TableCell align="right">{t('plans.publicIp')}</TableCell>
+              <TableCell>{t('plans.status')}</TableCell>
               {canManage && <TableCell align="right" />}
             </TableRow>
           </TableHead>
@@ -200,9 +202,9 @@ export function PlansPage () {
                 </TableCell>
                 {canManage && (
                   <TableCell align="right">
-                    <IconButton size="small" onClick={() => openEdit(p)} aria-label="editar"><EditIcon fontSize="small" /></IconButton>
-                    <Tooltip title="Si el plan está en uso, deshabilitalo en vez de borrarlo">
-                      <IconButton size="small" onClick={() => setDeleting(p)} aria-label="eliminar">
+                    <IconButton size="small" onClick={() => openEdit(p)} aria-label={t('plans.edit')}><EditIcon fontSize="small" /></IconButton>
+                    <Tooltip title={t('plans.deleteHint')}>
+                      <IconButton size="small" onClick={() => setDeleting(p)} aria-label={t('plans.delete')}>
                         <DeleteIcon fontSize="small" />
                       </IconButton>
                     </Tooltip>
@@ -212,7 +214,7 @@ export function PlansPage () {
             ))}
             {plans.data?.length === 0 && (
               <TableRow><TableCell colSpan={6}>
-                <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>Todavía no hay planes.</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>{t('plans.empty')}</Typography>
               </TableCell></TableRow>
             )}
           </TableBody>
@@ -225,7 +227,7 @@ export function PlansPage () {
       {canPrice && (
         <Card sx={{ mb: 3 }}>
           <CardContent>
-            <Typography variant="subtitle1" fontWeight={500}>Identidad del panel</Typography>
+            <Typography variant="subtitle1" fontWeight={500}>{t('plans.identity')}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
               El nombre se muestra en la barra superior, en la pantalla de inicio de sesión y en la
               pestaña del navegador. El correo es a dónde se le dice que escriba a una cuenta
@@ -233,13 +235,13 @@ export function PlansPage () {
               Los dos se guardan en la base, así que cambian sin recompilar nada.
             </Typography>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
-              <TextField size="small" label="Nombre del panel" sx={{ minWidth: 260 }}
+              <TextField size="small" label={t('plans.panelName')} sx={{ minWidth: 260 }}
                 value={panelForm} onChange={(e) => setPanelForm(e.target.value)} />
-              <TextField size="small" label="Correo de contacto" type="email" sx={{ minWidth: 260 }}
-                placeholder="soporte@ejemplo.com" value={emailForm}
+              <TextField size="small" label={t('plans.contactEmail')} type="email" sx={{ minWidth: 260 }}
+                placeholder={t('plans.contactPlaceholder')} value={emailForm}
                 onChange={(e) => setEmailForm(e.target.value)} />
               <Button variant="contained" disabled={!panelForm.trim() || savePanelName.isPending}
-                onClick={() => savePanelName.mutate()} sx={{ mt: { sm: 0.25 } }}>Guardar</Button>
+                onClick={() => savePanelName.mutate()} sx={{ mt: { sm: 0.25 } }}>{t('common.actions.save')}</Button>
             </Stack>
           </CardContent>
         </Card>
@@ -248,28 +250,28 @@ export function PlansPage () {
       {canPrice && (
         <Card>
           <CardContent>
-            <Typography variant="subtitle1" fontWeight={500}>Precios por unidad</Typography>
+            <Typography variant="subtitle1" fontWeight={500}>{t('plans.unitPrices')}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              vCPU, RAM y disco solo se aplican a las VMs <b>a medida</b> (las que arma un
-              administrador con recursos fuera del catálogo). La <b>IP pública</b> es la excepción:
-              se cobra <b>además del plan</b>, porque es un recurso escaso e independiente y una VM
+              vCPU, RAM y disco solo se aplican a las VMs <b>{t('plans.custom')}</b> (las que arma un
+              administrador con recursos fuera del catálogo). La <b>{t('plans.publicIp')}</b> es la excepción:
+              se cobra <b>{t('plans.besidesPlan')}</b>, porque es un recurso escaso e independiente y una VM
               en NAT compartida no la usa. Todo se escribe por hora.
             </Typography>
             <Grid container spacing={2}>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <TextField fullWidth type="number" label="Por vCPU / hora" value={priceForm.price_per_vcpu_hour ?? ''}
+                <TextField fullWidth type="number" label={t('plans.perVcpuHour')} value={priceForm.price_per_vcpu_hour ?? ''}
                   onChange={(e) => setPriceForm({ ...priceForm, price_per_vcpu_hour: Number(e.target.value) })} />
               </Grid>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <TextField fullWidth type="number" label="Por GB de RAM / hora" value={priceForm.price_per_gb_ram_hour ?? ''}
+                <TextField fullWidth type="number" label={t('plans.perGbRamHour')} value={priceForm.price_per_gb_ram_hour ?? ''}
                   onChange={(e) => setPriceForm({ ...priceForm, price_per_gb_ram_hour: Number(e.target.value) })} />
               </Grid>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <TextField fullWidth type="number" label="Por GB de disco / hora" value={priceForm.price_per_gb_disk_hour ?? ''}
+                <TextField fullWidth type="number" label={t('plans.perGbDiskHour')} value={priceForm.price_per_gb_disk_hour ?? ''}
                   onChange={(e) => setPriceForm({ ...priceForm, price_per_gb_disk_hour: Number(e.target.value) })} />
               </Grid>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <TextField fullWidth type="number" label="Por IP pública / hora"
+                <TextField fullWidth type="number" label={t('plans.perPublicIpHour')}
                   helperText={`= ${porMes(priceForm.price_per_public_ip_hour ?? 0)} por mes · se suma al plan`}
                   value={priceForm.price_per_public_ip_hour ?? ''}
                   onChange={(e) => setPriceForm({ ...priceForm, price_per_public_ip_hour: Number(e.target.value) })} />
@@ -280,12 +282,12 @@ export function PlansPage () {
 
             <Grid container spacing={2}>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <TextField fullWidth label="Nombre de la moneda" value={priceForm.currency ?? ''}
+                <TextField fullWidth label={t('plans.currencyName')} value={priceForm.currency ?? ''}
                   onChange={(e) => setPriceForm({ ...priceForm, currency: e.target.value })} />
               </Grid>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <TextField fullWidth type="number" label="Suspender por debajo de"
-                  helperText="0 = al quedarse sin saldo. Negativo permite deuda."
+                <TextField fullWidth type="number" label={t('plans.suspendBelow')}
+                  helperText={t('plans.suspendBelowHint')}
                   value={priceForm.suspend_below ?? ''}
                   onChange={(e) => setPriceForm({ ...priceForm, suspend_below: Number(e.target.value) })} />
               </Grid>
@@ -303,50 +305,50 @@ export function PlansPage () {
         <DialogTitle>{editing ? `Editar «${editing.name}»` : 'Nuevo plan'}</DialogTitle>
         <DialogContent>
           <Stack spacing={2.5} sx={{ pt: 1 }}>
-            <TextField fullWidth label="Nombre" value={form.name}
+            <TextField fullWidth label={t('plans.name')} value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            <TextField fullWidth label="Descripción" value={form.description}
-              helperText="Se muestra debajo del nombre al elegir el plan"
+            <TextField fullWidth label={t('plans.description')} value={form.description}
+              helperText={t('plans.descriptionHint')}
               onChange={(e) => setForm({ ...form, description: e.target.value })} />
             <Grid container spacing={2}>
               <Grid size={4}>
-                <TextField fullWidth type="number" label="vCPUs" value={form.vcpus}
+                <TextField fullWidth type="number" label={t('vms.detail.vcpus')} value={form.vcpus}
                   onChange={(e) => setForm({ ...form, vcpus: Number(e.target.value) })} />
               </Grid>
               <Grid size={4}>
-                <TextField fullWidth type="number" label="RAM (MB)" value={form.memory_mb}
+                <TextField fullWidth type="number" label={t('plans.ramMb')} value={form.memory_mb}
                   onChange={(e) => setForm({ ...form, memory_mb: Number(e.target.value) })} />
               </Grid>
               <Grid size={4}>
-                <TextField fullWidth type="number" label="Disco (GB)" value={form.disk_gb}
+                <TextField fullWidth type="number" label={t('plans.diskGb')} value={form.disk_gb}
                   onChange={(e) => setForm({ ...form, disk_gb: Number(e.target.value) })} />
               </Grid>
             </Grid>
-            <TextField fullWidth type="number" label="Precio por mes" value={form.price_per_month}
+            <TextField fullWidth type="number" label={t('plans.pricePerMonth')} value={form.price_per_month}
               helperText={`Se guarda como ${(form.price_per_month / HORAS_MES).toFixed(6)} por hora, o ${(form.price_per_month / MINUTOS_MES).toFixed(6)} por minuto (mes de 730 h)`}
               onChange={(e) => setForm({ ...form, price_per_month: Number(e.target.value) })} />
             {/* La IP pública se cobra APARTE del plan: el plan pone el cómputo y
                 la IPv4 es un recurso escaso e independiente. Este campo solo
                 existe para pisar el precio global en este plan; dejarlo vacío
                 es lo normal. */}
-            <TextField fullWidth type="number" label="IP pública (por mes)"
+            <TextField fullWidth type="number" label={t('plans.publicIpPerMonth')}
               placeholder={globalIpMonthly.toFixed(2)}
               value={form.price_per_public_ip_month}
               helperText={form.price_per_public_ip_month === ''
                 ? `Vacío = usa el precio global (${globalIpMonthly.toFixed(2)} por mes) y lo sigue si cambia`
                 : `Pisa el global solo para este plan. Se guarda como ${(Number(form.price_per_public_ip_month) / HORAS_MES).toFixed(6)} por hora`}
               onChange={(e) => setForm({ ...form, price_per_public_ip_month: e.target.value })} />
-            <TextField fullWidth type="number" label="Orden" value={form.sort_order}
-              helperText="Menor primero, para ordenar el catálogo"
+            <TextField fullWidth type="number" label={t('plans.order')} value={form.sort_order}
+              helperText={t('plans.orderHint')}
               onChange={(e) => setForm({ ...form, sort_order: Number(e.target.value) })} />
             <FormControlLabel
               control={<Switch checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />}
-              label="Disponible para elegir"
+              label={t('plans.available')}
             />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => { setCreating(false); setEditing(null) }}>Cancelar</Button>
+          <Button onClick={() => { setCreating(false); setEditing(null) }}>{t('common.actions.cancel')}</Button>
           <Button variant="contained" disabled={!form.name || save.isPending} onClick={() => save.mutate()}>
             {editing ? 'Guardar' : 'Crear'}
           </Button>
@@ -355,8 +357,8 @@ export function PlansPage () {
 
       <ConfirmDialog
         open={Boolean(deleting)}
-        title="Eliminar plan"
-        confirmLabel="Eliminar"
+        title={t('plans.deleteTitle')}
+        confirmLabel={t('common.actions.delete')}
         loading={remove.isPending}
         message={<>Se elimina «{deleting?.name}» del catálogo. Si alguna VM lo usa, el servidor lo va a rechazar: en ese caso deshabilitalo.</>}
         onConfirm={() => remove.mutate(deleting!.id)}

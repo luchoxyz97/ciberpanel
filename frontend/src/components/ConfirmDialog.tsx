@@ -3,6 +3,7 @@ import {
   Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions,
   Button, TextField, Alert
 } from '@mui/material'
+import { useT } from '../i18n/t'
 
 /**
  * Confirmacion para acciones destructivas.
@@ -28,6 +29,7 @@ export function ConfirmDialog ({
   onConfirm: () => void
   onClose: () => void
 }) {
+  const t = useT()
   const [typed, setTyped] = useState('')
   const canConfirm = !confirmText || typed === confirmText
 
@@ -52,7 +54,7 @@ export function ConfirmDialog ({
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={handleClose}>Cancelar</Button>
+        <Button onClick={handleClose}>{t('common.actions.cancel')}</Button>
         <Button
           variant="contained"
           color={destructive ? 'error' : 'primary'}

@@ -1,0 +1,14 @@
+{
+  "console.onScreenKeyboard": "on-screen keyboard",
+  "console.reconnect": "Reconnect",
+  "console.fullscreen": "Fullscreen",
+  "console.rdp": "Remote desktop (RDP)",
+  "console.address": "Address",
+  "console.user": "User",
+  "console.password": "Password",
+  "console.resizeKeyboard": "Resize the keyboard",
+  "console.resetSize": "Go back to the size that matches the window's width",
+  "console.typePlaceholder": "Type text into the VM (handy for passwords)",
+  "console.keyboardTooltip": "On-screen keyboard (Ctrl+Alt+Del, function keys…)",
+  "console.passwordHint": "The one shown when the VM was created (the panel doesn't store it)"
+}

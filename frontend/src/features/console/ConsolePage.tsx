@@ -18,6 +18,7 @@ import { vmsApi, type ConnectionInfo } from '../../api/endpoints'
 import { OnScreenKeyboard, type KeyboardTarget } from './OnScreenKeyboard'
 import { errorMessage } from '../../shared/errorMessage'
 import { qk } from '../../shared/queryKeys'
+import { useT } from '../../i18n/t'
 
 type Mode = 'vnc' | 'ssh' | 'rdp'
 
@@ -35,6 +36,7 @@ type Mode = 'vnc' | 'ssh' | 'rdp'
  * como hermano superpuesto y el div de montaje queda siempre vacio para React.
  */
 export function ConsolePage () {
+  const t = useT()
   // Los colores del visor viven en `palette.console` y valen lo mismo en los
   // siete temas: es una excepción de VALOR (el marco tiene que quedar oscuro
   // para que lo único brillante sea la pantalla del huésped), no de ubicación.
@@ -205,24 +207,24 @@ export function ConsolePage () {
         </ToggleButtonGroup>
 
         {mode === 'vnc' && (
-          <Tooltip title="Teclado en pantalla (Ctrl+Alt+Supr, teclas de función…)">
+          <Tooltip title={t('console.keyboardTooltip')}>
             <IconButton
               size="small"
               color={showKeyboard ? 'primary' : 'default'}
               onClick={() => setShowKeyboard((v) => !v)}
-              aria-label="teclado en pantalla"
+              aria-label={t('console.onScreenKeyboard')}
             >
               <KeyboardIcon />
             </IconButton>
           </Tooltip>
         )}
         {mode !== 'rdp' && (
-          <Tooltip title="Reconectar">
-            <IconButton size="small" onClick={connect} aria-label="reconectar"><RefreshIcon /></IconButton>
+          <Tooltip title={t('console.reconnect')}>
+            <IconButton size="small" onClick={connect} aria-label={t('console.reconnect')}><RefreshIcon /></IconButton>
           </Tooltip>
         )}
-        <Tooltip title="Pantalla completa">
-          <IconButton size="small" onClick={() => document.documentElement.requestFullscreen?.()} aria-label="pantalla completa">
+        <Tooltip title={t('console.fullscreen')}>
+          <IconButton size="small" onClick={() => document.documentElement.requestFullscreen?.()} aria-label={t('console.fullscreen')}>
             <FullscreenIcon />
           </IconButton>
         </Tooltip>
@@ -236,7 +238,7 @@ export function ConsolePage () {
           <Box sx={{ p: 3, overflow: 'auto', height: '100%' }}>
             <Card variant="outlined" sx={{ maxWidth: 640 }}>
               <CardContent>
-                <Typography variant="h6" gutterBottom>Escritorio remoto (RDP)</Typography>
+                <Typography variant="h6" gutterBottom>{t('console.rdp')}</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                   RDP no corre dentro del navegador: descargá el archivo <code>.rdp</code> —
                   ya viene con la dirección, el puerto y el usuario correctos— o usá estos datos
@@ -245,7 +247,7 @@ export function ConsolePage () {
                 <Table size="small">
                   <TableBody>
                     <TableRow>
-                      <TableCell>Dirección</TableCell>
+                      <TableCell>{t('console.address')}</TableCell>
                       <TableCell>
                         <code>{rdpMethod?.host}:{rdpMethod?.port}</code>
                         <IconButton size="small" onClick={() => copy(`${rdpMethod?.host}:${rdpMethod?.port}`)}>
@@ -254,7 +256,7 @@ export function ConsolePage () {
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell>Usuario</TableCell>
+                      <TableCell>{t('console.user')}</TableCell>
                       <TableCell>
                         <code>{rdpMethod?.username}</code>
                         <IconButton size="small" onClick={() => copy(rdpMethod?.username || '')}>
@@ -263,8 +265,8 @@ export function ConsolePage () {
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell>Contraseña</TableCell>
-                      <TableCell>La que se mostró al crear la VM (el panel no la guarda)</TableCell>
+                      <TableCell>{t('console.password')}</TableCell>
+                      <TableCell>{t('console.passwordHint')}</TableCell>
                     </TableRow>
                   </TableBody>
                 </Table>
@@ -325,7 +327,7 @@ export function ConsolePage () {
         <OnScreenKeyboard target={rfbRef.current} disabled={status !== 'connected'} />
       )}
 
-      <Snackbar open={copied} autoHideDuration={1800} onClose={() => setCopied(false)} message="Copiado" />
+      <Snackbar open={copied} autoHideDuration={1800} onClose={() => setCopied(false)} message={t('common.actions.copied')} />
     </Box>
   )
 }

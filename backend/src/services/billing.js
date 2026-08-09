@@ -228,8 +228,11 @@ async function topUp (userId, amount, { kind = 'topup', description = null, acto
     // Recargar puede sacar al usuario del rojo: si sus VMs estaban suspendidas
     // por falta de saldo, se reanudan solas. Que haya que pedirle a un
     // administrador que las despierte despues de pagar no tendria sentido.
-    if (amount > 0) await resumeIfSolvent(userId, trx)
-    return balance
+    //
+    // `resumed` sube hasta la ruta para que reconcilie WireGuard y nftables:
+    // este servicio no habla con el kernel, igual que no habla con libvirt.
+    const resumed = amount > 0 ? await resumeIfSolvent(userId, trx) : { vms: [], networks: [] }
+    return { balance, resumed }
   })
 }
 
@@ -470,7 +473,10 @@ async function resumeIfSolvent (userId, trx = db) {
   // recarga que dejara el saldo exactamente en el umbral despertaria las VMs
   // para que el ciclo siguiente las volviera a suspender, y el usuario veria sus
   // maquinas prenderse y apagarse solas.
-  if (balance <= Number(settings.suspend_below)) return []
+  //
+  // La forma del retorno es la misma en los dos caminos: quien llama hace
+  // `resumed.networks.length` sin mirar si hubo salida temprana.
+  if (balance <= Number(settings.suspend_below)) return { vms: [], networks: [] }
 
   const vms = await trx('vms')
     .where({ owner_user_id: userId, admin_suspended: 1, suspend_reason: SUSPEND_REASON })
@@ -489,7 +495,12 @@ async function resumeIfSolvent (userId, trx = db) {
     .select('id', 'name')
   if (redes.length) await liftVpnSuspension(redes.map(r => r.id), trx)
 
-  return vms
+  // Se devuelven las DOS cosas porque quien llama tiene que saber si hace falta
+  // reconciliar el kernel. Marcar la fila no devuelve el tunel: el peer sigue
+  // fuera de WireGuard hasta que alguien corre `syncAllPeers`, y el
+  // reconciliador periodico tarda hasta 15 minutos. Ese era el "la VPN tarda en
+  // responder cuando se reanuda la facturacion".
+  return { vms, networks: redes }
 }
 
 /**

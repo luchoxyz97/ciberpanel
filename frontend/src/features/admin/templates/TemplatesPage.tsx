@@ -16,6 +16,7 @@ import { errorMessage } from '../../../shared/errorMessage'
 import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { qk } from '../../../shared/queryKeys'
+import { useT } from '../../../i18n/t'
 
 const EMPTY = {
   name: '', os_family: 'linux', os_variant: '', image_path: '',
@@ -28,6 +29,7 @@ const OS_ICON: Record<string, string> = {
 }
 
 export function TemplatesPage () {
+  const tr = useT()
   const qc = useQueryClient()
   const hasPermission = useAuthStore((s) => s.hasPermission)
   const canWrite = hasPermission('templates.write')
@@ -90,12 +92,12 @@ export function TemplatesPage () {
     <Box>
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={2} sx={{ mb: 2 }}>
         <Box>
-          <Typography variant="h5">Plantillas</Typography>
+          <Typography variant="h5">{tr('templates.title')}</Typography>
           <Typography variant="body2" color="text.secondary">
             Imágenes base que se clonan al crear una VM. Ver <code>docs/plantillas.md</code> para armar nuevas.
           </Typography>
         </Box>
-        {canWrite && <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>Nueva plantilla</Button>}
+        {canWrite && <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>{tr('templates.new')}</Button>}
       </Stack>
 
       {error && !open && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
@@ -126,8 +128,8 @@ export function TemplatesPage () {
                   <Chip size="small" variant="outlined" label={`mín. ${t.min_memory_mb} MB`} />
                   {t.default_user && <Chip size="small" variant="outlined" label={t.default_user} />}
                   {t.image_exists === false && (
-                    <Tooltip title="El archivo .qcow2 no está en el disco del host">
-                      <Chip size="small" color="error" label="imagen faltante" />
+                    <Tooltip title={tr('templates.missingImage')}>
+                      <Chip size="small" color="error" label={tr('templates.missingImageChip')} />
                     </Tooltip>
                   )}
                 </Stack>
@@ -166,16 +168,16 @@ export function TemplatesPage () {
           <ErrorAlert error={error} />
           <Grid container spacing={2} sx={{ mt: 0 }}>
             <Grid size={12}>
-              <TextField fullWidth label="Nombre" value={form.name}
+              <TextField fullWidth label={tr('templates.name')} value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </Grid>
             <Grid size={12}>
-              <TextField fullWidth label="Ruta de la imagen .qcow2" value={form.image_path}
-                helperText="Debe estar dentro de /var/lib/libvirt/templates"
+              <TextField fullWidth label={tr('templates.imagePath')} value={form.image_path}
+                helperText={tr('templates.imagePathHint')}
                 onChange={(e) => setForm({ ...form, image_path: e.target.value })} />
             </Grid>
             <Grid size={{ xs: 12, sm: 6 }}>
-              <TextField select fullWidth label="Familia" value={form.os_family}
+              <TextField select fullWidth label={tr('templates.family')} value={form.os_family}
                 onChange={(e) => setForm({
                   ...form,
                   os_family: e.target.value,
@@ -189,35 +191,35 @@ export function TemplatesPage () {
               </TextField>
             </Grid>
             <Grid size={{ xs: 12, sm: 6 }}>
-              <TextField select fullWidth label="Provisionador" value={form.provisioner}
+              <TextField select fullWidth label={tr('templates.provisioner')} value={form.provisioner}
                 onChange={(e) => setForm({ ...form, provisioner: e.target.value })}>
                 <MenuItem value="cloud-init">cloud-init (Linux)</MenuItem>
                 <MenuItem value="cloudbase-init">cloudbase-init (Windows)</MenuItem>
-                <MenuItem value="none">ninguno (configuración manual)</MenuItem>
+                <MenuItem value="none">{tr('templates.provNone')}</MenuItem>
               </TextField>
             </Grid>
             <Grid size={{ xs: 12, sm: 6 }}>
-              <TextField fullWidth label="Variante" value={form.os_variant}
-                helperText="ubuntu, debian, almalinux, win2k22, win10"
+              <TextField fullWidth label={tr('templates.variant')} value={form.os_variant}
+                helperText={tr('templates.variantHint')}
                 onChange={(e) => setForm({ ...form, os_variant: e.target.value })} />
             </Grid>
             <Grid size={{ xs: 12, sm: 6 }}>
-              <TextField fullWidth label="Usuario por defecto" value={form.default_user}
+              <TextField fullWidth label={tr('templates.defaultUser')} value={form.default_user}
                 onChange={(e) => setForm({ ...form, default_user: e.target.value })} />
             </Grid>
             <Grid size={{ xs: 12, sm: 6 }}>
-              <TextField fullWidth type="number" label="Disco mínimo (GB)" value={form.min_disk_gb}
-                helperText="No puede ser menor que el tamaño virtual de la imagen"
+              <TextField fullWidth type="number" label={tr('templates.minDiskGb')} value={form.min_disk_gb}
+                helperText={tr('templates.minDiskHint')}
                 onChange={(e) => setForm({ ...form, min_disk_gb: e.target.value })} />
             </Grid>
             <Grid size={{ xs: 12, sm: 6 }}>
-              <TextField fullWidth type="number" label="Memoria mínima (MB)" value={form.min_memory_mb}
+              <TextField fullWidth type="number" label={tr('templates.minMemoryMb')} value={form.min_memory_mb}
                 onChange={(e) => setForm({ ...form, min_memory_mb: e.target.value })} />
             </Grid>
           </Grid>
         </DialogContent>
         <DialogActions>
-          <Button onClick={closeDialog}>Cancelar</Button>
+          <Button onClick={closeDialog}>{tr('common.actions.cancel')}</Button>
           <Button variant="contained" disabled={saveMutation.isPending}
             onClick={() => { setError(null); saveMutation.mutate() }}>
             {editing ? 'Guardar' : 'Crear'}
@@ -227,9 +229,9 @@ export function TemplatesPage () {
 
       <ConfirmDialog
         open={Boolean(toDelete)}
-        title="Eliminar plantilla"
+        title={tr('templates.deleteTitle')}
         loading={deleteMutation.isPending}
-        message={<>Se quita <b>{toDelete?.name}</b> del catálogo. El archivo .qcow2 no se borra del disco.
+        message={<>{tr('templates.removeBody')} <b>{toDelete?.name}</b> del catálogo. El archivo .qcow2 no se borra del disco.
           Si hay VMs creadas a partir de ella, el backend rechaza la baja.</>}
         onConfirm={() => deleteMutation.mutate()}
         onClose={() => setToDelete(null)}

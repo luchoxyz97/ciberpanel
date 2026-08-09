@@ -18,6 +18,7 @@ import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { PageHeader } from '../../../shared/PageHeader'
 import { qk } from '../../../shared/queryKeys'
+import { useT } from '../../../i18n/t'
 
 const EMPTY = {
   name: '', mode: 'nat_shared', subnet_cidr: '', gateway_ip: '', mtu: '1400',
@@ -25,6 +26,7 @@ const EMPTY = {
 }
 
 export function BridgesPage () {
+  const t = useT()
   const qc = useQueryClient()
   const hasPermission = useAuthStore((s) => s.hasPermission)
   const canManage = hasPermission('network.bridges.manage')
@@ -86,14 +88,14 @@ export function BridgesPage () {
 
   return (
     <Box>
-      <PageHeader title="Redes" subtitle="Bridges del host y el modo de red que implementa cada uno. Infraestructura: solo Super Administrador.">
+      <PageHeader title={t('bridges.title')} subtitle="Bridges del host y el modo de red que implementa cada uno. Infraestructura: solo Super Administrador.">
         <Stack direction="row" spacing={1}>
           {canResync && (
             <Button variant="outlined" disabled={resyncMutation.isPending} onClick={() => resyncMutation.mutate()}>
               Regenerar reglas
             </Button>
           )}
-          {canManage && <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>Nuevo bridge</Button>}
+          {canManage && <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>{t('bridges.new')}</Button>}
         </Stack>
       </PageHeader>
 
@@ -107,7 +109,7 @@ export function BridgesPage () {
                 <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
                   <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                     <Typography variant="subtitle1" fontWeight={600}><code>{b.name}</code></Typography>
-                    {b.is_default && <Chip size="small" color="primary" label="por defecto" />}
+                    {b.is_default && <Chip size="small" color="primary" label={t('bridges.default')} />}
                     <Chip size="small" variant="outlined"
                       label={b.mode === 'dedicated_ip' ? 'IP dedicada' : 'NAT compartida'} />
                     <Tooltip title={b.link_exists
@@ -127,11 +129,11 @@ export function BridgesPage () {
 
                 <Table size="small" sx={{ mt: 1 }}>
                   <TableBody>
-                    <TableRow><TableCell>Subred</TableCell><TableCell><code>{b.subnet_cidr || '—'}</code></TableCell></TableRow>
-                    <TableRow><TableCell>Puerta de enlace</TableCell><TableCell><code>{b.gateway_ip}</code></TableCell></TableRow>
+                    <TableRow><TableCell>{t('bridges.subnet')}</TableCell><TableCell><code>{b.subnet_cidr || '—'}</code></TableCell></TableRow>
+                    <TableRow><TableCell>{t('bridges.gateway')}</TableCell><TableCell><code>{b.gateway_ip}</code></TableCell></TableRow>
                     <TableRow><TableCell>MTU</TableCell><TableCell>{b.mtu}</TableCell></TableRow>
                     {b.mode === 'nat_shared' && (
-                      <TableRow><TableCell>IP de salida NAT</TableCell><TableCell><code>{b.nat_gateway_ip || '—'}</code></TableCell></TableRow>
+                      <TableRow><TableCell>{t('bridges.natEgressIp')}</TableCell><TableCell><code>{b.nat_gateway_ip || '—'}</code></TableCell></TableRow>
                     )}
                   </TableBody>
                 </Table>
@@ -160,55 +162,55 @@ export function BridgesPage () {
           </Alert>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, sm: 6 }}>
-              <TextField fullWidth label="Nombre de la interfaz" value={form.name}
-                helperText="Tal cual figura en el host, ej. vmlan"
+              <TextField fullWidth label={t('bridges.ifName')} value={form.name}
+                helperText={t('bridges.ifNameHint')}
                 onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </Grid>
             <Grid size={{ xs: 12, sm: 6 }}>
-              <TextField select fullWidth label="Modo" value={form.mode}
+              <TextField select fullWidth label={t('bridges.mode')} value={form.mode}
                 onChange={(e) => setForm({ ...form, mode: e.target.value })}>
-                <MenuItem value="dedicated_ip">IP pública dedicada</MenuItem>
-                <MenuItem value="nat_shared">NAT compartida</MenuItem>
+                <MenuItem value="dedicated_ip">{t('bridges.modeDedicated')}</MenuItem>
+                <MenuItem value="nat_shared">{t('bridges.modeNat')}</MenuItem>
               </TextField>
             </Grid>
             {form.mode === 'nat_shared' && (
               <>
                 <Grid size={{ xs: 12, sm: 6 }}>
-                  <TextField fullWidth label="Subred (CIDR)" value={form.subnet_cidr}
-                    helperText="ej. 172.20.0.0/24" onChange={(e) => setForm({ ...form, subnet_cidr: e.target.value })} />
+                  <TextField fullWidth label={t('bridges.subnetCidr')} value={form.subnet_cidr}
+                    helperText={t('bridges.subnetHint')} onChange={(e) => setForm({ ...form, subnet_cidr: e.target.value })} />
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
-                  <TextField fullWidth label="IP pública de salida NAT" value={form.nat_gateway_ip}
+                  <TextField fullWidth label={t('bridges.natEgress')} value={form.nat_gateway_ip}
                     onChange={(e) => setForm({ ...form, nat_gateway_ip: e.target.value })} />
                 </Grid>
               </>
             )}
             <Grid size={{ xs: 12, sm: 6 }}>
-              <TextField fullWidth label="Puerta de enlace (IP del host)" value={form.gateway_ip}
+              <TextField fullWidth label={t('bridges.gatewayHost')} value={form.gateway_ip}
                 onChange={(e) => setForm({ ...form, gateway_ip: e.target.value })} />
             </Grid>
             <Grid size={{ xs: 12, sm: 6 }}>
               <TextField fullWidth type="number" label="MTU" value={form.mtu}
-                helperText="1400 por el túnel WireGuard" onChange={(e) => setForm({ ...form, mtu: e.target.value })} />
+                helperText={t('bridges.mtuHint')} onChange={(e) => setForm({ ...form, mtu: e.target.value })} />
             </Grid>
             <Grid size={12}>
-              <TextField fullWidth label="Notas" value={form.notes}
+              <TextField fullWidth label={t('bridges.notes')} value={form.notes}
                 onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </Grid>
             <Grid size={12}>
               <Stack direction="row" spacing={3}>
                 <FormControlLabel
                   control={<Switch checked={form.is_default} onChange={(e) => setForm({ ...form, is_default: e.target.checked })} />}
-                  label="Red por defecto para VMs nuevas" />
+                  label={t('bridges.isDefault')} />
                 <FormControlLabel
                   control={<Switch checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />}
-                  label="Habilitada" />
+                  label={t('bridges.enabled')} />
               </Stack>
             </Grid>
           </Grid>
         </DialogContent>
         <DialogActions>
-          <Button onClick={close}>Cancelar</Button>
+          <Button onClick={close}>{t('common.actions.cancel')}</Button>
           <Button variant="contained" disabled={saveMutation.isPending}
             onClick={() => { setError(null); saveMutation.mutate() }}>{editing ? 'Guardar' : 'Crear'}</Button>
         </DialogActions>
@@ -216,9 +218,9 @@ export function BridgesPage () {
 
       <ConfirmDialog
         open={Boolean(toDelete)}
-        title="Eliminar bridge"
+        title={t('bridges.deleteTitle')}
         loading={deleteMutation.isPending}
-        message={<>Se quita <b>{toDelete?.name}</b> de la configuración del panel. Si hay VMs usándolo,
+        message={<>{t('bridges.removeBody')} <b>{toDelete?.name}</b> de la configuración del panel. Si hay VMs usándolo,
           el backend rechaza la baja. La interfaz del host no se toca.</>}
         onConfirm={() => deleteMutation.mutate()}
         onClose={() => setToDelete(null)}

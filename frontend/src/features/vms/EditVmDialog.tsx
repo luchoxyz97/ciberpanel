@@ -14,6 +14,7 @@ import { errorMessage } from '../../shared/errorMessage'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { gb, porMinuto } from '../../shared/format'
 import { qk } from '../../shared/queryKeys'
+import { useT } from '../../i18n/t'
 
 /**
  * Edición de una VM ya creada: plan, red, recursos y nombre.
@@ -36,6 +37,7 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
   onClose: () => void
   onDone: (mensaje: string) => void
 }) {
+  const t = useT()
   const hasPermission = useAuthStore((s) => s.hasPermission)
   const canCustom = hasPermission('plans.manage')
 
@@ -124,14 +126,14 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
 
         {vm.last_known_state !== 'shut off' && (
           <Alert severity="warning" sx={{ mb: 2 }}>
-            La VM tiene que estar <b>apagada</b> para editarse. El disco, el bridge de la interfaz y
+            La VM tiene que estar <b>{t('vms.edit.mustBeOff')}</b> para editarse. El disco, el bridge de la interfaz y
             el nombre del dominio no se pueden mover en caliente sin dejarla en un estado incoherente.
           </Alert>
         )}
 
         <Stack spacing={3}>
           <Box>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>Nombre</Typography>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>{t('plans.name')}</Typography>
             <TextField fullWidth size="small" value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               helperText="Minúsculas, dígitos y guiones. Renombra también el disco y el dominio de libvirt." />
@@ -139,12 +141,12 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
 
           <Box>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
-              <Typography variant="subtitle2">Tamaño</Typography>
+              <Typography variant="subtitle2">{t('common.size')}</Typography>
               {canCustom && (
                 <>
-                  <Chip size="small" label="Plan del catálogo" variant={modo === 'plan' ? 'filled' : 'outlined'}
+                  <Chip size="small" label={t('vms.edit.catalogPlan')} variant={modo === 'plan' ? 'filled' : 'outlined'}
                     color={modo === 'plan' ? 'primary' : 'default'} onClick={() => setModo('plan')} />
-                  <Chip size="small" label="A medida" variant={modo === 'medida' ? 'filled' : 'outlined'}
+                  <Chip size="small" label={t('vms.edit.custom')} variant={modo === 'medida' ? 'filled' : 'outlined'}
                     color={modo === 'medida' ? 'primary' : 'default'} onClick={() => setModo('medida')} />
                 </>
               )}
@@ -194,16 +196,16 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
             ) : (
               <Grid container spacing={2}>
                 <Grid size={4}>
-                  <TextField fullWidth size="small" type="number" label="vCPUs" value={form.vcpus}
+                  <TextField fullWidth size="small" type="number" label={t('vms.detail.vcpus')} value={form.vcpus}
                     onChange={(e) => setForm({ ...form, vcpus: e.target.value })} />
                 </Grid>
                 <Grid size={4}>
-                  <TextField fullWidth size="small" type="number" label="Memoria (MB)" value={form.memory_mb}
+                  <TextField fullWidth size="small" type="number" label={t('vms.wizard.memoryMb')} value={form.memory_mb}
                     onChange={(e) => setForm({ ...form, memory_mb: e.target.value })} />
                 </Grid>
                 <Grid size={4}>
-                  <TextField fullWidth size="small" type="number" label="Disco (GB)" value={form.disk_gb}
-                    helperText="Solo puede crecer"
+                  <TextField fullWidth size="small" type="number" label={t('vms.wizard.diskGb')} value={form.disk_gb}
+                    helperText={t('vms.edit.onlyGrows')}
                     onChange={(e) => setForm({ ...form, disk_gb: e.target.value })} />
                 </Grid>
               </Grid>
@@ -249,11 +251,11 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                 {p.problemas.map((m) => <Alert key={m} severity="error">{m}</Alert>)}
                 {p.avisos.map((m) => <Alert key={m} severity="warning">{m}</Alert>)}
 
-                <Typography variant="subtitle2">Al aplicar</Typography>
+                <Typography variant="subtitle2">{t('vms.edit.onApply')}</Typography>
                 <Table size="small">
                   <TableBody>
                     <TableRow>
-                      <TableCell sx={{ width: 180 }}>Costo</TableCell>
+                      <TableCell sx={{ width: 180 }}>{t('common.cost')}</TableCell>
                       <TableCell>
                         {p.tarifa.antes_por_mes.toFixed(2)} → <b>{p.tarifa.despues_por_mes.toFixed(2)}</b> por mes
                         <Typography variant="caption" color="text.secondary" display="block">
@@ -262,11 +264,11 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell>Tamaño</TableCell>
+                      <TableCell>{t('common.size')}</TableCell>
                       <TableCell>
                         {p.recursos.vcpus} vCPU · {p.recursos.memory_mb} MB · {p.recursos.disk_gb} GB
                         {p.a_medida
-                          ? <Chip size="small" sx={{ ml: 1 }} variant="outlined" label="a medida" />
+                          ? <Chip size="small" sx={{ ml: 1 }} variant="outlined" label={t('vms.edit.customShort')} />
                           : <Chip size="small" sx={{ ml: 1 }} variant="outlined" label={p.plan?.name} />}
                       </TableCell>
                     </TableRow>
@@ -285,7 +287,7 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                     )}
                     {p.renombra && (
                       <TableRow>
-                        <TableCell>Nombre</TableCell>
+                        <TableCell>{t('plans.name')}</TableCell>
                         <TableCell><code>{p.renombra.de}</code> → <code>{p.renombra.a}</code></TableCell>
                       </TableRow>
                     )}
@@ -297,7 +299,7 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                     publicar— y ponerla sortea el puerto de acceso. */}
                 {p.red.cambia && p.puertos.length > 0 && (
                   <>
-                    <Typography variant="subtitle2">Puertos</Typography>
+                    <Typography variant="subtitle2">{t('common.ports')}</Typography>
                     <Table size="small">
                       <TableBody>
                         {p.puertos.map((pf, i) => (
@@ -319,7 +321,7 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} disabled={guardar.isPending}>Cancelar</Button>
+        <Button onClick={onClose} disabled={guardar.isPending}>{t('common.actions.cancel')}</Button>
         <Button variant="contained" disabled={!puedeGuardar} onClick={() => { setError(null); guardar.mutate() }}>
           {guardar.isPending ? 'Aplicando…' : 'Aplicar'}
         </Button>

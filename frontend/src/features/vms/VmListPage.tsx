@@ -35,9 +35,11 @@ import { PageHeader } from '../../shared/PageHeader'
 import { EmptyState } from '../../shared/EmptyState'
 import { gb, porMes } from '../../shared/format'
 import { qk } from '../../shared/queryKeys'
+import { useT } from '../../i18n/t'
 
 
 export function VmListPage () {
+  const t = useT()
   const navigate = useNavigate()
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('md'))
@@ -168,7 +170,7 @@ export function VmListPage () {
       // la columna necesita un número; el texto formateado lo pone la celda.
       valueGetter: (_v, row) => (row.billing_exempt ? -1 : row.hourly_rate * HORAS_MES),
       renderCell: (p) => (p.row.billing_exempt
-        ? <Chip size="small" variant="outlined" color="success" label="sin cargo" />
+        ? <Chip size="small" variant="outlined" color="success" label={t('vms.list.noCharge')} />
         : <Typography variant="body2">{porMes(p.row.hourly_rate)}<Typography component="span" variant="caption" color="text.secondary">/mes</Typography></Typography>)
     },
     {
@@ -219,24 +221,24 @@ export function VmListPage () {
 
   return (
     <Box>
-      <PageHeader title="Máquinas virtuales">
+      <PageHeader title={t('vms.list.title')}>
         {/* Sin una sola máquina no hay nada que buscar ni que actualizar: queda
             el botón de alta, que es lo único que se puede hacer en ese estado. */}
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
           {!sinMaquinas && (
             <TextField
-              placeholder="Buscar por nombre, IP, SO…"
+              placeholder={t('vms.list.search')}
               value={search} onChange={(e) => setSearch(e.target.value)}
               slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
             />
           )}
           {!sinMaquinas && (
-            <Tooltip title="Actualizar">
-              <IconButton onClick={() => invalidate()} aria-label="actualizar"><RefreshIcon /></IconButton>
+            <Tooltip title={t('common.actions.refresh')}>
+              <IconButton onClick={() => invalidate()} aria-label={t('common.a11y.refresh')}><RefreshIcon /></IconButton>
             </Tooltip>
           )}
           {canCreate && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/vms/new')}>Crear VM</Button>
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/vms/new')}>{t('vms.list.create')}</Button>
           )}
         </Stack>
       </PageHeader>
@@ -251,9 +253,9 @@ export function VmListPage () {
             {selection.length} seleccionada{selection.length === 1 ? '' : 's'}
           </Typography>
           <Divider orientation="vertical" flexItem />
-          <Button size="small" startIcon={<PlayIcon />} onClick={() => bulk('start')}>Iniciar</Button>
-          <Button size="small" startIcon={<StopIcon />} onClick={() => bulk('shutdown')}>Apagar</Button>
-          <Button size="small" startIcon={<RestartIcon />} onClick={() => bulk('reboot')}>Reiniciar</Button>
+          <Button size="small" startIcon={<PlayIcon />} onClick={() => bulk('start')}>{t('vms.actions.start')}</Button>
+          <Button size="small" startIcon={<StopIcon />} onClick={() => bulk('shutdown')}>{t('vms.actions.stop')}</Button>
+          <Button size="small" startIcon={<RestartIcon />} onClick={() => bulk('reboot')}>{t('vms.actions.reboot')}</Button>
         </Paper>
       )}
 
@@ -261,7 +263,7 @@ export function VmListPage () {
         ? (
           <EmptyState
             icon={<DnsIcon />}
-            title="Todavía no tenés ninguna máquina virtual"
+            title={t('vms.list.empty')}
             action={canCreate && (
               <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/vms/new')}>
                 Crear la primera VM
@@ -293,7 +295,7 @@ export function VmListPage () {
           )}
 
       <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
-        <MenuItem onClick={() => { navigate(`/vms/${menuVm!.id}`); setMenuAnchor(null) }}>Ver detalle</MenuItem>
+        <MenuItem onClick={() => { navigate(`/vms/${menuVm!.id}`); setMenuAnchor(null) }}>{t('vms.list.detail')}</MenuItem>
         {canPower && !menuRunning && (
           <MenuItem disabled={menuVm?.admin_suspended}
             onClick={() => { power.mutate({ id: menuVm!.id, action: 'start' }); setMenuAnchor(null) }}>
@@ -335,11 +337,11 @@ export function VmListPage () {
 
       <ConfirmDialog
         open={Boolean(deleteVm)}
-        title="Eliminar VM"
+        title={t('vms.actions.delete')}
         confirmText={deleteVm?.name}
-        confirmLabel="Eliminar definitivamente"
+        confirmLabel={t('vms.actions.deleteConfirm')}
         loading={remove.isPending}
-        message={<>Se borra el dominio, su disco y su configuración. <b>El disco no se puede recuperar.</b> La IP vuelve al pool.</>}
+        message={<>{t('vms.delete.bodyList')} <b>{t('vms.actions.deleteWarning')}</b> La IP vuelve al pool.</>}
         onConfirm={() => remove.mutate(deleteVm!.id)}
         onClose={() => setDeleteVm(null)}
       />

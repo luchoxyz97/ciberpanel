@@ -4,6 +4,9 @@ import profile from './profile.json'
 import support from './support.json'
 import admin from './admin.json'
 import vpn from './vpn.json'
+import vms from './vms.json'
+import dashboard from './dashboard.json'
+import consola from './console.json'
 
 /**
  * El catálogo inglés.
@@ -22,5 +25,8 @@ export default {
   ...profile,
   ...support,
   ...admin,
-  ...vpn
+  ...vpn,
+  ...vms,
+  ...dashboard,
+  ...consola
 } as Record<string, string>

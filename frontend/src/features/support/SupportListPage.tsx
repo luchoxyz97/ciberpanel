@@ -10,7 +10,7 @@ import AddIcon from '@mui/icons-material/Add'
 import SearchIcon from '@mui/icons-material/Search'
 import SupportIcon from '@mui/icons-material/SupportAgentOutlined'
 import AttachFileIcon from '@mui/icons-material/AttachFile'
-import { supportApi, vmsApi, type Ticket, type TicketFiltros } from '../../api/endpoints'
+import { supportApi, vmsApi, MAX_PAGE_LIMIT, type Ticket, type TicketFiltros } from '../../api/endpoints'
 import { useAuthStore } from '../../auth/store'
 import { qk } from '../../shared/queryKeys'
 import { PageHeader } from '../../shared/PageHeader'
@@ -76,11 +76,17 @@ export function SupportListPage () {
 
   // Solo para el selector de "¿es sobre una máquina?". Se pide al abrir el
   // diálogo y no al montar la pantalla: la mayoría de las visitas es para leer.
+  // La MISMA `queryFn` que el resto del panel, devolviendo el sobre completo.
+  //
+  // Desenvolverla acá rompía la regla que encabeza `queryKeys.ts` —"la misma
+  // clave tiene que traer lo mismo"— y el resultado era el bug: si el usuario
+  // pasaba por Máquinas antes que por Soporte, la caché de `qk.vms` ya tenía
+  // `{ data, meta }`, este componente leía eso como si fuera el arreglo y
+  // reventaba con `.map is not a function`. Con F5 sobre `/soporte` andaba,
+  // porque ahí la caché la poblaba esta pantalla.
   const vms = useQuery({
     queryKey: qk.vms,
-    // `vmsApi.list` devuelve `{ data, meta }`: se desenvuelve acá para que el
-    // selector reciba el arreglo y no el sobre.
-    queryFn: async () => (await vmsApi.list()).data,
+    queryFn: () => vmsApi.list({ limit: MAX_PAGE_LIMIT }),
     enabled: abierto
   })
 
@@ -254,7 +260,7 @@ export function SupportListPage () {
               error={Boolean(campos.vm_id)} helperText={campos.vm_id}
             >
               <MenuItem value="">{t('support.new.vmNone')}</MenuItem>
-              {(vms.data || []).map((vm) => (
+              {(vms.data?.data || []).map((vm) => (
                 <MenuItem key={vm.id} value={String(vm.id)}>{vm.name}</MenuItem>
               ))}
             </TextField>
