@@ -312,8 +312,9 @@ async function createVm ({ ownerId, body }) {
       billing_exempt: exempt,
       // NO empieza a devengar aca. Clonar el qcow2, armar el seed, inyectar la
       // credencial de Windows y arrancar el dominio pueden llevar varios minutos,
-      // y el usuario no compro eso: compro una VM andando. El reloj lo arranca el
-      // update que sigue a `startDomain`, mas abajo.
+      // y el usuario no compro eso: compro una VM andando. El reloj lo pone el
+      // update que sigue a `startDomain`, mas abajo, y encima adelantado: el
+      // arranque del huesped tampoco se cobra.
       //
       // Mientras esta en NULL la fila es invisible para el cobro: `chargeCycle`
       // filtra con `whereNotNull('billed_until')` y `settleVm` con NULL obtiene
@@ -421,13 +422,19 @@ async function createVm ({ ownerId, body }) {
 
     await libvirtDomain.startDomain(body.name)
 
-    // Aca arranca el reloj de facturacion, junto con el estado y en el mismo
-    // update: el instante en que la VM pasa a ser un servicio prestado es uno
-    // solo, y separarlo en dos escrituras abriria una ventana en la que esta
-    // corriendo y no factura. Ver el `billed_until: null` del INSERT.
+    // Aca arranca el reloj, junto con el estado y en el mismo update: separarlo
+    // en dos escrituras abriria una ventana en la que la VM esta corriendo y no
+    // tiene reloj. Ver el `billed_until: null` del INSERT.
+    //
+    // Pero arranca EN EL FUTURO, no ahora. `startDomain` volvio significa que
+    // QEMU levanto, no que la VM se pueda usar: falta que arranque el huesped y
+    // que cloud-init -o cloudbase-init, que es el lento- termine. El perdon y los
+    // tres motivos por los que no se usa la fase `lista` para esto estan en
+    // `billing.perdonDeArranqueMinutos`. Mientras `billed_until` sea futuro,
+    // `settleVm` obtiene segundos negativos y sale sin cobrar.
     await db('vms').where({ id: vmId }).update({
       last_known_state: 'running',
-      billed_until: db.fn.now(),
+      billed_until: db.raw('NOW() + INTERVAL ? MINUTE', [billing.perdonDeArranqueMinutos(osFamily)]),
       state_synced_at: db.fn.now(),
       updated_at: db.fn.now()
     })
