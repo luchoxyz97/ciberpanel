@@ -133,13 +133,25 @@ visible, así que son un solo paso:
 ```bash
 cd /opt/vpscp/frontend
 npm run build
-cp -a dist/. /var/www/vpscp-frontend/
+rsync -a --delete dist/ /var/www/vpscp-frontend/
 grep -o 'assets/index-[A-Za-z0-9_-]*\.js' /var/www/vpscp-frontend/index.html   # debe coincidir con dist/index.html
 ```
 
-Los bundles de builds anteriores quedan en `assets/` a propósito: si un navegador tiene cacheado el
-`index.html` viejo, sigue encontrando el JS que ese HTML referencia. Se pueden limpiar cada tanto.
-No hace falta recargar nginx: son archivos estáticos.
+**El `--delete` reemplazó a un `cp -a dist/.`, y es un cambio de criterio.** Antes los bundles de
+builds anteriores quedaban a propósito: los nombres llevan hash, así que un navegador con el
+`index.html` viejo cacheado seguía encontrando el JS que ese HTML referencia. La idea era limpiarlos
+cada tanto y nunca pasó — este host llegó a **1534 archivos huérfanos y 26 MB** donde el build ocupa
+2,4.
+
+Lo que lo volcó no fue el espacio sino que **falseaba la verificación**. Hacer `grep` sobre el
+directorio servido es la forma obvia de confirmar que un cambio llegó a producción, y con bundles
+muertos de meses atrás da positivo sobre código que ya nadie carga: dice que el string viejo sigue
+vivo cuando el `index.html` ni lo referencia. Pasó exactamente así al desplegar el cambio de la
+unidad mínima.
+
+A cambio se pierde el paracaídas de la pestaña con el HTML viejo. Es un mal acotado: quien tiene el
+panel abierto durante un despliegue ya se come el reinicio del backend. No hace falta recargar
+nginx: son archivos estáticos.
 
 ## Acceso al panel
 

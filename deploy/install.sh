@@ -43,7 +43,7 @@ apt-get install -y -qq \
   mariadb-server \
   nftables conntrack iproute2 bridge-utils \
   nginx \
-  curl ca-certificates git
+  curl ca-certificates git rsync
 
 # Node 22: el del repositorio de Debian es mas viejo que lo que pide el backend
 # (usa `node --watch` y APIs recientes). Se instala desde NodeSource.
@@ -127,7 +127,21 @@ cd "$REPO_DIR/frontend"
 npm ci --silent 2>/dev/null || npm install --silent
 npm run build
 mkdir -p "$FRONTEND_DEST"
-cp -a dist/. "$FRONTEND_DEST/"
+# `rsync --delete` y no `cp -a dist/.`, que era lo que habia: los nombres de los
+# bundles llevan hash, asi que copiar sin borrar deja para siempre los de CADA
+# despliegue anterior. En este host habian quedado 1534 archivos huerfanos y 26 MB
+# donde el build ocupa 2,4.
+#
+# No es solo prolijidad. Un `grep` sobre el directorio servido -la forma obvia de
+# verificar que un cambio llego a produccion- da positivo sobre bundles muertos de
+# hace meses, asi que la comprobacion miente: dice que el string viejo sigue vivo
+# cuando ya nadie lo carga.
+#
+# Lo que se pierde es que una pestaña abierta contra el index.html anterior
+# encuentre sus assets. Es un mal menor y acotado: sin `--delete` la unica salida
+# era no borrar nunca, y quien tiene el panel abierto durante un deploy ya se come
+# el reinicio del backend.
+rsync -a --delete dist/ "$FRONTEND_DEST/"
 
 # --- 7. Directorios de libvirt ----------------------------------------------
 log "Preparando los directorios de imagenes"

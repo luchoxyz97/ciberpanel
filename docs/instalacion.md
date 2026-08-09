@@ -284,8 +284,13 @@ Y darla de alta desde el panel (Plantillas → Crear) o por `POST /api/templates
 ```bash
 cd /opt/vpscp/frontend
 npm run build
-cp -a dist/. /var/www/vpscp-frontend/
+rsync -a --delete dist/ /var/www/vpscp-frontend/
 ```
+
+> **El `--delete` no es opcional.** Con `cp -a` los bundles de cada despliegue
+> anterior quedan para siempre —los nombres llevan hash—, y un `grep` sobre el
+> directorio servido pasa a dar positivo sobre código muerto, que es justo la
+> comprobación que uno hace para verificar un deploy. Ver el README.
 
 > **Compilar no publica.** `npm run build` deja el resultado en `dist/`; si no se
 > copia, el panel sigue sirviendo el build viejo **sin ningún síntoma** —no hay
