@@ -1634,6 +1634,68 @@ no se ofrece aunque el token esté puesto — un precio en cero regalaría el sa
 estado inicial. La pantalla de Planes muestra un plan real convertido al lado del campo, porque un
 cero de más ahí vende barato todo el catálogo y no hay forma de que el panel lo valide.
 
+### El catálogo está en dólares, y `credit_price` es la cotización
+
+Nunca se escribió en ningún lado, pero **un crédito es un dólar**. Se ve multiplicando cualquier
+tarifa por las 730 horas que tiene un mes promedio:
+
+| Concepto | tarifa por hora | × 730 h |
+|---|---|---|
+| Básico | `0.006849` | **US$ 5,00** |
+| Estándar | `0.013699` | **US$ 10,00** |
+| Avanzado | `0.027397` | **US$ 20,00** |
+| Alto rendimiento | `0.054795` | **US$ 40,00** |
+| IP pública | `0.010959` | **US$ 8,00** |
+| Red VPN | `0.004110` | **US$ 3,00** |
+| vCPU suelto | `0.003425` | **US$ 2,50** |
+| GB de RAM suelto | `0.001370` | **US$ 1,00** |
+
+Que salgan ocho números redondos no es casualidad: el catálogo se cargó pensando en dólares. Por
+eso `credit_price` **no es un precio de venta, es una cotización** — el margen ya está en las
+tarifas, y tocarlo para «ganar un poco más» re-denomina el catálogo entero de golpe.
+
+### De dónde sale el `1650`
+
+Puesto el **2026-08-09** sobre un MEP de **$1.528,10 venta**, más un 8%:
+
+```
+1650 ≈ 1528,10 × 1,08
+```
+
+Dos decisiones dentro de ese número:
+
+- **Va el lado _venta_ y no el compra.** El panel recibe pesos, pero los costos que hay que tapar
+  —las 17 IPs son 80 USD/mes— se pagan en dólares que hay que ir a *comprar*. Usar el compra deja
+  la diferencia en contra en cada recarga.
+- **El 8% no es margen.** Es la comisión de Checkout Pro (5-7% con IVA según el plazo de
+  acreditación — **verificar el porcentaje real en el panel de MP**, cambia por cuenta) más un
+  colchón chico para que un salto del dólar no deje vendiendo a pérdida antes de llegar a
+  actualizarlo. Neteado, el crédito entra a ~1,01 USD.
+
+### Hay que revisarlo, y la falla es silenciosa
+
+`credit_price` es un número estático y el MEP se mueve. **Si el dólar sube y esto no se actualiza,
+se está regalando saldo**, y nada en el panel lo avisa: las recargas siguen funcionando y las VMs
+se siguen cobrando. Revisarlo **cada una o dos semanas** y después de cualquier salto grande.
+
+Cambiarlo en caliente es seguro: el precio se congela en la fila de cada pago (ver más abajo), así
+que quien esté en el checkout recibe lo que le prometió la pantalla. No hace falta reiniciar —
+`billing.getSettings()` cachea 60 segundos.
+
+Los topes de recarga son `min_topup_credits = 5` (un mes de Básico; por debajo de eso la comisión
+fija de la pasarela se come el pago) y `max_topup_credits = 200`.
+
+### El techo no es el hardware, son las IPs
+
+Contexto para cuando haya que mover precios. Con 13 IPs libres —de 17, dos asignadas y dos
+reservadas— y un cliente por IP, el máximo facturable a precios de Estándar + IP es de unos **234
+créditos al mes**. El host no es el límite ni de cerca: 32 threads, 186 GB de RAM y 3,4 TB libres
+dan para unas 40 VMs Estándar.
+
+La salida no es subir `credit_price` —eso re-denomina todo y encarece a los clientes que ya
+están— sino **vender VMs por NAT con puertos públicos en vez de IP dedicada**, que es algo que el
+panel ya sabe hacer.
+
 ### El webhook tiene tres candados y hacen falta los tres
 
 Es un endpoint **público que mueve dinero**. Cada candado tapa un agujero distinto, y ninguno se
@@ -1683,7 +1745,12 @@ cuenta que enumerar.
    clave secreta a `MP_WEBHOOK_SECRET`.
 4. `API_PUBLIC_URL` en el `.env` (va aparte de `PANEL_PUBLIC_URL`: el panel y la API viven en
    dominios distintos y el aviso lo recibe la API).
-5. Reiniciar el backend y poner `credit_price` en **Planes → Compra de créditos**.
+5. Reiniciar el backend. `credit_price` **ya está puesto en 1650** (ver «De dónde sale el `1650`»);
+   se cambia en **Planes → Compra de créditos**.
+
+Las variables ya están en el `.env` con las dos claves vacías, así que los pasos 2 y 3 son
+completarlas. Mientras `MP_ACCESS_TOKEN` esté vacío la sección de compra no aparece, y eso es lo
+esperado — no es un error de configuración.
 
 **Cloudflare.** El webhook entra por `api-vms.`, que está detrás de Cloudflare. Si alguna regla le
 presenta un desafío al robot de Mercado Pago, el aviso nunca llega y el pago queda `pending`. Hay
