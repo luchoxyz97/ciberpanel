@@ -127,7 +127,10 @@ async function runBillingCycle () {
             // `vm_name`). Mandar `recursos` la dejaba vacia: el correo salia sin
             // decir QUE se suspendio, que es el unico dato que importa.
             resources: datos.recursos.join(', '),
-            balance: Number(saldo.credits).toFixed(4),
+            // Seis decimales, la escala real de `users.credits`. Con cuatro, la
+            // deuda de quien compraba minutos salia "-0.0005" en el correo: un
+            // numero que no coincidia con ninguno de los que veia en el panel.
+            balance: Number(saldo.credits).toFixed(6),
             currency: settings.currency,
             billing_url: `${config.mail.panelPublicUrl || ''}/profile`
           },

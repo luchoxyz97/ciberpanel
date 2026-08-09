@@ -71,6 +71,8 @@
   "common.errors.renderBody": "Es un error del panel, no de tus máquinas: siguen como estaban. Probá con «Reintentar», o recargá la página.",
   "common.runway.noBurn": "sin consumo",
   "common.runway.noBalance": "sin saldo",
+  "common.runway.seconds": "{seconds} s",
+  "common.runway.minutes": "{minutes} min",
   "common.runway.days": "{days} días",
   "common.runway.months": "{months} meses",
   "common.confirm.typeExact": "Escribí \"{value}\" para confirmar",

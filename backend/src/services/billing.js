@@ -428,7 +428,9 @@ async function assertSolvent (userId, trx = db) {
   if (balance <= limite) {
     throw ApiError.paymentRequiredKey(
       'errors.credits.mustBePositive',
-      { saldo: balance.toFixed(4), moneda: settings.currency, limite: limite.toFixed(4) },
+      // Seis decimales por lo mismo que `assertCanAfford`: a la escala del
+      // minuto, cuatro convierten un saldo real en "0.0000".
+      { saldo: balance.toFixed(6), moneda: settings.currency, limite: limite.toFixed(6) },
       { balance, required: limite }
     )
   }

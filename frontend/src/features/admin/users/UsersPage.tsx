@@ -19,6 +19,7 @@ import { useAuthStore } from '../../../auth/store'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
 import { describeRunway } from '../../billing/runway'
 import { formatDebt } from '../../billing/formatBalance'
+import { decimalesDeSaldo } from '../../../shared/format'
 import { errorMessage, erroresPorCampo } from '../../../shared/errorMessage'
 import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
@@ -367,7 +368,7 @@ export function UsersPage () {
                 )}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                {t('users.dailyBurn', { amount: summaryQuery.data.daily_burn.toFixed(3) })}
+                {t('users.dailyBurn', { amount: summaryQuery.data.daily_burn.toFixed(decimalesDeSaldo(summaryQuery.data.daily_burn)) })}
                 {summaryQuery.data.runway_hours !== null && <>{t('users.runwayLeft', { runway: describeRunway(summaryQuery.data.runway_hours) })}</>}
               </Typography>
               {/* Acá va el saldo REAL con su signo: esta pantalla es
@@ -419,7 +420,7 @@ export function UsersPage () {
                       </TableCell>
                       <TableCell align="right">
                         <Typography variant="body2" color={t.amount < 0 ? 'error.main' : 'success.main'}>
-                          {t.amount > 0 ? '+' : ''}{t.amount.toFixed(4)}
+                          {t.amount > 0 ? '+' : ''}{t.amount.toFixed(decimalesDeSaldo(t.amount))}
                         </Typography>
                       </TableCell>
                     </TableRow>

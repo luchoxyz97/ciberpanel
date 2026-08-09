@@ -1,5 +1,6 @@
 import { useI18nStore } from './store'
 import { toBcp47, type Locale } from './locale'
+import { decimalesPara } from '../shared/format'
 
 /**
  * Fechas y números por idioma.
@@ -103,18 +104,9 @@ export function formatearMontoPreciso (n: number, locale: Locale): string {
   return formatearNumero(n, locale, 6)
 }
 
-/**
- * El monto con la precisión que ese número necesita.
- *
- * Debajo de 1 van los seis decimales de la escala real y no los dos de lectura:
- * una tarifa horaria de un plan de 10 al mes son 0,013699, que con dos sale
- * «0,01» — y una red VPN sale «0,00», o sea un presupuesto que afirma que algo
- * es gratis. Es el mismo criterio que aplica el PDF del backend, y por eso los
- * dos números coinciden.
- */
+/** El monto con la precisión que ese número necesita (ver `decimalesPara`). */
 export function formatearMontoAuto (n: number, locale: Locale): string {
-  const v = Math.abs(n || 0)
-  return v > 0 && v < 1 ? formatearMontoPreciso(n, locale) : formatearMonto(n, locale)
+  return formatearNumero(n, locale, decimalesPara(n))
 }
 
 /** Dónde va la etiqueta de la moneda respecto del número. */
