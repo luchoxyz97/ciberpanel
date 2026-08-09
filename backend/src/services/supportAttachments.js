@@ -99,9 +99,9 @@ function parseDataUrl (dataUrl, filename) {
   }
 
   const firma = FIRMAS.find((f) => f.test(buffer))
-  if (!firma) throw ApiError.badRequest('El adjunto no es una imagen PNG, JPEG ni WebP')
+  if (!firma) throw ApiError.badRequestKey('errors.support.notAnImage')
   if (firma.mime !== declarado) {
-    throw ApiError.badRequest(`Un adjunto dice ser ${declarado} pero en realidad es ${firma.mime}`)
+    throw ApiError.badRequestKey('errors.support.mimeMismatch', { declarado, real: firma.mime })
   }
 
   return {
@@ -120,12 +120,12 @@ function parseTanda (adjuntos = []) {
   if (!Array.isArray(adjuntos) || !adjuntos.length) return []
 
   if (adjuntos.length > MAX_ADJUNTOS) {
-    throw ApiError.badRequest(`Se pueden adjuntar hasta ${MAX_ADJUNTOS} imágenes por mensaje`)
+    throw ApiError.badRequestKey('errors.support.tooManyAttachments', { max: MAX_ADJUNTOS })
   }
 
   const total = adjuntos.reduce((suma, a) => suma + String(a?.data_url || '').length, 0)
   if (total > MAX_TOTAL_CHARS) {
-    throw ApiError.badRequest('Los adjuntos juntos son demasiado grandes: probá con menos, o con imágenes más chicas')
+    throw ApiError.badRequestKey('errors.support.attachmentsTooHeavy')
   }
 
   return adjuntos.map((a) => parseDataUrl(a?.data_url, a?.filename))

@@ -3,14 +3,32 @@
 /**
  * Error de aplicacion con codigo HTTP y un `code` estable que el frontend puede
  * discriminar sin parsear mensajes.
+ *
+ * ------------------------------------------------------------------------
+ * DOS FORMAS DE CONSTRUIRLO, Y LAS DOS SON VALIDAS
+ * ------------------------------------------------------------------------
+ *
+ * Las factories de siempre reciben un TEXTO y siguen funcionando igual. Las que
+ * terminan en `Key` reciben una CLAVE del catalogo (`src/i18n/messages.js`) y
+ * dejan que `errorHandler` la renderice en el idioma del pedido.
+ *
+ * La convivencia es deliberada: hay 131 sitios que lanzan errores y solo ~35 los
+ * puede ver un usuario normal. Migrar todos de una seria una PR imposible de
+ * revisar, y los ~95 restantes -- que solo alcanza un superadmin operando
+ * infraestructura-- no ganan nada con estar traducidos. Un error sin clave sale
+ * con su texto tal cual, que es exactamente lo que hace hoy.
  */
 class ApiError extends Error {
-  constructor (status, code, message, details = null) {
+  constructor (status, code, message, details = null, messageKey = null, params = null) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.details = details
+    /** Clave del catalogo. Si esta, `errorHandler` la traduce. */
+    this.messageKey = messageKey
+    /** Variables de interpolacion del mensaje. */
+    this.params = params
   }
 
   static badRequest (message, details) { return new ApiError(400, 'BAD_REQUEST', message, details) }
@@ -33,6 +51,20 @@ class ApiError extends Error {
   // saldo. El frontend lo discrimina para ofrecer recargar en vez de mostrar
   // un error generico.
   static paymentRequired (message, details) { return new ApiError(402, 'INSUFFICIENT_CREDITS', message, details) }
+
+  // --- Las mismas, pero por clave del catalogo -----------------------------
+  //
+  // El `message` que se guarda es la clave: si por lo que sea el catalogo no la
+  // tuviera, el cuerpo del error sale con algo identificable en vez de vacio.
+
+  static badRequestKey (key, params, details) { return new ApiError(400, 'BAD_REQUEST', key, details, key, params) }
+  static unauthorizedKey (key, params) { return new ApiError(401, 'UNAUTHORIZED', key, null, key, params) }
+  static forbiddenKey (key, params) { return new ApiError(403, 'FORBIDDEN', key, null, key, params) }
+  static accountSuspendedKey (key = 'errors.auth.suspended', params) { return new ApiError(403, 'ACCOUNT_SUSPENDED', key, null, key, params) }
+  static emailNotVerifiedKey (key = 'errors.auth.emailNotVerified', params) { return new ApiError(403, 'EMAIL_NOT_VERIFIED', key, null, key, params) }
+  static notFoundKey (key, params) { return new ApiError(404, 'NOT_FOUND', key, null, key, params) }
+  static conflictKey (key, params, details) { return new ApiError(409, 'CONFLICT', key, details, key, params) }
+  static paymentRequiredKey (key, params, details) { return new ApiError(402, 'INSUFFICIENT_CREDITS', key, details, key, params) }
 }
 
 module.exports = { ApiError }

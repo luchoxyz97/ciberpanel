@@ -25,11 +25,14 @@ const router = express.Router()
 
 /** Mismo minimo que el alta por administrador (`routes/users.js`). */
 const PASSWORD_MIN = 10
-const passwordSchema = z.string().min(PASSWORD_MIN, `La contraseña debe tener al menos ${PASSWORD_MIN} caracteres`)
+// Los mensajes de los schemas son CLAVES del catalogo: `validate` las traduce
+// al idioma del pedido. Un texto suelto acá ganaria sobre el locale de zod y
+// dejaria el error del campo en español dentro de una respuesta en ingles.
+const passwordSchema = z.string().min(PASSWORD_MIN, 'errors.validation.passwordMin')
 
 const loginSchema = z.object({
-  email: z.string().email('Email invalido'),
-  password: z.string().min(1, 'La contrasena es obligatoria')
+  email: z.string().email('errors.validation.email'),
+  password: z.string().min(1, 'errors.validation.passwordRequired')
 })
 
 const refreshSchema = z.object({
@@ -37,26 +40,26 @@ const refreshSchema = z.object({
 })
 
 const registerSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Email invalido').max(190),
+  email: z.string().trim().toLowerCase().email('errors.validation.email').max(190),
   password: passwordSchema,
-  full_name: z.string().trim().min(1, 'El nombre es obligatorio').max(128),
+  full_name: z.string().trim().min(1, 'errors.validation.nameRequired').max(128),
   locale: z.enum(['es', 'en']).optional(),
   promo_code: z.string().trim().max(32).optional()
 })
 
 const emailSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Email invalido').max(190)
+  email: z.string().trim().toLowerCase().email('errors.validation.email').max(190)
 })
 
-const tokenSchema = z.object({ token: z.string().min(1, 'Falta el token') })
+const tokenSchema = z.object({ token: z.string().min(1, 'errors.validation.tokenMissing') })
 
 const resetSchema = z.object({
-  token: z.string().min(1, 'Falta el token'),
+  token: z.string().min(1, 'errors.validation.tokenMissing'),
   password: passwordSchema
 })
 
 const changePasswordSchema = z.object({
-  current_password: z.string().min(1, 'Falta la contraseña actual'),
+  current_password: z.string().min(1, 'errors.validation.currentPasswordMissing'),
   new_password: passwordSchema
 })
 
@@ -155,8 +158,9 @@ function assertDominioPermitido (email, settings) {
   // El mensaje LISTA los aceptados. Un "correo inválido" generico frente a un
   // `@miempresa.com` bien escrito es de los errores mas frustrantes que existen:
   // el usuario relee su direccion diez veces buscando un error que no esta ahi.
-  throw ApiError.badRequest(
-    `Por ahora solo aceptamos cuentas de: ${lista.join(', ')}`,
+  throw ApiError.badRequestKey(
+    'errors.auth.domainNotAllowed',
+    { dominios: lista.join(', ') },
     [{ field: 'email', message: `Dominios aceptados: ${lista.join(', ')}` }]
   )
 }
@@ -224,7 +228,7 @@ async function appSettings (trx = db) {
 router.post('/register', validate(registerSchema), asyncHandler(async (req, res) => {
   const settings = await appSettings()
   if (!settings || !settings.registration_enabled) {
-    throw ApiError.forbidden('El registro público no está habilitado en este panel')
+    throw ApiError.forbiddenKey('errors.auth.registrationClosed')
   }
 
   // Sin correo no hay verificacion posible, asi que no se crea nada: una cuenta
@@ -483,13 +487,13 @@ router.post('/password', authenticate, validate(changePasswordSchema), asyncHand
 
   const valida = await bcrypt.compare(req.body.current_password, fila.password_hash)
   if (!valida) {
-    throw ApiError.badRequest('La contraseña actual no es correcta', [
+    throw ApiError.badRequestKey('errors.auth.currentPasswordWrong', null, [
       { field: 'current_password', message: 'La contraseña actual no es correcta' }
     ])
   }
 
   if (await bcrypt.compare(req.body.new_password, fila.password_hash)) {
-    throw ApiError.badRequest('La contraseña nueva tiene que ser distinta de la actual', [
+    throw ApiError.badRequestKey('errors.auth.samePassword', null, [
       { field: 'new_password', message: 'Tiene que ser distinta de la actual' }
     ])
   }
@@ -533,12 +537,12 @@ router.post('/login', validate(loginSchema), asyncHandler(async (req, res) => {
   const valid = user && await bcrypt.compare(password, user.password_hash)
   if (!valid) {
     await audit.record(req, { action: 'auth.login.failed', targetType: 'user', details: { email } })
-    throw ApiError.unauthorized('Email o contrasena incorrectos')
+    throw ApiError.unauthorizedKey('errors.auth.invalidCredentials')
   }
   // `pending` antes que el generico: son dos situaciones distintas y la primera
   // tiene salida propia (reenviar el correo), la segunda no.
-  if (user.status === 'pending') throw ApiError.emailNotVerified()
-  if (user.status !== 'active') throw ApiError.accountSuspended()
+  if (user.status === 'pending') throw ApiError.emailNotVerifiedKey()
+  if (user.status !== 'active') throw ApiError.accountSuspendedKey()
 
   const accessToken = tokens.signAccessToken(user)
   const refresh = await tokens.issueRefreshToken(user.id, {
@@ -559,12 +563,12 @@ router.post('/login', validate(loginSchema), asyncHandler(async (req, res) => {
 
 router.post('/refresh', validate(refreshSchema), asyncHandler(async (req, res) => {
   const row = await tokens.findValidRefreshToken(req.body.refresh_token)
-  if (!row) throw ApiError.unauthorized('Refresh token invalido o expirado')
+  if (!row) throw ApiError.unauthorizedKey('errors.auth.refreshInvalid')
 
   const user = await loadUserForAuth({ 'users.id': row.user_id })
-  if (!user) throw ApiError.unauthorized('El usuario ya no existe')
-  if (user.status === 'pending') throw ApiError.emailNotVerified()
-  if (user.status !== 'active') throw ApiError.accountSuspended()
+  if (!user) throw ApiError.unauthorizedKey('errors.auth.userGone')
+  if (user.status === 'pending') throw ApiError.emailNotVerifiedKey()
+  if (user.status !== 'active') throw ApiError.accountSuspendedKey()
 
   // Rotacion: el refresh usado se revoca y se emite uno nuevo.
   await tokens.revokeRefreshToken(req.body.refresh_token)

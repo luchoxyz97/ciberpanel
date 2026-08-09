@@ -61,10 +61,7 @@ async function tieneVmPrivadaActiva (userId, trx = db) {
  */
 async function assertPuedeTenerVpn (userId, trx = db) {
   if (await tieneVmPrivadaActiva(userId, trx)) return true
-  throw ApiError.badRequest(
-    'La VPN sirve para llegar a tus máquinas privadas y no tenés ninguna activa. ' +
-    'Creá una máquina con red privada (o reanudá una suspendida) y volvé a intentar.'
-  )
+  throw ApiError.badRequestKey('errors.vpn.needsPrivateVm')
 }
 
 /**

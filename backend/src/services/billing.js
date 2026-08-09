@@ -316,8 +316,9 @@ async function assertCanAfford (userId, hourlyRate, trx = db) {
   const [balance, settings] = await Promise.all([getBalance(userId, trx), getSettings(trx)])
   const usable = balance - Number(settings.suspend_below)
   if (usable < hourlyRate) {
-    throw ApiError.paymentRequired(
-      `Saldo insuficiente: hacen falta al menos ${hourlyRate.toFixed(4)} ${settings.currency} para una hora y hay ${usable.toFixed(4)} disponibles`,
+    throw ApiError.paymentRequiredKey(
+      'errors.credits.insufficient',
+      { necesario: hourlyRate.toFixed(4), moneda: settings.currency, disponible: usable.toFixed(4) },
       { balance, required: hourlyRate }
     )
   }
@@ -340,8 +341,9 @@ async function assertSolvent (userId, trx = db) {
   const [balance, settings] = await Promise.all([getBalance(userId, trx), getSettings(trx)])
   const limite = Number(settings.suspend_below)
   if (balance <= limite) {
-    throw ApiError.paymentRequired(
-      `Saldo insuficiente: hay ${balance.toFixed(4)} ${settings.currency} y hace falta superar ${limite.toFixed(4)} para volver a habilitar el servicio`,
+    throw ApiError.paymentRequiredKey(
+      'errors.credits.mustBePositive',
+      { saldo: balance.toFixed(4), moneda: settings.currency, limite: limite.toFixed(4) },
       { balance, required: limite }
     )
   }

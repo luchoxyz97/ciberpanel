@@ -143,7 +143,7 @@ async function resolverParaRegistro (code, trx = db) {
   if (!code) return null
   const fila = await buscarCanjeable(code, trx)
   if (!fila) {
-    throw ApiError.badRequest('El código promocional no existe, ya venció o se agotó', [
+    throw ApiError.badRequestKey('errors.auth.promoInvalid', null, [
       { field: 'promo_code', message: 'El código promocional no existe, ya venció o se agotó' }
     ])
   }

@@ -14,24 +14,24 @@ async function authenticate (req, res, next) {
   try {
     const header = req.get('authorization') || ''
     const [scheme, token] = header.split(' ')
-    if (scheme !== 'Bearer' || !token) throw ApiError.unauthorized('Falta el header Authorization: Bearer <token>')
+    if (scheme !== 'Bearer' || !token) throw ApiError.unauthorizedKey('errors.auth.missingHeader')
 
     let payload
     try {
       payload = tokens.verifyAccessToken(token)
     } catch (err) {
-      throw ApiError.unauthorized(err.name === 'TokenExpiredError' ? 'El token expiro' : 'Token invalido')
+      throw ApiError.unauthorizedKey(err.name === 'TokenExpiredError' ? 'errors.auth.tokenExpired' : 'errors.auth.tokenInvalid')
     }
 
     const user = await userContext.loadUserWithPermissions(payload.sub)
 
-    if (!user) throw ApiError.unauthorized('El usuario ya no existe')
+    if (!user) throw ApiError.unauthorizedKey('errors.auth.userGone')
     // El orden importa: `pending` es un caso de `!== 'active'`, asi que si el
     // chequeo generico fuera primero, una cuenta sin verificar recibiria
     // "cuenta suspendida" -- un mensaje que no tiene nada que ver y que la manda
     // a escribirle al soporte por algo que se arregla sola desde su buzon.
-    if (user.status === 'pending') throw ApiError.emailNotVerified()
-    if (user.status !== 'active') throw ApiError.accountSuspended()
+    if (user.status === 'pending') throw ApiError.emailNotVerifiedKey()
+    if (user.status !== 'active') throw ApiError.accountSuspendedKey()
 
     req.user = user
     next()

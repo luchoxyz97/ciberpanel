@@ -110,7 +110,7 @@ async function listMessages (ticketId, viewer, trx = db) {
 async function assertVmDelUsuario (vmId, ownerUserId, trx = db) {
   if (vmId === null || vmId === undefined) return null
   const vm = await trx('vms').where({ id: vmId, owner_user_id: ownerUserId }).select('id', 'name').first()
-  if (!vm) throw ApiError.badRequest('Esa máquina no existe o no es tuya')
+  if (!vm) throw ApiError.badRequestKey('errors.support.vmNotYours')
   return vm
 }
 

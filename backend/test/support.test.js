@@ -50,13 +50,21 @@ test('acepta los tres formatos y calcula el sha256', () => {
 
 test('el mime declarado tiene que coincidir con los bytes reales', () => {
   const html = Buffer.from('<html><script>alert(1)</script></html>' + 'x'.repeat(400))
+  // Se comprueba la CLAVE y no el texto: el mensaje se renderiza en
+  // `errorHandler` segun el idioma del pedido, asi que un test contra el texto
+  // se rompe cada vez que alguien mejora una redaccion.
   assert.throws(
     () => attachments.parseDataUrl(`data:image/png;base64,${html.toString('base64')}`),
-    (err) => err.status === 400 && /no es una imagen/.test(err.message)
+    (err) => err.status === 400 && err.messageKey === 'errors.support.notAnImage'
   )
   assert.throws(
     () => attachments.parseDataUrl(dataUrl('image/png', JPEG)),
-    (err) => err.status === 400 && /dice ser image\/png pero en realidad es image\/jpeg/.test(err.message)
+    (err) => {
+      assert.equal(err.messageKey, 'errors.support.mimeMismatch')
+      // Los parametros son los que arman la frase final en cualquier idioma.
+      assert.deepEqual(err.params, { declarado: 'image/png', real: 'image/jpeg' })
+      return true
+    }
   )
 })
 
@@ -77,7 +85,7 @@ test('la tanda se acota por cantidad y por peso total, antes de decodificar', ()
 
   assert.throws(
     () => attachments.parseTanda([uno, uno, uno, uno]),
-    (err) => err.status === 400 && /hasta 3/.test(err.message)
+    (err) => err.status === 400 && err.messageKey === 'errors.support.tooManyAttachments' && err.params.max === 3
   )
 
   // El presupuesto TOTAL se mira antes que el contenido de cada uno: tres que
@@ -89,7 +97,7 @@ test('la tanda se acota por cantidad y por peso total, antes de decodificar', ()
   assert.ok(chars < attachments.MAX_DATA_URL_CHARS, 'cada uno entra por separado')
   assert.throws(
     () => attachments.parseTanda([grande, grande, grande]),
-    (err) => err.status === 400 && /juntos son demasiado grandes/.test(err.message)
+    (err) => err.status === 400 && err.messageKey === 'errors.support.attachmentsTooHeavy'
   )
 })
 

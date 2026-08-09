@@ -72,7 +72,7 @@ const listQuerySchema = z.object({
 
 async function loadTicket (id) {
   const row = await db('support_tickets').where({ id }).first()
-  if (!row) throw ApiError.notFound(`No existe el ticket ${id}`)
+  if (!row) throw ApiError.notFoundKey('errors.support.notFound', { id })
   return row
 }
 
@@ -352,7 +352,7 @@ router.patch('/tickets/:id', authorizeAny(...ESCRIBIR), validate(patchSchema), a
     // El dueño solo puede CERRAR. Si pudiera poner `answered` se sacaria su
     // propio ticket de la cola del equipo y nadie lo volveria a mirar.
     if (!esStaff && req.body.status !== 'closed') {
-      throw ApiError.forbidden('Sobre un ticket propio solo podés cerrarlo')
+      throw ApiError.forbiddenKey('errors.support.onlyClose')
     }
     patch.status = req.body.status
     patch.closed_at = req.body.status === 'closed' ? db.fn.now() : null
@@ -363,7 +363,7 @@ router.patch('/tickets/:id', authorizeAny(...ESCRIBIR), validate(patchSchema), a
   // ordenar nada.
   for (const campo of ['priority', 'category', 'assigned_admin_id']) {
     if (req.body[campo] === undefined) continue
-    if (!esStaff) throw ApiError.forbidden(`Solo el equipo de soporte puede cambiar "${campo}"`)
+    if (!esStaff) throw ApiError.forbiddenKey('errors.support.staffOnly', { campo })
     patch[campo] = req.body[campo]
   }
 
@@ -397,13 +397,13 @@ router.get('/tickets/:id/attachments/:attId', authorizeAny(...VER), asyncHandler
   const fila = await db('support_ticket_attachments').where({ id: Number(req.params.attId) }).first()
   // Mismo 404 para "no existe" y "es de otro ticket": distinguirlos permitiria
   // sondear que ids de adjunto existen.
-  if (!fila || Number(fila.ticket_id) !== ticket.id) throw ApiError.notFound('No existe ese adjunto')
+  if (!fila || Number(fila.ticket_id) !== ticket.id) throw ApiError.notFoundKey('errors.support.attachmentNotFound')
 
   // Un adjunto puede venir de una nota interna, que el cliente no debe ver ni
   // siquiera bajando el archivo directo.
   if (!supportTickets.esStaff(req.user)) {
     const mensaje = await db('support_ticket_messages').where({ id: fila.message_id }).select('internal_note').first()
-    if (mensaje && mensaje.internal_note) throw ApiError.notFound('No existe ese adjunto')
+    if (mensaje && mensaje.internal_note) throw ApiError.notFoundKey('errors.support.attachmentNotFound')
   }
 
   res.set('Content-Type', attachments.mimeParaServir(fila.mime_type))

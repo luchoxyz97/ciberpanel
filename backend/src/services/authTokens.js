@@ -126,7 +126,7 @@ async function consume (token, purpose, efecto, trx = null) {
       .first()
 
     if (!fila) {
-      throw ApiError.badRequest('El enlace no es válido, ya se usó o venció. Pedí uno nuevo.')
+      throw ApiError.badRequestKey('errors.auth.linkInvalid')
     }
 
     await t('auth_tokens').where({ id: fila.id }).update({ used_at: t.fn.now() })

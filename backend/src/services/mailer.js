@@ -60,11 +60,7 @@ function assertConfigured () {
   const faltan = []
   if (!config.mail.host) faltan.push('SMTP_HOST')
   if (!config.mail.from) faltan.push('MAIL_FROM')
-  throw ApiError.badRequest(
-    `Falta configurar el correo saliente en el .env del backend (${faltan.join(', ')}): ` +
-    'sin eso el panel no puede enviar ningún correo. Ver .env.example, y reiniciar el ' +
-    'servicio después de editarlo.'
-  )
+  throw ApiError.badRequestKey('errors.mail.notConfigured', { faltan: faltan.join(', ') })
 }
 
 function transporter () {
@@ -130,7 +126,7 @@ async function sendNow ({ to, subject, html, text, replyTo }) {
 
   const destino = limpiarEncabezado(to)
   if (!esEmailPlausible(destino)) {
-    throw ApiError.badRequest(`La dirección de correo "${to}" no es válida`)
+    throw ApiError.badRequestKey('errors.mail.invalidRecipient', { email: to })
   }
 
   const info = await transporter().sendMail({

@@ -66,6 +66,7 @@ test('resolverParaRegistro rechaza un codigo inexistente con el motivo por campo
     () => promoCodes.resolverParaRegistro('NOEXISTE', trx),
     (err) => {
       assert.equal(err.status, 400)
+      assert.equal(err.messageKey, 'errors.auth.promoInvalid')
       // Va con `details` por campo para que el formulario pueda marcar el input
       // del codigo en rojo, y no solo mostrar un cartel arriba.
       assert.equal(err.details[0].field, 'promo_code')
