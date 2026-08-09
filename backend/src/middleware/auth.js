@@ -26,6 +26,11 @@ async function authenticate (req, res, next) {
     const user = await userContext.loadUserWithPermissions(payload.sub)
 
     if (!user) throw ApiError.unauthorized('El usuario ya no existe')
+    // El orden importa: `pending` es un caso de `!== 'active'`, asi que si el
+    // chequeo generico fuera primero, una cuenta sin verificar recibiria
+    // "cuenta suspendida" -- un mensaje que no tiene nada que ver y que la manda
+    // a escribirle al soporte por algo que se arregla sola desde su buzon.
+    if (user.status === 'pending') throw ApiError.emailNotVerified()
     if (user.status !== 'active') throw ApiError.accountSuspended()
 
     req.user = user
