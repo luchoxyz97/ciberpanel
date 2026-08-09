@@ -27,28 +27,55 @@ function verifyAccessToken (token) {
   return jwt.verify(token, config.jwt.secret)
 }
 
+/**
+ * El vencimiento lo escribe y lo compara la BASE, nunca el reloj de Node.
+ *
+ * La conexion declara `timezone: 'Z'` (knexfile) y MariaDB corre con
+ * `time_zone = SYSTEM` sobre un host en UTC-3. Con esa combinacion, un `Date`
+ * de JS insertado en una columna TIMESTAMP vuelve identico al leerlo desde JS
+ * --el driver lo convierte en las dos direcciones-- pero queda **tres horas
+ * adelantado para SQL**: mysql2 manda el string en UTC y MariaDB lo interpreta
+ * como hora local.
+ *
+ * Eso no se nota mientras se escriba y se lea desde el mismo lado. Se nota
+ * cuando los dos lados se mezclan, que es lo que pasaba aca: `expires_at` se
+ * escribia desde JS, pero `pruneExpired` lo compara con `NOW()`. Medido: un
+ * token de 30 dias le duraba 30.125 a SQL.
+ *
+ * Con `NOW() + INTERVAL` la columna queda en la misma escala que `revoked_at`
+ * y `created_at`, que ya se escriben con `NOW()` y con el DEFAULT de la tabla.
+ */
 async function issueRefreshToken (userId, { userAgent, sourceIp } = {}) {
   const token = crypto.randomBytes(48).toString('base64url')
-  const expiresAt = new Date(Date.now() + config.jwt.refreshTtlDays * 86400_000)
+  const dias = config.jwt.refreshTtlDays
 
   await db('refresh_tokens').insert({
     user_id: userId,
     token_hash: sha256(token),
-    expires_at: expiresAt,
+    expires_at: db.raw('NOW() + INTERVAL ? DAY', [dias]),
     user_agent: userAgent ? String(userAgent).slice(0, 255) : null,
     source_ip: sourceIp || null
   })
 
-  return { token, expiresAt }
+  // El instante devuelto se calcula acá y no se relee de la fila: `NOW()` de
+  // MariaDB y `Date.now()` de Node son el MISMO instante expresado en husos
+  // distintos, así que este `Date` es el vencimiento real. Releerlo costaría un
+  // roundtrip mas en un camino que corre cuatro veces por hora por pestaña, y
+  // ademas volveria a cruzar la frontera que este cambio vino a cerrar.
+  return { token, expiresAt: new Date(Date.now() + dias * 86400_000) }
 }
 
 /** Devuelve la fila del refresh token si es valido (existe, no revocado, no vencido). */
 async function findValidRefreshToken (token) {
-  const row = await db('refresh_tokens').where({ token_hash: sha256(token) }).first()
-  if (!row) return null
-  if (row.revoked_at) return null
-  if (new Date(row.expires_at) <= new Date()) return null
-  return row
+  // La vigencia la decide la base, en la misma consulta: comparar la columna
+  // contra `new Date()` de Node es justo la mezcla que corre las tres horas.
+  const row = await db('refresh_tokens')
+    .where({ token_hash: sha256(token) })
+    .whereNull('revoked_at')
+    .whereRaw('expires_at > NOW()')
+    .first()
+
+  return row || null
 }
 
 async function revokeRefreshToken (token) {

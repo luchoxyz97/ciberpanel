@@ -71,9 +71,18 @@ function normalizar (code) {
  * Busca un codigo canjeable. Devuelve la fila o `null`.
  *
  * Las tres condiciones de validez se comprueban EN LA CONSULTA, incluida la
- * fecha: `expires_at` se compara contra `NOW()` de la base y no contra el reloj
- * de Node, que en este host esta 3 horas corrido respecto de como MariaDB
- * interpreta sus TIMESTAMP.
+ * fecha. Pero contra `UTC_TIMESTAMP()` y **no** contra `NOW()`.
+ *
+ * A diferencia de `refresh_tokens`, aca el vencimiento no es un TTL que calcula
+ * el servidor: es una fecha absoluta que elige un administrador y que entra por
+ * el body como ISO. Se escribe desde Node y se lee desde Node, asi que la
+ * columna contiene UTC de punta a punta --el driver convierte en las dos
+ * direcciones-- y es coherente consigo misma.
+ *
+ * Lo que no era coherente era compararla contra `NOW()`, que devuelve la hora
+ * local del host (UTC-3): un codigo seguia canjeable tres horas despues de la
+ * hora que puso el administrador. `UTC_TIMESTAMP()` pone las dos puntas en la
+ * misma escala.
  */
 async function buscarCanjeable (code, trx = db) {
   const normalizado = normalizar(code)
@@ -82,7 +91,7 @@ async function buscarCanjeable (code, trx = db) {
   return trx('promo_codes')
     .where({ code: normalizado, enabled: true })
     .where((q) => q.whereNull('max_uses').orWhereRaw('uses_count < max_uses'))
-    .where((q) => q.whereNull('expires_at').orWhere('expires_at', '>', trx.fn.now()))
+    .where((q) => q.whereNull('expires_at').orWhereRaw('expires_at > UTC_TIMESTAMP()'))
     .first()
 }
 
@@ -100,7 +109,7 @@ async function canjear (userId, promoCodeId, trx) {
   const afectadas = await trx('promo_codes')
     .where({ id: promoCodeId, enabled: true })
     .where((q) => q.whereNull('max_uses').orWhereRaw('uses_count < max_uses'))
-    .where((q) => q.whereNull('expires_at').orWhere('expires_at', '>', trx.fn.now()))
+    .where((q) => q.whereNull('expires_at').orWhereRaw('expires_at > UTC_TIMESTAMP()'))
     .increment('uses_count', 1)
 
   if (!afectadas) return null

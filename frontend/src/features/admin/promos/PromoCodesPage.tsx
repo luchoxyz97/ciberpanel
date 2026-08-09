@@ -21,6 +21,13 @@ import { errorMessage, erroresPorCampo } from '../../../shared/errorMessage'
 import { useT } from '../../../i18n/t'
 import { useFormato } from '../../../i18n/format'
 
+/** Un `Date` a `YYYY-MM-DDTHH:mm` en hora local, que es lo que pide `datetime-local`. */
+function paraDatetimeLocal (d: Date): string {
+  const dosDigitos = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${dosDigitos(d.getMonth() + 1)}-${dosDigitos(d.getDate())}` +
+    `T${dosDigitos(d.getHours())}:${dosDigitos(d.getMinutes())}`
+}
+
 const EMPTY = { code: '', credits: '', description: '', max_uses: '', expires_at: '', enabled: true }
 
 export function PromoCodesPage () {
@@ -87,8 +94,12 @@ export function PromoCodesPage () {
       credits: String(p.credits),
       description: p.description || '',
       max_uses: p.max_uses === null ? '' : String(p.max_uses),
-      // `datetime-local` quiere `YYYY-MM-DDTHH:mm` sin zona.
-      expires_at: p.expires_at ? new Date(p.expires_at).toISOString().slice(0, 16) : '',
+      // `datetime-local` quiere `YYYY-MM-DDTHH:mm` sin zona, y esa hora tiene
+      // que ser LOCAL: es el inverso exacto del `new Date(form.expires_at)` de
+      // arriba, que interpreta lo tecleado como local. Con `toISOString()` se
+      // pintaba el UTC en un campo local y el vencimiento se veía tres horas
+      // corrido cada vez que se abría a editar.
+      expires_at: p.expires_at ? paraDatetimeLocal(new Date(p.expires_at)) : '',
       enabled: p.enabled
     })
     setError(null); setCampos({}); setEditando(p)
