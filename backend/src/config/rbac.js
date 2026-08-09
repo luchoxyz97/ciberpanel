@@ -60,7 +60,14 @@ const PERMISSIONS = {
   'vpn.read.own': 'Ver las redes VPN propias y sus integrantes',
   'vpn.read.all': 'Ver las redes VPN de cualquier usuario',
   'vpn.manage.own': 'Crear y administrar redes VPN propias y sus integrantes',
-  'vpn.manage.all': 'Administrar las redes VPN de cualquier usuario'
+  'vpn.manage.all': 'Administrar las redes VPN de cualquier usuario',
+  // Soporte. `support.manage` es la puerta del EQUIPO: incluye responder,
+  // asignar, cambiar estado y escribir notas internas -- que el dueño del ticket
+  // no ve nunca.
+  'support.read.own': 'Ver los tickets de soporte propios',
+  'support.write.own': 'Abrir tickets de soporte y responder los propios',
+  'support.read.all': 'Ver los tickets de soporte de cualquier usuario',
+  'support.manage': 'Responder, asignar y cerrar tickets de cualquier usuario'
 }
 
 const USER_PERMISSIONS = [
@@ -81,7 +88,11 @@ const USER_PERMISSIONS = [
   // cerrada para llegar a SUS VMs. El aislamiento entre usuarios no depende de
   // este permiso sino de las reglas de nftables por dueno (ver nftGenerator).
   'vpn.read.own',
-  'vpn.manage.own'
+  'vpn.manage.own',
+  // Abrir un ticket es lo minimo que tiene que poder hacer cualquiera: sin esto,
+  // un usuario con un problema no tiene forma de contarlo desde el panel.
+  'support.read.own',
+  'support.write.own'
 ]
 
 const ADMIN_PERMISSIONS = [
@@ -108,7 +119,10 @@ const ADMIN_PERMISSIONS = [
   'network.egress.toggle.all',
   'network.resync',
   'vpn.read.all',
-  'vpn.manage.all'
+  'vpn.manage.all',
+  // Atender soporte es exactamente lo que hace un Administrador.
+  'support.read.all',
+  'support.manage'
   // network.bridges.manage, network.cutover, billing.manage y settings.manage
   // quedan deliberadamente afuera: la infraestructura del host, el corte a
   // deny-by-default, los precios base y la identidad del panel son exclusivos de

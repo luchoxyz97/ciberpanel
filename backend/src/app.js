@@ -115,6 +115,7 @@ app.use('/api/vms', require('./routes/vms'))
 app.use('/api/network/bridges', require('./routes/networkBridges'))
 app.use('/api/network', require('./routes/network'))
 app.use('/api/vpn', require('./routes/vpn'))
+app.use('/api/support', require('./routes/support'))
 app.use('/api/audit', require('./routes/audit'))
 // `settings` monta su propia autenticacion adentro: `GET /settings/public` es
 // anonimo a proposito -- la pantalla de login necesita el nombre del panel antes
