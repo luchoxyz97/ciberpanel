@@ -2,6 +2,7 @@
   "console.onScreenKeyboard": "on-screen keyboard",
   "console.reconnect": "Reconnect",
   "console.fullscreen": "Fullscreen",
+  "console.exitFullscreen": "Exit fullscreen",
   "console.rdp": "Remote desktop (RDP)",
   "console.address": "Address",
   "console.user": "User",

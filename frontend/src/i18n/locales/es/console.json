@@ -2,6 +2,7 @@
   "console.onScreenKeyboard": "teclado en pantalla",
   "console.reconnect": "Reconectar",
   "console.fullscreen": "Pantalla completa",
+  "console.exitFullscreen": "Salir de pantalla completa",
   "console.rdp": "Escritorio remoto (RDP)",
   "console.address": "Dirección",
   "console.user": "Usuario",

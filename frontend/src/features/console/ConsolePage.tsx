@@ -8,6 +8,7 @@ import {
 import KeyboardIcon from '@mui/icons-material/KeyboardOutlined'
 import RefreshIcon from '@mui/icons-material/RefreshOutlined'
 import FullscreenIcon from '@mui/icons-material/FullscreenOutlined'
+import FullscreenExitIcon from '@mui/icons-material/FullscreenExitOutlined'
 import DownloadIcon from '@mui/icons-material/DownloadOutlined'
 import ContentCopyIcon from '@mui/icons-material/ContentCopyOutlined'
 import { useQuery } from '@tanstack/react-query'
@@ -52,6 +53,7 @@ export function ConsolePage () {
   const [error, setError] = useState<string | null>(null)
   const [showKeyboard, setShowKeyboard] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [isFullscreen, setIsFullscreen] = useState(false)
 
   // Refs y no estado: cambiarlos no debe disparar un re-render que remonte el
   // contenedor y mate la sesion.
@@ -175,6 +177,25 @@ export function ConsolePage () {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn])
 
+  // El estado de pantalla completa sale del EVENTO del navegador y nunca del
+  // clic. Se entra y se sale tambien por fuera del boton -ESC y F11 son del
+  // navegador y no se pueden interceptar-, asi que si el icono se actualizara
+  // en el handler quedaria mintiendo apenas el usuario use el teclado.
+  // `fullscreenchange` es la unica fuente de verdad.
+  useEffect(() => {
+    const sync = () => setIsFullscreen(Boolean(document.fullscreenElement))
+    document.addEventListener('fullscreenchange', sync)
+    sync()
+    return () => document.removeEventListener('fullscreenchange', sync)
+  }, [])
+
+  const toggleFullscreen = useCallback(() => {
+    // Las dos devuelven una Promise: sin `.catch` un rechazo del navegador
+    // (gesto no valido, permiso denegado) queda como unhandled rejection.
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+    else document.documentElement.requestFullscreen().catch(() => {})
+  }, [])
+
   const statusChip = {
     idle: { label: t('console.disconnected'), color: 'default' as const },
     connecting: { label: t('console.connecting'), color: 'info' as const },
@@ -224,9 +245,14 @@ export function ConsolePage () {
             <IconButton size="small" onClick={connect} aria-label={t('console.reconnect')}><RefreshIcon /></IconButton>
           </Tooltip>
         )}
-        <Tooltip title={t('console.fullscreen')}>
-          <IconButton size="small" onClick={() => document.documentElement.requestFullscreen?.()} aria-label={t('console.fullscreen')}>
-            <FullscreenIcon />
+        <Tooltip title={isFullscreen ? t('console.exitFullscreen') : t('console.fullscreen')}>
+          <IconButton
+            size="small"
+            color={isFullscreen ? 'primary' : 'default'}
+            onClick={toggleFullscreen}
+            aria-label={isFullscreen ? t('console.exitFullscreen') : t('console.fullscreen')}
+          >
+            {isFullscreen ? <FullscreenExitIcon /> : <FullscreenIcon />}
           </IconButton>
         </Tooltip>
       </Stack>
