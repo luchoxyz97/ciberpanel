@@ -13,5 +13,10 @@
   "dashboard.yourVms": "Your virtual machines",
   "dashboard.noVms": "You don't have any VMs yet.",
   "dashboard.ipPool": "IP pool",
-  "dashboard.occupancy": "Occupancy"
+  "dashboard.occupancy": "Occupancy",
+  "dashboard.runway": "{runway} left at the current rate",
+  "dashboard.debt": "You owe <b>{amount} {currency}</b> of usage already incurred. It gets deducted from your next top-up.",
+  "dashboard.lowBalance": "Under 48 h of runway. When it hits zero, your VMs suspend themselves.",
+  "dashboard.noQuotas": "There are no resource caps: you can grow as long as your balance holds.",
+  "dashboard.viewAll": "View all"
 }

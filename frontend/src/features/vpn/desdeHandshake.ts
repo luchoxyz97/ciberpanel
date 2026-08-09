@@ -1,3 +1,6 @@
+// No es un componente: la traduccion va por la variante imperativa.
+import { tRaw } from '../../i18n/t'
+
 /**
  * «hace 3 minutos» a partir del último handshake de WireGuard.
  *
@@ -22,23 +25,23 @@ export interface EstadoConexion {
 }
 
 export function desdeHandshake (epochSegundos: number | null | undefined): EstadoConexion {
-  if (!epochSegundos) return { texto: 'Nunca se conectó', conectado: false, nunca: true }
+  if (!epochSegundos) return { texto: tRaw('vpn.peerNeverConnected'), conectado: false, nunca: true }
 
   const transcurrido = Date.now() - epochSegundos * 1000
   const conectado = transcurrido < VIVO_MS
 
   // Un reloj adelantado del lado del cliente daría un negativo, y «hace -4
   // segundos» es peor que redondear a «recién».
-  if (transcurrido < 60_000) return { texto: conectado ? 'Conectado' : 'Hace instantes', conectado, nunca: false }
+  if (transcurrido < 60_000) return { texto: conectado ? tRaw('vpn.peerConnected') : tRaw('vpn.peerJustNow'), conectado, nunca: false }
 
   const minutos = Math.floor(transcurrido / 60_000)
-  if (minutos < 60) return { texto: `Hace ${minutos} min`, conectado, nunca: false }
+  if (minutos < 60) return { texto: tRaw('vpn.peerMinutesAgo', { n: minutos }), conectado, nunca: false }
 
   const horas = Math.floor(minutos / 60)
-  if (horas < 24) return { texto: `Hace ${horas} h`, conectado, nunca: false }
+  if (horas < 24) return { texto: tRaw('vpn.peerHoursAgo', { n: horas }), conectado, nunca: false }
 
   const dias = Math.floor(horas / 24)
-  return { texto: `Hace ${dias} día${dias === 1 ? '' : 's'}`, conectado, nunca: false }
+  return { texto: tRaw('vpn.peerDaysAgo', { count: dias, n: dias }), conectado, nunca: false }
 }
 
 /** Bytes a una unidad legible, para el tráfico de un integrante. */

@@ -6,6 +6,7 @@ import { billingApi } from '../../api/endpoints'
 import { formatBalance, formatDebt } from './formatBalance'
 import { describeRunway } from './runway'
 import { qk } from '../../shared/queryKeys'
+import { useT } from '../../i18n/t'
 
 /**
  * Saldo en la barra superior.
@@ -16,6 +17,7 @@ import { qk } from '../../shared/queryKeys'
  * sea. Un minuto alcanza — el ciclo de cobro corre cada cinco.
  */
 export function CreditsBadge () {
+  const t = useT()
   const navigate = useNavigate()
 
   const summary = useQuery({
@@ -42,10 +44,10 @@ export function CreditsBadge () {
   const low = !critical && runway !== null && runway < 48
 
   const tooltip = critical
-    ? `Debés ${formatDebt(debt)} ${currency}. Se descuenta de tu próxima recarga.`
+    ? t('billing.debtTooltip', { amount: formatDebt(debt), currency })
     : runway === null
-      ? `Saldo: ${display} ${currency} — sin consumo`
-      : `Saldo: ${display} ${currency} — te queda ${describeRunway(runway)}`
+      ? t('billing.balanceNoBurn', { balance: display, currency })
+      : t('billing.balanceRunway', { balance: display, currency, runway: describeRunway(runway) })
 
   return (
     <Tooltip title={tooltip}>

@@ -19,6 +19,7 @@ import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { PageHeader } from '../../../shared/PageHeader'
 import { qk } from '../../../shared/queryKeys'
 import { useT } from '../../../i18n/t'
+import { Trans } from '../../../i18n/Trans'
 
 const EMPTY = {
   name: '', mode: 'nat_shared', subnet_cidr: '', gateway_ip: '', mtu: '1400',
@@ -69,7 +70,7 @@ export function BridgesPage () {
   })
   const resyncMutation = useMutation({
     mutationFn: () => networkApi.resync(),
-    onSuccess: () => setToast('Reglas de red regeneradas'),
+    onSuccess: () => setToast(t('bridges.toast.resynced')),
     onError
   })
 
@@ -88,11 +89,11 @@ export function BridgesPage () {
 
   return (
     <Box>
-      <PageHeader title={t('bridges.title')} subtitle="Bridges del host y el modo de red que implementa cada uno. Infraestructura: solo Super Administrador.">
+      <PageHeader title={t('bridges.title')} subtitle={t('bridges.subtitle')}>
         <Stack direction="row" spacing={1}>
           {canResync && (
             <Button variant="outlined" disabled={resyncMutation.isPending} onClick={() => resyncMutation.mutate()}>
-              Regenerar reglas
+              {t('bridges.regenerate')}
             </Button>
           )}
           {canManage && <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>{t('bridges.new')}</Button>}
@@ -111,12 +112,12 @@ export function BridgesPage () {
                     <Typography variant="subtitle1" fontWeight={600}><code>{b.name}</code></Typography>
                     {b.is_default && <Chip size="small" color="primary" label={t('bridges.default')} />}
                     <Chip size="small" variant="outlined"
-                      label={b.mode === 'dedicated_ip' ? 'IP dedicada' : 'NAT compartida'} />
+                      label={b.mode === 'dedicated_ip' ? t('bridges.modeDedicatedShort') : t('bridges.modeNatShort')} />
                     <Tooltip title={b.link_exists
-                      ? 'La interfaz existe en el host'
-                      : 'Declarada en la base pero sin interfaz en el host: falta el ifup'}>
+                      ? t('bridges.linkExists')
+                      : t('bridges.linkMissing')}>
                       <Chip size="small" color={b.link_exists ? 'success' : 'error'}
-                        label={b.link_exists ? 'activo' : 'sin interfaz'} variant="outlined" />
+                        label={b.link_exists ? t('bridges.active') : t('bridges.noLink')} variant="outlined" />
                     </Tooltip>
                   </Stack>
                   {canManage && (
@@ -143,7 +144,7 @@ export function BridgesPage () {
                 )}
                 {!b.link_exists && (
                   <Alert severity="warning" sx={{ mt: 1 }}>
-                    Falta activarlo en el host: <code>ifup {b.name}</code>
+                    {t('bridges.activateOnHost')} <code>ifup {b.name}</code>
                   </Alert>
                 )}
               </CardContent>
@@ -153,12 +154,11 @@ export function BridgesPage () {
       </Grid>
 
       <Dialog open={open} onClose={close} fullWidth maxWidth="sm">
-        <DialogTitle>{editing ? 'Editar bridge' : 'Nuevo bridge'}</DialogTitle>
+        <DialogTitle>{editing ? t('bridges.editTitle') : t('bridges.newTitle')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={error} />
           <Alert severity="warning" sx={{ mb: 2 }}>
-            El panel no crea la interfaz en el host: hay que declararla en
-            <code> /etc/network/interfaces.d/</code> y levantarla con <code>ifup</code>.
+            <Trans k="bridges.declareHelp" c={{ c: <code />, c2: <code /> }} />
           </Alert>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, sm: 6 }}>
@@ -220,8 +220,7 @@ export function BridgesPage () {
         open={Boolean(toDelete)}
         title={t('bridges.deleteTitle')}
         loading={deleteMutation.isPending}
-        message={<>{t('bridges.removeBody')} <b>{toDelete?.name}</b> de la configuración del panel. Si hay VMs usándolo,
-          el backend rechaza la baja. La interfaz del host no se toca.</>}
+        message={<>{t('bridges.removeBody')} <b>{toDelete?.name}</b>{t('bridges.removeTail')}</>}
         onConfirm={() => deleteMutation.mutate()}
         onClose={() => setToDelete(null)}
       />

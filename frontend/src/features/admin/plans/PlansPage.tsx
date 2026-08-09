@@ -24,6 +24,7 @@ import { PageHeader } from '../../../shared/PageHeader'
 import { gb, porMes, porMinuto } from '../../../shared/format'
 import { qk } from '../../../shared/queryKeys'
 import { useT } from '../../../i18n/t'
+import { Trans } from '../../../i18n/Trans'
 
 /**
  * `price_per_public_ip_month` es string y arranca vacío porque tiene TRES
@@ -114,7 +115,7 @@ export function PlansPage () {
       // suspendida muestre el texto genérico en vez de un enlace a la nada.
       support_email: emailForm.trim() || null
     }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: PANEL_NAME_QUERY_KEY }); setToast('Ajustes del panel actualizados') },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: PANEL_NAME_QUERY_KEY }); setToast(t('plans.settingsSaved')) },
     onError
   })
 
@@ -160,8 +161,7 @@ export function PlansPage () {
       <ErrorAlert error={error} onClose={() => setError(null)} />
 
       <Alert severity="info" sx={{ mb: 2 }}>
-        Cambiar el precio de un plan <b>no</b> altera lo que pagan las VMs que ya existen: cada una
-        lleva su tarifa congelada desde que se creó. El precio nuevo rige para las próximas.
+        <Trans k="plans.priceNotice" c={{ b: <b /> }} />
       </Alert>
 
       <Card sx={{ mb: 3 }}>
@@ -229,10 +229,7 @@ export function PlansPage () {
           <CardContent>
             <Typography variant="subtitle1" fontWeight={500}>{t('plans.identity')}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              El nombre se muestra en la barra superior, en la pantalla de inicio de sesión y en la
-              pestaña del navegador. El correo es a dónde se le dice que escriba a una cuenta
-              suspendida: sin él, esa pantalla solo puede decirle que contacte «a un administrador».
-              Los dos se guardan en la base, así que cambian sin recompilar nada.
+              {t('plans.identityHelp')} {t('plans.identityHelp2')}
             </Typography>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
               <TextField size="small" label={t('plans.panelName')} sx={{ minWidth: 260 }}
@@ -252,10 +249,8 @@ export function PlansPage () {
           <CardContent>
             <Typography variant="subtitle1" fontWeight={500}>{t('plans.unitPrices')}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              vCPU, RAM y disco solo se aplican a las VMs <b>{t('plans.custom')}</b> (las que arma un
-              administrador con recursos fuera del catálogo). La <b>{t('plans.publicIp')}</b> es la excepción:
-              se cobra <b>{t('plans.besidesPlan')}</b>, porque es un recurso escaso e independiente y una VM
-              en NAT compartida no la usa. Todo se escribe por hora.
+              <Trans k="plans.unitPricesHelp" c={{ b: <b /> }}
+                v={{ custom: t('plans.custom'), publicIp: t('plans.publicIp'), besides: t('plans.besidesPlan') }} />
             </Typography>
             <Grid container spacing={2}>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
@@ -272,7 +267,7 @@ export function PlansPage () {
               </Grid>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <TextField fullWidth type="number" label={t('plans.perPublicIpHour')}
-                  helperText={`= ${porMes(priceForm.price_per_public_ip_hour ?? 0)} por mes · se suma al plan`}
+                  helperText={t('plans.ipMonthlyHint', { price: porMes(priceForm.price_per_public_ip_hour ?? 0) })}
                   value={priceForm.price_per_public_ip_hour ?? ''}
                   onChange={(e) => setPriceForm({ ...priceForm, price_per_public_ip_hour: Number(e.target.value) })} />
               </Grid>
@@ -295,14 +290,14 @@ export function PlansPage () {
 
             <Button variant="contained" sx={{ mt: 2 }} disabled={savePrices.isPending}
               onClick={() => savePrices.mutate()}>
-              Guardar precios
+              {t('plans.savePrices')}
             </Button>
           </CardContent>
         </Card>
       )}
 
       <Dialog open={dialogOpen} onClose={() => { setCreating(false); setEditing(null) }} fullWidth maxWidth="sm">
-        <DialogTitle>{editing ? `Editar «${editing.name}»` : 'Nuevo plan'}</DialogTitle>
+        <DialogTitle>{editing ? t('plans.editTitle', { name: editing.name }) : t('plans.newPlan')}</DialogTitle>
         <DialogContent>
           <Stack spacing={2.5} sx={{ pt: 1 }}>
             <TextField fullWidth label={t('plans.name')} value={form.name}
@@ -325,7 +320,10 @@ export function PlansPage () {
               </Grid>
             </Grid>
             <TextField fullWidth type="number" label={t('plans.pricePerMonth')} value={form.price_per_month}
-              helperText={`Se guarda como ${(form.price_per_month / HORAS_MES).toFixed(6)} por hora, o ${(form.price_per_month / MINUTOS_MES).toFixed(6)} por minuto (mes de 730 h)`}
+              helperText={t('plans.priceStoredAs', {
+                hour: (form.price_per_month / HORAS_MES).toFixed(6),
+                minute: (form.price_per_month / MINUTOS_MES).toFixed(6)
+              })}
               onChange={(e) => setForm({ ...form, price_per_month: Number(e.target.value) })} />
             {/* La IP pública se cobra APARTE del plan: el plan pone el cómputo y
                 la IPv4 es un recurso escaso e independiente. Este campo solo
@@ -335,8 +333,8 @@ export function PlansPage () {
               placeholder={globalIpMonthly.toFixed(2)}
               value={form.price_per_public_ip_month}
               helperText={form.price_per_public_ip_month === ''
-                ? `Vacío = usa el precio global (${globalIpMonthly.toFixed(2)} por mes) y lo sigue si cambia`
-                : `Pisa el global solo para este plan. Se guarda como ${(Number(form.price_per_public_ip_month) / HORAS_MES).toFixed(6)} por hora`}
+                ? t('plans.ipEmptyHint', { price: globalIpMonthly.toFixed(2) })
+                : t('plans.ipOverrideHint', { hour: (Number(form.price_per_public_ip_month) / HORAS_MES).toFixed(6) })}
               onChange={(e) => setForm({ ...form, price_per_public_ip_month: e.target.value })} />
             <TextField fullWidth type="number" label={t('plans.order')} value={form.sort_order}
               helperText={t('plans.orderHint')}
@@ -360,7 +358,7 @@ export function PlansPage () {
         title={t('plans.deleteTitle')}
         confirmLabel={t('common.actions.delete')}
         loading={remove.isPending}
-        message={<>Se elimina «{deleting?.name}» del catálogo. Si alguna VM lo usa, el servidor lo va a rechazar: en ese caso deshabilitalo.</>}
+        message={t('plans.deleteBody', { name: deleting?.name || '' })}
         onConfirm={() => remove.mutate(deleting!.id)}
         onClose={() => setDeleting(null)}
       />

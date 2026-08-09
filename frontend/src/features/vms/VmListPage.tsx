@@ -58,7 +58,7 @@ export function VmListPage () {
   const query = useQuery({ queryKey: qk.vms, queryFn: () => vmsApi.list({ limit: 100 }) })
 
   const invalidate = () => qc.invalidateQueries({ queryKey: qk.vms })
-  const onError = (e: unknown) => setError(errorMessage(e, 'No se pudo ejecutar la acción'))
+  const onError = (e: unknown) => setError(errorMessage(e, t('vms.errors.actionFailed')))
 
   const power = useMutation({
     mutationFn: ({ id, action }: { id: number, action: 'start' | 'shutdown' | 'reboot' }) => {
@@ -66,7 +66,7 @@ export function VmListPage () {
       if (action === 'shutdown') return vmsApi.shutdown(id)
       return vmsApi.reboot(id)
     },
-    onSuccess: () => { setError(null); invalidate(); setToast('Acción ejecutada') },
+    onSuccess: () => { setError(null); invalidate(); setToast(t('vms.list.actionDone')) },
     onError
   })
   const remove = useMutation({
@@ -118,7 +118,7 @@ export function VmListPage () {
   const columns: GridColDef<Vm>[] = useMemo(() => [
     {
       field: 'last_known_state',
-      headerName: 'Estado',
+      headerName: t('vms.columns.state'),
       width: 80,
       align: 'center',
       headerAlign: 'center',
@@ -131,39 +131,39 @@ export function VmListPage () {
     },
     {
       field: 'name',
-      headerName: 'Nombre',
+      headerName: t('vms.columns.name'),
       flex: 1,
       minWidth: 150,
       renderCell: (p) => (
         <Box sx={{ lineHeight: 1.3, py: 0.5 }}>
           <Typography variant="body2" color="primary" fontWeight={500}>{p.row.name}</Typography>
-          <Typography variant="caption" color="text.secondary">{p.row.template?.name || 'sin plantilla'}</Typography>
+          <Typography variant="caption" color="text.secondary">{p.row.template?.name || t('vms.list.noTemplate')}</Typography>
         </Box>
       )
     },
     {
       field: 'os_family',
-      headerName: 'Sistema',
+      headerName: t('vms.columns.os'),
       width: 160,
       valueGetter: (_v, row) => row.os_name || OS_LABEL[row.os_family] || row.os_family
     },
     {
       field: 'ip',
-      headerName: 'Dirección IP',
+      headerName: t('vms.detail.ipAddress'),
       width: 150,
       valueGetter: (_v, row) => row.network.effective_ip || '—',
       renderCell: (p) => <code style={{ fontSize: 12 }}>{p.value}</code>
     },
     {
       field: 'specs',
-      headerName: 'Recursos',
+      headerName: t('common.resources'),
       width: 170,
       valueGetter: (_v, row) => `${row.vcpus} vCPU · ${gb(row.memory_mb)} GB · ${row.disk_gb} GB`
     },
-    { field: 'owner', headerName: 'Dueño', width: 200, valueGetter: (_v, row) => row.owner.email },
+    { field: 'owner', headerName: t('vms.columns.owner'), width: 200, valueGetter: (_v, row) => row.owner.email },
     {
       field: 'hourly_rate',
-      headerName: 'Costo',
+      headerName: t('vms.columns.cost'),
       width: 130,
       // Por mes y no por hora: la tarifa real es horaria, pero nadie razona en
       // esa escala. Acá va `HORAS_MES` y no `porMes` porque el ordenamiento de
@@ -185,7 +185,7 @@ export function VmListPage () {
         const running = (p.row.live_state || p.row.last_known_state) === 'running'
         return (
           <Stack direction="row" spacing={0}>
-            <Tooltip title={running ? 'Abrir consola' : 'La VM está apagada'}>
+            <Tooltip title={running ? t('vms.actions.console') : t('vms.list.vmIsOff')}>
               <span>
                 <IconButton size="small" disabled={!running}
                   onClick={(e) => { e.stopPropagation(); openConsoleWindow(p.row.id, 'vnc') }}>
@@ -266,13 +266,11 @@ export function VmListPage () {
             title={t('vms.list.empty')}
             action={canCreate && (
               <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/vms/new')}>
-                Crear la primera VM
+                {t('vms.list.createFirst')}
               </Button>
             )}
           >
-            Una máquina virtual es un servidor tuyo, con su sistema operativo, su dirección IP y su
-            consola, que podés prender y apagar cuando quieras. Elegís la plantilla y los recursos,
-            y el panel te la deja andando en unos minutos.
+            {t('vms.list.emptyHelp')}
           </EmptyState>
           )
         : (
@@ -290,7 +288,7 @@ export function VmListPage () {
             columnVisibilityModel={isMobile ? { specs: false, owner: false, os_family: false, hourly_rate: false } : {}}
             initialState={{ pagination: { paginationModel: { pageSize: 25 } } }}
             sx={{ bgcolor: 'background.paper', '& .MuiDataGrid-row': { cursor: 'pointer' } }}
-            localeText={{ noRowsLabel: 'Ninguna máquina coincide con la búsqueda' }}
+            localeText={{ noRowsLabel: t('vms.list.noMatch') }}
           />
           )}
 
@@ -315,16 +313,16 @@ export function VmListPage () {
             <ListItemIcon>
               {menuVm?.admin_suspended ? <ResumeIcon fontSize="small" /> : <PauseIcon fontSize="small" />}
             </ListItemIcon>
-            {menuVm?.admin_suspended ? 'Reanudar' : 'Suspender'}
+            {menuVm?.admin_suspended ? t('vms.actions.resume') : t('vms.actions.suspend')}
           </MenuItem>
         )}
         <Divider />
         <MenuItem onClick={() => { navigate(`/vms/${menuVm!.id}?tab=network`); setMenuAnchor(null) }}>
-          <ListItemIcon><HubIcon fontSize="small" /></ListItemIcon> Ver detalles de red
+          <ListItemIcon><HubIcon fontSize="small" /></ListItemIcon> {t('vms.list.viewNetwork')}
         </MenuItem>
         {canAudit && (
           <MenuItem onClick={() => { navigate(`/admin/audit?target=vm&id=${menuVm!.id}`); setMenuAnchor(null) }}>
-            <ListItemIcon><HistoryIcon fontSize="small" /></ListItemIcon> Ver registros
+            <ListItemIcon><HistoryIcon fontSize="small" /></ListItemIcon> {t('vms.list.viewLogs')}
           </MenuItem>
         )}
         {canDelete && [
@@ -341,21 +339,21 @@ export function VmListPage () {
         confirmText={deleteVm?.name}
         confirmLabel={t('vms.actions.deleteConfirm')}
         loading={remove.isPending}
-        message={<>{t('vms.delete.bodyList')} <b>{t('vms.actions.deleteWarning')}</b> La IP vuelve al pool.</>}
+        message={<>{t('vms.delete.bodyList')} <b>{t('vms.actions.deleteWarning')}</b> {t('vms.list.ipReturns')}</>}
         onConfirm={() => remove.mutate(deleteVm!.id)}
         onClose={() => setDeleteVm(null)}
       />
 
       <ConfirmDialog
         open={Boolean(suspendVm)}
-        title={suspendVm?.admin_suspended ? 'Reanudar VM' : 'Suspender VM'}
-        confirmLabel={suspendVm?.admin_suspended ? 'Reanudar' : 'Suspender'}
+        title={suspendVm?.admin_suspended ? t('vms.actions.resumeVm') : t('vms.suspend.title')}
+        confirmLabel={suspendVm?.admin_suspended ? t('vms.actions.resume') : t('vms.actions.suspend')}
         // Reanudar no destruye nada: no corresponde el botón rojo.
         destructive={!suspendVm?.admin_suspended}
         loading={suspend.isPending}
         message={suspendVm?.admin_suspended
-          ? <>«{suspendVm?.name}» vuelve a poder encenderse.</>
-          : <>«{suspendVm?.name}» queda bloqueada: no se puede encender hasta que un administrador la reanude. Si está corriendo, se apaga.</>}
+          ? <>{t('vms.list.resumeBody', { name: suspendVm?.name || '' })}</>
+          : <>{t('vms.list.suspendBody', { name: suspendVm?.name || '' })}</>}
         onConfirm={() => suspend.mutate({ id: suspendVm!.id, suspended: Boolean(suspendVm!.admin_suspended) })}
         onClose={() => setSuspendVm(null)}
       />

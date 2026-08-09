@@ -8,6 +8,7 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircleOutlined'
 import { vmsApi, type ProvisioningStatus } from '../../api/endpoints'
 import { useProvisioningStore } from './provisioningStore'
 import { qk } from '../../shared/queryKeys'
+import { useT } from '../../i18n/t'
 
 /**
  * Diálogo de progreso del alta de una VM.
@@ -22,7 +23,7 @@ import { qk } from '../../shared/queryKeys'
  * adentro. No hay animación de relleno.
  */
 
-const STEPS = ['Creando', 'Arrancando', 'Configurando red', 'Lista']
+const STEPS = ['vms.prov.steps.creating', 'vms.prov.steps.booting', 'vms.prov.steps.network', 'vms.prov.steps.ready']
 
 const STEP_OF: Record<ProvisioningStatus['phase'], number> = {
   creando: 0,
@@ -53,6 +54,7 @@ const CREEP_MS = 150_000
 const SLOW_AFTER_MS = 5 * 60 * 1000
 
 export function ProvisioningDialog () {
+  const t = useT()
   const { job, modalOpen, closeModal } = useProvisioningStore()
   const [startedAt] = useState(() => Date.now())
   const [slow, setSlow] = useState(false)
@@ -112,8 +114,8 @@ export function ProvisioningDialog () {
   const percent = ready ? 100 : Math.round(Math.min(cap, floor + (cap - floor) * creep))
   const activeStep = status ? STEP_OF[status.phase] : 0
   const detail = vmId === null
-    ? 'Clonando el disco desde la plantilla y generando la configuración'
-    : (status?.detail ?? 'Consultando el estado…')
+    ? t('vms.prov.cloning')
+    : (status?.detail ?? t('vms.prov.checking'))
 
   return (
     <Dialog
@@ -134,7 +136,7 @@ export function ProvisioningDialog () {
             )}
             <Box>
               <Typography variant="h6" fontWeight={600}>
-                {ready ? `${job.vmName} está lista` : `Creando ${job.vmName}`}
+                {ready ? t('vms.prov.isReady', { name: job.vmName }) : t('vms.prov.creating', { name: job.vmName })}
               </Typography>
               <Typography variant="body2" color="text.secondary">{detail}</Typography>
             </Box>
@@ -155,29 +157,26 @@ export function ProvisioningDialog () {
           </Box>
 
           <Stepper activeStep={activeStep} alternativeLabel sx={{ '& .MuiStepLabel-label': { fontSize: 12 } }}>
-            {STEPS.map((label) => <Step key={label}><StepLabel>{label}</StepLabel></Step>)}
+            {STEPS.map((clave) => <Step key={clave}><StepLabel>{t(clave)}</StepLabel></Step>)}
           </Stepper>
 
           {status?.phase === 'detenida' && (
             <Alert severity="warning">
-              La VM figura apagada. Podés encenderla desde la página de la máquina.
+              {t('vms.prov.stopped')}
             </Alert>
           )}
 
           {slow && !ready && (
             <Alert severity="info">
               {status && !status.guest_agent
-                ? `Esta VM no responde por el qemu-guest-agent, así que el panel no puede
-                   confirmar por su cuenta cuándo terminó de arrancar. Probá entrar por la
-                   consola para ver cómo viene.`
-                : `Está tardando más de lo habitual. El aprovisionamiento sigue en curso en el
-                   servidor: podés cerrar este diálogo y seguir usando el panel.`}
+                ? t('vms.prov.noAgent')
+                : t('vms.prov.slow')}
             </Alert>
           )}
 
           {statusQuery.isError && (
             <Alert severity="warning">
-              No se pudo consultar el progreso. La VM se está creando igual; revisá su página en un momento.
+              {t('vms.prov.statusFailed')}
             </Alert>
           )}
         </Stack>

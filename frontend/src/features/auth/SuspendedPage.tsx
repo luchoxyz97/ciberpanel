@@ -7,6 +7,7 @@ import { useAuthStore, takeLogoutReason } from '../../auth/store'
 import { usePublicSettings, usePanelName } from '../../app/usePanelName'
 import { resetAppQueries } from '../../app/queryClient'
 import { useT } from '../../i18n/t'
+import { Trans } from '../../i18n/Trans'
 
 /**
  * La pantalla que ve una cuenta suspendida.
@@ -67,16 +68,14 @@ export function SuspendedPage () {
               </Stack>
 
               <Typography variant="body1" color="text.secondary">
-                Tu cuenta fue suspendida y por ahora no podés usar el panel. Tus máquinas
-                virtuales no se borraron: siguen como estaban y vuelven a estar disponibles
-                apenas se reactive la cuenta.
+                {t('auth.suspended.body')}
               </Typography>
 
               <Typography variant="body1" color="text.secondary">
                 {supportEmail
-                  ? <>Para saber el motivo o pedir la reactivación, escribinos a{' '}
-                    <Link href={`mailto:${supportEmail}`}>{supportEmail}</Link>.</>
-                  : 'Para saber el motivo o pedir la reactivación, contactá por correo a un administrador del panel.'}
+                  ? <Trans k="auth.suspended.contactEmail" v={{ email: supportEmail }}
+                      c={{ a: <Link href={`mailto:${supportEmail}`} /> }} />
+                  : t('auth.suspended.contactGeneric')}
               </Typography>
 
               <Box>

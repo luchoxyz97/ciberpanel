@@ -1,3 +1,6 @@
+// No es un componente: la traduccion va por la variante imperativa.
+import { tRaw } from '../i18n/t'
+
 import { ApiError } from '../api/ApiError'
 
 /** Lo que manda el backend en `details` cuando un schema de Zod rechaza el body. */
@@ -43,8 +46,11 @@ export function erroresPorCampo (e: unknown): Record<string, string> {
  * acá, un alta rechazada por la contraseña corta se veía en pantalla como
  * «Datos invalidos» a secas y no había forma de saber qué campo arreglar.
  */
-export function errorMessage (e: unknown, respaldo = 'No se pudo completar la acción'): string {
-  if (!(e instanceof ApiError)) return respaldo
+export function errorMessage (e: unknown, respaldo?: string): string {
+  // El respaldo se resuelve acá y no en el default del parámetro: un literal
+  // en la firma se evalúa una sola vez, antes de que el idioma esté elegido.
+  const porDefecto = respaldo ?? tRaw('common.errors.actionFailed')
+  if (!(e instanceof ApiError)) return porDefecto
 
   const motivos = Object.values(erroresPorCampo(e))
   return motivos.length ? `${e.message}: ${motivos.join('; ')}` : e.message

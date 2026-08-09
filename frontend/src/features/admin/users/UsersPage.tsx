@@ -26,6 +26,7 @@ import { PageHeader } from '../../../shared/PageHeader'
 import { qk } from '../../../shared/queryKeys'
 import { CATALOGO_STALE_MS } from '../../../app/queryClient'
 import { useT } from '../../../i18n/t'
+import { Trans } from '../../../i18n/Trans'
 
 const EMPTY_CREATE = { email: '', password: '', full_name: '', role: 'user', status: 'active', credits: '0' }
 
@@ -114,7 +115,7 @@ export function UsersPage () {
     // el campo se pueda vaciar mientras se tipea, pero la API espera number.
     mutationFn: () => usersApi.create({ ...createForm, credits: Number(createForm.credits) || 0 }),
     onSuccess: () => {
-      invalidate(); setCreateOpen(false); setCreateForm(EMPTY_CREATE); setCreateErrores({}); setToast('Usuario creado')
+      invalidate(); setCreateOpen(false); setCreateForm(EMPTY_CREATE); setCreateErrores({}); setToast(t('users.toast.created'))
     },
     onError: (e) => { onError(e); setCreateErrores(erroresPorCampo(e)) }
   })
@@ -128,7 +129,7 @@ export function UsersPage () {
       if (editForm.password) body.password = editForm.password
       return usersApi.update(editUser!.id, body)
     },
-    onSuccess: () => { invalidate(); setEditUser(null); setEditErrores({}); setToast('Usuario actualizado') },
+    onSuccess: () => { invalidate(); setEditUser(null); setEditErrores({}); setToast(t('users.toast.updated')) },
     onError: (e) => { onError(e); setEditErrores(erroresPorCampo(e)) }
   })
   const creditsMutation = useMutation({
@@ -141,18 +142,18 @@ export function UsersPage () {
       qc.invalidateQueries({ queryKey: ['usage', creditsUser!.id] })
       qc.invalidateQueries({ queryKey: ['ledger', creditsUser!.id] })
       setCreditsForm({ amount: '', description: '' })
-      setToast('Movimiento registrado')
+      setToast(t('users.toast.movementRecorded'))
     },
     onError
   })
   const deleteMutation = useMutation({
     mutationFn: () => usersApi.remove(deleteUser!.id),
-    onSuccess: () => { invalidate(); setDeleteUser(null); setToast('Usuario eliminado') },
+    onSuccess: () => { invalidate(); setDeleteUser(null); setToast(t('users.toast.deleted')) },
     onError
   })
   const statusMutation = useMutation({
     mutationFn: ({ id, status }: { id: number, status: string }) => usersApi.update(id, { status }),
-    onSuccess: () => { invalidate(); setToast('Estado actualizado') },
+    onSuccess: () => { invalidate(); setToast(t('users.toast.statusUpdated')) },
     onError
   })
 
@@ -178,18 +179,18 @@ export function UsersPage () {
   }, [query.data, search])
 
   const columns: GridColDef<UserRow>[] = useMemo(() => [
-    { field: 'email', headerName: 'Email', flex: 1, minWidth: 200 },
-    { field: 'full_name', headerName: 'Nombre', width: 180 },
-    { field: 'role', headerName: 'Rol', width: 150, valueGetter: (_v, row) => row.role?.name },
+    { field: 'email', headerName: t('users.email'), flex: 1, minWidth: 200 },
+    { field: 'full_name', headerName: t('users.fullName'), width: 180 },
+    { field: 'role', headerName: t('users.role'), width: 150, valueGetter: (_v, row) => row.role?.name },
     {
-      field: 'status', headerName: 'Estado', width: 120,
+      field: 'status', headerName: t('users.status'), width: 120,
       renderCell: (p) => (
-        <Chip size="small" label={p.value === 'active' ? 'activo' : 'suspendido'}
+        <Chip size="small" label={p.value === 'active' ? t('users.statusActive') : t('users.statusSuspended')}
           color={p.value === 'active' ? 'success' : 'error'} variant="outlined" />
       )
     },
     {
-      field: 'credits', headerName: 'Créditos', width: 110, align: 'right', headerAlign: 'right',
+      field: 'credits', headerName: t('users.credits'), width: 110, align: 'right', headerAlign: 'right',
       renderCell: (p) => (
         <Typography variant="body2" color={p.row.credits <= 0 ? 'error.main' : 'inherit'}>
           {Number(p.row.credits).toFixed(2)}
@@ -225,7 +226,7 @@ export function UsersPage () {
           pasar desapercibido. */}
       {query.isError && (
         <Alert severity="error" sx={{ mb: 2 }}>
-          No se pudo cargar el listado: {errorMessage(query.error, 'error de red')}
+          {t('users.loadFailed', { reason: errorMessage(query.error, t('users.networkError')) })}
         </Alert>
       )}
 
@@ -233,18 +234,18 @@ export function UsersPage () {
         rows={rows} columns={columns} loading={query.isLoading} autoHeight disableRowSelectionOnClick
         columnVisibilityModel={isMobile ? { credits: false, full_name: false } : {}}
         sx={{ bgcolor: 'background.paper' }}
-        localeText={{ noRowsLabel: query.isError ? 'No se pudo cargar' : 'Sin usuarios' }}
+        localeText={{ noRowsLabel: query.isError ? t('users.loadFailedShort') : t('users.none') }}
       />
 
       <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
         {canWrite && (
           <MenuItem onClick={() => openEdit(menuUser!)}>
-            <ListItemIcon><EditIcon fontSize="small" /></ListItemIcon> Editar
+            <ListItemIcon><EditIcon fontSize="small" /></ListItemIcon> {t('common.actions.edit')}
           </MenuItem>
         )}
         {canCredits && (
           <MenuItem onClick={() => openCredits(menuUser!)}>
-            <ListItemIcon><PaymentsIcon fontSize="small" /></ListItemIcon> Créditos
+            <ListItemIcon><PaymentsIcon fontSize="small" /></ListItemIcon> {t('users.credits')}
           </MenuItem>
         )}
         {canWrite && menuUser?.id !== me?.id && (
@@ -255,12 +256,12 @@ export function UsersPage () {
             <ListItemIcon>
               {menuUser?.status === 'active' ? <BlockIcon fontSize="small" /> : <CheckIcon fontSize="small" />}
             </ListItemIcon>
-            {menuUser?.status === 'active' ? 'Suspender cuenta' : 'Reactivar cuenta'}
+            {menuUser?.status === 'active' ? t('users.suspendAccount') : t('users.reactivateAccount')}
           </MenuItem>
         )}
         {canDelete && menuUser?.id !== me?.id && (
           <MenuItem sx={{ color: 'error.main' }} onClick={() => { setDeleteUser(menuUser); setMenuAnchor(null) }}>
-            <ListItemIcon><DeleteIcon fontSize="small" color="error" /></ListItemIcon> Eliminar
+            <ListItemIcon><DeleteIcon fontSize="small" color="error" /></ListItemIcon> {t('common.actions.delete')}
           </MenuItem>
         )}
       </Menu>
@@ -282,9 +283,9 @@ export function UsersPage () {
               onChange={(e) => setCreateForm({ ...createForm, full_name: e.target.value })} />
             <TextField label={t('users.password')} type="password" fullWidth
               error={Boolean(createErrores.password)}
-              helperText={createErrores.password || 'mínimo 10 caracteres'}
+              helperText={createErrores.password || t('users.passwordMin')}
               value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} />
-            <TextField select label="Rol" fullWidth value={createForm.role}
+            <TextField select label={t('users.role')} fullWidth value={createForm.role}
               error={Boolean(createErrores.role)} helperText={createErrores.role}
               onChange={(e) => setCreateForm({ ...createForm, role: e.target.value })}>
               {opcionesDeRol}
@@ -317,17 +318,16 @@ export function UsersPage () {
               onChange={(e) => setEditForm({ ...editForm, full_name: e.target.value })} />
             <TextField label={t('users.newPassword')} type="password" fullWidth
               error={Boolean(editErrores.password)}
-              helperText={editErrores.password || 'Dejalo vacío para no cambiarla'} value={editForm.password}
+              helperText={editErrores.password || t('users.passwordKeepHint')} value={editForm.password}
               onChange={(e) => setEditForm({ ...editForm, password: e.target.value })} />
-            <TextField select label="Rol" fullWidth value={editForm.role}
+            <TextField select label={t('users.role')} fullWidth value={editForm.role}
               error={Boolean(editErrores.role)} helperText={editErrores.role}
               onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}>
               {opcionesDeRol}
             </TextField>
             {canCredits && (
               <Alert severity="info" icon={<PaymentsIcon fontSize="small" />}>
-                Los créditos se cargan desde la opción <b>{t('users.credits')}</b> del menú, para que cada
-                movimiento quede asentado con su motivo.
+                <Trans k="users.creditsNotice" c={{ b: <b /> }} v={{ credits: t('users.credits') }} />
               </Alert>
             )}
             <TextField select label={t('users.status')} fullWidth value={editForm.status}
@@ -346,7 +346,7 @@ export function UsersPage () {
 
       {/* Créditos */}
       <Dialog open={Boolean(creditsUser)} onClose={() => setCreditsUser(null)} fullWidth maxWidth="sm">
-        <DialogTitle>Créditos de {creditsUser?.email}</DialogTitle>
+        <DialogTitle>{t('users.creditsOf', { email: creditsUser?.email || '' })}</DialogTitle>
         <DialogContent>
           {summaryQuery.data && (
             <Box sx={{ mb: 2.5 }}>
@@ -357,16 +357,15 @@ export function UsersPage () {
                 </Typography>
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                Consume {summaryQuery.data.daily_burn.toFixed(3)} por día
-                {summaryQuery.data.runway_hours !== null && <> · le quedan {describeRunway(summaryQuery.data.runway_hours)}</>}
+                {t('users.dailyBurn', { amount: summaryQuery.data.daily_burn.toFixed(3) })}
+                {summaryQuery.data.runway_hours !== null && <>{t('users.runwayLeft', { runway: describeRunway(summaryQuery.data.runway_hours) })}</>}
               </Typography>
               {/* Acá va el saldo REAL con su signo: esta pantalla es
                   contabilidad. Al usuario se le muestra 0.00 con la deuda al
                   lado, y conviene que quien lo atiende sepa que ve otra cosa. */}
               {summaryQuery.data.balance < 0 && (
                 <Typography variant="caption" color="error.main">
-                  En rojo. El usuario ve 0.00 y el aviso de que debe
-                  {' '}{formatDebt(Math.abs(summaryQuery.data.balance))}.
+                  {t('users.inRed', { amount: formatDebt(Math.abs(summaryQuery.data.balance)) })}
                 </Typography>
               )}
             </Box>
@@ -387,7 +386,7 @@ export function UsersPage () {
           <Button variant="contained" sx={{ mb: 2 }}
             disabled={!creditsForm.amount || Number(creditsForm.amount) === 0 || creditsMutation.isPending}
             onClick={() => { setError(null); creditsMutation.mutate() }}>
-            Registrar movimiento
+            {t('users.recordMovement')}
           </Button>
 
           {/* Los últimos movimientos, para poder responder "¿por qué me
@@ -430,7 +429,7 @@ export function UsersPage () {
         title={t('users.deleteTitle')}
         confirmText={deleteUser?.email}
         loading={deleteMutation.isPending}
-        message={<>{t('users.deleteBody')} <b>{deleteUser?.email}</b>. Sus VMs deben transferirse o borrarse antes.</>}
+        message={<>{t('users.deleteBody')} <b>{deleteUser?.email}</b>{t('users.deleteVmsFirst')}</>}
         onConfirm={() => deleteMutation.mutate()}
         onClose={() => setDeleteUser(null)}
       />

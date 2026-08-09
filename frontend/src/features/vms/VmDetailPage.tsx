@@ -37,6 +37,7 @@ import { useToast } from '../../shared/useToast'
 import { porMes, porMinuto } from '../../shared/format'
 import { qk } from '../../shared/queryKeys'
 import { useT } from '../../i18n/t'
+import { Trans } from '../../i18n/Trans'
 
 const TABS = ['overview', 'access', 'network', 'ports'] as const
 type TabKey = typeof TABS[number]
@@ -186,7 +187,7 @@ export function VmDetailPage () {
     qc.invalidateQueries({ queryKey: qk.vm(vmId) })
     qc.invalidateQueries({ queryKey: qk.vms })
   }
-  const onError = (e: unknown) => setActionError(errorMessage(e, 'No se pudo ejecutar la acción'))
+  const onError = (e: unknown) => setActionError(errorMessage(e, t('vms.errors.actionFailed')))
 
   const powerAction = useMutation({
     mutationFn: (action: 'start' | 'shutdown' | 'poweroff' | 'reboot') => {
@@ -201,12 +202,12 @@ export function VmDetailPage () {
 
   const suspendMutation = useMutation({
     mutationFn: (reason: string) => vmsApi.suspend(vmId, reason || undefined),
-    onSuccess: () => { setSuspendOpen(false); setActionError(null); invalidate(); setToast('VM suspendida') },
+    onSuccess: () => { setSuspendOpen(false); setActionError(null); invalidate(); setToast(t('vms.toast.suspended')) },
     onError
   })
   const resumeMutation = useMutation({
     mutationFn: () => vmsApi.resume(vmId),
-    onSuccess: () => { setActionError(null); invalidate(); setToast('Suspensión levantada') },
+    onSuccess: () => { setActionError(null); invalidate(); setToast(t('vms.toast.resumed')) },
     onError
   })
   const deleteMutation = useMutation({
@@ -222,12 +223,12 @@ export function VmDetailPage () {
   })
   const transferMutation = useMutation({
     mutationFn: (toUserId: number) => vmsApi.transfer(vmId, toUserId),
-    onSuccess: () => { setTransferOpen(false); invalidate(); setToast('VM transferida') },
+    onSuccess: () => { setTransferOpen(false); invalidate(); setToast(t('vms.toast.transferred')) },
     onError
   })
   const egressMutation = useMutation({
     mutationFn: (enabled: boolean) => vmsApi.setEgress(vmId, enabled),
-    onSuccess: () => { invalidate(); setToast('Salida a internet actualizada') },
+    onSuccess: () => { invalidate(); setToast(t('vms.toast.egressUpdated')) },
     onError
   })
   const detectOsMutation = useMutation({
@@ -235,7 +236,9 @@ export function VmDetailPage () {
     onSuccess: (r) => {
       invalidate()
       qc.invalidateQueries({ queryKey: [...qk.vm(vmId), 'connection'] })
-      setToast(r.family === 'unknown' ? 'No se pudo detectar el SO (¿la VM está encendida?)' : `SO detectado: ${r.name || r.family}`)
+      setToast(r.family === 'unknown'
+        ? t('vms.toast.osDetectFailed')
+        : t('vms.toast.osDetected', { name: r.name || r.family }))
     },
     onError
   })
@@ -244,8 +247,8 @@ export function VmDetailPage () {
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: [...qk.vm(vmId), 'netinfo'] })
       setToast(r.status === 'reparada'
-        ? 'Red reconfigurada dentro de la VM'
-        : 'La red ya estaba bien configurada')
+        ? t('vms.toast.netRepaired')
+        : t('vms.toast.netAlreadyOk'))
     },
     onError
   })
@@ -341,8 +344,8 @@ export function VmDetailPage () {
 
       {vm.admin_suspended && (
         <Alert severity="error" sx={{ mb: 2 }}>
-          Esta VM está suspendida administrativamente y no se puede encender.
-          {vm.suspend_reason ? ` Motivo: ${vm.suspend_reason}` : ''}
+          {t('vms.detail.adminSuspendedAlert')}
+          {vm.suspend_reason ? t('vms.detail.adminSuspendedReason', { reason: vm.suspend_reason }) : ''}
         </Alert>
       )}
       {actionError && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setActionError(null)}>{actionError}</Alert>}
@@ -451,9 +454,8 @@ export function VmDetailPage () {
           {usageQuery.data?.disk && usageQuery.data.disk.total_gb < usageQuery.data.disk.allocated_gb * 0.95 && (
             <Grid size={12}>
               <Alert severity="warning">
-                La VM tiene <b>{usageQuery.data.disk.allocated_gb} GB</b> asignados pero adentro solo
-                ve <b>{usageQuery.data.disk.total_gb} GB</b>: la partición no se extendió al arrancar.
-                Se puede agrandar desde adentro sin apagar la VM.
+                <Trans k="vms.detail.diskNotGrown" c={{ b: <b /> }}
+                  v={{ allocated: usageQuery.data.disk.allocated_gb, total: usageQuery.data.disk.total_gb }} />
               </Alert>
             </Grid>
           )}
@@ -487,12 +489,12 @@ export function VmDetailPage () {
                         <Chip size="small" variant="outlined"
                           color={tienePublica ? 'primary' : 'default'}
                           label={dedicated
-                            ? 'IP pública dedicada'
-                            : tienePublica ? 'IP pública (NAT 1:1)' : 'IP privada'} />
+                            ? t('vms.detail.modeDedicated')
+                            : tienePublica ? t('vms.detail.ipPublicNat') : t('vms.wizard.privateIp')} />
                         <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
                           {tienePublica
-                            ? <>{vm.network.ip_address} · alcanzable desde internet</>
-                            : <>{vm.network.private_ip} · sin exposición a internet</>}
+                            ? <>{vm.network.ip_address} · {t('vms.detail.reachable')}</>
+                            : <>{vm.network.private_ip} · {t('vms.detail.notExposed')}</>}
                         </Typography>
                       </TableCell>
                     </TableRow>
@@ -502,18 +504,18 @@ export function VmDetailPage () {
                         {vm.billing_exempt
                           ? <Chip size="small" variant="outlined" color="success" label={t('vms.list.noCharge')} />
                           : <>
-                              {porMes(vm.hourly_rate)} por mes
+                              {t('vms.detail.perMonth', { price: porMes(vm.hourly_rate) })}
                               {/* Por minuto porque es la cadencia real del cobro:
                                   el ciclo corre cada minuto y prorratea por
                                   segundo. La tarifa se congela al crear la VM,
                                   así que no tiene por qué coincidir con el
                                   precio actual del plan. */}
                               <Typography variant="caption" color="text.secondary" display="block">
-                                {porMinuto(vm.hourly_rate)} por minuto · tarifa fijada al crearla
+                                {t('vms.detail.perMinuteFixed', { price: porMinuto(vm.hourly_rate) })}
                               </Typography>
                               {tienePublica && (
                                 <Typography variant="caption" color="text.secondary" display="block">
-                                  incluye el cargo de la IP pública
+                                  {t('vms.detail.includesPublicIp')}
                                 </Typography>
                               )}
                             </>}
@@ -557,8 +559,7 @@ export function VmDetailPage () {
             {vm.os_family === 'unknown' && (
               <Alert severity="warning" sx={{ mb: 2 }}
                 action={<Button size="small" onClick={() => detectOsMutation.mutate()}>{t('vms.detail.detect')}</Button>}>
-                Todavía no se detectó el sistema operativo, así que se muestran todas las vías de acceso.
-                Encendé la VM y volvé a detectar para que el panel elija la correcta.
+                {t('vms.detail.osUnknownAlert')}
               </Alert>
             )}
             <Stack spacing={2}>
@@ -583,7 +584,7 @@ export function VmDetailPage () {
                         )}
                         {m.type === 'vnc' && (
                           <Typography variant="body2" color="text.secondary">
-                            Consola gráfica out-of-band: funciona aunque la red de la VM esté caída.
+                            {t('vms.detail.vncOutOfBand')}
                           </Typography>
                         )}
                         {/* Lo manda el backend cuando no hay destino externo que
@@ -630,8 +631,8 @@ export function VmDetailPage () {
                   <Typography variant="subtitle2">{t('vms.detail.internetEgress')}</Typography>
                   <Typography variant="body2" color="text.secondary">
                     {tienePublica
-                      ? 'Bloquearla deja la IP pública sin conectividad ninguna, en los dos sentidos. Por la privada la VM sigue siendo alcanzable desde tus otras máquinas y tus redes VPN —por ahí entrás a arreglarla—, pero deja de poder iniciar conexiones.'
-                      : 'Bloquearla no te impide alcanzarla: sigue accesible desde tus otras máquinas y tus redes VPN. Lo que deja de poder es iniciar conexiones, incluso hacia tu red interna.'}
+                      ? t('vms.detail.egressHelpPublic')
+                      : t('vms.detail.egressHelpPrivate')}
                   </Typography>
                 </Box>
                 <FormControlLabel
@@ -639,7 +640,7 @@ export function VmDetailPage () {
                     <Switch checked={vm.internet_egress} disabled={!canEgress || egressMutation.isPending}
                       onChange={(e) => egressMutation.mutate(e.target.checked)} />
                   }
-                  label={vm.internet_egress ? 'Habilitada' : 'Bloqueada'}
+                  label={vm.internet_egress ? t('vms.detail.egressOn') : t('vms.detail.egressOff')}
                 />
               </Stack>
             </CardContent>
@@ -652,7 +653,7 @@ export function VmDetailPage () {
                 <Stack direction="row" spacing={1} alignItems="center">
                   {netQuery.data && (
                     <Chip size="small" variant="outlined"
-                      label={netQuery.data.source === 'guest-agent' ? 'leído de la VM' : 'según el panel'} />
+                      label={netQuery.data.source === 'guest-agent' ? t('vms.detail.readFromVm') : t('vms.detail.perPanel')} />
                   )}
                   {/* Windows: cloudbase-init a veces no aplica la red en el
                       primer arranque y la VM queda con una APIPA 169.254.x.x.
@@ -716,15 +717,15 @@ export function VmDetailPage () {
               {netQuery.data && (
                 <Stack direction="row" spacing={3} sx={{ mt: 2 }} flexWrap="wrap" useFlexGap>
                   <Typography variant="caption" color="text.secondary">
-                    Modo: <b>{dedicated
-                      ? 'IP pública dedicada'
-                      : tienePublica ? 'IP privada + pública con NAT 1:1' : 'IP privada (NAT compartida)'}</b>
-                    {!dedicated && !tienePublica && ' — sale a internet compartiendo IP y no recibe conexiones desde afuera'}
+                    {t('vms.detail.mode')} <b>{dedicated
+                      ? t('vms.detail.modeDedicated')
+                      : tienePublica ? t('vms.detail.modeNat11') : t('vms.detail.modeShared')}</b>
+                    {!dedicated && !tienePublica && t('vms.detail.modeSharedNote')}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">DNS: <b>{netQuery.data.dns_servers.join(', ')}</b></Typography>
                   {!netQuery.data.guest_agent && (
                     <Typography variant="caption" color="warning.main">
-                      El agente invitado no responde: los datos salen de la configuración del panel.
+                      {t('vms.detail.guestAgentDown')}
                     </Typography>
                   )}
                 </Stack>
@@ -738,9 +739,8 @@ export function VmDetailPage () {
         <Card variant="outlined">
           <CardContent>
             <Alert severity="info" sx={{ mb: 2 }}>
-              Estos puertos definen qué llega a la VM <b>{t('vms.detail.fromInternetInline')}</b>. Lo que no esté acá se
-              rechaza. Tu red interna —tus otras máquinas y las redes VPN que la tengan autorizada—
-              llega igual, sin necesidad de abrir nada.
+              <Trans k="vms.ports.help" c={{ b: <b /> }}
+                v={{ from: t('vms.detail.fromInternetInline') }} />
             </Alert>
             {canPorts && (
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }} alignItems={{ sm: 'center' }}>
@@ -812,7 +812,7 @@ export function VmDetailPage () {
         <DialogTitle>{t('vms.suspend.title')}</DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            La VM se apaga y no se va a poder encender hasta que un administrador la reanude.
+            {t('vms.suspend.help')}
           </Typography>
           <TextField autoFocus fullWidth size="small" label={t('vms.suspend.reason')}
             value={suspendReason} onChange={(e) => setSuspendReason(e.target.value)} />
@@ -830,8 +830,8 @@ export function VmDetailPage () {
         confirmText={vm.name}
         confirmLabel={t('vms.actions.deleteConfirm')}
         loading={deleteMutation.isPending}
-        error={deleteMutation.isError ? errorMessage(deleteMutation.error, 'No se pudo eliminar') : null}
-        message={<>{t('vms.delete.body')} <b>{t('vms.actions.deleteWarning')}</b> La IP pública vuelve al pool.</>}
+        error={deleteMutation.isError ? errorMessage(deleteMutation.error, t('vms.errors.deleteFailed')) : null}
+        message={<>{t('vms.delete.body')} <b>{t('vms.actions.deleteWarning')}</b> {t('vms.delete.ipReturns')}</>}
         onConfirm={() => deleteMutation.mutate()}
         onClose={() => setDeleteOpen(false)}
       />
@@ -846,7 +846,7 @@ export function VmDetailPage () {
             ))}
           </TextField>
           <Typography variant="caption" color="text.secondary">
-            Los recursos de la VM pasan a contar contra la cuota del nuevo dueño.
+            {t('vms.transfer.help')}
           </Typography>
         </DialogContent>
         <DialogActions>
@@ -871,8 +871,7 @@ export function VmDetailPage () {
         <DialogTitle>{t('vms.changeIp.title')}</DialogTitle>
         <DialogContent>
           <Alert severity="warning" sx={{ mb: 2 }}>
-            La IP está fija dentro de la VM (se inyectó al crearla). El panel actualiza el ruteo y
-            el firewall, pero vas a tener que reconfigurarla adentro o recrear la VM.
+            {t('vms.changeIp.warning')}
           </Alert>
           <Typography variant="body2" sx={{ mb: 1 }}>{t('vms.changeIp.current')} <code>{vm.network.ip_address || '—'}</code></Typography>
           <TextField select fullWidth size="small" label={t('vms.changeIp.new')} value={newIpId}

@@ -228,7 +228,7 @@ export function OnScreenKeyboard ({ target, disabled }: { target: KeyboardTarget
     const lit = modState !== 'off' || (k.keysym === KEYSYM.CapsLock && capsOn)
     const isDown = pressed === k.id
     const hint = k.mod
-      ? `${k.title || k.label} — 1 clic: se aplica a la próxima tecla · 2 clics: queda trabado`
+      ? t('console.modHint', { key: k.title || k.label })
       : k.title
 
     return (
@@ -348,7 +348,7 @@ export function OnScreenKeyboard ({ target, disabled }: { target: KeyboardTarget
         <Typography variant="caption" sx={{ color: dragging ? '#8ab4f8' : 'rgba(255,255,255,0.45)' }}>
           {dragging
             ? `${Math.round(keyHeight)} px`
-            : (manualSize ? 'arrastrá para redimensionar · doble toque: automático' : 'arrastrá para redimensionar')}
+            : (manualSize ? t('console.dragToResizeAuto') : t('console.dragToResize'))}
         </Typography>
       </Box>
 
@@ -357,7 +357,7 @@ export function OnScreenKeyboard ({ target, disabled }: { target: KeyboardTarget
         direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap
         sx={{ px: 1.5, py: 1, borderBottom: '1px solid rgba(255,255,255,0.08)' }}
       >
-        <Tooltip title="El navegador nunca deja pasar esta combinación: solo se puede enviar desde acá">
+        <Tooltip title={t('console.comboOnlyHere')}>
           <span>
             {/* `textTransform: none` a propósito: el tema pone todos los botones
                 en mayúsculas, pero esto no es un rótulo sino el nombre literal
@@ -388,7 +388,7 @@ export function OnScreenKeyboard ({ target, disabled }: { target: KeyboardTarget
           <Tooltip title={t('console.resetSize')}>
             <Button size="small" sx={{ minWidth: 0, px: 1, fontSize: 11, color: '#9aa0a6' }}
               onClick={resetSize}>
-              tamaño automático
+              {t('console.autoSize')}
             </Button>
           </Tooltip>
         )}

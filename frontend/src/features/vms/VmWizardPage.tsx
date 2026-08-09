@@ -19,13 +19,14 @@ import { errorMessage } from '../../shared/errorMessage'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { gb, porMes, porMinuto } from '../../shared/format'
 import { useT } from '../../i18n/t'
+import { Trans } from '../../i18n/Trans'
 
 /** Presets de recursos: la mayoría de los usuarios no quiere pensar números. */
 const PRESETS = [
-  { label: 'Básico', vcpus: 1, memory_mb: 2048, disk_gb: 20 },
-  { label: 'Estándar', vcpus: 2, memory_mb: 4096, disk_gb: 40 },
-  { label: 'Avanzado', vcpus: 4, memory_mb: 8192, disk_gb: 80 },
-  { label: 'Alto rendimiento', vcpus: 8, memory_mb: 16384, disk_gb: 160 }
+  { key: 'vms.wizard.presetBasic', vcpus: 1, memory_mb: 2048, disk_gb: 20 },
+  { key: 'vms.wizard.presetStandard', vcpus: 2, memory_mb: 4096, disk_gb: 40 },
+  { key: 'vms.wizard.presetAdvanced', vcpus: 4, memory_mb: 8192, disk_gb: 80 },
+  { key: 'vms.wizard.presetHigh', vcpus: 8, memory_mb: 16384, disk_gb: 160 }
 ]
 
 const OS_ICON: Record<string, string> = {
@@ -40,9 +41,10 @@ const OS_ICON: Record<string, string> = {
  * de los dos que se puede tener en la cabeza.
  */
 function PorMinuto ({ hourly }: { hourly: number }) {
+  const t = useT()
   return (
     <Typography variant="caption" color="text.secondary" display="block">
-      {porMinuto(hourly)} por minuto
+      {t('vms.wizard.perMinute', { price: porMinuto(hourly) })}
     </Typography>
   )
 }
@@ -148,7 +150,7 @@ export function VmWizardPage () {
     },
     onError: (e) => {
       provisioning.fail()
-      setError(errorMessage(e, 'No se pudo crear la VM'))
+      setError(errorMessage(e, t('vms.wizard.createFailed')))
     }
   })
 
@@ -228,8 +230,8 @@ export function VmWizardPage () {
                   fullWidth label={t('vms.wizard.name')} value={form.name}
                   error={Boolean(form.name) && !nameValid}
                   helperText={form.name && !nameValid
-                    ? 'Solo minúsculas, dígitos y guiones (3 a 64 caracteres)'
-                    : 'Se usa como nombre de host. Ej: web-produccion'}
+                    ? t('vms.wizard.nameInvalid')
+                    : t('vms.wizard.nameHint')}
                   onChange={(e) => setForm({ ...form, name: e.target.value.toLowerCase() })}
                 />
               </Section>
@@ -237,23 +239,23 @@ export function VmWizardPage () {
               <Section title={t('vms.wizard.os')}>
                 {templates.data?.length === 0 && (
                   <Alert severity="warning">
-                    No hay plantillas en el catálogo. Un administrador tiene que cargarlas primero.
+                    {t('vms.wizard.noTemplates')}
                   </Alert>
                 )}
                 <Grid container spacing={1.5}>
-                  {(templates.data || []).filter((t) => t.enabled).map((t: OsTemplate) => {
-                    const selected = String(t.id) === form.template_id
+                  {(templates.data || []).filter((p) => p.enabled).map((plantilla: OsTemplate) => {
+                    const selected = String(plantilla.id) === form.template_id
                     return (
-                      <Grid size={{ xs: 12, sm: 6 }} key={t.id}>
+                      <Grid size={{ xs: 12, sm: 6 }} key={plantilla.id}>
                         <Card sx={{ borderColor: selected ? 'primary.main' : undefined, borderWidth: selected ? 2 : 1 }}>
-                          <CardActionArea onClick={() => setForm({ ...form, template_id: String(t.id) })}>
+                          <CardActionArea onClick={() => setForm({ ...form, template_id: String(plantilla.id) })}>
                             <CardContent sx={{ py: 1.5 }}>
                               <Stack direction="row" spacing={1.5} alignItems="center">
-                                <Typography sx={{ fontSize: 26 }}>{OS_ICON[t.os_variant || ''] || '💿'}</Typography>
+                                <Typography sx={{ fontSize: 26 }}>{OS_ICON[plantilla.os_variant || ''] || '💿'}</Typography>
                                 <Box sx={{ minWidth: 0 }}>
-                                  <Typography variant="body2" fontWeight={500} noWrap>{t.name}</Typography>
+                                  <Typography variant="body2" fontWeight={500} noWrap>{plantilla.name}</Typography>
                                   <Typography variant="caption" color="text.secondary">
-                                    mín. {t.min_disk_gb} GB disco · {gb(t.min_memory_mb)} GB RAM
+                                    {t('vms.wizard.templateSpecs', { disk: plantilla.min_disk_gb, ram: gb(plantilla.min_memory_mb) })}
                                   </Typography>
                                 </Box>
                               </Stack>
@@ -269,7 +271,7 @@ export function VmWizardPage () {
               <Section title={t('vms.wizard.plan')}>
                 {plans.data?.length === 0 && (
                   <Alert severity="warning">
-                    No hay planes disponibles. Un administrador tiene que crearlos en «Planes y precios».
+                    {t('vms.wizard.noPlans')}
                   </Alert>
                 )}
                 <Grid container spacing={1.5}>
@@ -300,7 +302,7 @@ export function VmWizardPage () {
                                   </Typography>
                                   {tooSmall && (
                                     <Typography variant="caption" color="error">
-                                      No alcanza para {selectedTemplate!.name}
+                                      {t('vms.wizard.tooSmall', { template: selectedTemplate!.name })}
                                     </Typography>
                                   )}
                                 </Box>
@@ -325,18 +327,19 @@ export function VmWizardPage () {
 
                 {form.billing_exempt ? (
                   <Alert severity="success" sx={{ mt: 2 }}>
-                    Esta VM se va a crear <b>{t('vms.list.noCharge')}</b>: el plan define su tamaño, no su precio.
+                    <Trans k="vms.wizard.exemptNotice" c={{ b: <b /> }} v={{ free: t('vms.list.noCharge') }} />
                   </Alert>
                 ) : summary.data && (
                   <Alert severity={afford ? 'info' : 'warning'} sx={{ mt: 2 }}>
-                    Saldo: <b>{summary.data.balance.toFixed(2)} {summary.data.currency}</b>
+                    {t('vms.wizard.balance')} <b>{summary.data.balance.toFixed(2)} {summary.data.currency}</b>
                     {hourlyRate > 0 && (
-                      <> · esta VM cuesta <b>{porMes(hourlyRate)} por mes</b> ({porMinuto(hourlyRate)} por minuto)</>
+                      <Trans k="vms.wizard.costsPerMonth" c={{ b: <b /> }}
+                        v={{ month: porMes(hourlyRate), minute: porMinuto(hourlyRate) }} />
                     )}
                     {ipRate > 0 && computeRate > 0 && (
-                      <> ({porMes(computeRate)} el plan + {porMes(ipRate)} la IP pública)</>
+                      <>{t('vms.wizard.costBreakdown', { plan: porMes(computeRate), ip: porMes(ipRate) })}</>
                     )}
-                    {!afford && <> — no alcanza ni para una hora.</>}
+                    {!afford && <>{t('vms.wizard.notEvenAnHour')}</>}
                   </Alert>
                 )}
               </Section>
@@ -363,11 +366,11 @@ export function VmWizardPage () {
                   label={
                     <Box sx={{ pt: 1 }}>
                       <Typography variant="body2">
-                        IP pública dedicada
-                        {ipRateLabel > 0 && <> — <b>+{porMes(ipRateLabel)} por mes</b></>}
+                        {t('vms.wizard.dedicatedIp')}
+                        {ipRateLabel > 0 && <Trans k="vms.wizard.dedicatedIpPrice" c={{ b: <b /> }} v={{ price: porMes(ipRateLabel) }} />}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
-                        Una IPv4 propia, alcanzable desde internet: podés publicar puertos y apuntarle un dominio.
+                        {t('vms.wizard.dedicatedIpHelp')}
                       </Typography>
                     </Box>
                   }
@@ -375,30 +378,26 @@ export function VmWizardPage () {
 
                 {!publicIpAvailable && (
                   <Alert severity="warning" sx={{ mt: 1 }}>
-                    No hay IPs públicas libres en el pool. La VM se va a crear con IP privada;
-                    pedile a un administrador que libere o agregue una si necesitás IP propia.
+                    {t('vms.wizard.noFreeIps')}
                   </Alert>
                 )}
 
                 {form.public_ip
                   ? !canChooseIp && (
                     <Alert severity="info" sx={{ mt: 1 }}>
-                      Se te asigna una IP pública automáticamente del pool disponible.
+                      {t('vms.wizard.autoAssigned')}
                     </Alert>
                     )
                   : (
                     <Alert severity="info" sx={{ mt: 1 }}>
-                      Sin IP pública, la VM recibe una <b>{t('vms.wizard.privateIp')}</b> y sale a internet compartiendo
-                      la dirección del panel. <b>{t('vms.wizard.notReachable')}</b>: entrás por la
-                      consola del panel (VNC o terminal). Sus puertos definen qué la alcanza desde
-                      <b> tu red interna</b>, no desde afuera.
+                      <Trans k="vms.wizard.privateIpHelp" c={{ b: <b /> }}
+                        v={{ privateIp: t('vms.wizard.privateIp'), notReachable: t('vms.wizard.notReachable') }} />
                     </Alert>
                     )}
 
                 <Alert severity="info" sx={{ mt: 2 }}>
-                  La IP, la máscara, la puerta de enlace y el <b>MTU 1400</b> se configuran de forma
-                  estática dentro de la VM durante la instalación
-                  ({selectedTemplate?.os_family === 'windows' ? 'cloudbase-init' : 'cloud-init'}). No hay DHCP.
+                  <Trans k="vms.wizard.staticNetHelp" c={{ b: <b /> }}
+                    v={{ provisioner: selectedTemplate?.os_family === 'windows' ? 'cloudbase-init' : 'cloud-init' }} />
                 </Alert>
               </Section>
 
@@ -434,8 +433,7 @@ export function VmWizardPage () {
                         label={t('vms.wizard.exempt')}
                       />
                       <Typography variant="caption" color="text.secondary" display="block">
-                        No consume créditos ni se suspende por saldo, como las VMs que ya existían
-                        antes del panel. La exención se conserva aunque después la redimensiones.
+                        {t('vms.wizard.exemptHelp')}
                       </Typography>
                     </Box>
                   )}
@@ -459,7 +457,7 @@ export function VmWizardPage () {
                             const active = form.vcpus === p.vcpus && form.memory_mb === p.memory_mb && form.disk_gb === p.disk_gb
                             return (
                               <Chip
-                                key={p.label} label={`${p.label} · ${p.vcpus} vCPU / ${p.memory_mb / 1024} GB / ${p.disk_gb} GB`}
+                                key={p.key} label={`${t(p.key)} · ${p.vcpus} vCPU / ${p.memory_mb / 1024} GB / ${p.disk_gb} GB`}
                                 color={active ? 'primary' : 'default'} variant={active ? 'filled' : 'outlined'}
                                 disabled={!ok}
                                 onClick={() => setForm({ ...form, vcpus: p.vcpus, memory_mb: p.memory_mb, disk_gb: p.disk_gb })}
@@ -474,18 +472,18 @@ export function VmWizardPage () {
                           </Grid>
                           <Grid size={{ xs: 12, sm: 4 }}>
                             <TextField fullWidth type="number" label={t('vms.wizard.memoryMb')} value={form.memory_mb}
-                              helperText={selectedTemplate ? `mín. ${selectedTemplate.min_memory_mb}` : ' '}
+                              helperText={selectedTemplate ? t('vms.wizard.min', { value: selectedTemplate.min_memory_mb }) : ' '}
                               onChange={(e) => setForm({ ...form, memory_mb: Number(e.target.value) })} />
                           </Grid>
                           <Grid size={{ xs: 12, sm: 4 }}>
                             <TextField fullWidth type="number" label={t('vms.wizard.diskGb')} value={form.disk_gb}
-                              helperText={selectedTemplate ? `mín. ${selectedTemplate.min_disk_gb}` : ' '}
+                              helperText={selectedTemplate ? t('vms.wizard.min', { value: selectedTemplate.min_disk_gb }) : ' '}
                               onChange={(e) => setForm({ ...form, disk_gb: Number(e.target.value) })} />
                           </Grid>
                         </Grid>
                         <Alert severity="info" sx={{ mt: 2 }}>
-                          Se cobra con los precios por unidad: <b>{porMes(hourlyRate)}</b> por mes
-                          ({hourlyRate.toFixed(6)} por hora).
+                          <Trans k="vms.wizard.unitPricing" c={{ b: <b /> }}
+                            v={{ month: porMes(hourlyRate), hour: hourlyRate.toFixed(6) }} />
                         </Alert>
                       </Collapse>
                     </Box>
@@ -495,7 +493,7 @@ export function VmWizardPage () {
                     <TextField select fullWidth label={t('vms.wizard.ipAddress')} value={form.ip_pool_id}
                       helperText={t('vms.wizard.autoIpHint')}
                       onChange={(e) => setForm({ ...form, ip_pool_id: e.target.value })}>
-                      <MenuItem value="">— asignar automáticamente —</MenuItem>
+                      <MenuItem value="">{t('vms.wizard.autoAssign')}</MenuItem>
                       {(freeIps.data?.data || []).map((ip) => (
                         <MenuItem key={ip.id} value={String(ip.id)}>{ip.ip_address}</MenuItem>
                       ))}
@@ -573,7 +571,7 @@ export function VmWizardPage () {
                     <>
                       <Typography variant="body2">
                         {hourlyRate > 0
-                          ? `${porMes(hourlyRate)} ${summary.data?.currency || ''} por mes`
+                          ? t('vms.wizard.perMonthWithCurrency', { price: porMes(hourlyRate), currency: summary.data?.currency || '' })
                           : '—'}
                       </Typography>
                       {hourlyRate > 0 && <PorMinuto hourly={hourlyRate} />}
@@ -582,19 +580,22 @@ export function VmWizardPage () {
                           subió de precio. */}
                       {ipRate > 0 && computeRate > 0 && (
                         <Typography variant="caption" color="text.secondary" display="block">
-                          {porMes(computeRate)} el {form.custom ? 'cómputo' : 'plan'}
-                          {' '}+ {porMes(ipRate)} la IP pública
+                          {t('vms.wizard.costSplit', {
+                            compute: porMes(computeRate),
+                            what: form.custom ? t('vms.wizard.compute') : t('vms.wizard.planWord'),
+                            ip: porMes(ipRate)
+                          })}
                         </Typography>
                       )}
                     </>
                   )}
                 </Box>
                 <Box>
-                  <Typography variant="caption" color="text.secondary">Red</Typography>
+                  <Typography variant="caption" color="text.secondary">{t('vms.wizard.network')}</Typography>
                   <Typography variant="body2">
-                    {form.public_ip ? 'IP pública dedicada' : 'IP privada (NAT compartida)'}
+                    {form.public_ip ? t('vms.wizard.dedicatedIp') : t('vms.wizard.sharedNat')}
                     {form.public_ip && form.ip_pool_id && ` — ${freeIps.data?.data.find((i) => String(i.id) === form.ip_pool_id)?.ip_address}`}
-                    {form.public_ip && !form.ip_pool_id && ' — IP automática'}
+                    {form.public_ip && !form.ip_pool_id && t('vms.wizard.autoIp')}
                   </Typography>
                 </Box>
                 {form.owner_user_id && (

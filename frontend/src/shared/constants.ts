@@ -1,3 +1,5 @@
+import { tRaw } from '../i18n/t'
+
 /**
  * Constantes que estaban copiadas por todo el panel.
  *
@@ -17,5 +19,6 @@ export const MINUTOS_MES = HORAS_MES * 60
 export const OS_LABEL: Record<string, string> = {
   linux: 'Linux',
   windows: 'Windows',
-  unknown: 'SO sin detectar'
+  // 'Linux' y 'Windows' son nombres propios; solo este ultimo es texto.
+  get unknown () { return tRaw('common.os.unknown') }
 }

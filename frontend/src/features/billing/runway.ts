@@ -1,3 +1,6 @@
+// No es un componente: la traduccion va por la variante imperativa.
+import { tRaw } from '../../i18n/t'
+
 /**
  * Autonomía en lenguaje humano.
  *
@@ -10,10 +13,10 @@
  * inicial, y ninguna página podía cargarse de forma diferida.
  */
 export function describeRunway (hours: number | null): string {
-  if (hours === null) return 'sin consumo'
-  if (hours <= 0) return 'sin saldo'
+  if (hours === null) return tRaw('common.runway.noBurn')
+  if (hours <= 0) return tRaw('common.runway.noBalance')
   if (hours < 48) return `${Math.floor(hours)} h`
   const days = Math.floor(hours / 24)
-  if (days < 60) return `${days} días`
-  return `${Math.floor(days / 30)} meses`
+  if (days < 60) return tRaw('common.runway.days', { days })
+  return tRaw('common.runway.months', { months: Math.floor(days / 30) })
 }

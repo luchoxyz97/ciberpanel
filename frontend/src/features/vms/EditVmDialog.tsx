@@ -15,6 +15,7 @@ import { ErrorAlert } from '../../shared/ErrorAlert'
 import { gb, porMinuto } from '../../shared/format'
 import { qk } from '../../shared/queryKeys'
 import { useT } from '../../i18n/t'
+import { Trans } from '../../i18n/Trans'
 
 /**
  * Edición de una VM ya creada: plan, red, recursos y nombre.
@@ -111,8 +112,8 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
 
   const guardar = useMutation({
     mutationFn: () => vmsApi.resize(vm.id, cambios),
-    onSuccess: () => onDone('VM actualizada'),
-    onError: (e) => setError(errorMessage(e, 'No se pudo aplicar el cambio'))
+    onSuccess: () => onDone(t('vms.edit.toastUpdated')),
+    onError: (e) => setError(errorMessage(e, t('vms.edit.applyFailed')))
   })
 
   const p = preview.data
@@ -120,14 +121,13 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="md">
-      <DialogTitle>Editar «{vm.name}»</DialogTitle>
+      <DialogTitle>{t('vms.edit.title', { name: vm.name })}</DialogTitle>
       <DialogContent dividers>
         <ErrorAlert error={error} onClose={() => setError(null)} />
 
         {vm.last_known_state !== 'shut off' && (
           <Alert severity="warning" sx={{ mb: 2 }}>
-            La VM tiene que estar <b>{t('vms.edit.mustBeOff')}</b> para editarse. El disco, el bridge de la interfaz y
-            el nombre del dominio no se pueden mover en caliente sin dejarla en un estado incoherente.
+            <Trans k="vms.edit.mustBeOffHelp" c={{ b: <b /> }} v={{ state: t('vms.edit.mustBeOff') }} />
           </Alert>
         )}
 
@@ -136,7 +136,7 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
             <Typography variant="subtitle2" sx={{ mb: 1 }}>{t('plans.name')}</Typography>
             <TextField fullWidth size="small" value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              helperText="Minúsculas, dígitos y guiones. Renombra también el disco y el dominio de libvirt." />
+              helperText={t('vms.edit.nameHint')} />
           </Box>
 
           <Box>
@@ -178,7 +178,7 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                                 </Typography>
                                 {chico && (
                                   <Typography variant="caption" color="error">
-                                    no alcanza: la VM ya tiene {vm.disk_gb} GB
+                                    {t('vms.edit.planTooSmall', { disk: vm.disk_gb })}
                                   </Typography>
                                 )}
                               </Box>
@@ -228,12 +228,12 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
               label={
                 <Box sx={{ pt: 1 }}>
                   <Typography variant="body2">
-                    IP pública dedicada
-                    {netOptions.data && <> — <b>+{netOptions.data.public_ip.price_per_month.toFixed(2)} por mes</b></>}
+                    {t('vms.wizard.dedicatedIp')}
+                    {netOptions.data && <Trans k="vms.edit.publicIpPrice" c={{ b: <b /> }}
+                      v={{ price: netOptions.data.public_ip.price_per_month.toFixed(2) }} />}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    Sin tildar, la VM pasa a IP privada con NAT: sale a internet compartiendo dirección
-                    y deja de ser alcanzable desde afuera.
+                    {t('vms.edit.uncheckHelp')}
                   </Typography>
                 </Box>
               }
@@ -257,9 +257,10 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                     <TableRow>
                       <TableCell sx={{ width: 180 }}>{t('common.cost')}</TableCell>
                       <TableCell>
-                        {p.tarifa.antes_por_mes.toFixed(2)} → <b>{p.tarifa.despues_por_mes.toFixed(2)}</b> por mes
+                        <Trans k="vms.edit.rateChange" c={{ b: <b /> }}
+                          v={{ before: p.tarifa.antes_por_mes.toFixed(2), after: p.tarifa.despues_por_mes.toFixed(2) }} />
                         <Typography variant="caption" color="text.secondary" display="block">
-                          {porMinuto(p.tarifa.despues_por_hora)} por minuto · queda fijada al aplicar
+                          {t('vms.edit.perMinuteFixed', { price: porMinuto(p.tarifa.despues_por_hora) })}
                         </Typography>
                       </TableCell>
                     </TableRow>
@@ -274,13 +275,13 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                     </TableRow>
                     {p.red.cambia && (
                       <TableRow>
-                        <TableCell>Red</TableCell>
+                        <TableCell>{t('vms.wizard.network')}</TableCell>
                         <TableCell>
-                          {p.red.tenia_publica ? 'con IP pública' : 'solo IP privada'}
+                          {p.red.tenia_publica ? t('vms.edit.withPublicIp') : t('vms.edit.privateOnly')}
                           {' → '}
-                          <b>{p.red.tendra_publica ? 'con IP pública' : 'solo IP privada'}</b>
+                          <b>{p.red.tendra_publica ? t('vms.edit.withPublicIp') : t('vms.edit.privateOnly')}</b>
                           <Typography variant="caption" color="text.secondary" display="block">
-                            La configuración de adentro de la VM se aplica al encenderla.
+                            {t('vms.edit.appliesOnBoot')}
                           </Typography>
                         </TableCell>
                       </TableRow>

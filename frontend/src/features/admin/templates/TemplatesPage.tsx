@@ -17,6 +17,7 @@ import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { qk } from '../../../shared/queryKeys'
 import { useT } from '../../../i18n/t'
+import { Trans } from '../../../i18n/Trans'
 
 const EMPTY = {
   name: '', os_family: 'linux', os_variant: '', image_path: '',
@@ -94,7 +95,7 @@ export function TemplatesPage () {
         <Box>
           <Typography variant="h5">{tr('templates.title')}</Typography>
           <Typography variant="body2" color="text.secondary">
-            Imágenes base que se clonan al crear una VM. Ver <code>docs/plantillas.md</code> para armar nuevas.
+            <Trans k="templates.subtitle" c={{ c: <code /> }} />
           </Typography>
         </Box>
         {canWrite && <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>{tr('templates.new')}</Button>}
@@ -124,8 +125,8 @@ export function TemplatesPage () {
                 </Stack>
 
                 <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
-                  <Chip size="small" variant="outlined" label={`mín. ${t.min_disk_gb} GB`} />
-                  <Chip size="small" variant="outlined" label={`mín. ${t.min_memory_mb} MB`} />
+                  <Chip size="small" variant="outlined" label={tr('templates.minDisk', { gb: t.min_disk_gb })} />
+                  <Chip size="small" variant="outlined" label={tr('templates.minMemory', { mb: t.min_memory_mb })} />
                   {t.default_user && <Chip size="small" variant="outlined" label={t.default_user} />}
                   {t.image_exists === false && (
                     <Tooltip title={tr('templates.missingImage')}>
@@ -155,8 +156,7 @@ export function TemplatesPage () {
         {query.data?.length === 0 && (
           <Grid size={12}>
             <Alert severity="info">
-              No hay plantillas cargadas. Corré <code>npx knex seed:run --specific=03_os_templates.js</code> en
-              el backend para registrar las imágenes que estén en <code>/var/lib/libvirt/templates</code>.
+              <Trans k="templates.emptyHelp" c={{ c: <code />, c2: <code /> }} />
             </Alert>
           </Grid>
         )}
@@ -231,8 +231,7 @@ export function TemplatesPage () {
         open={Boolean(toDelete)}
         title={tr('templates.deleteTitle')}
         loading={deleteMutation.isPending}
-        message={<>{tr('templates.removeBody')} <b>{toDelete?.name}</b> del catálogo. El archivo .qcow2 no se borra del disco.
-          Si hay VMs creadas a partir de ella, el backend rechaza la baja.</>}
+        message={<>{tr('templates.removeBody')} <b>{toDelete?.name}</b>{tr('templates.removeTail')}</>}
         onConfirm={() => deleteMutation.mutate()}
         onClose={() => setToDelete(null)}
       />

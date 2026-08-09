@@ -7,6 +7,7 @@ import WarningIcon from '@mui/icons-material/WarningAmberRounded'
 import ContentCopyIcon from '@mui/icons-material/ContentCopyOutlined'
 import { useProvisioningStore, sshCommand, rdpTarget, type OneTimeCredentials } from './provisioningStore'
 import { useT } from '../../i18n/t'
+import { Trans } from '../../i18n/Trans'
 
 
 /**
@@ -86,15 +87,13 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
       <Stack direction="row" spacing={1.5} alignItems="center" sx={{ bgcolor: (t) => t.palette.banner.headerBg, px: 2, py: 1 }}>
         <WarningIcon sx={{ color: (t) => t.palette.banner.headerText }} />
         <Typography variant="subtitle1" fontWeight={700} sx={{ color: (t) => t.palette.banner.headerText }}>
-          Guardá esto ahora: no se vuelve a mostrar
+          {tr('vms.credentials.saveNow')}
         </Typography>
       </Stack>
 
       <Box sx={{ p: 2 }}>
         <Typography variant="body2" sx={{ mb: 2, color: (t) => t.palette.banner.text }}>
-          El panel no almacena la contraseña, solo su hash. Si cerrás esta página o
-          refrescás el navegador, <b>{tr('vms.credentials.lostForever')}</b> y solo vas a poder entrar
-          por la consola VNC para cambiarla desde adentro.
+          <Trans k="vms.credentials.notStored" c={{ b: <b /> }} v={{ lost: tr('vms.credentials.lostForever') }} />
         </Typography>
 
         <Stack
@@ -109,10 +108,10 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
             : (
               <Box>
                 <Typography variant="caption" sx={{ color: (t) => t.palette.banner.textMuted, display: 'block' }}>
-                  Contraseña
+                  {tr('vms.credentials.password')}
                 </Typography>
                 <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                  Sin contraseña: el acceso es por tu clave SSH
+                  {tr('vms.credentials.sshKeyOnly')}
                 </Typography>
               </Box>
               )}
@@ -127,7 +126,7 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
           <Box sx={{ mb: 2 }}>
             <Field label={tr('vms.credentials.rdp')} value={rdp} mono onCopy={copy} />
             <Typography variant="caption" sx={{ color: (t) => t.palette.banner.textMuted }}>
-              Desde la pestaña «Acceso» podés bajar el archivo .rdp ya configurado.
+              {tr('vms.credentials.rdpFileHint')}
             </Typography>
           </Box>
         )}
@@ -143,15 +142,16 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
               <Box sx={{ mb: 1 }}>
                 <Field label={tr('vms.credentials.privateIp')} value={creds.host} mono onCopy={copy} />
                 <Typography variant="caption" sx={{ color: (t) => t.palette.banner.textMuted }}>
-                  Solo la ven las otras VMs de tu red interna.
+                  {tr('vms.credentials.privateOnlyHint')}
                 </Typography>
               </Box>
             )}
             <Typography variant="body2" sx={{ mb: 2, color: (t) => t.palette.banner.text }}>
-              Esta VM <b>{tr('vms.credentials.noInternet')}</b>. Para entrar usá la{' '}
-              <b>{tr('vms.credentials.vncConsole')}</b> o la <b>{tr('vms.credentials.panelTerminal')}</b>, desde la pestaña «Acceso»:
-              las dos funcionan por fuera de la red del huésped, así que andan aunque la VM
-              todavía no tenga red.
+              <Trans k="vms.credentials.howToEnter" c={{ b: <b /> }} v={{
+                noInternet: tr('vms.credentials.noInternet'),
+                vnc: tr('vms.credentials.vncConsole'),
+                terminal: tr('vms.credentials.panelTerminal')
+              }} />
             </Typography>
           </>
         )}

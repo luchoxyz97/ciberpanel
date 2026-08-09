@@ -34,11 +34,11 @@ export function AuditPage () {
   })
 
   const columns: GridColDef<AuditEntry>[] = useMemo(() => [
-    { field: 'created_at', headerName: 'Fecha', width: 180, valueFormatter: (v) => new Date(v as string).toLocaleString() },
-    { field: 'action', headerName: 'Acción', width: 200 },
-    { field: 'target_type', headerName: 'Objetivo', width: 130 },
+    { field: 'created_at', headerName: t('audit.date'), width: 180, valueFormatter: (v) => new Date(v as string).toLocaleString() },
+    { field: 'action', headerName: t('audit.action'), width: 200 },
+    { field: 'target_type', headerName: t('audit.target'), width: 130 },
     { field: 'target_id', headerName: 'ID', width: 80 },
-    { field: 'source_ip', headerName: 'IP origen', width: 140 }
+    { field: 'source_ip', headerName: t('audit.sourceIp'), width: 140 }
   ], [])
 
   return (
@@ -69,7 +69,7 @@ export function AuditPage () {
         columnVisibilityModel={isMobile ? { target_type: false, source_ip: false } : {}}
         disableRowSelectionOnClick
         sx={{ bgcolor: 'background.paper' }}
-        localeText={{ noRowsLabel: 'Sin registros para este filtro' }}
+        localeText={{ noRowsLabel: t('audit.empty') }}
       />
     </Box>
   )

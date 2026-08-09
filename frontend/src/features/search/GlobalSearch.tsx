@@ -118,7 +118,7 @@ export function GlobalSearch () {
           <Paper variant="outlined" sx={{ mt: 0.5, maxHeight: 460, overflowY: 'auto' }}>
             {!results.length && (
               <Typography variant="body2" color="text.secondary" sx={{ p: 2 }}>
-                Sin resultados para «{term}»
+                {t('common.search.noResultsFor', { query: term })}
               </Typography>
             )}
             {grouped.map(([kind, items], gi) => (

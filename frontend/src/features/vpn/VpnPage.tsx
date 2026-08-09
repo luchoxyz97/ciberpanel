@@ -71,11 +71,11 @@ export function VpnPage () {
     <Box>
       <PageHeader
         title="VPN"
-        subtitle="Redes privadas para llegar a tus máquinas virtuales sin exponerlas a internet."
+        subtitle={t('vpn.subtitleLong')}
       >
         {canManage && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={abrir}>
-            Crear red
+            {t('vpn.createShort')}
           </Button>
         )}
       </PageHeader>
@@ -98,13 +98,11 @@ export function VpnPage () {
               title={t('vpn.empty')}
               action={canManage && (
                 <Button variant="contained" startIcon={<AddIcon />} onClick={abrir}>
-                  Crear la primera red
+                  {t('vpn.createFirst')}
                 </Button>
               )}
             >
-              Una red VPN te deja dar acceso a tus máquinas virtuales a quien vos decidas,
-              sin abrir un solo puerto a internet. Cargás el nombre de cada integrante y el
-              panel le genera su configuración para descargar o escanear.
+              {t('vpn.emptyHelp')}
             </EmptyState>
             )}
 
@@ -112,8 +110,7 @@ export function VpnPage () {
         <DialogTitle>{t('vpn.create')}</DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ mb: 2 }}>
-            El panel le asigna un rango de direcciones propio. Después vas a poder ir cargando
-            los integrantes uno por uno.
+            {t('vpn.createHelp')}
           </DialogContentText>
           <ErrorAlert error={error} onClose={() => setError(null)} />
           <TextField
@@ -126,7 +123,7 @@ export function VpnPage () {
             inputProps={{ maxLength: 64 }}
             sx={{ mb: 3 }}
           />
-          <Typography variant="subtitle2" sx={{ mb: 1 }}>¿A qué máquinas llega?</Typography>
+          <Typography variant="subtitle2" sx={{ mb: 1 }}>{t('vpn.whichVms')}</Typography>
           <SelectorDeMaquinas seleccionadas={maquinas} onChange={setMaquinas} />
         </DialogContent>
         <DialogActions>
@@ -172,13 +169,13 @@ function TarjetaRed ({ red }: { red: VpnNetwork }) {
             </Typography>
             <Typography variant="body2" sx={{ mt: 2 }}>
               {total === 0
-                ? 'Sin integrantes'
-                : `${total} integrante${total === 1 ? '' : 's'}${capacidad ? ` de ${capacidad}` : ''}`}
+                ? t('vpn.noMembers')
+                : t('vpn.memberCount', { count: total }) + (capacidad ? t('vpn.ofCapacity', { capacity: capacidad }) : '')}
             </Typography>
             <Typography variant="body2" color={maquinas === 0 ? 'warning.main' : 'text.secondary'}>
               {maquinas === 0
-                ? 'No llega a ninguna máquina'
-                : `Llega a ${maquinas} máquina${maquinas === 1 ? '' : 's'}`}
+                ? t('vpn.reachesNone')
+                : t('vpn.reachesCount', { count: maquinas })}
             </Typography>
           </CardContent>
         </CardActionArea>

@@ -19,6 +19,7 @@ import { OnScreenKeyboard, type KeyboardTarget } from './OnScreenKeyboard'
 import { errorMessage } from '../../shared/errorMessage'
 import { qk } from '../../shared/queryKeys'
 import { useT } from '../../i18n/t'
+import { Trans } from '../../i18n/Trans'
 
 type Mode = 'vnc' | 'ssh' | 'rdp'
 
@@ -99,11 +100,11 @@ export function ConsolePage () {
         rfb.addEventListener('disconnect', (ev) => {
           const detail = (ev as CustomEvent).detail
           setStatus('idle')
-          if (detail && detail.clean === false) setError('La conexión VNC se cortó de forma inesperada')
+          if (detail && detail.clean === false) setError(t('console.vncDropped'))
         })
         rfb.addEventListener('securityfailure', () => {
           setStatus('error')
-          setError('El servidor VNC rechazó la conexión')
+          setError(t('console.vncRejected'))
         })
 
         rfbRef.current = rfb
@@ -135,7 +136,7 @@ export function ConsolePage () {
           socket.send('\r')
         }
         socket.onmessage = (ev) => term.write(typeof ev.data === 'string' ? ev.data : '')
-        socket.onerror = () => { setStatus('error'); setError('No se pudo abrir la consola de texto') }
+        socket.onerror = () => { setStatus('error'); setError(t('console.textFailed')) }
         socket.onclose = () => setStatus('idle')
         term.onData((data) => { if (socket.readyState === WebSocket.OPEN) socket.send(data) })
 
@@ -150,7 +151,7 @@ export function ConsolePage () {
       }
     } catch (e) {
       setStatus('error')
-      setError(errorMessage(e, 'No se pudo abrir la consola'))
+      setError(errorMessage(e, t('console.openFailed')))
     }
   }, [mode, vmId, teardown])
 
@@ -175,10 +176,10 @@ export function ConsolePage () {
   }, [conn])
 
   const statusChip = {
-    idle: { label: 'Desconectado', color: 'default' as const },
-    connecting: { label: 'Conectando…', color: 'info' as const },
-    connected: { label: 'Conectado', color: 'success' as const },
-    error: { label: 'Error', color: 'error' as const }
+    idle: { label: t('console.disconnected'), color: 'default' as const },
+    connecting: { label: t('console.connecting'), color: 'info' as const },
+    connected: { label: t('console.connected'), color: 'success' as const },
+    error: { label: t('console.error'), color: 'error' as const }
   }[status]
 
   function copy (value: string) {
@@ -240,9 +241,7 @@ export function ConsolePage () {
               <CardContent>
                 <Typography variant="h6" gutterBottom>{t('console.rdp')}</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  RDP no corre dentro del navegador: descargá el archivo <code>.rdp</code> —
-                  ya viene con la dirección, el puerto y el usuario correctos— o usá estos datos
-                  en tu cliente de Escritorio Remoto.
+                  <Trans k="console.rdpHelp" c={{ c: <code /> }} />
                 </Typography>
                 <Table size="small">
                   <TableBody>
@@ -298,11 +297,11 @@ export function ConsolePage () {
               }}>
                 {status === 'connecting' && <CircularProgress size={28} />}
                 <Typography variant="body2">
-                  {status === 'connecting' ? 'Conectando…' : 'Sin conexión activa'}
+                  {status === 'connecting' ? t('console.connecting') : t('console.noConnection')}
                 </Typography>
                 {status !== 'connecting' && (
                   <Button variant="contained" size="small" sx={{ pointerEvents: 'auto' }} onClick={connect}>
-                    Conectar
+                    {t('console.connect')}
                   </Button>
                 )}
               </Box>
@@ -314,8 +313,7 @@ export function ConsolePage () {
       {mode === 'ssh' && sshMethod?.host && (
         <Box sx={{ px: 2, py: 0.75, bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider' }}>
           <Typography variant="caption" color="text.secondary">
-            Consola serie de la VM (funciona aunque su red esté caída). Para un SSH real desde tu
-            equipo: <code>ssh {sshMethod.username}@{sshMethod.host} -p {sshMethod.port}</code>
+            {t('console.serialHelp')} <code>ssh {sshMethod.username}@{sshMethod.host} -p {sshMethod.port}</code>
             <IconButton size="small" onClick={() => copy(`ssh ${sshMethod.username}@${sshMethod.host} -p ${sshMethod.port}`)}>
               <ContentCopyIcon sx={{ fontSize: 13 }} />
             </IconButton>

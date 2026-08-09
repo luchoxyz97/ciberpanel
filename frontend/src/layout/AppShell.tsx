@@ -183,7 +183,7 @@ export function AppShell () {
         <>
           <Divider />
           <Box sx={{ display: 'flex', justifyContent: mini ? 'center' : 'flex-start', px: mini ? 0 : 2, py: 0.5 }}>
-            <Tooltip title={mini ? 'Expandir menú' : 'Contraer menú'} placement="right">
+            <Tooltip title={mini ? t('console.expandMenu') : t('console.collapseMenu')} placement="right">
               <IconButton size="small" onClick={toggleCollapsed} aria-label={t('common.a11y.collapseMenu')}>
                 {mini ? <ChevronRightIcon /> : <ChevronLeftIcon />}
               </IconButton>

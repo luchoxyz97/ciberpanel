@@ -18,6 +18,7 @@ import { formatBalance, formatDebt } from '../billing/formatBalance'
 import { describeRunway } from '../billing/runway'
 import { gb } from '../../shared/format'
 import { useT } from '../../i18n/t'
+import { Trans } from '../../i18n/Trans'
 
 /** Barra de uso. Sin `max` no hay tope que mostrar: solo la cifra. */
 function UsageBar ({ label, used, max }: { label: string, used: number, max: number | null }) {
@@ -204,20 +205,20 @@ export function DashboardPage () {
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
                   <ScheduleIcon fontSize="small" color={lowBalance ? 'error' : 'action'} />
                   <Typography variant="body2" color={lowBalance ? 'error.main' : 'text.secondary'}>
-                    Te queda {describeRunway(usage.data.runway_hours)} al ritmo actual
+                    {t('dashboard.runway', { runway: describeRunway(usage.data.runway_hours) })}
                   </Typography>
                 </Stack>
 
                 {balanceView.debt !== null && (
                   <Alert severity="error" sx={{ mb: 2 }}>
-                    Debés <b>{formatDebt(balanceView.debt)} {usage.data.currency}</b> de consumo ya
-                    hecho. Se descuenta de tu próxima recarga.
+                    <Trans k="dashboard.debt" c={{ b: <b /> }}
+                      v={{ amount: formatDebt(balanceView.debt), currency: usage.data.currency }} />
                   </Alert>
                 )}
 
                 {lowBalance && balanceView.debt === null && (
                   <Alert severity="warning" sx={{ mb: 2 }}>
-                    Con menos de 48 h de autonomía. Al llegar a cero, tus VMs se suspenden solas.
+                    {t('dashboard.lowBalance')}
                   </Alert>
                 )}
 
@@ -251,7 +252,7 @@ export function DashboardPage () {
                   <Stat value={usage.data.usage.disk_gb} label={t('dashboard.diskGb')} />
                 </Grid>
                 <Typography variant="caption" color="text.secondary" sx={{ mt: 2, display: 'block' }}>
-                  No hay topes de recursos: podés crecer mientras te alcance el saldo.
+                  {t('dashboard.noQuotas')}
                 </Typography>
               </>
             ) : (
@@ -261,7 +262,7 @@ export function DashboardPage () {
         </Grid>
 
         <Grid size={{ xs: 12, md: 6, lg: 4 }}>
-          <PanelCard title={t('dashboard.yourVms')} action={{ label: 'Ver todas', onClick: () => navigate('/vms') }}>
+          <PanelCard title={t('dashboard.yourVms')} action={{ label: t('dashboard.viewAll'), onClick: () => navigate('/vms') }}>
             <Stack spacing={1.5}>
               {vmRows.slice(0, 6).map((vm) => (
                 <Stack key={vm.id} direction="row" spacing={1.5} alignItems="center">
@@ -287,7 +288,7 @@ export function DashboardPage () {
 
         {canIps && (
           <Grid size={{ xs: 12, md: 6, lg: 4 }}>
-            <PanelCard title={t('dashboard.ipPool')} action={{ label: 'Administrar', onClick: () => navigate('/admin/ip-pool') }}>
+            <PanelCard title={t('dashboard.ipPool')} action={{ label: t('common.manage'), onClick: () => navigate('/admin/ip-pool') }}>
               {ips.data ? (
                 <>
                   <Stack direction="row" spacing={1} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>

@@ -67,5 +67,14 @@
   "common.size": "Tamaño",
   "common.ports": "Puertos",
   "common.noCharge": "Sin cargo",
-  "common.errors.renderBody": "Es un error del panel, no de tus máquinas: siguen como estaban. Probá con «Reintentar», o recargá la página."
+  "common.errors.renderBody": "Es un error del panel, no de tus máquinas: siguen como estaban. Probá con «Reintentar», o recargá la página.",
+  "common.runway.noBurn": "sin consumo",
+  "common.runway.noBalance": "sin saldo",
+  "common.runway.days": "{days} días",
+  "common.runway.months": "{months} meses",
+  "common.confirm.typeExact": "Escribí \"{value}\" para confirmar",
+  "common.search.noResultsFor": "Sin resultados para «{query}»",
+  "common.manage": "Administrar",
+  "common.errors.actionFailed": "No se pudo completar la acción",
+  "common.os.unknown": "SO sin detectar"
 }

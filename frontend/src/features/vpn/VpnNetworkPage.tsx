@@ -17,6 +17,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { qk } from '../../shared/queryKeys'
 import { errorMessage } from '../../shared/errorMessage'
 import { useT } from '../../i18n/t'
+import { Trans } from '../../i18n/Trans'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { PageHeader } from '../../shared/PageHeader'
 import { useToast } from '../../shared/useToast'
@@ -100,13 +101,13 @@ export function VpnNetworkPage () {
 
   const renameMutation = useMutation({
     mutationFn: () => vpnApi.updatePeer(renombrando!.id, { label: nuevoNombre.trim() }),
-    onSuccess: () => { invalidar(); setRenombrando(null); setToast('Nombre actualizado') },
+    onSuccess: () => { invalidar(); setRenombrando(null); setToast(t('vpn.toast.renamed')) },
     onError
   })
 
   const deleteMutation = useMutation({
     mutationFn: () => vpnApi.removePeer(aBorrar!.id),
-    onSuccess: () => { invalidar(); setABorrar(null); setToast('Integrante eliminado') },
+    onSuccess: () => { invalidar(); setABorrar(null); setToast(t('vpn.toast.peerDeleted')) },
     onError
   })
 
@@ -125,7 +126,7 @@ export function VpnNetworkPage () {
       qc.invalidateQueries({ queryKey: qk.vpnNetwork(networkId) })
       qc.invalidateQueries({ queryKey: qk.vpnNetworks })
       setEditandoAlcance(false)
-      setToast('Alcance actualizado: los integrantes tienen que volver a bajar su configuración')
+      setToast(t('vpn.toast.scopeUpdated'))
     },
     onError
   })
@@ -135,7 +136,7 @@ export function VpnNetworkPage () {
     onSuccess: (_d, enabled) => {
       qc.invalidateQueries({ queryKey: qk.vpnNetwork(networkId) })
       invalidar()
-      setToast(enabled ? 'Red habilitada' : 'Red deshabilitada: se cortaron los túneles')
+      setToast(enabled ? t('vpn.toast.networkEnabled') : t('vpn.toast.networkDisabled'))
     },
     onError
   })
@@ -150,12 +151,12 @@ export function VpnNetworkPage () {
   return (
     <Box>
       <Button startIcon={<ArrowBackIcon />} onClick={() => navigate('/vpn')} sx={{ mb: 1 }}>
-        Volver a las redes
+        {t('vpn.backToNetworks')}
       </Button>
 
       <PageHeader
         title={red.name}
-        subtitle={`Rango ${red.subnet_cidr} · interfaz ${red.interface}`}
+        subtitle={t('vpn.networkSubtitle', { subnet: red.subnet_cidr, iface: red.interface })}
       >
         {canManage && (
           <Stack direction="row" spacing={1}>
@@ -193,18 +194,13 @@ export function VpnNetworkPage () {
 
       {meta?.interface_up === false && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          La interfaz <b>{red.interface}</b> no está levantada en el servidor. Podés administrar la
-          red igual, pero nadie va a poder conectarse hasta que se habilite.
+          <Trans k="vpn.interfaceDown" c={{ b: <b /> }} v={{ iface: red.interface }} />
         </Alert>
       )}
 
       {meta?.interface_up !== false && meta?.fwmark_ok === false && (
         <Alert severity="error" sx={{ mb: 2 }}>
-          A la interfaz <b>{red.interface}</b> le falta su <code>FwMark</code> en el servidor.
-          Ningún integrante va a poder conectarse: el handshake llega, pero el servidor contesta
-          desde la dirección equivocada y el cliente descarta la respuesta —se queda en «0 B
-          recibido». No es un problema de esta red ni de la configuración del integrante. Está
-          documentado en el README, sección <b>FwMark</b>.
+          <Trans k="vpn.fwmarkMissing" c={{ b: <b />, c: <code /> }} v={{ iface: red.interface }} />
         </Alert>
       )}
 
@@ -216,13 +212,13 @@ export function VpnNetworkPage () {
             <Button size="small" onClick={() => toggleRedMutation.mutate(true)}>{t('vpn.enable')}</Button>
           )}
         >
-          Esta red está deshabilitada: ninguno de sus integrantes puede conectarse.
+          {t('vpn.networkDisabledAlert')}
         </Alert>
       )}
 
       {lleno && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          La red llegó a su tope de {meta?.capacity} integrantes. Para sumar más, creá otra red.
+          {t('vpn.networkFull', { capacity: meta?.capacity ?? '' })}
         </Alert>
       )}
 
@@ -243,8 +239,7 @@ export function VpnNetworkPage () {
           {(red.vms ?? []).length === 0
             ? (
               <Typography variant="body2" color="warning.main">
-                Ninguna. Los integrantes se pueden conectar, pero no van a llegar a nada hasta que
-                elijas al menos una máquina.
+                {t('vpn.noVmsSelected')}
               </Typography>
               )
             : (
@@ -252,7 +247,7 @@ export function VpnNetworkPage () {
                 {(red.vms ?? []).map((vm) => (
                   <Chip
                     key={vm.id}
-                    label={`${vm.name} · ${vm.private_ip || vm.ip_address || 'sin IP'}`}
+                    label={`${vm.name} · ${vm.private_ip || vm.ip_address || t('vpn.noIp')}`}
                     size="small"
                     variant="outlined"
                     onClick={() => navigate(`/vms/${vm.id}`)}
@@ -270,8 +265,7 @@ export function VpnNetworkPage () {
               <Box sx={{ textAlign: 'center', py: 6, px: 2 }}>
                 <Typography variant="h6" gutterBottom>{t('vpn.noPeers')}</Typography>
                 <Typography variant="body2" color="text.secondary">
-                  Cargá el nombre de una persona o de un dispositivo y el panel genera sus claves,
-                  le asigna una dirección y arma la configuración para descargar o escanear.
+                  {t('vpn.noPeersHelp')}
                 </Typography>
               </Box>
               )
@@ -333,7 +327,7 @@ export function VpnNetworkPage () {
                                       <EditIcon fontSize="small" />
                                     </IconButton>
                                   </Tooltip>
-                                  <Tooltip title={peer.enabled ? 'Cortar el acceso' : 'Volver a habilitar'}>
+                                  <Tooltip title={peer.enabled ? t('vpn.cutAccess') : t('vpn.reEnable')}>
                                     <Switch
                                       size="small"
                                       checked={peer.enabled}
@@ -364,8 +358,7 @@ export function VpnNetworkPage () {
         <DialogTitle>{t('vpn.addPeer')}</DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ mb: 2 }}>
-            Poné un nombre que te sirva para reconocerlo: una persona o un dispositivo.
-            El panel genera las claves y la dirección solo.
+            {t('vpn.addPeerHelp')}
           </DialogContentText>
           <ErrorAlert error={error} onClose={() => setError(null)} />
           <TextField
@@ -427,7 +420,7 @@ export function VpnNetworkPage () {
 
       {/* --- Alcance ----------------------------------------------------- */}
       <Dialog open={editandoAlcance} onClose={() => setEditandoAlcance(false)} fullWidth maxWidth="sm">
-        <DialogTitle>¿A qué máquinas llega «{red.name}»?</DialogTitle>
+        <DialogTitle>{t('vpn.scopeTitle', { name: red.name })}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={error} onClose={() => setError(null)} />
           <SelectorDeMaquinas
@@ -436,8 +429,7 @@ export function VpnNetworkPage () {
             ownerUserId={red.owner_user_id}
           />
           <Alert severity="info" sx={{ mt: 2 }}>
-            El cambio se aplica al instante en el firewall. Los integrantes además tienen que volver
-            a bajar su configuración: la lista de destinos viaja adentro del archivo.
+            {t('vpn.scopeHelp')}
           </Alert>
         </DialogContent>
         <DialogActions>
@@ -456,10 +448,7 @@ export function VpnNetworkPage () {
       <ConfirmDialog
         open={Boolean(aBorrar)}
         title={t('vpn.deletePeer')}
-        message={<>
-          <b>{aBorrar?.label}</b> pierde el acceso de inmediato y su configuración deja de servir.
-          Si más adelante lo volvés a agregar, va a recibir claves y dirección nuevas.
-        </>}
+        message={<Trans k="vpn.deletePeerBody" c={{ b: <b /> }} v={{ name: aBorrar?.label || '' }} />}
         confirmLabel={t('common.actions.delete')}
         loading={deleteMutation.isPending}
         onConfirm={() => deleteMutation.mutate()}
@@ -469,10 +458,7 @@ export function VpnNetworkPage () {
       <ConfirmDialog
         open={borrarRed}
         title={t('vpn.deleteNetwork')}
-        message={<>
-          Se eliminan la red <b>{red.name}</b> y sus {peers.length} integrante(s). Todos pierden
-          el acceso y sus configuraciones dejan de servir. No se puede deshacer.
-        </>}
+        message={<Trans k="vpn.deleteNetworkBody" c={{ b: <b /> }} v={{ name: red.name, count: peers.length }} />}
         confirmText={red.name}
         confirmLabel={t('vpn.deleteNetwork')}
         loading={deleteNetworkMutation.isPending}

@@ -17,6 +17,7 @@ import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { PageHeader } from '../../../shared/PageHeader'
 import { qk } from '../../../shared/queryKeys'
 import { useT } from '../../../i18n/t'
+import { Trans } from '../../../i18n/Trans'
 
 const STATUS_LABEL: Record<string, string> = { free: 'libre', assigned: 'asignada', reserved: 'reservada' }
 const STATUS_COLOR: Record<string, 'success' | 'info' | 'warning'> = {
@@ -60,7 +61,7 @@ export function IpPoolPage () {
     onSuccess: (creada) => {
       invalidate(); setCreateOpen(false)
       setCreateForm({ ip_address: '', prefix_len: '32', gateway: '', mtu: '1400', status: 'free', notes: '' })
-      setToast('IP agregada al pool')
+      setToast(t('ippool.toast.added'))
       setAviso(creada.warning || null)
     },
     onError
@@ -79,7 +80,7 @@ export function IpPoolPage () {
   })
   const deleteMutation = useMutation({
     mutationFn: () => ipPoolApi.remove(toDelete!.id),
-    onSuccess: () => { invalidate(); setToDelete(null); setToast('IP eliminada del pool') },
+    onSuccess: () => { invalidate(); setToDelete(null); setToast(t('ippool.toast.removed')) },
     onError
   })
 
@@ -101,19 +102,19 @@ export function IpPoolPage () {
 
   const columns: GridColDef<IpPoolEntry>[] = useMemo(() => [
     {
-      field: 'ip_address', headerName: 'Dirección IP', flex: 1, minWidth: 150,
+      field: 'ip_address', headerName: t('ippool.ipAddress'), flex: 1, minWidth: 150,
       renderCell: (p) => <code>{p.row.ip_address}/{p.row.prefix_len}</code>
     },
     {
-      field: 'status', headerName: 'Estado', width: 130,
+      field: 'status', headerName: t('ippool.status'), width: 130,
       renderCell: (p) => (
         <Chip size="small" variant="outlined" label={STATUS_LABEL[p.row.status]} color={STATUS_COLOR[p.row.status]} />
       )
     },
-    { field: 'vm_name', headerName: 'VM', width: 160, valueGetter: (_v, row) => row.vm_name || '—' },
-    { field: 'gateway', headerName: 'Puerta de enlace', width: 150 },
+    { field: 'vm_name', headerName: t('ippool.vm'), width: 160, valueGetter: (_v, row) => row.vm_name || '—' },
+    { field: 'gateway', headerName: t('ippool.gateway'), width: 150 },
     { field: 'mtu', headerName: 'MTU', width: 90 },
-    { field: 'notes', headerName: 'Notas', flex: 1, minWidth: 160, valueGetter: (_v, row) => row.notes || '' },
+    { field: 'notes', headerName: t('ippool.notes'), flex: 1, minWidth: 160, valueGetter: (_v, row) => row.notes || '' },
     {
       field: 'actions', headerName: '', width: 100, sortable: false, filterable: false,
       align: 'right', headerAlign: 'right',
@@ -121,7 +122,7 @@ export function IpPoolPage () {
         ? (
           <Stack direction="row">
             <IconButton size="small" onClick={() => openEdit(p.row)}><EditIcon fontSize="small" /></IconButton>
-            <Tooltip title={p.row.status === 'assigned' ? 'Está en uso por una VM' : 'Quitar del pool'}>
+            <Tooltip title={p.row.status === 'assigned' ? t('ippool.inUse') : t('ippool.removeFromPool')}>
               <span>
                 <IconButton size="small" disabled={p.row.status === 'assigned'} onClick={() => setToDelete(p.row)}>
                   <DeleteIcon fontSize="small" />
@@ -178,7 +179,7 @@ export function IpPoolPage () {
 
       <DataGrid
         rows={rows} columns={columns} loading={query.isLoading} autoHeight disableRowSelectionOnClick
-        sx={{ bgcolor: 'background.paper' }} localeText={{ noRowsLabel: 'Sin direcciones en el pool' }}
+        sx={{ bgcolor: 'background.paper' }} localeText={{ noRowsLabel: t('ippool.empty') }}
       />
 
       <Dialog open={createOpen} onClose={() => setCreateOpen(false)} fullWidth maxWidth="xs">
@@ -210,11 +211,11 @@ export function IpPoolPage () {
       </Dialog>
 
       <Dialog open={Boolean(editing)} onClose={() => setEditing(null)} fullWidth maxWidth="xs">
-        <DialogTitle>Editar {editing?.ip_address}</DialogTitle>
+        <DialogTitle>{t('ippool.editTitle', { ip: editing?.ip_address || '' })}</DialogTitle>
         <DialogContent>
           {editing?.status === 'assigned' && (
             <Alert severity="info" sx={{ mb: 2 }}>
-              Está asignada a <b>{editing.vm_name}</b>: se libera sola al borrar esa VM.
+              <Trans k="ippool.assignedTo" c={{ b: <b /> }} v={{ vm: editing.vm_name || '' }} />
             </Alert>
           )}
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -243,7 +244,7 @@ export function IpPoolPage () {
         open={Boolean(toDelete)}
         title={t('ippool.removeTitle')}
         loading={deleteMutation.isPending}
-        message={<>{t('ippool.removeBody')} <b>{toDelete?.ip_address}</b> del pool. La ruta en el host no se toca.</>}
+        message={<>{t('ippool.removeBody')} <b>{toDelete?.ip_address}</b>{t('ippool.removeTail')}</>}
         onConfirm={() => deleteMutation.mutate()}
         onClose={() => setToDelete(null)}
       />

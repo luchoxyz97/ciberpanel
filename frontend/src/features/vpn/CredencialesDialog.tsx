@@ -53,7 +53,7 @@ export function CredencialesDialog ({ peer, precargadas, onClose }: {
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>Configuración de {peer.label}</DialogTitle>
+      <DialogTitle>{t('vpn.creds.title', { name: peer.label })}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={query.isError ? errorMessage(query.error) : null} />
 
@@ -69,13 +69,13 @@ export function CredencialesDialog ({ peer, precargadas, onClose }: {
               {tab === 0 && (
                 <Stack alignItems="center" spacing={2}>
                   <Typography variant="body2" color="text.secondary" textAlign="center">
-                    Escanealo desde la app de WireGuard en el teléfono:
-                    <b> Agregar túnel → Escanear código QR</b>.
+                    {t('vpn.creds.scanHelp')}
+                    <b> {t('vpn.creds.scanSteps')}</b>.
                   </Typography>
                   <Box
                     component="img"
                     src={cred.qr}
-                    alt={`Código QR de ${peer.label}`}
+                    alt={t('vpn.creds.qrAlt', { name: peer.label })}
                     sx={{ width: 320, maxWidth: '100%', imageRendering: 'pixelated', borderRadius: 1 }}
                   />
                 </Stack>
@@ -84,7 +84,7 @@ export function CredencialesDialog ({ peer, precargadas, onClose }: {
               {tab === 1 && (
                 <Stack spacing={2}>
                   <Typography variant="body2" color="text.secondary">
-                    Para la aplicación de escritorio: importá este archivo como túnel nuevo.
+                    {t('vpn.creds.fileHelp')}
                   </Typography>
                   <Box
                     component="pre"
@@ -99,11 +99,11 @@ export function CredencialesDialog ({ peer, precargadas, onClose }: {
               )}
 
               <Alert severity="info" sx={{ mt: 2 }}>
-                Este integrante llega a{' '}
+                {t('vpn.creds.reaches')}{' '}
                 {cred.allowed_ips.length
-                  ? <>estos destinos: {cred.allowed_ips.map((ip) => <Chip key={ip} size="small" label={ip} sx={{ mr: 0.5 }} />)}</>
-                  : <b>ninguna máquina todavía: creá una VM y volvé a descargar la configuración.</b>}
-                {' '}Si más adelante creás una VM con IP pública, hay que volver a bajar este archivo.
+                  ? <>{t('vpn.creds.theseDestinations')} {cred.allowed_ips.map((ip) => <Chip key={ip} size="small" label={ip} sx={{ mr: 0.5 }} />)}</>
+                  : <b>{t('vpn.creds.reachesNothing')}</b>}
+                {' '}{t('vpn.creds.newVmNote')}
               </Alert>
             </>
             )}

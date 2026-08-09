@@ -14,7 +14,7 @@ import { useT } from '../i18n/t'
  * produccion.
  */
 export function ConfirmDialog ({
-  open, title, message, confirmLabel = 'Confirmar', confirmText,
+  open, title, message, confirmLabel, confirmText,
   destructive = true, loading = false, error, onConfirm, onClose
 }: {
   open: boolean
@@ -47,7 +47,7 @@ export function ConfirmDialog ({
         {confirmText && (
           <TextField
             autoFocus fullWidth size="small"
-            label={`Escribí "${confirmText}" para confirmar`}
+            label={t('common.confirm.typeExact', { value: confirmText })}
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
           />
@@ -61,7 +61,7 @@ export function ConfirmDialog ({
           disabled={!canConfirm || loading}
           onClick={onConfirm}
         >
-          {confirmLabel}
+          {confirmLabel || t('common.actions.confirm')}
         </Button>
       </DialogActions>
     </Dialog>

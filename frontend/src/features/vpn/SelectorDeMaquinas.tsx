@@ -8,6 +8,7 @@ import { useAuthStore } from '../../auth/store'
 import { qk } from '../../shared/queryKeys'
 import { errorMessage } from '../../shared/errorMessage'
 import { ErrorAlert } from '../../shared/ErrorAlert'
+import { useT } from '../../i18n/t'
 
 /**
  * A qué máquinas llega una red.
@@ -25,6 +26,7 @@ export function SelectorDeMaquinas ({ seleccionadas, onChange, ownerUserId }: {
   /** Dueño de la red. Solo hace falta cuando un admin edita una red ajena. */
   ownerUserId?: number
 }) {
+  const t = useT()
   const usuarioId = useAuthStore((s) => s.user?.id)
   const dueno = ownerUserId ?? usuarioId
 
@@ -50,8 +52,7 @@ export function SelectorDeMaquinas ({ seleccionadas, onChange, ownerUserId }: {
   if (vms.length === 0) {
     return (
       <Alert severity="info">
-        Todavía no tenés máquinas virtuales. Podés crear la red igual y elegirlas más adelante:
-        hasta entonces no va a dar acceso a nada.
+        {t('vpn.selector.noVms')}
       </Alert>
     )
   }
@@ -59,7 +60,7 @@ export function SelectorDeMaquinas ({ seleccionadas, onChange, ownerUserId }: {
   return (
     <Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        Los integrantes de esta red van a llegar solo a las máquinas que marques.
+        {t('vpn.selector.help')}
       </Typography>
       <List
         dense
@@ -73,7 +74,7 @@ export function SelectorDeMaquinas ({ seleccionadas, onChange, ownerUserId }: {
             </ListItemIcon>
             <ListItemText
               primary={vm.name}
-              secondary={vm.network.effective_ip || 'sin dirección asignada'}
+              secondary={vm.network.effective_ip || t('vpn.selector.noAddress')}
               slotProps={{ secondary: { sx: { fontFamily: 'monospace', fontSize: 12 } } }}
             />
           </ListItemButton>
@@ -81,7 +82,7 @@ export function SelectorDeMaquinas ({ seleccionadas, onChange, ownerUserId }: {
       </List>
       {seleccionadas.length === 0 && (
         <Typography variant="caption" color="warning.main" sx={{ mt: 1, display: 'block' }}>
-          Sin ninguna marcada, la red no da acceso a nada.
+          {t('vpn.selector.noneChecked')}
         </Typography>
       )}
     </Box>

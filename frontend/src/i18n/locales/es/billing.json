@@ -1,0 +1,5 @@
+{
+  "billing.debtTooltip": "Debés {amount} {currency}. Se descuenta de tu próxima recarga.",
+  "billing.balanceNoBurn": "Saldo: {balance} {currency} — sin consumo",
+  "billing.balanceRunway": "Saldo: {balance} {currency} — te queda {runway}"
+}

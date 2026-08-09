@@ -67,5 +67,14 @@
   "common.size": "Size",
   "common.ports": "Ports",
   "common.noCharge": "Free of charge",
-  "common.errors.renderBody": "It's an error in the panel, not in your machines: they're exactly as they were. Try «Retry», or reload the page."
+  "common.errors.renderBody": "It's an error in the panel, not in your machines: they're exactly as they were. Try «Retry», or reload the page.",
+  "common.runway.noBurn": "no usage",
+  "common.runway.noBalance": "no balance",
+  "common.runway.days": "{days} days",
+  "common.runway.months": "{months} months",
+  "common.confirm.typeExact": "Type \"{value}\" to confirm",
+  "common.search.noResultsFor": "No results for «{query}»",
+  "common.manage": "Manage",
+  "common.errors.actionFailed": "Couldn't complete the action",
+  "common.os.unknown": "OS not detected"
 }
