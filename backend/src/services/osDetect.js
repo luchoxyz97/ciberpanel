@@ -15,12 +15,24 @@
  *   2. La familia de la plantilla de origen, si la hay.
  *
  * Hubo un nivel intermedio que sondeaba TCP 3389/22 desde el host. Se saco
- * porque no podia funcionar: la regla `iptables INPUT -i wanip -j DROP` -puesta
- * a proposito para que las VMs no alcancen al host por la puerta de enlace-
- * descarta el SYN-ACK de vuelta, asi que el sondeo SIEMPRE daba negativo y
- * ademas agotaba su timeout completo antes de rendirse. Para saber si un
- * servicio de una VM esta arriba hay que preguntarle al guest agent o probar
- * desde fuera del host, nunca abrir un socket desde aca.
+ * porque la regla `iptables INPUT -i wanip -j DROP` descartaba el SYN-ACK de
+ * vuelta y el sondeo SIEMPRE daba negativo. Eso ya no es cierto: el 2026-08-09
+ * se le agrego la excepcion `ctstate RELATED,ESTABLISHED`, y hoy el host llega
+ * a sus VMs (`wanip` es un bridge, la VM esta a un salto L2).
+ *
+ * Aun asi NO hay que reponerlo, por dos razones que no tienen nada que ver con
+ * el firewall del host:
+ *
+ *   - El puerto no dice el SO. Windows trae OpenSSH y Linux corre xrdp, asi que
+ *     ni 22 implica Linux ni 3389 implica Windows. El mailserver del panel es el
+ *     contraejemplo a mano: es Linux y su 22 da "connection refused".
+ *   - Lo que filtra es el firewall DE ADENTRO del huesped, no el del panel (el
+ *     trafico que origina el host va por OUTPUT al bridge y ni toca la cadena
+ *     forward de `inet vpscp`). Un huesped con default-deny se ve identico a uno
+ *     con otro SO, o sea que un negativo no informa nada.
+ *
+ * Para saber si un servicio de una VM esta arriba, preguntarle al guest agent o
+ * probar desde fuera del host.
  */
 
 const db = require('../db/knex')

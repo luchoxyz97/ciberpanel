@@ -13,13 +13,22 @@ const guestAgent = require('./guestAgent')
  * con su propio reloj (ver ProvisioningDialog), que es el unico que sabe desde
  * cuando el usuario esta mirando.
  *
- * Por que no hay sondeo TCP al puerto de administracion como respaldo: el host
- * no puede abrir conexiones contra sus propias VMs. La regla `INPUT -i wanip
- * DROP` -puesta a proposito para que nadie llegue al host por la puerta de
- * enlace- descarta el SYN-ACK de vuelta, asi que cualquier intento termina en
- * timeout aunque el servicio este perfectamente arriba. Se comprobo contra las
- * cuatro VMs del pool: ningun puerto responde desde el host. Un respaldo asi
- * habria sido codigo muerto que ademas suma latencia a cada consulta.
+ * Por que no hay sondeo TCP al puerto de administracion como respaldo. El
+ * motivo original era que el host no podia abrir conexiones contra sus propias
+ * VMs: `INPUT -i wanip -j DROP` descartaba el SYN-ACK de vuelta. Eso se corrigio
+ * el 2026-08-09 con la excepcion `ctstate RELATED,ESTABLISHED`, asi que hoy si
+ * puede -- pero el respaldo sigue sin valer la pena. El caso que ayudaria es
+ * `arrancando` con `guest_agent: false`, o sea una VM recien creada, que es
+ * justo cuando todavia no hay servicios levantados y, en Windows, el firewall
+ * esta en default-deny. Daria negativo cuando mas se lo necesita, y suma
+ * latencia a cada consulta de la barra.
+ *
+ * Lo que si sirve como respaldo -y no es un sondeo TCP- es la resolucion ARP en
+ * el bridge: si la VM contesta ARP por la IP que el panel le asigno, esa IP esta
+ * puesta. Es lo mismo que `guestHasIp` averigua por el agente, pero funciona con
+ * el huesped cerrado (ARP va por debajo del firewall) y sin timeout largo.
+ * Todavia no esta implementado; seria el respaldo natural para separar
+ * `configurando` de `lista` cuando el agente no contesta.
  */
 
 /** Fases en orden, con el porcentaje que le corresponde a cada una. */
