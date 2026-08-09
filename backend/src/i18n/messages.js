@@ -91,6 +91,14 @@ const MESSAGES = {
     'errors.vm.diskShrink': 'El disco no se puede achicar',
     'errors.vm.needsPlan': 'Hay que elegir un plan',
 
+    // --- Capacidad del host ---
+    // El mensaje nombra el recurso y los dos numeros. "No hay capacidad" a
+    // secas obliga a quien lo lee a abrir la base para saber que le falta.
+    'errors.capacity.vcpus': 'El servidor no tiene tantos vCPU libres: pedís {piden} y quedan {disponible}',
+    'errors.capacity.memory': 'El servidor no tiene tanta memoria libre: pedís {piden} MB y quedan {disponible} MB',
+    'errors.capacity.disk': 'El servidor no tiene tanto disco libre: pedís {piden} GB y quedan {disponible} GB',
+    'errors.capacity.diskFree': 'No queda espacio real suficiente en el disco del servidor: pedís {piden} GB y hay {disponible} GB por encima del mínimo reservado',
+
     // --- VPN ---
     'errors.vpn.needsKeySecret': 'Falta configurar VPN_KEY_SECRET en el backend: sin esa clave no se pueden guardar las credenciales de los integrantes.',
     'errors.vpn.needsPrivateVm': 'La VPN sirve para llegar a tus máquinas privadas y no tenés ninguna activa. Creá una máquina con red privada (o reanudá una suspendida) y volvé a intentar.',
@@ -222,6 +230,11 @@ const MESSAGES = {
     'errors.vm.nameTaken': 'A machine named "{nombre}" already exists',
     'errors.vm.diskShrink': 'The disk cannot be shrunk',
     'errors.vm.needsPlan': 'You have to choose a plan',
+
+    'errors.capacity.vcpus': 'The server does not have that many free vCPUs: you asked for {piden} and {disponible} are left',
+    'errors.capacity.memory': 'The server does not have that much free memory: you asked for {piden} MB and {disponible} MB are left',
+    'errors.capacity.disk': 'The server does not have that much free disk: you asked for {piden} GB and {disponible} GB are left',
+    'errors.capacity.diskFree': 'There is not enough real free space on the server disk: you asked for {piden} GB and there are {disponible} GB above the reserved minimum',
 
     'errors.vpn.needsKeySecret': 'VPN_KEY_SECRET is not configured on the backend: without that key member credentials cannot be stored.',
     'errors.vpn.needsPrivateVm': "A VPN exists to reach your private machines and you don't have any active. Create a machine with a private address (or resume a suspended one) and try again.",

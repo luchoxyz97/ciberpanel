@@ -6,7 +6,7 @@ import {
   FormControlLabel, Divider, Grid2 as Grid, CircularProgress, Table, TableBody,
   TableCell, TableRow
 } from '@mui/material'
-import { vmsApi, plansApi, networkApi, type Vm, type EditPreview } from '../../api/endpoints'
+import { vmsApi, plansApi, networkApi, hostApi, type Vm, type EditPreview } from '../../api/endpoints'
 import { useAuthStore } from '../../auth/store'
 import { useDebounced } from '../../shared/useDebounced'
 import { CATALOGO_STALE_MS } from '../../app/queryClient'
@@ -71,6 +71,24 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
 
   const plans = useQuery({ queryKey: qk.plans, queryFn: plansApi.list, enabled: open, staleTime: CATALOGO_STALE_MS })
   const netOptions = useQuery({ queryKey: qk.networkOptions, queryFn: networkApi.options, enabled: open, staleTime: CATALOGO_STALE_MS })
+  const capacity = useQuery({ queryKey: qk.hostCapacity, queryFn: hostApi.capacity, enabled: open })
+
+  /**
+   * Al editar, contra el host se mide el DELTA y no el tamaño final: los
+   * recursos que la VM ya tiene están contados en lo comprometido, así que
+   * pedirlos de nuevo los cobraría dos veces —una VM de 8 vCPU a la que se le
+   * suma 1 aparecería pidiendo 9—. Es la misma cuenta que hace el backend.
+   *
+   * Achicar pasa siempre y sin caso especial: un delta negativo cumple la
+   * comparación solo.
+   */
+  const libre = capacity.data?.disponible ?? null
+  const entraDelta = (vcpus: number, memoryMb: number, diskGb: number) =>
+    !libre || (
+      vcpus - vm.vcpus <= libre.vcpus &&
+      memoryMb - vm.memory_mb <= libre.memory_mb &&
+      diskGb - vm.disk_gb <= libre.disk_gb
+    )
 
   /** Lo que se le manda al servidor: solo lo que de verdad cambia. */
   function patch (): Record<string, unknown> {
@@ -160,15 +178,19 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                   // elegirlo para fallar al confirmar sería peor que no
                   // mostrarlo.
                   const chico = plan.disk_gb < vm.disk_gb
+                  // Y el que no entra en lo que le queda al servidor, tampoco:
+                  // el backend lo rechaza igual, y con el diálogo ya cerrado.
+                  const noEntra = !entraDelta(plan.vcpus, plan.memory_mb, plan.disk_gb)
+                  const bloqueado = chico || noEntra
                   const elegido = form.plan_id === String(plan.id)
                   return (
                     <Grid size={{ xs: 12, sm: 6 }} key={plan.id}>
                       <Card variant="outlined" sx={{
                         borderColor: elegido ? 'primary.main' : 'divider',
                         borderWidth: elegido ? 2 : 1,
-                        opacity: chico ? 0.5 : 1
+                        opacity: bloqueado ? 0.5 : 1
                       }}>
-                        <CardActionArea disabled={chico} onClick={() => setForm({ ...form, plan_id: String(plan.id) })}>
+                        <CardActionArea disabled={bloqueado} onClick={() => setForm({ ...form, plan_id: String(plan.id) })}>
                           <CardContent sx={{ py: 1.5 }}>
                             <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
                               <Box sx={{ minWidth: 0 }}>
@@ -179,6 +201,11 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                                 {chico && (
                                   <Typography variant="caption" color="error">
                                     {t('vms.edit.planTooSmall', { disk: vm.disk_gb })}
+                                  </Typography>
+                                )}
+                                {!chico && noEntra && (
+                                  <Typography variant="caption" color="error">
+                                    {t('vms.wizard.noCapacity')}
                                   </Typography>
                                 )}
                               </Box>
@@ -197,15 +224,26 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
               <Grid container spacing={2}>
                 <Grid size={4}>
                   <TextField fullWidth size="small" type="number" label={t('vms.detail.vcpus')} value={form.vcpus}
+                    error={libre !== null && Number(form.vcpus) - vm.vcpus > libre.vcpus}
+                    helperText={libre && Number(form.vcpus) - vm.vcpus > libre.vcpus
+                      ? t('vms.wizard.max', { value: vm.vcpus + libre.vcpus })
+                      : ' '}
                     onChange={(e) => setForm({ ...form, vcpus: e.target.value })} />
                 </Grid>
                 <Grid size={4}>
                   <TextField fullWidth size="small" type="number" label={t('vms.wizard.memoryMb')} value={form.memory_mb}
+                    error={libre !== null && Number(form.memory_mb) - vm.memory_mb > libre.memory_mb}
+                    helperText={libre && Number(form.memory_mb) - vm.memory_mb > libre.memory_mb
+                      ? t('vms.wizard.max', { value: vm.memory_mb + libre.memory_mb })
+                      : ' '}
                     onChange={(e) => setForm({ ...form, memory_mb: e.target.value })} />
                 </Grid>
                 <Grid size={4}>
                   <TextField fullWidth size="small" type="number" label={t('vms.wizard.diskGb')} value={form.disk_gb}
-                    helperText={t('vms.edit.onlyGrows')}
+                    error={libre !== null && Number(form.disk_gb) - vm.disk_gb > libre.disk_gb}
+                    helperText={libre && Number(form.disk_gb) - vm.disk_gb > libre.disk_gb
+                      ? t('vms.wizard.max', { value: vm.disk_gb + libre.disk_gb })
+                      : t('vms.edit.onlyGrows')}
                     onChange={(e) => setForm({ ...form, disk_gb: e.target.value })} />
                 </Grid>
               </Grid>

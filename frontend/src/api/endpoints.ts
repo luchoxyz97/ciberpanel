@@ -609,6 +609,35 @@ export interface NetworkOptions {
   private: { available: boolean }
 }
 
+/**
+ * Cuánto hierro le queda al servidor.
+ *
+ * Mismo criterio que `NetworkOptions`: el asistente necesita saber si un plan
+ * entra para poder deshabilitarlo y explicar por qué, en vez de dejar completar
+ * el formulario y fallar con un 409 al confirmar.
+ *
+ * `host`, `comprometido` y `topes` son opcionales porque **solo llegan con
+ * `settings.manage`**. Cuánto tiene el servidor en total es información de
+ * infraestructura; al usuario le alcanza con `disponible`, igual que con
+ * `free_ips` del pool de IPs.
+ */
+export interface HostCapacity {
+  enabled: boolean
+  can_create: boolean
+  disponible: { vcpus: number, memory_mb: number, disk_gb: number }
+  host?: { vcpus: number, memory_mb: number, disk_free_gb: number, disk_total_gb: number }
+  comprometido?: { vms: number, vcpus: number, memory_mb: number, disk_gb: number }
+  topes?: CapacityLimits
+}
+
+export interface CapacityLimits {
+  enabled: boolean
+  max_vcpus: number
+  max_memory_mb: number
+  max_disk_gb: number
+  min_free_disk_gb: number
+}
+
 /** Ajustes de presentación del panel. */
 export interface AppSettings {
   panel_name: string
@@ -806,6 +835,12 @@ export const networkApi = {
   // `POST /network/cutover` existe en el backend pero no se expone acá: es una
   // operación de una sola vez, ya ejecutada, y se corre con `curl` según el
   // runbook. Tenerla a un import de distancia de un botón era el riesgo.
+}
+
+export const hostApi = {
+  capacity: () => apiRequest<HostCapacity>('/host/capacity'),
+  setLimits: (body: Partial<CapacityLimits>) =>
+    apiRequest<Required<HostCapacity>>('/host/capacity', { method: 'PUT', body })
 }
 
 // --- VPN WireGuard ----------------------------------------------------------

@@ -8,7 +8,7 @@ import {
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import ExpandLessIcon from '@mui/icons-material/ExpandLess'
 import {
-  templatesApi, networkApi, vmsApi, usersApi, ipPoolApi, plansApi, billingApi, MAX_PAGE_LIMIT,
+  templatesApi, networkApi, hostApi, vmsApi, usersApi, ipPoolApi, plansApi, billingApi, MAX_PAGE_LIMIT,
   type OsTemplate
 } from '../../api/endpoints'
 import { useAuthStore } from '../../auth/store'
@@ -99,6 +99,10 @@ export function VmWizardPage () {
   // tiene, así que la query devolvía 403, `bridges.data` quedaba undefined y la
   // sección Red se renderizaba vacía. Ese era el bug de "opciones en blanco".
   const netOptions = useQuery({ queryKey: qk.networkOptions, queryFn: networkApi.options, staleTime: CATALOGO_STALE_MS })
+  // Cuánto hierro le queda al servidor. NO se cachea con `CATALOGO_STALE_MS`
+  // como los planes: esto cambia cada vez que alguien crea o borra una VM, y un
+  // dato viejo acá ofrece un plan que el backend ya no puede dar.
+  const capacity = useQuery({ queryKey: qk.hostCapacity, queryFn: hostApi.capacity })
   // El mismo saldo que muestra la barra superior y el panel de inicio, bajo la
   // misma clave: son el mismo `BillingSummary` del mismo usuario.
   const summary = useQuery({ queryKey: qk.billingMe, queryFn: billingApi.me, enabled: Boolean(user) })
@@ -129,6 +133,9 @@ export function VmWizardPage () {
     }),
     onSuccess: (vm) => {
       qc.invalidateQueries({ queryKey: qk.vms })
+      // La VM nueva ya consume hierro: sin esto, volver al asistente dentro de
+      // los 30 s del `staleTime` ofrecería planes contra la capacidad de antes.
+      qc.invalidateQueries({ queryKey: qk.hostCapacity })
       provisioning.attach({
         vmId: vm.id,
         vmName: vm.name,
@@ -211,10 +218,24 @@ export function VmWizardPage () {
   const showsSshKey = selectedTemplate?.os_family === 'linux'
   const hasAdvanced = canCustom || canPickIp || showsSshKey || canAssignOwner
 
+  // Lo que el servidor puede dar todavía. Mientras la consulta no volvió se
+  // asume que sí: bloquear el formulario por una query en vuelo mostraría «no
+  // hay lugar» durante medio segundo en un host vacío, y quien lo lea no va a
+  // esperar a ver si se corrige. Lo que no se puede es CREAR sin saberlo, y de
+  // eso se encarga el backend, que comprueba lo mismo dentro de la transacción.
+  const libre = capacity.data?.disponible ?? null
+  const hayLugar = capacity.data ? capacity.data.can_create : true
+
+  /** ¿Entra este tamaño en lo que queda? Espejo de `hostCapacity.evaluar`. */
+  const entra = (vcpus: number, memoryMb: number, diskGb: number) =>
+    !libre || (vcpus <= libre.vcpus && memoryMb <= libre.memory_mb && diskGb <= libre.disk_gb)
+
+  const customEntra = !form.custom || entra(form.vcpus, form.memory_mb, form.disk_gb)
+
   const nameValid = /^[a-z0-9-]{3,64}$/.test(form.name)
   // La validación de los cuatro pasos viejos, ahora junta: el formulario es uno
   // solo, así que la condición para crear también.
-  const canCreate = nameValid && Boolean(form.template_id) && afford &&
+  const canCreate = nameValid && Boolean(form.template_id) && afford && hayLugar && customEntra &&
     (form.custom
       ? form.vcpus > 0 && form.memory_mb > 0 && form.disk_gb > 0
       : Boolean(form.plan_id))
@@ -278,6 +299,12 @@ export function VmWizardPage () {
                     {t('vms.wizard.noPlans')}
                   </Alert>
                 )}
+                {/* El servidor lleno se avisa una sola vez y arriba de todo: si
+                    no entra ningún plan, deshabilitar las seis tarjetas con el
+                    mismo cartelito repetido no informa más y se lee peor. */}
+                {!hayLugar && (
+                  <Alert severity="error" sx={{ mb: 2 }}>{t('vms.wizard.hostFull')}</Alert>
+                )}
                 <Grid container spacing={1.5}>
                   {(plans.data || []).map((p) => {
                     const selected = String(p.id) === form.plan_id
@@ -286,15 +313,20 @@ export function VmWizardPage () {
                     // dejarlo elegir y fallar al confirmar.
                     const tooSmall = Boolean(selectedTemplate) &&
                       (p.disk_gb < selectedTemplate!.min_disk_gb || p.memory_mb < selectedTemplate!.min_memory_mb)
+                    // Y el mismo trato para el que no entra en lo que le queda
+                    // al host. Es la misma promesa que el de arriba: el
+                    // formulario dice que no ANTES de confirmar, no después.
+                    const noEntra = !entra(p.vcpus, p.memory_mb, p.disk_gb)
+                    const bloqueado = tooSmall || noEntra
                     return (
                       <Grid size={{ xs: 12, sm: 6 }} key={p.id}>
                         <Card sx={{
                           borderColor: selected ? 'primary.main' : undefined,
                           borderWidth: selected ? 2 : 1,
-                          opacity: tooSmall ? 0.5 : 1
+                          opacity: bloqueado ? 0.5 : 1
                         }}>
                           <CardActionArea
-                            disabled={tooSmall}
+                            disabled={bloqueado}
                             onClick={() => setForm({ ...form, plan_id: String(p.id), custom: false })}
                           >
                             <CardContent>
@@ -307,6 +339,11 @@ export function VmWizardPage () {
                                   {tooSmall && (
                                     <Typography variant="caption" color="error">
                                       {t('vms.wizard.tooSmall', { template: selectedTemplate!.name })}
+                                    </Typography>
+                                  )}
+                                  {!tooSmall && noEntra && (
+                                    <Typography variant="caption" color="error">
+                                      {t('vms.wizard.noCapacity')}
                                     </Typography>
                                   )}
                                 </Box>
@@ -473,19 +510,32 @@ export function VmWizardPage () {
                             )
                           })}
                         </Stack>
+                        {/* El tope del host se marca en el campo que se pasó y
+                            no en un cartel general: acá el usuario escribe tres
+                            números y necesita saber CUÁL sobra. El mínimo de la
+                            plantilla cede el `helperText` cuando hay exceso,
+                            porque el que bloquea es el techo. */}
                         <Grid container spacing={2}>
                           <Grid size={{ xs: 12, sm: 4 }}>
                             <TextField fullWidth type="number" label={t('vms.detail.vcpus')} value={form.vcpus}
+                              error={libre !== null && form.vcpus > libre.vcpus}
+                              helperText={libre && form.vcpus > libre.vcpus ? t('vms.wizard.max', { value: libre.vcpus }) : ' '}
                               onChange={(e) => setForm({ ...form, vcpus: Number(e.target.value) })} />
                           </Grid>
                           <Grid size={{ xs: 12, sm: 4 }}>
                             <TextField fullWidth type="number" label={t('vms.wizard.memoryMb')} value={form.memory_mb}
-                              helperText={selectedTemplate ? t('vms.wizard.min', { value: selectedTemplate.min_memory_mb }) : ' '}
+                              error={libre !== null && form.memory_mb > libre.memory_mb}
+                              helperText={libre && form.memory_mb > libre.memory_mb
+                                ? t('vms.wizard.max', { value: libre.memory_mb })
+                                : (selectedTemplate ? t('vms.wizard.min', { value: selectedTemplate.min_memory_mb }) : ' ')}
                               onChange={(e) => setForm({ ...form, memory_mb: Number(e.target.value) })} />
                           </Grid>
                           <Grid size={{ xs: 12, sm: 4 }}>
                             <TextField fullWidth type="number" label={t('vms.wizard.diskGb')} value={form.disk_gb}
-                              helperText={selectedTemplate ? t('vms.wizard.min', { value: selectedTemplate.min_disk_gb }) : ' '}
+                              error={libre !== null && form.disk_gb > libre.disk_gb}
+                              helperText={libre && form.disk_gb > libre.disk_gb
+                                ? t('vms.wizard.max', { value: libre.disk_gb })
+                                : (selectedTemplate ? t('vms.wizard.min', { value: selectedTemplate.min_disk_gb }) : ' ')}
                               onChange={(e) => setForm({ ...form, disk_gb: Number(e.target.value) })} />
                           </Grid>
                         </Grid>

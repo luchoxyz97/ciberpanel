@@ -9,6 +9,7 @@ import MailIcon from '@mui/icons-material/MailOutline'
 import SendIcon from '@mui/icons-material/SendOutlined'
 import RestoreIcon from '@mui/icons-material/RestoreOutlined'
 import { settingsApi, type EmailTemplate } from '../../../api/endpoints'
+import { CapacidadDelHost } from './CapacidadDelHost'
 import { useAuthStore } from '../../../auth/store'
 import { qk } from '../../../shared/queryKeys'
 import { PANEL_NAME_QUERY_KEY } from '../../../app/usePanelName'
@@ -88,6 +89,7 @@ export function SettingsPage () {
 
       <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }}>
         <Tab label={t('admin.settings.title')} />
+        <Tab label={t('admin.capacity.title')} />
         <Tab label={t('admin.templates.title')} />
       </Tabs>
 
@@ -204,7 +206,9 @@ export function SettingsPage () {
         </Stack>
       )}
 
-      {tab === 1 && <EditorDePlantillas onError={setError} onToast={setToast} fecha={fecha} />}
+      {tab === 1 && <CapacidadDelHost onError={setError} />}
+
+      {tab === 2 && <EditorDePlantillas onError={setError} onToast={setToast} fecha={fecha} />}
 
       {toast}
     </Box>

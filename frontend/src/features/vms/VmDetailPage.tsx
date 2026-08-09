@@ -189,6 +189,10 @@ export function VmDetailPage () {
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: qk.vm(vmId) })
     qc.invalidateQueries({ queryKey: qk.vms })
+    // Editar cambia el tamaño de la VM, o sea el hierro comprometido del host.
+    // Va acá y no solo en la mutación de edición porque `invalidate` es lo que
+    // usan todas las acciones de la ficha, y de más no molesta.
+    qc.invalidateQueries({ queryKey: qk.hostCapacity })
   }
   const onError = (e: unknown) => setActionError(errorMessage(e, t('vms.errors.actionFailed')))
 
@@ -220,6 +224,7 @@ export function VmDetailPage () {
       // `localStorage` y no se entera de nada por su cuenta.
       forgetVm(vmId)
       qc.invalidateQueries({ queryKey: qk.vms })
+      qc.invalidateQueries({ queryKey: qk.hostCapacity })
       navigate('/vms')
     },
     onError

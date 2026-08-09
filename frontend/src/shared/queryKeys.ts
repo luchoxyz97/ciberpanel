@@ -27,6 +27,7 @@ export const qk = {
   plans: ['plans'] as const,
   bridges: ['bridges'] as const,
   networkOptions: ['network-options'] as const,
+  hostCapacity: ['host-capacity'] as const,
   billingSettings: ['billing-settings'] as const,
   /** El saldo del usuario de la sesión. Antes convivía con `['usage', id]`, que traía lo mismo. */
   billingMe: ['billing', 'me'] as const,

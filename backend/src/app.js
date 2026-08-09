@@ -111,6 +111,11 @@ app.use('/api/billing', require('./routes/billing'))
 // son. El CANJE no vive aca sino en el registro, ver `routes/promoCodes.js`.
 app.use('/api/promo-codes', require('./routes/promoCodes'))
 app.use('/api/ip-pool', require('./routes/ipPool'))
+// Capacidad del host. Aparte de `/api/settings` aunque los topes sean un ajuste:
+// lo que devuelve es sobre todo estado medido -- cuanto hierro hay y cuanto esta
+// comprometido--, y lo consulta el asistente de alta con `vms.create`, no el
+// superadmin. Meterlo en settings obligaria a abrirle ese router a todos.
+app.use('/api/host', require('./routes/host'))
 app.use('/api/vms', require('./routes/vms'))
 app.use('/api/network/bridges', require('./routes/networkBridges'))
 app.use('/api/network', require('./routes/network'))

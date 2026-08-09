@@ -111,6 +111,30 @@ async function inventory () {
   return domains.map(d => ({ ...d, observed_ip: d.mac_address ? macToIp.get(d.mac_address) || null : null }))
 }
 
+/**
+ * Recursos TOTALES del hipervisor: cuantos hilos de CPU y cuanta RAM tiene.
+ *
+ * Sale de `virsh nodeinfo` y no de `os.cpus()` / `os.totalmem()` porque el
+ * hipervisor no tiene por que ser esta maquina: `config.infra.libvirtUri` puede
+ * apuntar a otro host, y ahi Node contestaria por el equipo equivocado. Es la
+ * misma razon por la que todo este archivo pasa por `virsh` y no por `/proc`.
+ *
+ * Ojo con el parseo: `nodeinfo` tiene TRES lineas que terminan en `(s):`
+ * -- `CPU(s)`, `CPU socket(s)` y `NUMA cell(s)`--, asi que el patron va anclado
+ * al principio de linea. Sin anclar, "CPU socket(s): 1" contesta 1 hilo.
+ *
+ * `CPU(s)` son hilos, no nucleos: en este host son 32 = 16 nucleos x 2 hilos.
+ * Es el numero correcto para comparar contra los vCPU de las VMs, que tambien
+ * son hilos.
+ */
+async function nodeInfo () {
+  const out = await run('virsh', ['-c', config.infra.libvirtUri, 'nodeinfo'])
+  const cpus = Number(firstMatch(out, /^CPU\(s\):\s+(\d+)/m) || 0)
+  const memKib = Number(firstMatch(out, /^Memory size:\s+(\d+)\s*KiB/m) || 0)
+  if (!cpus || !memKib) throw new Error('No se pudo leer `virsh nodeinfo`: el host no informo CPU o memoria')
+  return { vcpus: cpus, memory_mb: Math.floor(memKib / 1024) }
+}
+
 /** True si existe una interfaz de red con ese nombre en el host (bridge activado con `ifup`). */
 async function linkExists (name) {
   try {
@@ -126,5 +150,6 @@ module.exports = {
   diskSizeGb,
   describeDomain,
   inventory,
+  nodeInfo,
   linkExists
 }

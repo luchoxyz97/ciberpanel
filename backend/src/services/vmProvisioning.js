@@ -7,6 +7,7 @@ const path = require('node:path')
 const db = require('../db/knex')
 const config = require('../config')
 const billing = require('./billing')
+const hostCapacity = require('./hostCapacity')
 const macAddress = require('./macAddress')
 const privateIpAllocator = require('./privateIpAllocator')
 const diskImage = require('./diskImage')
@@ -249,9 +250,16 @@ async function createVm ({ ownerId, body }) {
 
   let vmId, bridge, ipPoolRow, privateIp
   await db.transaction(async (trx) => {
-    // Lo que decide si se puede crear ya no es un tope de recursos sino el
-    // saldo: hace falta al menos una hora de autonomia.
+    // Crear pide DOS condiciones, y son preguntas distintas: si el usuario
+    // puede pagarlo (saldo para al menos una hora) y si el host puede
+    // sostenerlo (queda hierro libre). Ninguna implica a la otra -- sobra saldo
+    // en un host lleno, y sobra host en una cuenta vacia--, asi que van las dos.
+    //
+    // El orden no es casual: primero el saldo, que es del usuario y se arregla
+    // cargando creditos, y despues la capacidad, que no depende de el. Al reves,
+    // a quien no le alcanza el saldo se le diria que el problema es el servidor.
     await billing.assertCanAfford(ownerId, hourlyRate, trx)
+    await hostCapacity.assertCabe(sizing, trx)
 
     bridge = await resolveBridge(bridgeRequestFrom(body), trx)
 
@@ -885,6 +893,19 @@ async function editVm (vm, patch) {
   // --- Base de datos, en una transaccion -------------------------------------
   let red = null
   await db.transaction(async (trx) => {
+    // Al editar, lo que se controla contra el host es el DELTA y no el tamaño
+    // final: los recursos que la VM ya tiene estan contados en la suma, y
+    // volver a pedirlos los cobraria dos veces -- una VM de 8 vCPU a la que se
+    // le agrega 1 seria rechazada por pedir 9 cuando en realidad pide 1.
+    //
+    // Achicar pasa siempre y sin caso especial: un delta negativo hace que el
+    // disponible salga mayor y la comparacion se cumpla sola.
+    await hostCapacity.assertCabe({
+      vcpus: sizing.vcpus - vm.vcpus,
+      memory_mb: sizing.memory_mb - vm.memory_mb,
+      disk_gb: sizing.disk_gb - vm.disk_gb
+    }, trx)
+
     if (cambiaRed) red = await switchNetwork(vm, quierePublica, trx)
 
     await trx('vms').where({ id: vm.id }).update({
