@@ -1691,6 +1691,25 @@ que dejar `/api/payments/webhook/*` sin *Bot Fight Mode* ni *Under Attack*.
 
 ## Próximos pasos
 
+- **`docs/openapi.yaml` sigue congelado en la Fase 1 y ya le faltan tres subsistemas enteros**
+  (presupuestos, capacidad y pagos). El archivo lo avisa arriba de todo y no se lo parchea de a
+  pedazos a propósito: media spec al día y media mintiendo es peor que una que dice que no hay que
+  creerle. La referencia viva es `docs/api.md`. Rehacerlo es un trabajo propio.
+- **Nadie mira la capacidad del host salvo quien entre a Ajustes.** El día que el disco real se
+  acerque a `min_free_disk_gb`, el primer aviso va a ser un alta rechazada. Un correo al superadmin
+  al cruzar un umbral es media hora de trabajo y evita enterarse por un cliente.
+- **Un pago devuelto (`refunded`) no descuenta el saldo.** Se marca en `payments` y ahí queda: sacar
+  créditos automáticamente podría dejar a alguien en rojo con VMs corriendo, y eso se decide
+  mirando. Hoy lo ajusta un administrador a mano desde la pantalla de usuarios.
+- **Los pagos que quedan `pending` para siempre no se limpian solos.** Si alguien abandona el
+  checkout, la fila queda ahí. No molesta —el historial es del usuario y dice «pendiente»— pero
+  falta un barrido que los pase a `expired` a los N días, como hace la poda de `mail_queue`.
+- **La compra es de monto libre y no hay paquetes.** Fue la decisión tomada; si algún día conviene
+  ofrecer «500 / 1000 / 5000» con descuento por volumen, hace falta una tabla propia: `credit_price`
+  es un solo número y no puede expresar un precio escalonado.
+- **El captcha no cubre los formularios con sesión.** Los tickets de soporte tienen sólo el límite
+  por IP que se les agregó. Alcanza mientras el registro esté frenado; si alguna vez se abre el alta
+  sin verificación, hay que revisarlo.
 - El cutover a deny-by-default no tiene botón en el panel, y ya **tampoco** está expuesto en
   `endpoints.ts`: se borró junto con el resto del código muerto, porque una operación irreversible a
   un import de distancia de un botón es un riesgo, no una comodidad. Es de una sola vez y ya está

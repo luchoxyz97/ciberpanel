@@ -16,7 +16,12 @@ info:
     > (`/vms/{id}/ports`), el toggle de egress, la VPN, los tickets de soporte,
     > el progreso del alta (`/vms/{id}/provisioning`) y, desde el 2026-08-09,
     > `POST /vms/{id}/reinstall` y `POST /vms/{id}/password/reset`. Tampoco
-    > refleja que el modo de red por defecto pasó a ser la IP privada con NAT.
+    > refleja que el modo de red por defecto paso a ser la IP privada con NAT.
+    >
+    > Al 2026-08-09 le faltan ademas tres subsistemas enteros: los presupuestos
+    > (`/quotes`), la capacidad del host (`/host/capacity`) y la recarga de
+    > saldo con pasarela de pago (`/payments`, incluido el webhook publico).
+    > Ninguno figura aca; los tres estan en `docs/api.md`.
     >
     > No se lo parchea de a pedazos a proposito: media spec al dia y media
     > mintiendo es peor que una spec que avisa que no hay que creerle. Rehacerlo

@@ -310,6 +310,45 @@ cp -a dist/. /var/www/vpscp-frontend/
 
 ---
 
+## 8.b Funcionalidades opcionales: correo, captcha y pagos
+
+Tres subsistemas del panel están **apagados hasta que se los configura**, y los
+tres siguen el mismo criterio: sin las variables no existen —ni se muestran en
+la interfaz ni se cargan del lado del servidor— y el panel arranca igual. Ese
+trato es deliberado: un `required()` en cualquiera de ellos dejaría todo el
+panel sin levantar por una funcionalidad que quizá ni se use.
+
+| Qué | Variables en `backend/.env` | Sin configurar |
+|---|---|---|
+| Correo saliente | `SMTP_HOST`, `MAIL_FROM` (+ usuario/clave si el relay los pide) | El registro público no se ofrece y no se manda ningún aviso |
+| Anti-bots | `RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET_KEY` | Los formularios públicos sólo tienen el límite por IP |
+| Recarga de saldo | `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET`, `API_PUBLIC_URL` | La compra de créditos no aparece; el canje de códigos sí |
+
+Los tres se diagnostican desde el panel: **Ajustes** muestra el estado efectivo
+de correo y captcha (incluido *por qué* algo no está funcionando), y **Planes →
+Compra de créditos** el de la pasarela.
+
+Después de tocar el `.env` hay que reiniciar: `sudo systemctl restart vpscp-backend`.
+
+Los pasos concretos de cada uno —de dónde salen las claves, qué URL configurar
+en Mercado Pago y qué hacer con Cloudflare— están en el README, en las secciones
+«Anti-bots» y «Recarga de saldo».
+
+### Capacidad del host
+
+Los topes de vCPU, memoria y disco se siembran con la migración y **están
+calculados para el host de este proyecto** (32 hilos, 186 GiB, 3,6 TB). En una
+instalación sobre otra máquina hay que revisarlos en **Ajustes → Capacidad**, que
+muestra el hierro real al lado de cada tope justamente para eso.
+
+Dos cosas a mirar antes de subir un tope:
+
+- **La memoria no se sobresuscribe si no hay swap.** Vender RAM que no existe
+  hace que el OOM killer mate un `qemu`, o sea la VM de un cliente. Si se sube
+  `max_memory_mb` por encima de la RAM física, hay que agregar swap primero.
+- **El disco tiene dos topes y hacen falta los dos**, porque los qcow2 se clonan
+  con backing file y lo prometido siempre supera a lo ocupado. Ver el README.
+
 ## 9. Verificación de punta a punta
 
 ```bash

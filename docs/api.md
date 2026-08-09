@@ -465,7 +465,12 @@ Una VM NAT nunca recibe un DNAT: no hay forma de publicarle un puerto a internet
 
 ### 3.9 Planes y créditos — `/plans`, `/billing`
 
-Las **cuotas de recursos ya no existen**. Lo que limita a un usuario es su saldo: cada VM consume créditos por hora mientras existe, encendida o apagada.
+Las **cuotas por usuario ya no existen**. Lo que limita a una persona es su saldo: cada VM consume créditos por hora mientras existe, encendida o apagada.
+
+Eso no es lo mismo que decir que no hay topes. Crear una VM pide **dos**
+condiciones, y son preguntas distintas: `billing.assertCanAfford` (¿puede
+pagarlo?) y `hostCapacity.assertCabe` (¿el host lo sostiene?). La segunda es del
+servidor, no del usuario, y vive en §3.16.
 
 | | Endpoint | Permiso |
 |---|---|---|
@@ -758,8 +763,15 @@ roles ──< role_permissions >── permissions
 | `vms` | Estado lógico; `managed=0` para las adoptadas |
 | `audit_log` | Bitácora |
 | `app_settings` | Fila única: `panel_name` y `support_email`, lo único que la API expone **sin autenticar** (`GET /settings/public`), porque el login y la pantalla de cuenta suspendida los necesitan antes de que exista un token — o justo cuando dejó de existir |
-
-**Pendiente para la etapa de NAT/firewall** (migración propia, sin tocar lo actual): `vm_port_forwards`, `vm_firewall_rules`, y las columnas `network_mode`, `private_ip` e `internet_egress` en `vms`.
+| `capacity_settings` | Fila única: los topes de hierro del host. El disco lleva **dos**: `max_disk_gb` acota lo prometido y `min_free_disk_gb` mira bytes reales. Ver el README |
+| `payments` | Recargas de saldo. `credit_price` congelado, `UNIQUE(provider, external_id)` contra el reintento del webhook y `credit_transaction_id` como prueba de que se acreditó una sola vez |
+| `network_bridges` | Los bridges del host y su `mode` (`dedicated_ip` / `nat_shared`). El usuario nunca los elige: manda un booleano y el backend resuelve |
+| `network_settings` | Fila única: `cutover_active`, el interruptor del deny-by-default |
+| `vm_port_forwards` | Puertos publicados por VM. `unique(vm_id, private_port, protocol)` |
+| `vpn_networks` / `vpn_peers` / `vpn_network_vms` | Redes WireGuard de acceso, sus integrantes y a qué VMs llega cada una. Las claves privadas van cifradas con `VPN_KEY_SECRET` |
+| `support_ticket_messages` / `support_ticket_attachments` | Mensajes (append-only) y adjuntos de cada ticket |
+| `quotes` / `quote_items` / `quote_item_links` | Presupuestos. `kind` es `varchar` y no `enum` a propósito: sumar un concepto nuevo es una entrada en el registro de cotizables, no una migración |
+| `knex_migrations` / `knex_migrations_lock` | Estado de las migraciones. Las gestiona knex, no se tocan a mano |
 
 ---
 
