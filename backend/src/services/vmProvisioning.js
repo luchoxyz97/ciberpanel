@@ -15,6 +15,7 @@ const libvirtXml = require('./libvirtXml')
 const libvirtDomain = require('./libvirtDomain')
 const networkEngine = require('./networkEngine')
 const windowsNetwork = require('./windowsNetwork')
+const windowsCredentials = require('./windowsCredentials')
 const { ApiError } = require('../utils/errors')
 
 /**
@@ -375,6 +376,18 @@ async function createVm ({ ownerId, body }) {
       windowsNetwork.ensureNetworkInBackground(body.name, {
         ipAddress, prefixLen, gatewayIp, mtu, dnsServers: config.infra.dnsServers
       })
+
+      // Y lo mismo con la contrasena, por el mismo motivo y por el mismo canal:
+      // cuando el `UserDataPlugin` no corre, el `net user` del user-data tampoco,
+      // y la contrasena que se le muestra al usuario mas abajo nunca existio en
+      // el huesped. Sin esto el sintoma es "la clave del panel siempre da
+      // incorrecta". Solo aca, en el alta: ver el encabezado de
+      // services/windowsCredentials.js sobre por que NO va en cada arranque.
+      if (initialPassword) {
+        windowsCredentials.ensureCredentialsInBackground(body.name, {
+          adminUser: initialUser, password: initialPassword
+        })
+      }
     }
   } catch (err) {
     await compensateCreate({ vmId, diskPath, seedIsoPath, ipPoolRow, name: body.name })
