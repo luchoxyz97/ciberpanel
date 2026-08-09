@@ -180,7 +180,7 @@ export function CredentialsBanner ({ creds }: { creds: OneTimeCredentials }) {
             disabled={!acknowledged}
             onClick={forget}
           >
-            Ocultar definitivamente
+            {tr('vms.credentials.hideForever')}
           </Button>
         </Stack>
       </Box>

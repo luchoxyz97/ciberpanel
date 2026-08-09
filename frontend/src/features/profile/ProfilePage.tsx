@@ -190,10 +190,10 @@ export function ProfilePage () {
                       <Box sx={{ p: 1.25 }}>
                         <Stack direction="row" spacing={0.5} alignItems="center">
                           {activo && <CheckIcon fontSize="small" color="primary" />}
-                          <Typography variant="body2" noWrap>{def.label}</Typography>
+                          <Typography variant="body2" noWrap>{t(def.label)}</Typography>
                         </Stack>
                         <Typography variant="caption" color="text.secondary" noWrap display="block">
-                          {def.hint}
+                          {t(def.hint)}
                         </Typography>
                       </Box>
                     </Card>

@@ -264,5 +264,18 @@
   "audit.id": "ID",
   "audit.sourceIp": "IP origen",
   "audit.empty": "Sin registros para este filtro",
-  "plans.identityHelp2": "Los dos se guardan en la base, así que cambian sin recompilar nada."
+  "plans.identityHelp2": "Los dos se guardan en la base, así que cambian sin recompilar nada.",
+  "plans.toast.updated": "Plan actualizado",
+  "plans.toast.created": "Plan creado",
+  "plans.toast.deleted": "Plan eliminado",
+  "plans.toast.pricesSaved": "Precios actualizados",
+  "plans.createPlan": "Crear plan",
+  "templates.toast.updated": "Plantilla actualizada",
+  "templates.toast.created": "Plantilla creada",
+  "templates.toast.deleted": "Plantilla eliminada",
+  "templates.editTitle": "Editar plantilla",
+  "bridges.toast.updated": "Bridge actualizado",
+  "bridges.toast.created": "Bridge creado",
+  "bridges.toast.deleted": "Bridge eliminado",
+  "ippool.toast.updated": "IP actualizada"
 }

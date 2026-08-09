@@ -87,5 +87,9 @@
   "vpn.peerMinutesAgo": "Hace {n} min",
   "vpn.peerHoursAgo": "Hace {n} h",
   "vpn.peerDaysAgo_one": "Hace {n} día",
-  "vpn.peerDaysAgo_other": "Hace {n} días"
+  "vpn.peerDaysAgo_other": "Hace {n} días",
+  "vpn.toast.peerEnabled": "Integrante habilitado",
+  "vpn.toast.peerCut": "Acceso cortado",
+  "vpn.toast.networkCreated": "Red creada",
+  "vpn.deleteNetworkShort": "Eliminar red"
 }

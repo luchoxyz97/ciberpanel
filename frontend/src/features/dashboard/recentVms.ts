@@ -1,3 +1,6 @@
+// No es un componente: la traduccion va por la variante imperativa.
+import { tRaw } from '../../i18n/t'
+
 /**
  * "Acceso rápido" del home: las últimas VMs que el usuario abrió.
  *
@@ -81,10 +84,10 @@ export function forgetVm (id: number) {
 
 export function describeAge (at: number): string {
   const mins = Math.floor((Date.now() - at) / 60000)
-  if (mins < 1) return 'hace instantes'
-  if (mins < 60) return `hace ${mins} min`
+  if (mins < 1) return tRaw('common.age.justNow')
+  if (mins < 60) return tRaw('common.age.minutes', { n: mins })
   const hours = Math.floor(mins / 60)
-  if (hours < 24) return `hace ${hours} h`
+  if (hours < 24) return tRaw('common.age.hours', { n: hours })
   const days = Math.floor(hours / 24)
-  return `hace ${days} d`
+  return tRaw('common.age.days', { n: days })
 }

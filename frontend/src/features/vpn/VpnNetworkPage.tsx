@@ -95,7 +95,7 @@ export function VpnNetworkPage () {
   const toggleMutation = useMutation({
     mutationFn: ({ peer, enabled }: { peer: VpnPeer, enabled: boolean }) =>
       vpnApi.updatePeer(peer.id, { enabled }),
-    onSuccess: (_d, v) => { invalidar(); setToast(v.enabled ? 'Integrante habilitado' : 'Acceso cortado') },
+    onSuccess: (_d, v) => { invalidar(); setToast(v.enabled ? t('vpn.toast.peerEnabled') : t('vpn.toast.peerCut')) },
     onError
   })
 
@@ -161,7 +161,7 @@ export function VpnNetworkPage () {
         {canManage && (
           <Stack direction="row" spacing={1}>
             <Button color="error" startIcon={<DeleteIcon />} onClick={() => setBorrarRed(true)}>
-              Eliminar red
+              {t('vpn.deleteNetworkShort')}
             </Button>
             <Button
               variant="contained"
@@ -232,7 +232,7 @@ export function VpnNetworkPage () {
                 startIcon={<EditIcon />}
                 onClick={() => { setMaquinas((red.vms ?? []).map((v) => v.id)); setEditandoAlcance(true) }}
               >
-                Cambiar
+                {t('common.actions.change')}
               </Button>
             )}
           </Stack>
@@ -379,7 +379,7 @@ export function VpnNetworkPage () {
             disabled={!etiqueta.trim() || addMutation.isPending}
             onClick={() => addMutation.mutate()}
           >
-            Agregar
+            {t('common.actions.add')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -404,7 +404,7 @@ export function VpnNetworkPage () {
             disabled={!nuevoNombre.trim() || renameMutation.isPending}
             onClick={() => renameMutation.mutate()}
           >
-            Guardar
+            {t('common.actions.save')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -439,7 +439,7 @@ export function VpnNetworkPage () {
             disabled={alcanceMutation.isPending}
             onClick={() => alcanceMutation.mutate()}
           >
-            Guardar
+            {t('common.actions.save')}
           </Button>
         </DialogActions>
       </Dialog>

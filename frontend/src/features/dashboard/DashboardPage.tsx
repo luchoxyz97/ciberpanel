@@ -148,9 +148,9 @@ export function DashboardPage () {
         sx={{ mb: 3 }}
       >
         <Box>
-          <Typography variant="h5">Hola, {user?.full_name?.split(' ')[0] || user?.email}</Typography>
+          <Typography variant="h5">{t('dashboard.greeting', { name: user?.full_name?.split(' ')[0] || user?.email || '' })}</Typography>
           <Typography variant="body2" color="text.secondary">
-            {vmRows.length} máquina{vmRows.length === 1 ? '' : 's'} virtual{vmRows.length === 1 ? '' : 'es'} · {running} encendida{running === 1 ? '' : 's'}
+            {t('dashboard.vmCount', { count: vmRows.length })} · {t('dashboard.runningCount', { count: running })}
           </Typography>
         </Box>
         <Card sx={{ px: 2, py: 1 }}>
@@ -173,7 +173,7 @@ export function DashboardPage () {
                       <DnsIcon fontSize="small" color="action" />
                       <Box sx={{ minWidth: 0 }}>
                         <Typography variant="body2" fontWeight={500} noWrap>{r.name}</Typography>
-                        <Typography variant="caption" color="text.secondary">Visitada {describeAge(r.at)}</Typography>
+                        <Typography variant="caption" color="text.secondary">{t('dashboard.visited', { when: describeAge(r.at) })}</Typography>
                       </Box>
                     </Stack>
                   </CardActionArea>

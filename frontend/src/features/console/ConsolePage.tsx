@@ -273,7 +273,7 @@ export function ConsolePage () {
                   sx={{ mt: 2 }} variant="contained" startIcon={<DownloadIcon />}
                   onClick={() => vmsApi.downloadRdp(vmId, vm?.name || `vm-${vmId}`)}
                 >
-                  Descargar .rdp
+                  {t('common.actions.download', { what: '.rdp' })}
                 </Button>
               </CardContent>
             </Card>

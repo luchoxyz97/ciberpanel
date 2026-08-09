@@ -76,5 +76,18 @@
   "common.search.noResultsFor": "Sin resultados para «{query}»",
   "common.manage": "Administrar",
   "common.errors.actionFailed": "No se pudo completar la acción",
-  "common.os.unknown": "SO sin detectar"
+  "common.os.unknown": "SO sin detectar",
+  "common.search.kind.vms": "Máquinas virtuales",
+  "common.search.kind.users": "Usuarios",
+  "common.search.kind.templates": "Plantillas",
+  "common.search.kind.ips": "Pool de IPs",
+  "common.noIp": "sin IP",
+  "common.actions.add": "Agregar",
+  "common.actions.download": "Descargar {what}",
+  "common.age.justNow": "hace instantes",
+  "common.age.minutes": "hace {n} min",
+  "common.age.hours": "hace {n} h",
+  "common.age.days": "hace {n} d",
+  "common.state.applying": "Aplicando…",
+  "common.actions.hide": "Ocultar"
 }

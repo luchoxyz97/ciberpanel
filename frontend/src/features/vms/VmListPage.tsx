@@ -72,13 +72,13 @@ export function VmListPage () {
   const remove = useMutation({
     mutationFn: (id: number) => vmsApi.remove(id),
     // El segundo argumento son las variables de la mutación: el id que se borró.
-    onSuccess: (_data, id) => { forgetVm(id); setDeleteVm(null); invalidate(); setToast('VM eliminada') },
+    onSuccess: (_data, id) => { forgetVm(id); setDeleteVm(null); invalidate(); setToast(t('vms.toast.deleted')) },
     onError
   })
   const suspend = useMutation({
     mutationFn: ({ id, suspended }: { id: number, suspended: boolean }) =>
       suspended ? vmsApi.resume(id) : vmsApi.suspend(id),
-    onSuccess: (_d, v) => { setSuspendVm(null); invalidate(); setToast(v.suspended ? 'VM reanudada' : 'VM suspendida') },
+    onSuccess: (_d, v) => { setSuspendVm(null); invalidate(); setToast(v.suspended ? t('vms.toast.resumedShort') : t('vms.toast.suspended')) },
     onError
   })
 
@@ -297,15 +297,15 @@ export function VmListPage () {
         {canPower && !menuRunning && (
           <MenuItem disabled={menuVm?.admin_suspended}
             onClick={() => { power.mutate({ id: menuVm!.id, action: 'start' }); setMenuAnchor(null) }}>
-            <ListItemIcon><PlayIcon fontSize="small" /></ListItemIcon> Iniciar
+            <ListItemIcon><PlayIcon fontSize="small" /></ListItemIcon> {t('vms.actions.start')}
           </MenuItem>
         )}
         {canPower && menuRunning && [
           <MenuItem key="stop" onClick={() => { power.mutate({ id: menuVm!.id, action: 'shutdown' }); setMenuAnchor(null) }}>
-            <ListItemIcon><StopIcon fontSize="small" /></ListItemIcon> Apagar
+            <ListItemIcon><StopIcon fontSize="small" /></ListItemIcon> {t('vms.actions.stop')}
           </MenuItem>,
           <MenuItem key="reboot" onClick={() => { power.mutate({ id: menuVm!.id, action: 'reboot' }); setMenuAnchor(null) }}>
-            <ListItemIcon><RestartIcon fontSize="small" /></ListItemIcon> Reiniciar
+            <ListItemIcon><RestartIcon fontSize="small" /></ListItemIcon> {t('vms.actions.reboot')}
           </MenuItem>
         ]}
         {canSuspend && (
@@ -328,7 +328,7 @@ export function VmListPage () {
         {canDelete && [
           <Divider key="div" />,
           <MenuItem key="del" onClick={() => { setDeleteVm(menuVm); setMenuAnchor(null) }} sx={{ color: 'error.main' }}>
-            <ListItemIcon><DeleteIcon fontSize="small" color="error" /></ListItemIcon> Eliminar
+            <ListItemIcon><DeleteIcon fontSize="small" color="error" /></ListItemIcon> {t('common.actions.delete')}
           </MenuItem>
         ]}
       </Menu>

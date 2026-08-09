@@ -29,5 +29,12 @@
   "console.dragToResize": "drag to resize",
   "console.dragToResizeAuto": "drag to resize · double tap: automatic",
   "console.comboOnlyHere": "The browser never lets this combination through: it can only be sent from here",
-  "console.autoSize": "automatic size"
+  "console.autoSize": "automatic size",
+  "console.ctrlAltDel": "Ctrl+Alt+Del",
+  "console.key.bloqmays": "Caps Lock",
+  "console.key.repg": "PgUp",
+  "console.key.avpg": "PgDn",
+  "console.key.supr": "Del",
+  "console.key.inicio": "Home",
+  "console.key.fin": "End"
 }

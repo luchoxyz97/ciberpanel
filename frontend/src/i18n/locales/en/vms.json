@@ -254,5 +254,13 @@
   "vms.prov.stopped": "The VM shows as powered off. You can start it from the machine page.",
   "vms.prov.noAgent": "This VM isn't answering through the qemu-guest-agent, so the panel can't confirm on its own when it finished booting. Try getting in through the console to see how it's going.",
   "vms.prov.slow": "It's taking longer than usual. Provisioning is still running on the server: you can close this dialog and keep using the panel.",
-  "vms.prov.statusFailed": "Couldn't check the progress. The VM is being created anyway; check its page in a moment."
+  "vms.prov.statusFailed": "Couldn't check the progress. The VM is being created anyway; check its page in a moment.",
+  "vms.toast.resumedShort": "VM resumed",
+  "vms.toast.deleted": "VM deleted",
+  "vms.toast.ipReassigned": "IP reassigned",
+  "vms.wizard.myself": "— myself —",
+  "vms.credentials.hideForever": "Hide permanently",
+  "vms.wizard.hideAdvanced": "Hide advanced options",
+  "vms.wizard.showAdvanced": "Show advanced options",
+  "vms.detail.repairNetwork": "Repair network"
 }

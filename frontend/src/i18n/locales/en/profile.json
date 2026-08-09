@@ -1,7 +1,6 @@
 {
   "profile.title": "Profile",
   "profile.subtitle": "Your details, how the panel looks, and your password",
-
   "profile.account.title": "Your account",
   "profile.account.email": "Email address",
   "profile.account.emailLocked": "To change your email, write to support",
@@ -9,7 +8,6 @@
   "profile.account.credits": "Credits",
   "profile.account.debt": "Debt",
   "profile.account.saved": "Details saved",
-
   "profile.photo.title": "Profile picture",
   "profile.photo.hint": "Cropped to a square and resized to 256 pixels. PNG, JPEG or WebP.",
   "profile.photo.upload": "Upload a picture",
@@ -19,16 +17,13 @@
   "profile.photo.tooBig": "That image is too large. Try a smaller one.",
   "profile.photo.notImage": "That file isn't an image",
   "profile.photo.failed": "We couldn't process the image",
-
   "profile.theme.title": "Theme",
   "profile.theme.hint": "Applies right away and is saved to your account.",
   "profile.theme.applied": "Theme applied",
-
   "profile.language.title": "Language",
   "profile.language.hint": "Changes the panel's text and how dates and numbers are shown.",
   "profile.language.es": "Español",
   "profile.language.en": "English",
-
   "profile.password.title": "Change password",
   "profile.password.current": "Current password",
   "profile.password.new": "New password",
@@ -36,5 +31,19 @@
   "profile.password.hint": "Changing it signs you out of your other devices. This one stays open.",
   "profile.password.submit": "Change password",
   "profile.password.changed": "Password changed",
-  "profile.password.mismatch": "The passwords don't match"
+  "profile.password.mismatch": "The passwords don't match",
+  "profile.theme.gcplight.label": "Google Cloud",
+  "profile.theme.gcplight.hint": "The usual one, light",
+  "profile.theme.gcpdark.label": "Google Cloud dark",
+  "profile.theme.gcpdark.hint": "The same one, at night",
+  "profile.theme.neonviolet.label": "Neon violet",
+  "profile.theme.neonviolet.hint": "Deep violet with pink accents",
+  "profile.theme.matrix.label": "Terminal",
+  "profile.theme.matrix.hint": "Phosphor green on black",
+  "profile.theme.synthwave.label": "Synthwave",
+  "profile.theme.synthwave.hint": "Magenta and cyan, an 80s sunset",
+  "profile.theme.ember.label": "Ember",
+  "profile.theme.ember.hint": "Warm orange over charcoal",
+  "profile.theme.ice.label": "Ice",
+  "profile.theme.ice.hint": "Arctic blue, sober and cold"
 }

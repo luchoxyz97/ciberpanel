@@ -52,7 +52,7 @@ export function VpnPage () {
       setOpen(false)
       setNombre('')
       setMaquinas([])
-      setToast('Red creada')
+      setToast(t('vpn.toast.networkCreated'))
       // Se entra directo: una red vacía no sirve de nada, lo siguiente es
       // siempre cargar el primer integrante.
       navigate(`/vpn/${red.id}`)
@@ -133,7 +133,7 @@ export function VpnPage () {
             disabled={!nombre.trim() || createMutation.isPending}
             onClick={() => createMutation.mutate()}
           >
-            Crear
+            {t('common.actions.create')}
           </Button>
         </DialogActions>
       </Dialog>

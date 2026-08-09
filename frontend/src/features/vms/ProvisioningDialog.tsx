@@ -183,7 +183,7 @@ export function ProvisioningDialog () {
       </DialogContent>
 
       <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button onClick={closeModal}>{ready ? 'Cerrar' : 'Ocultar'}</Button>
+        <Button onClick={closeModal}>{ready ? t('common.actions.close') : t('common.actions.hide')}</Button>
       </DialogActions>
     </Dialog>
   )

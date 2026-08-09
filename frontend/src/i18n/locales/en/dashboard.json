@@ -18,5 +18,11 @@
   "dashboard.debt": "You owe <b>{amount} {currency}</b> of usage already incurred. It gets deducted from your next top-up.",
   "dashboard.lowBalance": "Under 48 h of runway. When it hits zero, your VMs suspend themselves.",
   "dashboard.noQuotas": "There are no resource caps: you can grow as long as your balance holds.",
-  "dashboard.viewAll": "View all"
+  "dashboard.viewAll": "View all",
+  "dashboard.greeting": "Hi, {name}",
+  "dashboard.vmCount_one": "{count} virtual machine",
+  "dashboard.vmCount_other": "{count} virtual machines",
+  "dashboard.runningCount_one": "{count} running",
+  "dashboard.runningCount_other": "{count} running",
+  "dashboard.visited": "Visited {when}"
 }

@@ -254,7 +254,7 @@ export function VmDetailPage () {
   })
   const reassignIpMutation = useMutation({
     mutationFn: (ipPoolId: number) => vmsApi.reassignIp(vmId, ipPoolId),
-    onSuccess: (r) => { setIpOpen(false); invalidate(); setToast(r.warning || 'IP reasignada') },
+    onSuccess: (r) => { setIpOpen(false); invalidate(); setToast(r.warning || t('vms.toast.ipReassigned')) },
     onError
   })
 
@@ -321,7 +321,7 @@ export function VmDetailPage () {
   // deja de existir: sin esto la pantalla quedaría en blanco.
   const solapa = tab === 'ports' && !tienePublica ? 'overview' : tab
 
-  function copy (v: string) { navigator.clipboard.writeText(v).then(() => setToast('Copiado')).catch(() => {}) }
+  function copy (v: string) { navigator.clipboard.writeText(v).then(() => setToast(t('common.actions.copied'))).catch(() => {}) }
 
   return (
     <Box>
@@ -333,7 +333,7 @@ export function VmDetailPage () {
           label={vm.os_name || OS_LABEL[vm.os_family] || vm.os_family}
           color={vm.os_family === 'unknown' ? 'warning' : 'default'} />
         {vm.admin_suspended && (
-          <Tooltip title={vm.suspend_reason || 'Suspendida por un administrador'}>
+          <Tooltip title={vm.suspend_reason || t('vms.detail.suspendedByAdmin')}>
             <Chip size="small" color="error" label={t('vms.detail.suspendedChip')} />
           </Tooltip>
         )}
@@ -389,7 +389,7 @@ export function VmDetailPage () {
             {canUpdate && (
               <Button variant="text" color="inherit" startIcon={<TuneIcon />}
                 onClick={() => setEditOpen(true)}>
-                Editar
+                {t('common.actions.edit')}
               </Button>
             )}
             {canTransfer && (
@@ -480,7 +480,7 @@ export function VmDetailPage () {
                         es la única elección del alta que se cobra aparte. Sin
                         esta fila había que ir a la pestaña Red para saberlo. */}
                     <TableRow>
-                      <TableCell>Red</TableCell>
+                      <TableCell>{t('vms.wizard.network')}</TableCell>
                       <TableCell>
                         {/* Tres estados, no dos. Con el binario viejo una VM NAT
                             CON publica se anunciaba como "sin exposición a
@@ -599,7 +599,7 @@ export function VmDetailPage () {
                         {m.in_browser && (
                           <Button variant="contained" size="small" disabled={!m.available}
                             onClick={() => openConsoleWindow(vm.id, m.type as 'vnc' | 'ssh')}>
-                            Abrir
+                            {t('vms.ports.open')}
                           </Button>
                         )}
                         {m.type === 'rdp' && (
@@ -608,7 +608,7 @@ export function VmDetailPage () {
                               onClick={() => openConsoleWindow(vm.id, 'rdp')}>{t('vms.detail.viewData')}</Button>
                             <Button variant="contained" size="small" disabled={!m.available}
                               onClick={() => vmsApi.downloadRdp(vm.id, vm.name).catch(onError)}>
-                              Descargar .rdp
+                              {t('common.actions.download', { what: '.rdp' })}
                             </Button>
                           </>
                         )}
@@ -664,7 +664,7 @@ export function VmDetailPage () {
                       <span>
                         <Button size="small" variant="outlined" disabled={reapplyNetMutation.isPending}
                           onClick={() => reapplyNetMutation.mutate()}>
-                          {reapplyNetMutation.isPending ? 'Aplicando…' : 'Reparar red'}
+                          {reapplyNetMutation.isPending ? t('common.state.applying') : t('vms.detail.repairNetwork')}
                         </Button>
                       </span>
                     </Tooltip>

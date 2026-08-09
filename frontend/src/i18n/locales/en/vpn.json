@@ -87,5 +87,9 @@
   "vpn.peerMinutesAgo": "{n} min ago",
   "vpn.peerHoursAgo": "{n} h ago",
   "vpn.peerDaysAgo_one": "{n} day ago",
-  "vpn.peerDaysAgo_other": "{n} days ago"
+  "vpn.peerDaysAgo_other": "{n} days ago",
+  "vpn.toast.peerEnabled": "Member enabled",
+  "vpn.toast.peerCut": "Access cut",
+  "vpn.toast.networkCreated": "Network created",
+  "vpn.deleteNetworkShort": "Delete network"
 }

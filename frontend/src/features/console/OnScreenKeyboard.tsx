@@ -75,6 +75,7 @@ function loadSavedSize (): number | null {
 
 export function OnScreenKeyboard ({ target, disabled }: { target: KeyboardTarget | null, disabled?: boolean }) {
   const t = useT()
+  const etiqueta = (v?: string) => (v?.startsWith('console.key.') ? t(v) : v)
   const [mods, setMods] = useState<Record<ModifierId, ModState>>(NO_MODS)
   const [pressed, setPressed] = useState<string | null>(null)
   const [capsOn, setCapsOn] = useState(false)
@@ -228,8 +229,8 @@ export function OnScreenKeyboard ({ target, disabled }: { target: KeyboardTarget
     const lit = modState !== 'off' || (k.keysym === KEYSYM.CapsLock && capsOn)
     const isDown = pressed === k.id
     const hint = k.mod
-      ? t('console.modHint', { key: k.title || k.label })
-      : k.title
+      ? t('console.modHint', { key: etiqueta(k.title) || etiqueta(k.label) || '' })
+      : etiqueta(k.title)
 
     return (
       <Box
@@ -285,7 +286,7 @@ export function OnScreenKeyboard ({ target, disabled }: { target: KeyboardTarget
         }}
       >
         {k.shiftLabel && <span className="legend-top">{k.shiftLabel}</span>}
-        <span className="legend-main">{k.label}</span>
+        <span className="legend-main">{etiqueta(k.label)}</span>
         {/* Punto de estado del modificador: armado (hueco) vs trabado (lleno). */}
         {modState !== 'off' && (
           <Box sx={{
@@ -365,7 +366,7 @@ export function OnScreenKeyboard ({ target, disabled }: { target: KeyboardTarget
             <Button size="small" variant="contained" color="warning" disabled={off}
               sx={{ minWidth: 0, px: 1.25, py: 0.4, fontSize: 12, textTransform: 'none' }}
               onClick={() => target?.sendCtrlAltDel()}>
-              Ctrl+Alt+Supr
+              {t('console.ctrlAltDel')}
             </Button>
           </span>
         </Tooltip>

@@ -1,3 +1,4 @@
+import { tRaw } from '../../i18n/t'
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { vmsApi, usersApi, templatesApi, ipPoolApi, MAX_PAGE_LIMIT } from '../../api/endpoints'
@@ -37,11 +38,13 @@ export interface SearchResult {
   path: string
 }
 
+// Getters y no literales: el idioma se elige despues de que este modulo se
+// evalua, asi que un literal quedaria congelado en castellano.
 export const KIND_LABEL: Record<ResultKind, string> = {
-  vm: 'Máquinas virtuales',
-  user: 'Usuarios',
-  template: 'Plantillas',
-  ip: 'Pool de IPs'
+  get vm () { return tRaw('common.search.kind.vms') },
+  get user () { return tRaw('common.search.kind.users') },
+  get template () { return tRaw('common.search.kind.templates') },
+  get ip () { return tRaw('common.search.kind.ips') }
 }
 
 const STALE = 60_000
@@ -96,7 +99,7 @@ export function useGlobalSearch (term: string, enabled: boolean) {
         kind: 'vm',
         id: `vm-${vm.id}`,
         title: vm.name,
-        subtitle: [vm.network?.effective_ip, vm.os_name].filter(Boolean).join(' · ') || 'sin IP',
+        subtitle: [vm.network?.effective_ip, vm.os_name].filter(Boolean).join(' · ') || tRaw('common.noIp'),
         path: `/vms/${vm.id}`
       })
     }

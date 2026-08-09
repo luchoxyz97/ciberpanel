@@ -213,7 +213,7 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
           </Box>
 
           <Box>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>Red</Typography>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>{t('vms.wizard.network')}</Typography>
             <FormControlLabel
               sx={{ alignItems: 'flex-start', ml: 0 }}
               control={
@@ -324,7 +324,7 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
       <DialogActions>
         <Button onClick={onClose} disabled={guardar.isPending}>{t('common.actions.cancel')}</Button>
         <Button variant="contained" disabled={!puedeGuardar} onClick={() => { setError(null); guardar.mutate() }}>
-          {guardar.isPending ? 'Aplicando…' : 'Aplicar'}
+          {guardar.isPending ? t('common.state.applying') : t('common.actions.apply')}
         </Button>
       </DialogActions>
     </Dialog>

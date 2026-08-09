@@ -75,7 +75,7 @@ export function IpPoolPage () {
       status: editing!.status === 'assigned' ? undefined : editForm.status,
       notes: editForm.notes || undefined
     }),
-    onSuccess: () => { invalidate(); setEditing(null); setToast('IP actualizada') },
+    onSuccess: () => { invalidate(); setEditing(null); setToast(t('ippool.toast.updated')) },
     onError
   })
   const deleteMutation = useMutation({

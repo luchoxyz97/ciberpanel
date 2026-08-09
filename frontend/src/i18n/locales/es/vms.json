@@ -254,5 +254,13 @@
   "vms.prov.stopped": "La VM figura apagada. Podés encenderla desde la página de la máquina.",
   "vms.prov.noAgent": "Esta VM no responde por el qemu-guest-agent, así que el panel no puede confirmar por su cuenta cuándo terminó de arrancar. Probá entrar por la consola para ver cómo viene.",
   "vms.prov.slow": "Está tardando más de lo habitual. El aprovisionamiento sigue en curso en el servidor: podés cerrar este diálogo y seguir usando el panel.",
-  "vms.prov.statusFailed": "No se pudo consultar el progreso. La VM se está creando igual; revisá su página en un momento."
+  "vms.prov.statusFailed": "No se pudo consultar el progreso. La VM se está creando igual; revisá su página en un momento.",
+  "vms.toast.resumedShort": "VM reanudada",
+  "vms.toast.deleted": "VM eliminada",
+  "vms.toast.ipReassigned": "IP reasignada",
+  "vms.wizard.myself": "— yo mismo —",
+  "vms.credentials.hideForever": "Ocultar definitivamente",
+  "vms.wizard.hideAdvanced": "Ocultar opciones avanzadas",
+  "vms.wizard.showAdvanced": "Mostrar opciones avanzadas",
+  "vms.detail.repairNetwork": "Reparar red"
 }

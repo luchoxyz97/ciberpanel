@@ -76,5 +76,18 @@
   "common.search.noResultsFor": "No results for «{query}»",
   "common.manage": "Manage",
   "common.errors.actionFailed": "Couldn't complete the action",
-  "common.os.unknown": "OS not detected"
+  "common.os.unknown": "OS not detected",
+  "common.search.kind.vms": "Virtual machines",
+  "common.search.kind.users": "Users",
+  "common.search.kind.templates": "Templates",
+  "common.search.kind.ips": "IP pool",
+  "common.noIp": "no IP",
+  "common.actions.add": "Add",
+  "common.actions.download": "Download {what}",
+  "common.age.justNow": "just now",
+  "common.age.minutes": "{n} min ago",
+  "common.age.hours": "{n} h ago",
+  "common.age.days": "{n} d ago",
+  "common.state.applying": "Applying…",
+  "common.actions.hide": "Hide"
 }

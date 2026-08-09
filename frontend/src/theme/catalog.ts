@@ -97,6 +97,7 @@ export interface ThemeTokens {
 
 export interface ThemeDef {
   id: ThemeId
+  /** Clave del catálogo, no el texto: este archivo no depende de i18n. */
   label: string
   /** Una línea para la tarjeta del selector. */
   hint: string
@@ -131,8 +132,8 @@ function bannerOscuro (warning: string, warningContrast: string, textPrimary: st
 export const THEMES: readonly ThemeDef[] = [
   {
     id: 'gcp-light',
-    label: 'Google Cloud',
-    hint: 'El de siempre, claro',
+    label: 'profile.theme.gcplight.label',
+    hint: 'profile.theme.gcplight.hint',
     mode: 'light',
     tokens: {
       default: '#F8F9FA',
@@ -169,8 +170,8 @@ export const THEMES: readonly ThemeDef[] = [
   },
   {
     id: 'gcp-dark',
-    label: 'Google Cloud oscuro',
-    hint: 'El mismo, de noche',
+    label: 'profile.theme.gcpdark.label',
+    hint: 'profile.theme.gcpdark.hint',
     mode: 'dark',
     tokens: {
       default: '#202124',
@@ -196,8 +197,8 @@ export const THEMES: readonly ThemeDef[] = [
   },
   {
     id: 'neon-violet',
-    label: 'Neón violeta',
-    hint: 'Violeta profundo con acentos rosa',
+    label: 'profile.theme.neonviolet.label',
+    hint: 'profile.theme.neonviolet.hint',
     mode: 'dark',
     tokens: {
       default: '#0F0B1A',
@@ -223,8 +224,8 @@ export const THEMES: readonly ThemeDef[] = [
   },
   {
     id: 'matrix',
-    label: 'Terminal',
-    hint: 'Verde fósforo sobre negro',
+    label: 'profile.theme.matrix.label',
+    hint: 'profile.theme.matrix.hint',
     mode: 'dark',
     tokens: {
       default: '#0A0F0A',
@@ -250,8 +251,8 @@ export const THEMES: readonly ThemeDef[] = [
   },
   {
     id: 'synthwave',
-    label: 'Synthwave',
-    hint: 'Magenta y cian, atardecer de los 80',
+    label: 'profile.theme.synthwave.label',
+    hint: 'profile.theme.synthwave.hint',
     mode: 'dark',
     tokens: {
       default: '#0D0B26',
@@ -277,8 +278,8 @@ export const THEMES: readonly ThemeDef[] = [
   },
   {
     id: 'ember',
-    label: 'Brasa',
-    hint: 'Naranja cálido sobre carbón',
+    label: 'profile.theme.ember.label',
+    hint: 'profile.theme.ember.hint',
     mode: 'dark',
     tokens: {
       default: '#14100D',
@@ -304,8 +305,8 @@ export const THEMES: readonly ThemeDef[] = [
   },
   {
     id: 'ice',
-    label: 'Hielo',
-    hint: 'Azul ártico, sobrio y frío',
+    label: 'profile.theme.ice.label',
+    hint: 'profile.theme.ice.hint',
     mode: 'dark',
     tokens: {
       default: '#0B1220',

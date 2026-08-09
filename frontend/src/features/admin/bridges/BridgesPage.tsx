@@ -60,12 +60,12 @@ export function BridgesPage () {
 
   const saveMutation = useMutation({
     mutationFn: () => (editing ? bridgesApi.update(editing.id, body()) : bridgesApi.create(body())),
-    onSuccess: () => { invalidate(); close(); setToast(editing ? 'Bridge actualizado' : 'Bridge creado') },
+    onSuccess: () => { invalidate(); close(); setToast(editing ? t('bridges.toast.updated') : t('bridges.toast.created')) },
     onError
   })
   const deleteMutation = useMutation({
     mutationFn: () => bridgesApi.remove(toDelete!.id),
-    onSuccess: () => { invalidate(); setToDelete(null); setToast('Bridge eliminado') },
+    onSuccess: () => { invalidate(); setToDelete(null); setToast(t('bridges.toast.deleted')) },
     onError
   })
   const resyncMutation = useMutation({
@@ -212,7 +212,7 @@ export function BridgesPage () {
         <DialogActions>
           <Button onClick={close}>{t('common.actions.cancel')}</Button>
           <Button variant="contained" disabled={saveMutation.isPending}
-            onClick={() => { setError(null); saveMutation.mutate() }}>{editing ? 'Guardar' : 'Crear'}</Button>
+            onClick={() => { setError(null); saveMutation.mutate() }}>{editing ? t('common.actions.save') : t('common.actions.create')}</Button>
         </DialogActions>
       </Dialog>
 

@@ -94,14 +94,14 @@ export function PlansPage () {
     },
     onSuccess: () => {
       setEditing(null); setCreating(false); invalidate()
-      setToast(editing ? 'Plan actualizado' : 'Plan creado')
+      setToast(editing ? t('plans.toast.updated') : t('plans.toast.created'))
     },
     onError
   })
 
   const remove = useMutation({
     mutationFn: (id: number) => plansApi.remove(id),
-    onSuccess: () => { setDeleting(null); invalidate(); setToast('Plan eliminado') },
+    onSuccess: () => { setDeleting(null); invalidate(); setToast(t('plans.toast.deleted')) },
     onError
   })
 
@@ -121,7 +121,7 @@ export function PlansPage () {
 
   const savePrices = useMutation({
     mutationFn: () => billingApi.updateSettings(priceForm),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: qk.billingSettings }); setToast('Precios actualizados') },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: qk.billingSettings }); setToast(t('plans.toast.pricesSaved')) },
     onError
   })
 
@@ -153,7 +153,7 @@ export function PlansPage () {
       <PageHeader title={t('plans.title')}>
         {canManage && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setForm(EMPTY); setCreating(true) }}>
-            Crear plan
+            {t('plans.createPlan')}
           </Button>
         )}
       </PageHeader>
@@ -348,7 +348,7 @@ export function PlansPage () {
         <DialogActions>
           <Button onClick={() => { setCreating(false); setEditing(null) }}>{t('common.actions.cancel')}</Button>
           <Button variant="contained" disabled={!form.name || save.isPending} onClick={() => save.mutate()}>
-            {editing ? 'Guardar' : 'Crear'}
+            {editing ? t('common.actions.save') : t('common.actions.create')}
           </Button>
         </DialogActions>
       </Dialog>

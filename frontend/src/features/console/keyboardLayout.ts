@@ -130,7 +130,7 @@ export const MAIN_ROWS: KeyDef[][] = [
     ch('\\', '|', { w: 1.5 })
   ],
   [
-    { id: 'caps', w: 1.75, label: 'Bloq Mayús', keysym: KEYSYM.CapsLock, small: true, title: 'Bloq Mayús' },
+    { id: 'caps', w: 1.75, label: 'console.key.bloqmays', keysym: KEYSYM.CapsLock, small: true, title: 'console.key.bloqmays' },
     ...'asdfghjkl'.split('').map(ltr),
     ch(';', ':'), ch("'", '"'),
     { id: 'enter', w: 2.25, label: '⏎ Intro', keysym: KEYSYM.Return, small: true, title: 'Enter' }
@@ -162,12 +162,12 @@ export const NAV_GRID: (KeyDef | null)[] = [
   { id: 'pause', label: 'Pausa', keysym: KEYSYM.Pause, small: true },
 
   { id: 'ins', label: 'Insert', keysym: KEYSYM.Insert, small: true },
-  { id: 'home', label: 'Inicio', keysym: KEYSYM.Home, small: true },
-  { id: 'pgup', label: 'RePág', keysym: KEYSYM.PageUp, small: true },
+  { id: 'home', label: 'console.key.inicio', keysym: KEYSYM.Home, small: true },
+  { id: 'pgup', label: 'console.key.repg', keysym: KEYSYM.PageUp, small: true },
 
-  { id: 'del', label: 'Supr', keysym: KEYSYM.Delete, small: true },
-  { id: 'end', label: 'Fin', keysym: KEYSYM.End, small: true },
-  { id: 'pgdn', label: 'AvPág', keysym: KEYSYM.PageDown, small: true },
+  { id: 'del', label: 'console.key.supr', keysym: KEYSYM.Delete, small: true },
+  { id: 'end', label: 'console.key.fin', keysym: KEYSYM.End, small: true },
+  { id: 'pgdn', label: 'console.key.avpg', keysym: KEYSYM.PageDown, small: true },
 
   null, null, null,
   null, { id: 'up', label: '↑', keysym: KEYSYM.Up }, null,

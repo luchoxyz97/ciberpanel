@@ -18,5 +18,11 @@
   "dashboard.debt": "Debés <b>{amount} {currency}</b> de consumo ya hecho. Se descuenta de tu próxima recarga.",
   "dashboard.lowBalance": "Con menos de 48 h de autonomía. Al llegar a cero, tus VMs se suspenden solas.",
   "dashboard.noQuotas": "No hay topes de recursos: podés crecer mientras te alcance el saldo.",
-  "dashboard.viewAll": "Ver todas"
+  "dashboard.viewAll": "Ver todas",
+  "dashboard.greeting": "Hola, {name}",
+  "dashboard.vmCount_one": "{count} máquina virtual",
+  "dashboard.vmCount_other": "{count} máquinas virtuales",
+  "dashboard.runningCount_one": "{count} encendida",
+  "dashboard.runningCount_other": "{count} encendidas",
+  "dashboard.visited": "Visitada {when}"
 }

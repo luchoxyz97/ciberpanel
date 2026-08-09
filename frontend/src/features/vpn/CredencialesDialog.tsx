@@ -111,7 +111,7 @@ export function CredencialesDialog ({ peer, precargadas, onClose }: {
       <DialogActions>
         <Button onClick={onClose}>{t('common.actions.close')}</Button>
         <Button startIcon={<ContentCopyIcon />} disabled={!cred} onClick={copiar}>
-          {copiado ? 'Copiado' : 'Copiar'}
+          {copiado ? t('common.actions.copied') : t('common.actions.copy')}
         </Button>
         <Button
           variant="contained"
@@ -119,7 +119,7 @@ export function CredencialesDialog ({ peer, precargadas, onClose }: {
           disabled={!cred}
           onClick={() => cred && vpnApi.downloadConfig(peer.id, cred.config_filename)}
         >
-          Descargar .conf
+          {t('common.actions.download', { what: '.conf' })}
         </Button>
       </DialogActions>
     </Dialog>

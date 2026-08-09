@@ -416,7 +416,7 @@ export function VmWizardPage () {
                 startIcon={advanced ? <ExpandLessIcon /> : <ExpandMoreIcon />}
                 sx={{ mb: 1 }}
               >
-                {advanced ? 'Ocultar opciones avanzadas' : 'Mostrar opciones avanzadas'}
+                {advanced ? t('vms.wizard.hideAdvanced') : t('vms.wizard.showAdvanced')}
               </Button>
 
               <Collapse in={advanced} unmountOnExit>
@@ -510,7 +510,7 @@ export function VmWizardPage () {
                     <TextField select fullWidth label={t('vms.detail.owner')} value={form.owner_user_id}
                       helperText={t('vms.wizard.ownerHint')}
                       onChange={(e) => setForm({ ...form, owner_user_id: e.target.value })}>
-                      <MenuItem value="">— yo mismo —</MenuItem>
+                      <MenuItem value="">{t('vms.wizard.myself')}</MenuItem>
                       {(users.data?.data || []).map((u) => (
                         <MenuItem key={u.id} value={String(u.id)}>{u.email}</MenuItem>
                       ))}
@@ -526,7 +526,7 @@ export function VmWizardPage () {
           <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
             <Button variant="contained" disabled={!canCreate || createMutation.isPending}
               onClick={() => { setError(null); createMutation.mutate() }}>
-              Crear
+              {t('common.actions.create')}
             </Button>
             <Button disabled={createMutation.isPending} onClick={() => navigate('/vms')}>{t('common.actions.cancel')}</Button>
           </Stack>

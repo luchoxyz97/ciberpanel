@@ -62,17 +62,17 @@ export function TemplatesPage () {
 
   const saveMutation = useMutation({
     mutationFn: () => (editing ? templatesApi.update(editing.id, body()) : templatesApi.create(body())),
-    onSuccess: () => { invalidate(); closeDialog(); setToast(editing ? 'Plantilla actualizada' : 'Plantilla creada') },
+    onSuccess: () => { invalidate(); closeDialog(); setToast(editing ? tr('templates.toast.updated') : tr('templates.toast.created')) },
     onError
   })
   const deleteMutation = useMutation({
     mutationFn: () => templatesApi.remove(toDelete!.id),
-    onSuccess: () => { invalidate(); setToDelete(null); setToast('Plantilla eliminada') },
+    onSuccess: () => { invalidate(); setToDelete(null); setToast(tr('templates.toast.deleted')) },
     onError
   })
   const toggleMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: number, enabled: boolean }) => templatesApi.update(id, { enabled }),
-    onSuccess: () => { invalidate(); setToast('Plantilla actualizada') },
+    onSuccess: () => { invalidate(); setToast(tr('templates.toast.updated')) },
     onError
   })
 
@@ -163,7 +163,7 @@ export function TemplatesPage () {
       </Grid>
 
       <Dialog open={open} onClose={closeDialog} fullWidth maxWidth="sm">
-        <DialogTitle>{editing ? 'Editar plantilla' : 'Nueva plantilla'}</DialogTitle>
+        <DialogTitle>{editing ? tr('templates.editTitle') : tr('templates.new')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={error} />
           <Grid container spacing={2} sx={{ mt: 0 }}>
@@ -222,7 +222,7 @@ export function TemplatesPage () {
           <Button onClick={closeDialog}>{tr('common.actions.cancel')}</Button>
           <Button variant="contained" disabled={saveMutation.isPending}
             onClick={() => { setError(null); saveMutation.mutate() }}>
-            {editing ? 'Guardar' : 'Crear'}
+            {editing ? tr('common.actions.save') : tr('common.actions.create')}
           </Button>
         </DialogActions>
       </Dialog>

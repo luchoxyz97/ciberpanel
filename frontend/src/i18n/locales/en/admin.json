@@ -264,5 +264,18 @@
   "audit.id": "ID",
   "audit.sourceIp": "Source IP",
   "audit.empty": "No records for this filter",
-  "plans.identityHelp2": "Both are stored in the database, so they change without recompiling anything."
+  "plans.identityHelp2": "Both are stored in the database, so they change without recompiling anything.",
+  "plans.toast.updated": "Plan updated",
+  "plans.toast.created": "Plan created",
+  "plans.toast.deleted": "Plan deleted",
+  "plans.toast.pricesSaved": "Prices updated",
+  "plans.createPlan": "Create plan",
+  "templates.toast.updated": "Template updated",
+  "templates.toast.created": "Template created",
+  "templates.toast.deleted": "Template deleted",
+  "templates.editTitle": "Edit template",
+  "bridges.toast.updated": "Bridge updated",
+  "bridges.toast.created": "Bridge created",
+  "bridges.toast.deleted": "Bridge deleted",
+  "ippool.toast.updated": "IP updated"
 }
