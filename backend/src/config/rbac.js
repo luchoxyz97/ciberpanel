@@ -76,7 +76,16 @@ const PERMISSIONS = {
   'support.read.own': 'Ver los tickets de soporte propios',
   'support.write.own': 'Abrir tickets de soporte y responder los propios',
   'support.read.all': 'Ver los tickets de soporte de cualquier usuario',
-  'support.manage': 'Responder, asignar y cerrar tickets de cualquier usuario'
+  'support.manage': 'Responder, asignar y cerrar tickets de cualquier usuario',
+  // Presupuestos. Cotizar no crea NADA ni reserva recursos: es una herramienta
+  // de planificacion, y por eso la puede usar cualquier usuario. Lo que sigue
+  // acotado es cotizar recursos FUERA del catalogo, que exige `plans.manage`
+  // igual que armarlos de verdad -- decidir el tamaño es decidir la factura.
+  'quotes.read.own': 'Ver los presupuestos propios',
+  'quotes.read.all': 'Ver los presupuestos de cualquier usuario',
+  'quotes.create': 'Armar y guardar presupuestos',
+  'quotes.manage.own': 'Editar y eliminar los presupuestos propios',
+  'quotes.manage.all': 'Editar y eliminar los presupuestos de cualquier usuario'
 }
 
 const USER_PERMISSIONS = [
@@ -105,7 +114,13 @@ const USER_PERMISSIONS = [
   // Abrir un ticket es lo minimo que tiene que poder hacer cualquiera: sin esto,
   // un usuario con un problema no tiene forma de contarlo desde el panel.
   'support.read.own',
-  'support.write.own'
+  'support.write.own',
+  // Armar un presupuesto no crea nada ni reserva nada: es mirar la lista de
+  // precios con una calculadora al lado. Negarlo al usuario comun dejaria la
+  // herramienta solo para quien ya sabe lo que cuesta.
+  'quotes.read.own',
+  'quotes.create',
+  'quotes.manage.own'
 ]
 
 const ADMIN_PERMISSIONS = [
@@ -137,7 +152,11 @@ const ADMIN_PERMISSIONS = [
   'vpn.manage.all',
   // Atender soporte es exactamente lo que hace un Administrador.
   'support.read.all',
-  'support.manage'
+  'support.manage',
+  // Mirar los presupuestos de todos es lo que convierte la herramienta en algo
+  // util para el negocio: quien atiende sabe que le cotizaron a cada cliente.
+  'quotes.read.all',
+  'quotes.manage.all'
   // network.bridges.manage, network.cutover, billing.manage y settings.manage
   // quedan deliberadamente afuera: la infraestructura del host, el corte a
   // deny-by-default, los precios base y la identidad del panel son exclusivos de

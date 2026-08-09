@@ -12,6 +12,7 @@ import LayersIcon from '@mui/icons-material/LayersOutlined'
 import PublicIcon from '@mui/icons-material/PublicOutlined'
 import HistoryIcon from '@mui/icons-material/HistoryOutlined'
 import HubIcon from '@mui/icons-material/HubOutlined'
+import ReceiptLongIcon from '@mui/icons-material/ReceiptLongOutlined'
 import VpnKeyIcon from '@mui/icons-material/VpnKeyOutlined'
 import PaymentsIcon from '@mui/icons-material/PaymentsOutlined'
 import SupportIcon from '@mui/icons-material/SupportAgentOutlined'
@@ -65,6 +66,10 @@ const NAV_SECTIONS: NavSection[] = [
       { label: 'common.nav.vpn', icon: <VpnKeyIcon />, path: '/vpn', perm: 'vpn.read.own' },
       // Todo usuario tiene `support.read.own`: abrir un ticket es lo mínimo que
       // tiene que poder hacer cualquiera.
+      // En «Recursos» y no en «Administración»: cotizar es algo que hace el
+      // usuario para decidir qué contratar, igual que armar una VPN. Un solo
+      // ítem y no dos: la misma pantalla le muestra al equipo los de todos.
+      { label: 'common.nav.quotes', icon: <ReceiptLongIcon />, path: '/presupuestos', perm: 'quotes.read.own' },
       { label: 'common.nav.support', icon: <SupportIcon />, path: '/soporte', perm: 'support.read.own' }
     ]
   },

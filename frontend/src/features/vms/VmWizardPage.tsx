@@ -12,6 +12,7 @@ import {
   type OsTemplate
 } from '../../api/endpoints'
 import { useAuthStore } from '../../auth/store'
+import { CtaPresupuesto } from '../../shared/CtaPresupuesto'
 import { useProvisioningStore } from './provisioningStore'
 import { CATALOGO_STALE_MS } from '../../app/queryClient'
 import { qk } from '../../shared/queryKeys'
@@ -342,6 +343,10 @@ export function VmWizardPage () {
                     {!afford && <>{t('vms.wizard.notEvenAnHour')}</>}
                   </Alert>
                 )}
+
+                {/* Justo después del saldo, que es donde aparece la pregunta:
+                    el usuario acaba de leer «tenés X y esto cuesta Y por mes». */}
+                <CtaPresupuesto contexto="vm" sx={{ mt: 2 }} />
               </Section>
 
               <Section title={t('vms.wizard.network')}>

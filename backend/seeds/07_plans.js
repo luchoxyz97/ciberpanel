@@ -14,7 +14,7 @@
  * los seeds no pisa precios que alguien ajusto a mano.
  */
 
-const HORAS_MES = 730
+const { HORAS_MES } = require('../src/utils/schemas')
 
 const PLANES = [
   { name: 'Básico', description: '1 vCPU · 2 GB RAM · 20 GB disco', vcpus: 1, memory_mb: 2048, disk_gb: 20, mensual: 5, sort_order: 10 },
@@ -55,5 +55,25 @@ exports.seed = async function seed (knex) {
       updated_at: knex.fn.now()
     })
     console.log('[seed] precios por unidad inicializados')
+  }
+
+  // La red VPN va en SU PROPIO `if` y no adentro del de arriba, y no es un
+  // detalle de estilo: aquel esta guardado por `price_per_vcpu_hour === 0`, asi
+  // que en una base ya sembrada NO CORRE NUNCA. Sumar la columna ahi adentro
+  // habria dejado el precio en 0 en produccion -- que es justo donde importa--
+  // sin que nada fallara ni avisara.
+  //
+  // 3 por mes: una red no consume computo ni una IPv4, pero reserva un bloque
+  // del rango finito (`10.9.0.0/16` en /28) y escribe peers en el kernel del
+  // host. Por debajo del plan mas barato y por encima de cero, que es lo que la
+  // vuelve una decision sin volverla prohibitiva. Ajustable desde la pantalla de
+  // planes, como todos los demas.
+  const vpn = await knex('billing_settings').where({ id: 1 }).first()
+  if (vpn && Number(vpn.price_per_vpn_network_hour) === 0) {
+    await knex('billing_settings').where({ id: 1 }).update({
+      price_per_vpn_network_hour: Number((3.0 / HORAS_MES).toFixed(6)),
+      updated_at: knex.fn.now()
+    })
+    console.log('[seed] precio de la red VPN inicializado (3/mes)')
   }
 }

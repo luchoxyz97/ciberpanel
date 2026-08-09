@@ -168,8 +168,14 @@ export async function apiRequestWithMeta<T = unknown> (path: string, opts: Reque
  */
 export async function apiDownload (path: string, filename: string): Promise<void> {
   const { accessToken } = useAuthStore.getState()
-  const authHeaders = (token: string | null): Record<string, string> =>
-    (token ? { Authorization: `Bearer ${token}` } : {})
+  // `Accept-Language` también acá, no sólo en `apiRequest`: hay descargas cuyo
+  // CONTENIDO lo arma el servidor y depende del idioma —el PDF de un
+  // presupuesto, entero—, y sin este header salían siempre en el idioma base
+  // aunque el panel estuviera en inglés. Es CORS-safelisted: no hay preflight.
+  const authHeaders = (token: string | null): Record<string, string> => ({
+    'Accept-Language': getLocale(),
+    ...(token ? { Authorization: `Bearer ${token}` } : {})
+  })
 
   let res = await fetch(buildUrl(path), { headers: authHeaders(accessToken) })
 

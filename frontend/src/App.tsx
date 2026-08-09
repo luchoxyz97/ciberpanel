@@ -49,6 +49,9 @@ const VmWizardPage = lazy(() => import('./features/vms/VmWizardPage').then((m) =
 const ConsolePage = lazy(() => import('./features/console/ConsolePage').then((m) => ({ default: m.ConsolePage })))
 const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((m) => ({ default: m.ProfilePage })))
 const VpnPage = lazy(() => import('./features/vpn/VpnPage').then((m) => ({ default: m.VpnPage })))
+const QuoteListPage = lazy(() => import('./features/quotes/QuoteListPage').then((m) => ({ default: m.QuoteListPage })))
+const QuoteBuilderPage = lazy(() => import('./features/quotes/QuoteBuilderPage').then((m) => ({ default: m.QuoteBuilderPage })))
+const QuoteDetailPage = lazy(() => import('./features/quotes/QuoteDetailPage').then((m) => ({ default: m.QuoteDetailPage })))
 const VpnNetworkPage = lazy(() => import('./features/vpn/VpnNetworkPage').then((m) => ({ default: m.VpnNetworkPage })))
 const UsersPage = lazy(() => import('./features/admin/users/UsersPage').then((m) => ({ default: m.UsersPage })))
 const TemplatesPage = lazy(() => import('./features/admin/templates/TemplatesPage').then((m) => ({ default: m.TemplatesPage })))
@@ -105,6 +108,13 @@ export function App () {
                 `.all` tiene el permiso igual por herencia del rol Usuario. */}
             <Route path="vpn" element={<PermissionGuard perm="vpn.read.own"><VpnPage /></PermissionGuard>} />
             <Route path="vpn/:id" element={<PermissionGuard perm="vpn.read.own"><VpnNetworkPage /></PermissionGuard>} />
+            {/* En castellano como `/soporte`. `quotes.read.own` y no `.all`:
+                la pantalla lista lo propio de quien entra y el backend acota la
+                consulta por dueño; un admin tiene el permiso igual por herencia.
+                El armador pide `quotes.create`, que es lo que de verdad hace. */}
+            <Route path="presupuestos" element={<PermissionGuard perm="quotes.read.own"><QuoteListPage /></PermissionGuard>} />
+            <Route path="presupuestos/nuevo" element={<PermissionGuard perm="quotes.create"><QuoteBuilderPage /></PermissionGuard>} />
+            <Route path="presupuestos/:id" element={<PermissionGuard perm="quotes.read.own"><QuoteDetailPage /></PermissionGuard>} />
             <Route path="admin/users" element={<PermissionGuard perm="users.read"><UsersPage /></PermissionGuard>} />
             <Route path="admin/plans" element={<PermissionGuard perm="plans.manage"><PlansPage /></PermissionGuard>} />
             {/* `templates.write`, no `.read`: el permiso de lectura lo tiene todo

@@ -38,4 +38,28 @@ function nonEmptyPatch (schema) {
  */
 const HORAS_MES = 730
 
-module.exports = { paginationSchema, nonEmptyPatch, HORAS_MES }
+/**
+ * Cuantas horas tiene cada unidad de tiempo que el panel sabe cotizar.
+ *
+ * La tarifa siempre esta escrita por hora, asi que esto es el unico puente entre
+ * "cuanto sale" y "por cuanto tiempo". Vive aca y no en el servicio de
+ * presupuestos porque es la misma clase de constante que `HORAS_MES` y merece la
+ * misma proteccion: una copia que diga otra cosa no rompe nada, solo hace que
+ * dos pantallas muestren totales distintos y parezca un error de redondeo.
+ *
+ * `year` se DERIVA de `HORAS_MES`, no se escribe `8760`. Los dos valen lo mismo
+ * hoy por construccion (730 = 365*24/12, y 730*12 = 8760 = 365*24), y derivarlo
+ * garantiza que el dia que alguien discuta el mes promedio el año lo acompañe.
+ */
+const HORAS_POR_UNIDAD = {
+  minute: 1 / 60,
+  hour: 1,
+  day: 24,
+  month: HORAS_MES,
+  year: HORAS_MES * 12
+}
+
+/** Las unidades en orden creciente: es el orden en que se ofrecen. */
+const UNIDADES_DE_PERIODO = ['minute', 'hour', 'day', 'month', 'year']
+
+module.exports = { paginationSchema, nonEmptyPatch, HORAS_MES, HORAS_POR_UNIDAD, UNIDADES_DE_PERIODO }

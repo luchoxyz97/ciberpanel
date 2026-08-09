@@ -83,9 +83,9 @@ Tres roles jerárquicos, con `level` numérico:
 
 | Rol | `slug` | `level` | Permisos |
 |---|---|---|---|
-| Usuario | `user` | 10 | 15 |
-| Administrador | `admin` | 50 | 40 (hereda los de Usuario) |
-| Super Administrador | `superadmin` | 100 | 47 (todos) |
+| Usuario | `user` | 10 | 20 |
+| Administrador | `admin` | 50 | 49 (hereda los de Usuario) |
+| Super Administrador | `superadmin` | 100 | 56 (todos) |
 
 > Los números salen de `src/config/rbac.js` y se verifican con
 > `SELECT role_id, COUNT(*) FROM role_permissions GROUP BY role_id`. La tabla
@@ -140,8 +140,18 @@ Tres roles jerárquicos, con `level` numérico:
 | `vpn.read.all` | | ✔ | ✔ |
 | `vpn.manage.own` | ✔ | ✔ | ✔ |
 | `vpn.manage.all` | | ✔ | ✔ |
+| `quotes.read.own` | ✔ | ✔ | ✔ |
+| `quotes.read.all` | | ✔ | ✔ |
+| `quotes.create` | ✔ | ✔ | ✔ |
+| `quotes.manage.own` | ✔ | ✔ | ✔ |
+| `quotes.manage.all` | | ✔ | ✔ |
 
 Los permisos `.own` / `.all` se distinguen en los handlers: sin `vms.read.all`, el listado de VMs queda filtrado al propio usuario.
+
+> Cotizar lo puede hacer cualquier usuario: un presupuesto no crea ni reserva
+> nada, es mirar la lista de precios con una calculadora al lado. Lo que sigue
+> acotado por `plans.manage` es cotizar recursos **fuera del catálogo**, igual
+> que armarlos de verdad — decidir el tamaño es decidir la factura.
 
 ---
 
@@ -592,11 +602,71 @@ código" a propósito — sería un oráculo para descubrirlos a ciegas.
 > El de prueba manda a `req.user.email` y solo ahí: aceptar un destinatario
 > convertiría el panel en un relay de spam autenticado.
 
+### 3.15 Presupuestos — `/quotes`
+
+| Método | Ruta | Permiso |
+|---|---|---|
+| `GET` | `/quotes/catalog` | `quotes.create` |
+| `POST` | `/quotes/preview` | `quotes.create` |
+| `POST` | `/quotes` | `quotes.create` |
+| `GET` | `/quotes` | `quotes.read.own` \| `.all` |
+| `GET` | `/quotes/:id` | `quotes.read.own` \| `.all` |
+| `PATCH` | `/quotes/:id` | `quotes.manage.own` \| `.all` |
+| `DELETE` | `/quotes/:id` | `quotes.manage.own` \| `.all` |
+| `GET` | `/quotes/:id/pdf` | `quotes.read.own` \| `.all` |
+
+Cuerpo de `preview` y de `POST`, idéntico (es lo que hace que «duplicar» sea
+leer un presupuesto y volver a postearlo, sin endpoint propio):
+
+```json
+{
+  "title": "Proyecto contable",
+  "notes": "Arranque previsto para septiembre.",
+  "period_unit": "month",          // minute | hour | day | month | year
+  "period_count": 5,
+  "items": [
+    { "ref": "i1", "kind": "vm", "label": "web-01", "quantity": 1,
+      "config": { "plan_id": 2, "public_ip": true } },
+    { "ref": "r1", "kind": "vpn_network", "label": "Contadores", "config": {} }
+  ],
+  "links": [
+    { "source_ref": "r1", "target_ref": "i2", "relation": "vpn_reaches_vm" }
+  ]
+}
+```
+
+> **`kind` y `config` son deliberadamente abiertos.** La ruta valida el sobre
+> (`ref`, `kind`, `quantity`) y delega el `config` al esquema que declara cada
+> concepto en `services/cotizables.js`. Por eso esta ruta no nombra ningún
+> `kind`: sumar uno nuevo no la toca.
+
+> **`/preview` devuelve 200 aunque el presupuesto sea inválido**, con los
+> problemas en `problems[]` y `valid: false`. El simulador tiene que poder pintar
+> el informe con el error marcado mientras el usuario lo arregla; un 400 le
+> borraría la pantalla a mitad de armarla. Quien rechaza es `POST /quotes`.
+
+> **`config` con recursos a mano (sin `plan_id`) exige `plans.manage`**, igual
+> que el alta de VM. Se comprueba antes de calcular: no tiene sentido devolver el
+> precio de algo que no se va a poder pedir.
+
+> **Una máquina sin `public_ip` necesita al menos un enlace `vpn_reaches_vm`
+> entrante.** Es el espejo de la regla de `/vpn`: una VM en NAT compartida no es
+> alcanzable desde internet, así que sin VPN se cotizaría una máquina a la que
+> nadie puede entrar.
+
+`GET /:id` devuelve el presupuesto con `payload` (para duplicarlo) y `report`
+(el informe), **rearmado desde lo que quedó congelado en las filas y no
+recalculado contra los precios de hoy**: `PATCH` sólo acepta `title` y `notes`
+por el mismo motivo.
+
+`GET /:id/pdf` responde `application/pdf` con `Content-Disposition: attachment`.
+El idioma sale del `Accept-Language` del pedido.
+
 ---
 
 ## 4. Modelo de datos
 
-29 tablas en `luchovm`, en `utf8mb4_unicode_ci` (la base fue creada con `utf8_bin`/utf8mb3, así que cada migración declara el charset explícitamente en vez de heredarlo).
+33 tablas en `luchovm`, en `utf8mb4_unicode_ci` (la base fue creada con `utf8_bin`/utf8mb3, así que cada migración declara el charset explícitamente en vez de heredarlo).
 
 > Ojo: cuatro tablas creadas sin declarar collation —`app_settings`,
 > `network_settings`, `billing_settings` y las de knex— quedaron con el default

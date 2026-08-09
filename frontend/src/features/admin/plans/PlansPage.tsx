@@ -271,6 +271,16 @@ export function PlansPage () {
                   value={priceForm.price_per_public_ip_hour ?? ''}
                   onChange={(e) => setPriceForm({ ...priceForm, price_per_public_ip_hour: Number(e.target.value) })} />
               </Grid>
+              {/* Se cobra por RED, no por integrante ni por máquina alcanzada:
+                  lo que reserva un bloque del rango y escribe en el kernel del
+                  host es la red. Faltaba este campo, así que el precio quedaba
+                  en 0 sin que nadie tuviera cómo cambiarlo desde el panel. */}
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <TextField fullWidth type="number" label={t('plans.perVpnNetworkHour')}
+                  helperText={t('plans.vpnMonthlyHint', { price: porMes(priceForm.price_per_vpn_network_hour ?? 0) })}
+                  value={priceForm.price_per_vpn_network_hour ?? ''}
+                  onChange={(e) => setPriceForm({ ...priceForm, price_per_vpn_network_hour: Number(e.target.value) })} />
+              </Grid>
             </Grid>
 
             <Divider sx={{ my: 2.5 }} />

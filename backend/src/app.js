@@ -115,6 +115,11 @@ app.use('/api/vms', require('./routes/vms'))
 app.use('/api/network/bridges', require('./routes/networkBridges'))
 app.use('/api/network', require('./routes/network'))
 app.use('/api/vpn', require('./routes/vpn'))
+// Aparte de `/api/billing` aunque lea sus precios: un presupuesto no mueve saldo
+// ni cobra nada. Es un documento con su propio ciclo de vida (se arma, se
+// guarda, se baja en PDF, se borra), y colgarlo de la ruta de facturacion lo
+// mezclaria con los endpoints que si tocan el dinero de una cuenta.
+app.use('/api/quotes', require('./routes/quotes'))
 app.use('/api/support', require('./routes/support'))
 app.use('/api/audit', require('./routes/audit'))
 // `settings` monta su propia autenticacion adentro: `GET /settings/public` es

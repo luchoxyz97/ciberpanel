@@ -103,6 +103,20 @@ export function formatearMontoPreciso (n: number, locale: Locale): string {
   return formatearNumero(n, locale, 6)
 }
 
+/**
+ * El monto con la precisión que ese número necesita.
+ *
+ * Debajo de 1 van los seis decimales de la escala real y no los dos de lectura:
+ * una tarifa horaria de un plan de 10 al mes son 0,013699, que con dos sale
+ * «0,01» — y una red VPN sale «0,00», o sea un presupuesto que afirma que algo
+ * es gratis. Es el mismo criterio que aplica el PDF del backend, y por eso los
+ * dos números coinciden.
+ */
+export function formatearMontoAuto (n: number, locale: Locale): string {
+  const v = Math.abs(n || 0)
+  return v > 0 && v < 1 ? formatearMontoPreciso(n, locale) : formatearMonto(n, locale)
+}
+
 export function formatearBytes (bytes: number, locale: Locale): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '—'
   const unidades = ['B', 'KB', 'MB', 'GB', 'TB']
@@ -123,6 +137,7 @@ export function useFormato () {
     numero: (n: number, decimales?: number) => formatearNumero(n, locale, decimales),
     monto: (n: number) => formatearMonto(n, locale),
     montoPreciso: (n: number) => formatearMontoPreciso(n, locale),
+    montoAuto: (n: number) => formatearMontoAuto(n, locale),
     bytes: (n: number) => formatearBytes(n, locale)
   }
 }

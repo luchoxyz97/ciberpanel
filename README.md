@@ -17,6 +17,7 @@ Panel web para administrar máquinas virtuales KVM sobre este host, con RBAC, cr
 │   │   ├── middleware/    auth · validate · audit · errorHandler
 │   │   ├── routes/        auth · roles · users · templates · plans · billing
 │   │   │                  ipPool · vms · networkBridges · network · audit · settings
+│   │   │                  quotes (presupuestos: preview, ABM y PDF)
 │   │   ├── services/      vmProvisioning (alta, edición, REINSTALACIÓN, baja)
 │   │   │                  cloudInit (seed NoCloud) · libvirtXml/Domain · diskImage
 │   │   │                  billing (créditos, planes, cobro por hora)
@@ -29,13 +30,16 @@ Panel web para administrar máquinas virtuales KVM sobre este host, con RBAC, cr
 │   │   │                  provisioningStatus (la fase que ve la barra de progreso)
 │   │   │                  mailer · mailQueue · mailTemplates · secretBox
 │   │   │                  wgEngine/wgConfig/wgKeys · vpnAllocator/vpnEligibility
+│   │   │                  cotizables (registro de conceptos cotizables)
+│   │   │                  quoting (motor de presupuestos) · quotePdf
 │   │   │                  supportTickets · promoCodes · avatars · authTokens
 │   │   │                  vmUsage (consumo real) · vncProxy · serialConsole
 │   │   │                  consoleTickets · hostInventory · hostRoute
 │   │   ├── utils/         errors · http
 │   │   ├── app.js
 │   │   └── server.js
-│   ├── migrations/        34 migraciones Knex
+│   ├── assets/fonts/      DejaVu, embebida en el PDF de los presupuestos
+│   ├── migrations/        35 migraciones Knex
 │   ├── seeds/             roles+permisos · superadmin · plantillas · adopción · bridges
 │   │                      migración a gestionadas · planes y precios
 │   ├── scripts/           create-admin.js (primer superadmin — la única puerta)
@@ -69,6 +73,9 @@ Panel web para administrar máquinas virtuales KVM sobre este host, con RBAC, cr
         ├── shared/         Lo que estaba copiado 3+ veces: queryKeys (claves canónicas),
         │                   errorMessage, constants, format, useToast, ErrorAlert,
         │                   PageHeader, conCola, useDebounced, useWindowFocused
+        │                   tarifas (la fórmula de precio, antes copiada en el alta)
+        │                   CtaPresupuesto (la leyenda, en shared para no arrastrar
+        │                                   el chunk del simulador al alta de VM)
         ├── auth/           store · AuthGuard · useAuthMe (reconciliación de sesión)
         └── features/search/ Buscador global de la barra
 
@@ -1315,6 +1322,37 @@ cambia por completo según tenga IP pública o no —los dos accesos habilitados
 el motor de plantillas es `{{variable}}` a secas, sin condicionales. Con dos plantillas cada texto
 se edita por separado desde Ajustes y ninguna promete un acceso que no existe.
 
+### Un correo entregado no se reintenta nunca
+
+Es la regla que gobierna `drainOnce`, y existe porque el 2026-08-09 no existía y salió caro.
+
+`olvidarVariables` —la mitigación que borra la contraseña de la cola apenas el correo sale— escribía
+`variables = NULL` sobre una columna `TEXT NOT NULL`, y lo hacía **en el mismo `UPDATE` que marcaba
+la fila como enviada, después del `sendNow`**. O sea que en las tres plantillas sensibles el marcado
+fallaba **siempre**: el correo ya había salido, la fila volvía a `pending` y el mismo aviso de alta
+se entregaba de nuevo. Al agotar los cinco intentos fallaba también el `UPDATE` del `catch`, que
+llevaba el mismo `NULL`; la excepción se escapaba de `drainOnce` y la fila quedaba clavada en
+`sending`, de donde `recuperarColgados` la devolvía a `pending` cada diez minutos. **Sin estado
+terminal, el correo se entregaba indefinidamente**: ocho copias de un mismo mensaje antes de que se
+cortara a mano, camino a unas 576 por día y a una lista negra.
+
+Cuatro cambios, y el orden importa menos que el criterio:
+
+- **`entregado` se levanta apenas `sendNow` resuelve**, y el `catch` lo mira antes que nada. Pasado
+  ese `await` el mensaje está en el buzón del destinatario y ningún error posterior lo deshace: lo
+  único que se puede hacer con esa fila es dejarla terminal.
+- **Entre el envío exitoso y el marcado no corre nada que pueda fallar.** El olvido de las variables
+  se mudó a su propia sentencia, con su propio manejo de error, y escribe `'{}'` en vez de `NULL`. Si
+  el olvido falla se pierde la mitigación de ese correo, que es un problema chico; que se duplique la
+  entrega es un problema grande.
+- **`recuperarColgados` cuenta como intento.** Antes no lo hacía, y esa omisión es la que convertía
+  «puede duplicar un correo» —un costo aceptado a propósito— en «lo duplica para siempre».
+- **Ninguna fila puede tirar abajo la pasada entera.** Una envenenada tapaba a todas las que venían
+  atrás.
+
+`backend/test/mailQueue.test.js` fija las dos mitades: que un fallo posterior a la entrega no
+reencole, y que un fallo real de SMTP sí reintente.
+
 ## Temas e idioma
 
 Siete temas (`Google Cloud` claro y oscuro, `Neón violeta`, `Terminal`, `Synthwave`, `Brasa`,
@@ -1341,6 +1379,121 @@ cuando hay una disputa. Cerrar los saca de la bandeja.
 
 Los avisos van a `app_settings.support_email`; si está vacío, no se inventa un destinatario: se
 registra por consola una vez y el ticket se abre igual.
+
+## Presupuestos
+
+El panel sabía decir cuánto cuesta lo que ya existe y lo que se está por crear en ese instante,
+pero no había forma de **planificar un gasto** —tres máquinas y dos redes, por seis meses— ni de que
+el cliente se llevara el número por escrito. Eso es `/presupuestos`.
+
+| Pieza | Dónde |
+|---|---|
+| Registro de cosas cotizables | `backend/src/services/cotizables.js` |
+| Motor de cálculo | `backend/src/services/quoting.js` |
+| API | `/api/quotes` (`quotes.read.own` · `quotes.create` · `quotes.manage.own` · los `.all` para el equipo) |
+| PDF | `backend/src/services/quotePdf.js` (pdfkit, fuentes en `backend/assets/fonts`) |
+| Tablas | `quotes` · `quote_items` · `quote_item_links` |
+| Pantallas | `frontend/src/features/quotes/` |
+
+### Un presupuesto es un documento, no una consulta
+
+De ahí sale casi todo lo demás. Si se recalculara contra los precios de hoy cada vez que se abre, el
+PDF que el cliente recibió ayer y la pantalla de hoy dirían números distintos **sin que nadie hubiera
+tocado nada**. Por eso `quotes.pricing_snapshot` congela la fila de `billing_settings` usada y cada
+`quote_items.unit_hourly_rate` congela su tarifa — la misma regla de la tarifa congelada que ya rige
+en `vms.hourly_rate` y `vpn_networks.hourly_rate`.
+
+La consecuencia práctica: **los ítems de un presupuesto guardado no se editan**. `PATCH` sólo toca
+título y notas. Para cambiar la canasta se duplica, lo que deja los dos documentos y hace visible qué
+cambió; y como duplicar es re-postear el `payload` que la API ya devuelve, no hace falta un endpoint
+propio para eso.
+
+### La tarifa no se recalcula a mano, nunca
+
+`cotizables.vm.tarifa()` llama a `billing.rateFor` y `cotizables.vpn_network.tarifa()` a
+`billing.vpnNetworkRate`: las mismas funciones con las que el panel cobra de verdad. Un presupuesto
+que no coincide con la factura es peor que no tener presupuesto, y la única forma de garantizar que
+coincidan es no tener una segunda fórmula. Verificado plan por plan, con y sin IP pública: **las ocho
+combinaciones coinciden al sexto decimal**.
+
+Del lado del frontend había ya una copia a mano de `rateFor` adentro del asistente de alta; se mudó a
+`frontend/src/shared/tarifas.ts` en vez de escribir una tercera.
+
+### Lo que está pensado para lo que venga
+
+El pedido puso el énfasis en las implementaciones futuras, y eso se juega en dos decisiones de
+esquema: **`quote_items.kind` es `varchar` y no un `enum`**, y **`config` es JSON y no columnas**. Con
+un enum, sumar «backup» o «disco extra» sería una migración coordinada con un deploy; con columnas,
+cada concepto nuevo obligaría a que todos los ítems cargaran campos nulos que no les corresponden.
+
+Agregar un concepto son **dos entradas y ningún otro archivo**: una en `services/cotizables.js` (su
+esquema zod, sus permisos, su tarifa, su rótulo y sus reglas de coherencia) y otra en
+`features/quotes/cotizables.tsx` (su formulario, que es lo único que no puede ser genérico). No se
+toca la migración, ni el motor, ni la ruta, ni el informe, ni el PDF. Y si alguien registra uno en el
+backend y todavía no le escribió el formulario, `GET /quotes/catalog` lo devuelve igual y la pantalla
+lo muestra deshabilitado en vez de romperse.
+
+`quote_item_links` es genérica por lo mismo (`source`/`target`/`relation`, no `vpn_item_id`/`vm_id`):
+mañana un backup enlazado a una máquina usa esa misma tabla. Y es una tabla y no una lista de `ref`
+adentro del `config` porque con FK en CASCADE borrar un ítem no puede dejar un enlace colgado — el
+PDF diciendo «alcanza a web-1» con web-1 fuera del presupuesto es el bug silencioso que se paga meses
+después.
+
+### Cuatro reglas que no son obvias
+
+**Una máquina con IP privada obliga a elegir una red VPN.** Es el espejo exacto de la regla que el
+panel ya aplica al revés (`vpnEligibility`: una red necesita al menos una máquina privada a la que
+llegar), y tiene el mismo fundamento: una VM en NAT compartida no es alcanzable desde internet, así
+que sin VPN se estaría presupuestando una máquina a la que nadie va a poder entrar. El simulador
+ofrece crear la red y enlazarla en un solo clic desde la propia máquina.
+
+**La red VPN se cobra por RED, no por máquina alcanzada.** La implementación ingenua la cobraría una
+vez por cada VM enlazada e inflaría el presupuesto. Lo que reserva un bloque del rango finito y
+escribe peers en el kernel es la red; el integrante es un archivo `.conf` y la máquina alcanzada no
+agrega costo. Hay un test que falla si alguien lo invierte.
+
+**Los créditos a cargar descuentan el saldo *usable*, no el saldo.** `max(0, total − (saldo −
+suspend_below))`: por debajo del umbral el panel suspende, así que ese colchón no es plata
+disponible, y `total − saldo` prometería un período que se corta antes de terminar. Es la misma
+noción con la que `billing.getSummary` calcula el `runway`. Aparte, y como nota, va el número honesto
+que además cuenta lo que el usuario ya está gastando hoy: no puede entrar en el total —sería cobrarle
+dos veces lo mismo— pero omitirlo hace que la cifra mienta por lo bajo.
+
+**El precio en los otros períodos sí vale la pena, pero como una tira de equivalencias.** La misma
+canasta por minuto, hora, día, mes y año: responde «¿y si lo dejo un año?» sin rehacer la cotización,
+cuesta cinco multiplicaciones y no compite visualmente con el total, que es el número que el cliente
+se lleva. `HORAS_POR_UNIDAD` vive en `utils/schemas.js` al lado de `HORAS_MES`, y `year` se **deriva**
+de ella en vez de escribirse 8760: los dos valen lo mismo hoy por construcción, y derivarlo garantiza
+que si alguien discute el mes promedio el año lo acompañe.
+
+### El PDF
+
+Se genera al vuelo con `pdfkit` y **devuelve un Buffer, no un stream**: son documentos de una a tres
+páginas, y a cambio se gana poder fallar antes de haber mandado un solo byte. Con `doc.pipe(res)` un
+error a mitad del armado deja al cliente con un 200 y un PDF truncado que no abre y no dice por qué.
+
+**Las fuentes van embebidas y desde el repo** (`backend/assets/fonts`, DejaVu). Helvetica alcanzaría
+para el castellano, pero el título, el nombre del panel y los rótulos de cada ítem son texto libre del
+usuario y un solo carácter fuera de Latin-1 rompe el render entero. Resolverlas desde
+`/usr/share/fonts` del host es exactamente lo que hace que el PDF salga distinto —o no salga— al
+instalar el panel en otra máquina.
+
+Todos los rótulos se guardan en `quote_items.breakdown` como **clave de i18n con sus variables, nunca
+como texto**: si guardara «Cómputo del plan Básico», el PDF en inglés diría eso mismo. El idioma sale
+del `Accept-Language` del pedido, que hubo que agregar a `apiDownload` — mandaba sólo
+`Authorization`, así que toda descarga cuyo contenido depende del idioma salía en el idioma base
+aunque el panel estuviera en inglés.
+
+### El precio de la red VPN estaba en cero y no se podía cambiar
+
+`price_per_vpn_network_hour` existía en `billing_settings` desde que la VPN es facturable y
+`billing.vpnNetworkRate` lo leía, pero **el seed no lo inicializaba, el tipo del frontend no lo
+declaraba y la pantalla de precios no lo ofrecía**. O sea que toda red VPN valía 0, que es justo el
+único concepto que este módulo vuelve obligatorio. Ya está expuesto y sembrado en 3/mes.
+
+Detalle fino del seed: el bloque de precios por unidad está guardado por
+`price_per_vcpu_hour === 0`, así que **en una base ya sembrada no corre nunca**. Agregar la columna
+ahí adentro no habría arreglado nada en producción y nada habría fallado. Va en su propio `if`.
 
 ## Próximos pasos
 

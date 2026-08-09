@@ -100,6 +100,18 @@ const MESSAGES = {
     'errors.vpn.noAddressesLeft': 'La red "{nombre}" no tiene direcciones libres para otro integrante',
     'errors.vpn.vmNotYours': 'Estas máquinas no existen, no pertenecen al dueño de la red o no tienen red privada: {ids}',
 
+    // --- Presupuestos ---
+    'errors.quotes.notFound': 'No existe el presupuesto {id}',
+    'errors.quotes.unknownKind': 'No se puede cotizar "{kind}": no es un concepto que el panel conozca',
+    'errors.quotes.badConfig': 'La configuración del ítem "{ref}" no es válida',
+    'errors.quotes.vmNeedsPlanOrResources': 'Cada máquina tiene que llevar un plan del catálogo, o los tres recursos (vCPU, memoria y disco)',
+    'errors.quotes.planNotFound': 'El plan {id} ya no existe en el catálogo',
+    'errors.quotes.customNeedsPermission': 'Cotizar recursos fuera del catálogo requiere el permiso para administrar planes',
+    'errors.quotes.hasProblems': 'El presupuesto todavía tiene cosas por resolver, así que no se guardó',
+    'errors.quotes.duplicatedRef': 'Hay dos ítems con la misma referencia en el presupuesto',
+    'errors.quotes.linkToNowhere': 'Un enlace apunta a un ítem que no está en el presupuesto',
+    'errors.quotes.selfLink': 'Un ítem no se puede enlazar consigo mismo',
+
     // --- Soporte ---
     'errors.support.notFound': 'No existe el ticket {id}',
     'errors.support.onlyClose': 'Sobre un ticket propio solo podés cerrarlo',
@@ -113,7 +125,58 @@ const MESSAGES = {
 
     // --- Correo ---
     'errors.mail.notConfigured': 'Falta configurar el correo saliente en el .env del backend ({faltan}): sin eso el panel no puede enviar ningún correo.',
-    'errors.mail.invalidRecipient': 'La dirección de correo "{email}" no es válida'
+    'errors.mail.invalidRecipient': 'La dirección de correo "{email}" no es válida',
+
+    // --- Textos del PDF de un presupuesto ---------------------------------
+    //
+    // No son errores, pero viven acá por el mismo motivo que todo lo demás: el
+    // PDF lo arma el SERVIDOR, así que su idioma se resuelve donde se resuelve
+    // el del pedido. Los rótulos de cada ítem se guardan como CLAVE en
+    // `quote_items.breakdown` justamente para que se traduzcan en este momento
+    // y no en el de guardar.
+    'quotes.pdf.title': 'Presupuesto',
+    'quotes.pdf.for': 'Para',
+    'quotes.pdf.period': 'Período cotizado',
+    'quotes.pdf.periodValue': '{count} {unit} ({hours} horas)',
+    'quotes.pdf.concept': 'Concepto',
+    'quotes.pdf.qty': 'Cant.',
+    'quotes.pdf.perHour': 'Por hora',
+    'quotes.pdf.periodTotal': 'Total',
+    'quotes.pdf.reaches': 'Alcanza a: {machines}',
+    'quotes.pdf.hourlyTotal': 'Total por hora',
+    'quotes.pdf.totalFor': 'Total por {count} {unit}',
+    'quotes.pdf.requiredCredits': 'Créditos a cargar',
+    'quotes.pdf.balanceNote': 'Saldo actual: {balance}',
+    'quotes.pdf.equivalences': 'El mismo pedido, en otros períodos',
+    'quotes.pdf.notes': 'Notas',
+    'quotes.pdf.disclaimer': 'Los precios son los vigentes al {date} y quedaron congelados en este documento. La tarifa de cada recurso se fija al crearlo y no cambia después. Este presupuesto no reserva recursos ni compromete disponibilidad.',
+    'quotes.pdf.contact': 'Consultas: {email}',
+    'quotes.pdf.page': 'Página {n} de {total}',
+
+    'quotes.period.minute_one': 'minuto',
+    'quotes.period.minute_other': 'minutos',
+    'quotes.period.hour_one': 'hora',
+    'quotes.period.hour_other': 'horas',
+    'quotes.period.day_one': 'día',
+    'quotes.period.day_other': 'días',
+    'quotes.period.month_one': 'mes',
+    'quotes.period.month_other': 'meses',
+    'quotes.period.year_one': 'año',
+    'quotes.period.year_other': 'años',
+
+    'quotes.kind.vm': 'Máquina virtual',
+    'quotes.kind.vpnNetwork': 'Red VPN',
+    'quotes.title.vmPlan': 'plan {plan}',
+    'quotes.title.vmCustom': 'recursos a medida',
+    'quotes.title.vpnNetwork': 'red VPN de acceso',
+    'quotes.specs.vm': '{vcpus} vCPU · {ram} GB RAM · {disk} GB de disco · {network}',
+    'quotes.specs.vpnNetwork': 'Hasta 14 integrantes · se cobra por red, no por integrante',
+    'quotes.net.public': 'IP pública dedicada',
+    'quotes.net.private': 'IP privada (NAT compartida)',
+    'quotes.line.plan': 'Cómputo del plan {plan}',
+    'quotes.line.compute': 'Cómputo (vCPU, memoria y disco)',
+    'quotes.line.publicIp': 'IP pública dedicada',
+    'quotes.line.vpnNetwork': 'Red VPN'
   },
 
   en: {
@@ -167,6 +230,17 @@ const MESSAGES = {
     'errors.vpn.noAddressesLeft': 'Network "{nombre}" has no free addresses for another member',
     'errors.vpn.vmNotYours': "These machines don't exist, don't belong to the network owner, or have no private address: {ids}",
 
+    'errors.quotes.notFound': 'There is no quote {id}',
+    'errors.quotes.unknownKind': 'Cannot quote "{kind}": the panel does not know that concept',
+    'errors.quotes.badConfig': 'The configuration of item "{ref}" is not valid',
+    'errors.quotes.vmNeedsPlanOrResources': 'Every machine needs a plan from the catalog, or all three resources (vCPU, memory and disk)',
+    'errors.quotes.planNotFound': 'Plan {id} no longer exists in the catalog',
+    'errors.quotes.customNeedsPermission': 'Quoting resources outside the catalog requires the plan management permission',
+    'errors.quotes.hasProblems': 'The quote still has things to sort out, so it was not saved',
+    'errors.quotes.duplicatedRef': 'Two items in the quote share the same reference',
+    'errors.quotes.linkToNowhere': 'A link points to an item that is not in the quote',
+    'errors.quotes.selfLink': 'An item cannot be linked to itself',
+
     'errors.support.notFound': 'There is no ticket {id}',
     'errors.support.onlyClose': 'On your own ticket you can only close it',
     'errors.support.staffOnly': 'Only the support team can change "{campo}"',
@@ -178,7 +252,51 @@ const MESSAGES = {
     'errors.support.mimeMismatch': 'An attachment claims to be {declarado} but is actually {real}',
 
     'errors.mail.notConfigured': 'Outgoing email is not configured in the backend .env ({faltan}): without it the panel cannot send any email.',
-    'errors.mail.invalidRecipient': 'The email address "{email}" is not valid'
+    'errors.mail.invalidRecipient': 'The email address "{email}" is not valid',
+
+    'quotes.pdf.title': 'Quote',
+    'quotes.pdf.for': 'For',
+    'quotes.pdf.period': 'Quoted period',
+    'quotes.pdf.periodValue': '{count} {unit} ({hours} hours)',
+    'quotes.pdf.concept': 'Item',
+    'quotes.pdf.qty': 'Qty',
+    'quotes.pdf.perHour': 'Per hour',
+    'quotes.pdf.periodTotal': 'Total',
+    'quotes.pdf.reaches': 'Reaches: {machines}',
+    'quotes.pdf.hourlyTotal': 'Total per hour',
+    'quotes.pdf.totalFor': 'Total for {count} {unit}',
+    'quotes.pdf.requiredCredits': 'Credits to top up',
+    'quotes.pdf.balanceNote': 'Current balance: {balance}',
+    'quotes.pdf.equivalences': 'The same basket, over other periods',
+    'quotes.pdf.notes': 'Notes',
+    'quotes.pdf.disclaimer': 'Prices are the ones in effect on {date} and were frozen into this document. Each resource rate is fixed when it is created and does not change afterwards. This quote does not reserve resources or guarantee availability.',
+    'quotes.pdf.contact': 'Questions: {email}',
+    'quotes.pdf.page': 'Page {n} of {total}',
+
+    'quotes.period.minute_one': 'minute',
+    'quotes.period.minute_other': 'minutes',
+    'quotes.period.hour_one': 'hour',
+    'quotes.period.hour_other': 'hours',
+    'quotes.period.day_one': 'day',
+    'quotes.period.day_other': 'days',
+    'quotes.period.month_one': 'month',
+    'quotes.period.month_other': 'months',
+    'quotes.period.year_one': 'year',
+    'quotes.period.year_other': 'years',
+
+    'quotes.kind.vm': 'Virtual machine',
+    'quotes.kind.vpnNetwork': 'VPN network',
+    'quotes.title.vmPlan': '{plan} plan',
+    'quotes.title.vmCustom': 'custom resources',
+    'quotes.title.vpnNetwork': 'access VPN network',
+    'quotes.specs.vm': '{vcpus} vCPU · {ram} GB RAM · {disk} GB disk · {network}',
+    'quotes.specs.vpnNetwork': 'Up to 14 members · charged per network, not per member',
+    'quotes.net.public': 'Dedicated public IP',
+    'quotes.net.private': 'Private IP (shared NAT)',
+    'quotes.line.plan': 'Compute for the {plan} plan',
+    'quotes.line.compute': 'Compute (vCPU, memory and disk)',
+    'quotes.line.publicIp': 'Dedicated public IP',
+    'quotes.line.vpnNetwork': 'VPN network'
   }
 }
 

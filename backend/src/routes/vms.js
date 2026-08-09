@@ -78,7 +78,11 @@ function mailAltaDeVm (vm, { initialUser, initialPassword, accessPort, sshPort }
 
   return ['vm.created.public', (dueño) => ({
     ...comunes(dueño),
-    vm_public_ip: net.ip_address,
+    // El mismo respaldo que `vm_private_ip`, y no por simetria decorativa: la
+    // asimetria es lo que dejo pasar el bug anterior. `escapeHtml(null)` no
+    // explota -- devuelve vacio-- asi que una direccion faltante se convertia en
+    // un hueco en el cuerpo del correo en vez de en un error visible.
+    vm_public_ip: net.ip_address || '—',
     vm_public_port: String(sshPort || accessPort || puertoInterno)
   })]
 }

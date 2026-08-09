@@ -17,9 +17,30 @@ const { PLANTILLAS } = require('../config/emailTemplates')
  * No elimina el riesgo de fondo -- la contraseña queda en el buzon del
  * destinatario para siempre, y eso no tiene mitigacion-- pero si acota la parte
  * que el panel controla.
+ *
+ * ------------------------------------------------------------------------
+ * DOS COSAS QUE ESTA FUNCION HACIA MAL Y COSTARON CARO
+ * ------------------------------------------------------------------------
+ *
+ * 1. **Escribia `null`, y la columna es `TEXT NOT NULL`** (ver la migracion
+ *    `..._correo`). O sea que fallaba SIEMPRE, en las tres plantillas sensibles.
+ * 2. **Viajaba dentro del mismo UPDATE que marcaba la fila como enviada**, asi
+ *    que al fallar se llevaba puesto el marcado: la fila volvia a `pending` y el
+ *    correo -- que ya habia salido-- se entregaba de nuevo.
+ *
+ * Por eso ahora escribe `'{}'` (el secreto desaparece igual y no hace falta
+ * migrar el esquema) y corre en su PROPIA sentencia, con su propio manejo de
+ * error, DESPUES de que la fila quedo terminal. Si el olvido falla se pierde la
+ * mitigacion de ese correo, que es un problema chico; que falle la entrega o se
+ * duplique es un problema grande.
  */
-function olvidarVariables (templateKey) {
-  return PLANTILLAS[templateKey]?.sensible ? { variables: null } : {}
+async function olvidarVariables (id, templateKey) {
+  if (!PLANTILLAS[templateKey]?.sensible) return
+  try {
+    await db('mail_queue').where({ id }).update({ variables: '{}', updated_at: db.fn.now() })
+  } catch (err) {
+    console.error(`[mail] no se pudieron olvidar las variables de la fila ${id}: ${err.message}`)
+  }
 }
 
 /**
@@ -123,12 +144,127 @@ async function enqueue ({ userId = null, to, templateKey, locale = 'es', variabl
  * Puede duplicar un correo, y es aceptable: los tokens son de un solo uso, asi
  * que el segundo mensaje entrega un enlace que ya no sirve o que sirve igual.
  * La alternativa -- dejarlas colgadas para siempre-- pierde correos, que es peor.
+ *
+ * **El rescate cuenta como intento.** Antes no lo hacia, y esa omision es la que
+ * convertia "puede duplicar un correo" en "lo duplica para siempre": una fila
+ * que se colgaba una y otra vez no llegaba nunca al tope de `attempts`, asi que
+ * cada diez minutos volvia a `pending`, se entregaba de nuevo y se volvia a
+ * colgar. Contando el rescate, el ciclo tiene techo: cinco y la fila queda en
+ * `failed`, donde alguien la puede mirar.
  */
 async function recuperarColgados () {
   return db('mail_queue')
     .where({ status: 'sending' })
     .where('updated_at', '<', db.raw('NOW() - INTERVAL 10 MINUTE'))
-    .update({ status: 'pending', updated_at: db.fn.now() })
+    .update({
+      status: db.raw('CASE WHEN attempts + 1 >= ? THEN ? ELSE ? END',
+        [config.mail.queueMaxAttempts, 'failed', 'pending']),
+      attempts: db.raw('attempts + 1'),
+      updated_at: db.fn.now()
+    })
+}
+
+/**
+ * Deja terminal una fila cuyo correo YA SALIO pero cuyo registro fallo.
+ *
+ * `sent` y no `failed`: el estado describe que paso con el mensaje, y el mensaje
+ * se entrego. `last_error` guarda por que no se pudo anotar en su momento.
+ */
+async function marcarEntregadoIgual (fila, err) {
+  try {
+    await db('mail_queue').where({ id: fila.id }).update({
+      status: 'sent',
+      sent_at: db.fn.now(),
+      last_error: String(err.message || err).slice(0, 500),
+      updated_at: db.fn.now()
+    })
+  } catch (err2) {
+    // Ultimo recurso: la fila queda en `sending` con el correo ya entregado.
+    // `recuperarColgados` la va a reintentar, pero ahora con tope.
+    console.error(`[mail] la fila ${fila.id} quedo sin marcar y el correo ya salio: ${err2.message}`)
+  }
+}
+
+/**
+ * Procesa un correo. Devuelve `'enviado'`, `'fallado'`, o `null` si otro worker
+ * se lo llevo primero.
+ *
+ * ------------------------------------------------------------------------
+ * UN CORREO ENTREGADO NO SE REINTENTA NUNCA
+ * ------------------------------------------------------------------------
+ *
+ * `mailer.sendNow` es el punto de no retorno: pasado ese `await`, el mensaje ya
+ * esta en el buzon del destinatario y ningun error posterior lo puede deshacer.
+ * Por eso `entregado` se levanta ahi mismo y el `catch` lo mira ANTES que nada.
+ * Lo unico que se puede hacer con una fila que ya salio es dejarla terminal.
+ *
+ * No es una precaucion teorica, es la reconstruccion de un incidente real
+ * (2026-08-09). `olvidarVariables` escribia `null` sobre una columna `NOT NULL`,
+ * asi que el UPDATE que marcaba `sent` fallaba SIEMPRE en las plantillas
+ * sensibles -- despues de haber entregado el correo--; la fila volvia a
+ * `pending` y el mismo aviso de alta salia una y otra vez. Al quinto intento
+ * fallaba tambien el UPDATE del `catch`, que llevaba el mismo `null`: la
+ * excepcion se escapaba de `drainOnce`, la fila quedaba clavada en `sending` y
+ * `recuperarColgados` la devolvia a `pending` cada diez minutos. Sin estado
+ * terminal, el correo se entregaba indefinidamente -- ocho copias de un mismo
+ * mensaje antes de que se cortara a mano, y camino a ~576 por dia.
+ *
+ * La regla que queda instalada, y que conviene no aflojar: **entre un `sendNow`
+ * exitoso y el marcado como enviado no puede correr nada que pueda fallar.**
+ */
+async function procesarFila (fila) {
+  // Marca de "en vuelo" antes de salir a la red, para que dos workers -- o el
+  // worker y una corrida manual-- no manden el mismo correo dos veces.
+  const tomada = await db('mail_queue')
+    .where({ id: fila.id, status: 'pending' })
+    .update({ status: 'sending', updated_at: db.fn.now() })
+  if (!tomada) return null
+
+  let entregado = false
+
+  try {
+    const variables = JSON.parse(fila.variables || '{}')
+    const { subject, html, text } = await mailTemplates.render(fila.template_key, fila.locale, variables)
+    await mailer.sendNow({ to: fila.to_email, subject, html, text })
+    entregado = true
+
+    // Lo minimo indispensable, y nada mas: el olvido de las variables va en su
+    // propia sentencia, justamente para que no pueda tirar abajo este marcado.
+    await db('mail_queue').where({ id: fila.id }).update({
+      status: 'sent',
+      sent_at: db.fn.now(),
+      last_error: null,
+      updated_at: db.fn.now()
+    })
+    await olvidarVariables(fila.id, fila.template_key)
+    return 'enviado'
+  } catch (err) {
+    if (entregado) {
+      console.error(`[mail] ${fila.template_key} para ${fila.to_email} se entrego pero no se pudo registrar: ${err.message}`)
+      await marcarEntregadoIgual(fila, err)
+      await olvidarVariables(fila.id, fila.template_key)
+      return 'enviado'
+    }
+
+    // Recien aca es un fallo de verdad: no se pudo renderizar o el SMTP no lo
+    // acepto. Nada salio, asi que reintentar es correcto.
+    const attempts = Number(fila.attempts) + 1
+    const agotado = attempts >= config.mail.queueMaxAttempts
+    await db('mail_queue').where({ id: fila.id }).update({
+      status: agotado ? 'failed' : 'pending',
+      attempts,
+      next_attempt_at: db.raw('NOW() + INTERVAL ? SECOND', [segundosDeEspera(attempts)]),
+      last_error: String(err.message || err).slice(0, 500),
+      updated_at: db.fn.now()
+    })
+    if (agotado) {
+      // Solo al abandonar: mientras siga reintentando las necesita para
+      // renderizar. Si se abandona, ya no hay motivo para conservarlas.
+      await olvidarVariables(fila.id, fila.template_key)
+      console.error(`[mail] ${fila.template_key} para ${fila.to_email} fallo ${attempts} veces, se abandona: ${err.message}`)
+    }
+    return 'fallado'
+  }
 }
 
 /** Una pasada del worker. Devuelve un resumen para el log. */
@@ -155,43 +291,17 @@ async function drainOnce ({ batch = 10 } = {}) {
   let fallados = 0
 
   for (const fila of pendientes) {
-    // Marca de "en vuelo" antes de salir a la red, para que dos workers -- o el
-    // worker y una corrida manual-- no manden el mismo correo dos veces.
-    const tomada = await db('mail_queue')
-      .where({ id: fila.id, status: 'pending' })
-      .update({ status: 'sending', updated_at: db.fn.now() })
-    if (!tomada) continue
-
+    // Red de contencion: ninguna fila puede tirar abajo la pasada entera. Con la
+    // excepcion escapandose del `for`, una fila envenenada tapaba a todas las que
+    // venian atras -- y ademas se quedaba en `sending`, de donde el rescate la
+    // devolvia a `pending` cada diez minutos, para siempre.
     try {
-      const variables = JSON.parse(fila.variables || '{}')
-      const { subject, html, text } = await mailTemplates.render(fila.template_key, fila.locale, variables)
-      await mailer.sendNow({ to: fila.to_email, subject, html, text })
-
-      await db('mail_queue').where({ id: fila.id }).update({
-        status: 'sent',
-        sent_at: db.fn.now(),
-        last_error: null,
-        ...olvidarVariables(fila.template_key),
-        updated_at: db.fn.now()
-      })
-      enviados++
+      const r = await procesarFila(fila)
+      if (r === 'enviado') enviados++
+      else if (r === 'fallado') fallados++
     } catch (err) {
-      const attempts = Number(fila.attempts) + 1
-      const agotado = attempts >= config.mail.queueMaxAttempts
-      await db('mail_queue').where({ id: fila.id }).update({
-        status: agotado ? 'failed' : 'pending',
-        attempts,
-        next_attempt_at: db.raw('NOW() + INTERVAL ? SECOND', [segundosDeEspera(attempts)]),
-        last_error: String(err.message || err).slice(0, 500),
-        // Solo al abandonar: mientras siga reintentando las necesita para
-        // renderizar. Si se abandona, ya no hay motivo para conservarlas.
-        ...(agotado ? olvidarVariables(fila.template_key) : {}),
-        updated_at: db.fn.now()
-      })
+      console.error(`[mail] la fila ${fila.id} (${fila.template_key}) no se pudo procesar: ${err.message}`)
       fallados++
-      if (agotado) {
-        console.error(`[mail] ${fila.template_key} para ${fila.to_email} fallo ${attempts} veces, se abandona: ${err.message}`)
-      }
     }
   }
 
@@ -220,5 +330,8 @@ module.exports = {
   drainOnce,
   pruneOld,
   recuperarColgados,
-  segundosDeEspera
+  segundosDeEspera,
+  // Exportada para el test: es donde vive la regla de "un correo entregado no se
+  // reintenta nunca", y esa regla merece quedar fijada.
+  procesarFila
 }
