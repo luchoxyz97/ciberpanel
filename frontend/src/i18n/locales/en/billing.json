@@ -20,6 +20,7 @@
   "billing.topup.redeemed": "{credits} credits were added with code {code}",
   "billing.topup.redeemFailed": "The code could not be redeemed",
   "billing.topup.currentBalance": "Current balance",
+  "billing.topup.debt": "You owe <b>{amount}</b> of usage already incurred. It gets deducted from this top-up.",
   "billing.topup.history": "Recent payments",
   "billing.topup.status.pending": "Pending",
   "billing.topup.status.approved": "Credited",

@@ -13,7 +13,9 @@ import { PageHeader } from '../../shared/PageHeader'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { errorMessage } from '../../shared/errorMessage'
 import { useToast } from '../../shared/useToast'
-import { useFormato } from '../../i18n/format'
+import { useFormato, envolverMoneda } from '../../i18n/format'
+import { formatBalance, formatDebt } from './formatBalance'
+import { Trans } from '../../i18n/Trans'
 import { useT } from '../../i18n/t'
 
 /**
@@ -70,6 +72,9 @@ export function TopUpPage () {
   })
 
   const m = methods.data
+  // El saldo pasa por el MISMO filtro que la barra superior y el panel de inicio:
+  // nunca negativo, y con la escala de los saldos y no la de las tarifas.
+  const saldo = summary.data ? formatBalance(summary.data.balance) : null
   const cantidad = Number(creditos)
   const cantidadValida = Number.isFinite(cantidad) && cantidad > 0
   const importe = m && cantidadValida ? cantidad * m.credit_price : 0
@@ -213,11 +218,26 @@ export function TopUpPage () {
               <Typography variant="caption" color="text.secondary" display="block">
                 {t('billing.topup.currentBalance')}
               </Typography>
+              {/* Por `formatBalance` y no por `conMoneda`, que es lo que había.
+                  Eran dos bugs en la misma línea: `conMoneda` aplica la regla de
+                  las TARIFAS —seis decimales debajo de 1—, así que un saldo de
+                  0,05 se leía «0,050000» acá y «0,05» en la barra superior; y
+                  además mostraba el saldo CRUDO, o sea que quien debía plata veía
+                  «-0,000471» en este h4 mientras el resto del panel le mostraba
+                  0,00 con la deuda al lado. Y lo veía justo acá, que es la página
+                  a la que se llega cuando falta saldo. */}
               <Typography variant="h4" sx={{ mb: 2 }}>
-                {summary.data
-                  ? conMoneda(summary.data.balance, summary.data.currency, summary.data.currency_position)
+                {saldo && summary.data
+                  ? envolverMoneda(saldo.display, summary.data.currency, summary.data.currency_position)
                   : '—'}
               </Typography>
+
+              {saldo?.debt != null && summary.data && (
+                <Alert severity="error" sx={{ mb: 2 }}>
+                  <Trans k="billing.topup.debt" c={{ b: <b /> }}
+                    v={{ amount: envolverMoneda(formatDebt(saldo.debt), summary.data.currency, summary.data.currency_position) }} />
+                </Alert>
+              )}
 
               {historial.data && historial.data.data.length > 0 && (
                 <>

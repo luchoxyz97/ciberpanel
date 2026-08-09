@@ -20,6 +20,7 @@
   "billing.topup.redeemed": "Se acreditaron {credits} créditos con el código {code}",
   "billing.topup.redeemFailed": "No se pudo canjear el código",
   "billing.topup.currentBalance": "Saldo actual",
+  "billing.topup.debt": "Debés <b>{amount}</b> de consumo ya hecho. Se descuenta de esta recarga.",
   "billing.topup.history": "Últimos pagos",
   "billing.topup.status.pending": "Pendiente",
   "billing.topup.status.approved": "Acreditado",
