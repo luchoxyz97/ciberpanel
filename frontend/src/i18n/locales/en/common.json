@@ -90,5 +90,6 @@
   "common.age.hours": "{n} h ago",
   "common.age.days": "{n} d ago",
   "common.state.applying": "Applying…",
-  "common.actions.hide": "Hide"
+  "common.actions.hide": "Hide",
+  "common.nav.credits": "Add credits"
 }

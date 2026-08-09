@@ -19,11 +19,13 @@ const { nonEmptyPatch } = require('../utils/schemas')
  * recargas de saldo: crear un codigo ES acreditar saldo, solo que diferido y en
  * lote. Darle a esto un permiso propio sugeriria que es una atribucion menor.
  *
- * El canje NO vive aca: ocurre dentro del registro y de la verificacion del
- * correo (`routes/auth.js`), por `services/promoCodes`. A proposito no hay
- * ningun endpoint publico de "verificar codigo": seria un oraculo comodo para
- * descubrir codigos a ciegas, mientras que dentro del registro cada intento
- * cuesta pasar el rate limit y tener un correo real.
+ * El ABM es lo unico bajo `billing.manage`. El CANJE es del usuario y vive en
+ * `POST /redeem`, mas abajo, con su propio permiso.
+ *
+ * A proposito NO hay ningun endpoint publico de "verificar codigo": seria un
+ * oraculo comodo para descubrir codigos a ciegas. El canje exige sesion, cuesta
+ * pasar el rate limit y quema el codigo si acierta, que es una economia bien
+ * distinta a la de un validador anonimo.
  */
 
 const router = express.Router()
@@ -34,6 +36,26 @@ const codeSchema = z.string().trim().min(3).max(32)
   // sin esto entra cualquier cosa, incluidos espacios y acentos, y despues no
   // hay forma de que el usuario lo tipee igual.
   .regex(/^[A-Za-z0-9._-]+$/, 'Solo letras, números, punto, guion y guion bajo')
+
+/**
+ * Canjear un codigo desde la cuenta.
+ *
+ * Es el camino por el que una recarga puede salir gratis, y por eso vive aca y
+ * no en `/payments`: no depende de que haya pasarela configurada. El panel lo
+ * muestra siempre.
+ */
+router.post('/redeem',
+  authorize('promo.redeem'),
+  validate(z.object({ code: codeSchema })),
+  asyncHandler(async (req, res) => {
+    const r = await promoCodes.canjearAhora(req.user.id, req.body.code)
+    await audit.record(req, {
+      action: 'promo.redeem',
+      targetType: 'promo_code',
+      details: { code: r.code, credits: r.credits }
+    })
+    return ok(res, { code: r.code, credits: r.credits })
+  }))
 
 const createSchema = z.object({
   code: codeSchema,

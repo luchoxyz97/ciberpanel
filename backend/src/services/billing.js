@@ -734,6 +734,10 @@ module.exports = {
   chargeCycle,
   liftSuspension,
   liftVpnSuspension,
+  // La usa `routes/payments.js`: acredita con `record` adentro de la transaccion
+  // que aprueba el pago -- para que no exista el instante "aprobado sin saldo"--
+  // y por eso tiene que reanudar aparte, cosa que `topUp` hace por su cuenta.
+  resumeIfSolvent,
   // Los exporta para que las rutas distingan la suspension por deuda de la
   // manual sin repetir el literal: dos copias del mismo string en dos archivos
   // se desincronizan en cuanto alguien corrige la tilde.

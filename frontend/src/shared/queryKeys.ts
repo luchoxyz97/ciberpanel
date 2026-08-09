@@ -43,6 +43,11 @@ export const qk = {
   vpnNetwork: (id: number) => ['vpn-network', id] as const,
   vpnPeers: (networkId: number) => ['vpn-peers', networkId] as const,
   promoCodes: ['promo-codes'] as const,
+  payments: (params: Record<string, unknown> = {}) => ['payments', params] as const,
+  /** Solo para invalidar: react-query matchea por prefijo. */
+  paymentsAll: ['payments'] as const,
+  payment: (id: number) => ['payment', id] as const,
+  paymentMethods: ['payment-methods'] as const,
   promoRedemptions: (id: number) => ['promo-redemptions', id] as const,
   appSettings: ['app-settings'] as const,
   smtpStatus: ['smtp-status'] as const,

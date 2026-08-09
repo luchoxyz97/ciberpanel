@@ -83,9 +83,9 @@ Tres roles jerárquicos, con `level` numérico:
 
 | Rol | `slug` | `level` | Permisos |
 |---|---|---|---|
-| Usuario | `user` | 10 | 20 |
-| Administrador | `admin` | 50 | 49 (hereda los de Usuario) |
-| Super Administrador | `superadmin` | 100 | 56 (todos) |
+| Usuario | `user` | 10 | 23 |
+| Administrador | `admin` | 50 | 53 (hereda los de Usuario) |
+| Super Administrador | `superadmin` | 100 | 60 (todos) |
 
 > Los números salen de `src/config/rbac.js` y se verifican con
 > `SELECT role_id, COUNT(*) FROM role_permissions GROUP BY role_id`. La tabla
@@ -145,6 +145,10 @@ Tres roles jerárquicos, con `level` numérico:
 | `quotes.create` | ✔ | ✔ | ✔ |
 | `quotes.manage.own` | ✔ | ✔ | ✔ |
 | `quotes.manage.all` | | ✔ | ✔ |
+| `payments.create` | ✔ | ✔ | ✔ |
+| `payments.read.own` | ✔ | ✔ | ✔ |
+| `payments.read.all` | | ✔ | ✔ |
+| `promo.redeem` | ✔ | ✔ | ✔ |
 
 Los permisos `.own` / `.all` se distinguen en los handlers: sin `vms.read.all`, el listado de VMs queda filtrado al propio usuario.
 
@@ -662,11 +666,62 @@ por el mismo motivo.
 `GET /:id/pdf` responde `application/pdf` con `Content-Disposition: attachment`.
 El idioma sale del `Accept-Language` del pedido.
 
+### 3.16 Capacidad del host — `/host`
+
+| Verbo | Ruta | Permiso |
+|---|---|---|
+| `GET` | `/host/capacity` | `vms.create` |
+| `PUT` | `/host/capacity` | `settings.manage` |
+
+Un solo endpoint con dos respuestas. Todos reciben `enabled`, `can_create` y
+`disponible {vcpus, memory_mb, disk_gb}`, que es lo que el asistente necesita
+para deshabilitar un plan y explicar por qué. `host`, `comprometido` y `topes`
+**sólo llegan con `settings.manage`**: cuánto tiene el servidor en total es
+información de infraestructura, igual que `free_ips` en `/network/options`.
+
+El alta y la edición de VMs rechazan con `409` y `message_key`
+`errors.capacity.{vcpus,memory,disk,diskFree}`, nombrando lo pedido y lo
+disponible. `details.capacity` trae todos los motivos, no sólo el primero.
+
+`disk_gb` y `disk_free_gb` son medidas **distintas**: la primera suma lo
+prometido y la segunda mira bytes reales del filesystem. Un pedido puede fallar
+por cualquiera de las dos con la otra en verde.
+
+### 3.17 Recarga de saldo — `/payments`
+
+| Verbo | Ruta | Permiso |
+|---|---|---|
+| `GET` | `/payments/methods` | `payments.create` |
+| `POST` | `/payments` | `payments.create` |
+| `GET` | `/payments` | `payments.read.own` \| `.all` |
+| `GET` | `/payments/:id` | `payments.read.own` \| `.all` |
+| `POST` | `/payments/webhook/mercadopago` | **ninguno** (firma HMAC) |
+
+`GET /methods` devuelve `enabled: false` cuando no hay `MP_ACCESS_TOKEN` o
+`credit_price` está en 0; el panel entonces no muestra la compra.
+
+`POST /` recibe **sólo** `{ credits }`. El importe lo calcula el servidor con el
+`credit_price` vigente, que además se **congela** en la fila del pago. Devuelve
+`init_point`, la URL de Mercado Pago.
+
+`GET /:id` **reconcilia**: si la fila sigue `pending`, consulta el estado real
+contra Mercado Pago —por id si lo tiene, y por `external_reference` si el aviso
+nunca llegó—. Es lo que rescata un webhook perdido.
+
+El webhook es el único endpoint público que mueve dinero. Valida la firma
+`x-signature` (HMAC-SHA256 sobre `id:<data.id>;request-id:<x-request-id>;ts:<ts>;`),
+vuelve a pedirle el estado a Mercado Pago en vez de creerle al cuerpo, y aprueba
+con un `UPDATE` condicional que hace la acreditación idempotente frente a los
+reintentos. Ver el README.
+
+`POST /promo-codes/redeem` (permiso `promo.redeem`) canjea un código desde la
+cuenta y acredita en el acto. No depende de que haya pasarela configurada.
+
 ---
 
 ## 4. Modelo de datos
 
-33 tablas en `luchovm`, en `utf8mb4_unicode_ci` (la base fue creada con `utf8_bin`/utf8mb3, así que cada migración declara el charset explícitamente en vez de heredarlo).
+35 tablas en `luchovm`, en `utf8mb4_unicode_ci` (la base fue creada con `utf8_bin`/utf8mb3, así que cada migración declara el charset explícitamente en vez de heredarlo).
 
 > Ojo: cuatro tablas creadas sin declarar collation —`app_settings`,
 > `network_settings`, `billing_settings` y las de knex— quedaron con el default

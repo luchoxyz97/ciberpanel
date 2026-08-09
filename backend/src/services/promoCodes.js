@@ -159,8 +159,57 @@ async function resolverParaRegistro (code, trx = db) {
   return fila.id
 }
 
+/**
+ * Canje desde la cuenta, sin compra ni registro de por medio.
+ *
+ * Es el mismo mecanismo de arriba con dos diferencias, y las dos son
+ * deliberadas:
+ *
+ *  - **Se acredita en el acto.** El diferimiento del registro existe para que un
+ *    script no queme una campaña con mil cuentas que nunca verifica; aca la
+ *    cuenta ya esta verificada y hay sesion, asi que no hay nada que diferir.
+ *  - **El error dice que paso.** En el alta el mensaje es generico para no
+ *    convertir el formulario en un detector de cuentas. Aca el usuario ya esta
+ *    adentro: decirle "ya lo usaste" en vez de "no sirve" es la diferencia entre
+ *    entender y escribir un ticket.
+ *
+ * El tope lo siguen haciendo cumplir la base y el `UNIQUE(promo_code_id,
+ * user_id)`, igual que siempre: esta funcion no agrega ni una comprobacion
+ * propia, solo compone las dos que ya existen dentro de una transaccion.
+ */
+async function canjearAhora (userId, code) {
+  const normalizado = normalizar(code)
+  if (!normalizado) throw ApiError.badRequestKey('errors.promo.invalid')
+
+  return db.transaction(async (trx) => {
+    const fila = await buscarCanjeable(normalizado, trx)
+    if (!fila) throw ApiError.badRequestKey('errors.promo.invalid')
+
+    // El UNIQUE es quien decide de verdad -- entre esta consulta y el insert
+    // puede entrar otro pedido del mismo usuario--, pero preguntar antes da el
+    // mensaje correcto en el caso normal en vez de un choque de indice.
+    const ya = await trx('promo_redemptions').where({ promo_code_id: fila.id, user_id: userId }).first()
+    if (ya) throw ApiError.conflictKey('errors.promo.alreadyUsed')
+
+    let resultado
+    try {
+      resultado = await canjear(userId, fila.id, trx)
+    } catch (err) {
+      // La carrera que el `if` de arriba no puede cerrar.
+      if (err && err.code === 'ER_DUP_ENTRY') throw ApiError.conflictKey('errors.promo.alreadyUsed')
+      throw err
+    }
+
+    // `canjear` devuelve null cuando el UPDATE condicional no afecto filas: el
+    // codigo se agoto o vencio entre la busqueda y el consumo.
+    if (!resultado) throw ApiError.badRequestKey('errors.promo.invalid')
+    return resultado
+  })
+}
+
 module.exports = {
   ALFABETO,
+  canjearAhora,
   sugerirCodigo,
   normalizar,
   buscarCanjeable,

@@ -122,7 +122,20 @@ const settingsSchema = z.object({
   // Dónde va la etiqueta respecto del número: «créditos» va detrás y «$»
   // delante, y del texto no se puede deducir sin adivinar.
   currency_position: z.enum(['prefix', 'suffix']).optional(),
-  suspend_below: z.coerce.number().optional()
+  suspend_below: z.coerce.number().optional(),
+  /**
+   * Cuánta PLATA cuesta un crédito, y en qué moneda se cobra.
+   *
+   * `currency` (arriba) es la etiqueta libre de la unidad interna —hoy «$»— y
+   * no denomina nada; `payment_currency` es la moneda real que cobra Mercado
+   * Pago. No son lo mismo y el panel las muestra por separado a propósito.
+   *
+   * En 0, la compra no se ofrece: un precio en cero regalaría el saldo.
+   */
+  credit_price: z.coerce.number().min(0).optional(),
+  payment_currency: z.string().trim().toUpperCase().length(3).optional(),
+  min_topup_credits: z.coerce.number().min(0).optional(),
+  max_topup_credits: z.coerce.number().min(0).optional()
 })
 
 function serializeSettings (row) {
@@ -133,7 +146,10 @@ function serializeSettings (row) {
     price_per_gb_disk_hour: Number(row.price_per_gb_disk_hour),
     price_per_public_ip_hour: Number(row.price_per_public_ip_hour),
     price_per_vpn_network_hour: Number(row.price_per_vpn_network_hour),
-    suspend_below: Number(row.suspend_below)
+    suspend_below: Number(row.suspend_below),
+    credit_price: Number(row.credit_price),
+    min_topup_credits: Number(row.min_topup_credits),
+    max_topup_credits: Number(row.max_topup_credits)
   }
 }
 

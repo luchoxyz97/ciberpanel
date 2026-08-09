@@ -1534,6 +1534,161 @@ Detalle fino del seed: el bloque de precios por unidad está guardado por
 `price_per_vcpu_hour === 0`, así que **en una base ya sembrada no corre nunca**. Agregar la columna
 ahí adentro no habría arreglado nada en producción y nada habría fallado. Va en su propio `if`.
 
+## Capacidad del host: el saldo dice si podés pagarlo, no si el server lo aguanta
+
+`20260807000007_billing.js` borró `user_quotas` y dejó escrito que «lo que limitaba a un usuario
+era `user_quotas`; ahora lo que lo limita es su saldo». Sigue siendo cierto **para el usuario**, y
+era falso **para el servidor**: con saldo suficiente se podían vender 400 vCPU y 900 GB de RAM
+sobre un host que tiene 32 y 186.
+
+Ahora hay dos condiciones para crear una VM, y son preguntas distintas: `billing.assertCanAfford`
+(¿puede pagarlo?) y `hostCapacity.assertCabe` (¿el host lo sostiene?). Ninguna implica a la otra.
+Van juntas, en ese orden, dentro de la transacción del alta.
+
+Los topes viven en `capacity_settings` (fila única) y se editan en **Ajustes → Capacidad**, con el
+valor real del host al lado de cada campo. Los valores iniciales salen del hierro medido el
+2026-08-09.
+
+### La RAM no se sobresuscribe, y no es una preferencia
+
+Este host **no tiene swap**. Vender memoria que no existe no degrada: hace que el OOM killer elija
+un proceso `qemu`, o sea que la VM de un cliente se cae de golpe y sin aviso. Por eso
+`max_memory_mb` es 152 GiB sobre 186 físicos, y por eso `evaluar()` acota el tope configurado
+contra la RAM real aunque alguien escriba 900000 en la pantalla.
+
+La CPU sí se sobresuscribe (48 sobre 32 hilos): se reparte en el tiempo, y agotarla degrada. Aun
+así hay un techo absoluto de 4 vCPU por hilo real, para que un 480 en vez de 48 no convierta el
+host en uno que acepta todo.
+
+### El disco se mide dos veces, y hacen falta las dos
+
+`diskImage.cloneFromTemplate` clona con backing file: las dos VMs de hoy **prometen 500 GiB y
+ocupan 12**. Esa diferencia se cierra sola con el tiempo, sin que nadie cree nada.
+
+Entonces `max_disk_gb` contesta «¿puedo seguir prometiendo?» y `min_free_disk_gb` contesta «¿queda
+lugar de verdad?». Un host puede fallar cualquiera de las dos con la otra en verde: prometido al
+tope y vacío recién instalado, o prometido a la mitad y lleno porque los huéspedes crecieron.
+Sacar cualquiera de las dos deja un agujero distinto, y el segundo no se deduce de ninguna suma.
+
+### Al editar se mide el delta, no el tamaño final
+
+Los recursos que la VM ya tiene están contados en lo comprometido. Pedirlos de nuevo los cobraría
+dos veces: una VM de 8 vCPU a la que se le suma 1 aparecería pidiendo 9. Achicar pasa siempre y
+sin caso especial — un delta negativo cumple la comparación solo.
+
+### Se cuentan TODAS las VMs
+
+La suma no filtra por `managed`, ni por `billing_exempt`, ni por estado. Una VM adoptada ocupa el
+mismo hierro que una creada por el panel, una exenta también, y una apagada tiene el disco
+reservado igual. Filtrar cualquiera sería contar de menos justo donde el error es invisible: el
+número seguiría cerrando en la pantalla y el host se quedaría sin lugar.
+
+## Anti-bots: el límite por IP no frena a quien rota direcciones
+
+`express-rate-limit` cuenta por `req.ip`, así que acota a quien insiste desde una dirección y no
+hace nada contra un bot con IPs rotativas. Los cuatro formularios anónimos —entrar, crear cuenta,
+reenviar verificación y recuperar contraseña— piden además un **reCAPTCHA v3**, que es invisible.
+
+Los dos siguen haciendo falta: el captcha no frena a un humano decidido y el rate limit no frena a
+mil IPs distintas.
+
+### Se verifican cuatro condiciones, no `success`
+
+Es el error clásico de v3 y **no da ningún síntoma**: el captcha queda instalado, el formulario
+pide el token, Google lo valida... y no rechaza nada. Pasa porque v3 devuelve `success: true` para
+cualquier token bien formado y deja la decisión del lado del sitio.
+
+1. `success`.
+2. **`score >= RECAPTCHA_MIN_SCORE`** — la que de verdad rechaza.
+3. **`action` igual a la esperada** — sin esto, un token pedido en el login (que cualquiera saca a
+   mano, mil veces) sirve para registrar mil cuentas.
+4. `hostname` dentro de `PANEL_PUBLIC_URL`.
+
+### Si Google no contesta, se rechaza
+
+`RECAPTCHA_FAIL_OPEN=false` por defecto. Es incómodo —una caída suya bloquea también el «olvidé mi
+contraseña»— y va así porque el motivo de tener captcha es el spam, y fallar abierto deja una
+ventana de barra libre justo cuando nadie está mirando. Es una variable y no una constante
+precisamente para poder invertirlo en el momento, sin desplegar.
+
+### Sin claves, el captcha no existe
+
+Ni el frontend inyecta el script de Google ni el backend pide el token. Mismo trato que el SMTP:
+la funcionalidad se ofrece si está configurada. Activarlo son dos variables y un reinicio.
+
+El token se pide **en el submit** y no al montar el formulario: dura dos minutos y es de un solo
+uso, así que precargarlo le daría «no pudimos verificar que no seas un robot» a cualquiera que
+tarde en escribir la contraseña — sobre credenciales correctas, e imposible de diagnosticar desde
+el otro lado.
+
+## Recarga de saldo: `currency` y `payment_currency` no son lo mismo
+
+Y confundirlas es el error caro de este módulo:
+
+- **`billing_settings.currency`** es una etiqueta libre que nombra la unidad interna. Hoy dice `$`
+  y antes decía `créditos`. No denomina nada: cambiarla no re-denomina un solo saldo.
+- **`payment_currency`** es plata de verdad, la que cobra Mercado Pago.
+
+El puente es **`credit_price`**: cuántos pesos cuesta un crédito. Con `credit_price = 0` la compra
+no se ofrece aunque el token esté puesto — un precio en cero regalaría el saldo — y ese es el
+estado inicial. La pantalla de Planes muestra un plan real convertido al lado del campo, porque un
+cero de más ahí vende barato todo el catálogo y no hay forma de que el panel lo valide.
+
+### El webhook tiene tres candados y hacen falta los tres
+
+Es un endpoint **público que mueve dinero**. Cada candado tapa un agujero distinto, y ninguno se
+manifiesta como un error visible cuando falta:
+
+1. **La firma HMAC** (`mercadoPago.validarFirma`). Sin ella cualquiera acredita saldo con un POST.
+   Sin `MP_WEBHOOK_SECRET` se rechaza, no se deja pasar: el síntoma de fallar cerrado —los pagos
+   quedan `pending`— es visible y se arregla poniendo la variable; el contrario no se ve hasta que
+   alguien se regala mil créditos.
+2. **No creerle al aviso.** El cuerpo sólo dice *a qué* pago mirar; el estado se pide contra la API
+   de Mercado Pago con nuestro token.
+3. **El `UPDATE` condicional.** Mercado Pago **reintenta el mismo aviso por diseño**. Con la forma
+   obvia (leer, ver que está `pending`, acreditar) dos avisos simultáneos leen los dos `pending` y
+   el saldo entra dos veces. La transición es una sola sentencia atómica: si afecta 0 filas, no se
+   acredita nada. Es la misma técnica que `promoCodes.canjear`.
+
+El `UNIQUE(provider, external_id)` cierra el otro flanco, que es distinto: el UPDATE acota las
+**acreditaciones** de una fila y el UNIQUE acota las **filas** de un pago.
+
+### El navegador no acredita
+
+Quien mueve el saldo es el webhook. La vuelta del usuario puede no ocurrir nunca —cierra la
+pestaña— y puede ocurrir *antes* que el aviso, que es el caso normal. Por eso `GET /payments/:id`
+no es una lectura pasiva: si la fila sigue pendiente, reconsulta contra Mercado Pago. Y si el
+aviso nunca llegó —así que no tenemos su id— busca por `external_reference`. Sin ese segundo
+camino, un webhook perdido deja al cliente pagado y sin saldo, y la única salida es un ticket.
+
+### `credit_price` se congela en la fila del pago
+
+Misma doctrina que `vms.hourly_rate` y `quotes.pricing_snapshot`: si la cotización cambia mientras
+alguien está en el checkout, recibe los créditos que le prometió la pantalla.
+
+### El canje de códigos no depende de la pasarela
+
+`POST /promo-codes/redeem` acredita en el acto y se muestra siempre, aunque Mercado Pago no esté
+configurado: es el camino por el que una recarga puede salir gratis. Es el mismo mecanismo del
+registro con dos diferencias deliberadas — se acredita ya (la cuenta está verificada) y **el error
+dice qué pasó** («ya lo usaste» en vez de «no sirve»), porque acá hay sesión y no hay ninguna
+cuenta que enumerar.
+
+### Configurar Mercado Pago
+
+1. https://www.mercadopago.com.ar/developers/panel/app → crear aplicación → **Checkout Pro**.
+2. **Credenciales de producción** → copiar el *Access Token* a `MP_ACCESS_TOKEN`.
+3. **Webhooks → Configurar notificaciones**: URL
+   `https://api-vms.luchoxyz97.com/api/payments/webhook/mercadopago`, evento **Pagos**. Copiar la
+   clave secreta a `MP_WEBHOOK_SECRET`.
+4. `API_PUBLIC_URL` en el `.env` (va aparte de `PANEL_PUBLIC_URL`: el panel y la API viven en
+   dominios distintos y el aviso lo recibe la API).
+5. Reiniciar el backend y poner `credit_price` en **Planes → Compra de créditos**.
+
+**Cloudflare.** El webhook entra por `api-vms.`, que está detrás de Cloudflare. Si alguna regla le
+presenta un desafío al robot de Mercado Pago, el aviso nunca llega y el pago queda `pending`. Hay
+que dejar `/api/payments/webhook/*` sin *Bot Fight Mode* ni *Under Attack*.
+
 ## Próximos pasos
 
 - El cutover a deny-by-default no tiene botón en el panel, y ya **tampoco** está expuesto en

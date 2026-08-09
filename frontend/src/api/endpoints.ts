@@ -498,6 +498,12 @@ export interface BillingSettings {
    * de precios no tenía cómo editarlo y quedaba clavado en 0 para siempre.
    */
   price_per_vpn_network_hour: number
+  /** Cuánta PLATA cuesta un crédito. En 0, la compra no se ofrece. */
+  credit_price: number
+  /** Moneda real de cobro (ARS). NO es `currency`, que es la etiqueta interna. */
+  payment_currency: string
+  min_topup_credits: number
+  max_topup_credits: number
   currency: string
   /**
    * Dónde va la etiqueta respecto del número. «créditos» va detrás y «$»
@@ -750,6 +756,9 @@ export interface PromoRedemption {
 }
 
 export const promoCodesApi = {
+  /** Canje desde la cuenta. No depende de que haya pasarela configurada. */
+  redeem: (code: string) =>
+    apiRequest<{ code: string, credits: number }>('/promo-codes/redeem', { method: 'POST', body: { code } }),
   list: () => apiRequest<PromoCode[]>('/promo-codes'),
   suggest: () => apiRequest<{ code: string }>('/promo-codes/suggest'),
   create: (body: Record<string, unknown>) => apiRequest<PromoCode>('/promo-codes', { method: 'POST', body }),
@@ -853,6 +862,61 @@ export const networkApi = {
   // `POST /network/cutover` existe en el backend pero no se expone acá: es una
   // operación de una sola vez, ya ejecutada, y se corre con `curl` según el
   // runbook. Tenerla a un import de distancia de un botón era el riesgo.
+}
+
+// --- Pagos y recarga de saldo ----------------------------------------------
+
+/**
+ * Qué se puede comprar y a qué precio.
+ *
+ * `enabled: false` significa que la compra NO se ofrece, y puede ser por dos
+ * motivos distintos: no hay pasarela configurada, o el precio del crédito está
+ * en cero. El panel no los distingue porque para el usuario son lo mismo.
+ *
+ * Ojo con las dos monedas, que no son la misma cosa: `currency` es la etiqueta
+ * libre de la unidad interna del panel («$», antes «créditos») y
+ * `payment_currency` es la plata de verdad que cobra Mercado Pago.
+ */
+export interface PaymentMethods {
+  enabled: boolean
+  provider: 'mercadopago'
+  credit_price: number
+  payment_currency: string
+  currency: string
+  currency_position: 'prefix' | 'suffix'
+  /** 0 = sin mínimo / sin máximo. */
+  min_credits: number
+  max_credits: number
+}
+
+export interface Payment {
+  id: number
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'refunded' | 'expired'
+  provider: string
+  credits: number
+  amount: number
+  currency: string
+  credit_price: number
+  paid_at: string | null
+  created_at: string
+  /** Solo con `payments.read.all`. */
+  external_id?: string | null
+  user_id?: number
+}
+
+export const paymentsApi = {
+  methods: () => apiRequest<PaymentMethods>('/payments/methods'),
+  /** Devuelve `init_point`: la URL de Mercado Pago a la que hay que mandar al usuario. */
+  create: (credits: number) =>
+    apiRequest<Payment & { init_point: string }>('/payments', { method: 'POST', body: { credits } }),
+  list: (params?: { page?: number, limit?: number }) =>
+    apiRequestWithMeta<Payment[]>('/payments', { query: params }),
+  /**
+   * Además de leer, RECONCILIA: si la fila sigue pendiente, el backend le
+   * pregunta a Mercado Pago por el estado real. Es lo que rescata un pago cuyo
+   * aviso se perdió, y por eso la pantalla de resultado consulta esto.
+   */
+  get: (id: number) => apiRequest<Payment>(`/payments/${id}`)
 }
 
 export const hostApi = {

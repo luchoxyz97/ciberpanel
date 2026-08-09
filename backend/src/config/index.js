@@ -211,6 +211,39 @@ module.exports = {
     }
   },
 
+  /**
+   * Pasarela de pago para que el usuario cargue saldo por su cuenta.
+   *
+   * Mismo criterio que `mail` y `captcha`: sin `accessToken` la compra no
+   * existe -- el frontend no la muestra y los endpoints contestan que falta la
+   * variable--, y el panel arranca igual.
+   *
+   * `webhookSecret` es aparte del token y se saca de otra pantalla: el token
+   * autoriza a NUESTRO backend contra Mercado Pago, y el secreto es lo que nos
+   * deja comprobar que un aviso entrante viene de ellos. Sin el segundo, el
+   * webhook seria un endpoint publico que acredita saldo a quien lo llame.
+   */
+  payments: {
+    mercadoPago: {
+      accessToken: process.env.MP_ACCESS_TOKEN || null,
+      /**
+       * A donde manda Mercado Pago los avisos. Va aparte de `PANEL_PUBLIC_URL`
+       * porque el panel y la API viven en dominios distintos
+       * (`vms.` y `api-vms.`), y el webhook lo tiene que recibir la API.
+       *
+       * Sale de la configuracion y NUNCA de `req.get('host')`, igual que los
+       * enlaces del correo: un encabezado que manda el cliente no puede decidir
+       * a donde vuelve el dinero.
+       */
+      apiPublicUrl: (process.env.API_PUBLIC_URL || '').replace(/\/+$/, '') || null,
+      webhookSecret: process.env.MP_WEBHOOK_SECRET || null,
+      // Cloudflare corta a los 100 s todo endpoint del panel; estas dos
+      // llamadas contestan en milisegundos y el tope es solo por si el otro
+      // lado se cuelga.
+      timeoutMs: Number(process.env.MP_TIMEOUT_MS || 15_000)
+    }
+  },
+
   billing: {
     // Cada cuanto corre el ciclo de cobro: un minuto. El total NO depende de
     // esto -se prorratea por segundo transcurrido-, asi que cambiarlo solo mueve

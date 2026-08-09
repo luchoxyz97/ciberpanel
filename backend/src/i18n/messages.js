@@ -87,6 +87,20 @@ const MESSAGES = {
     'errors.credits.insufficient': 'Saldo insuficiente: hacen falta al menos {necesario} {moneda} para una hora y hay {disponible} disponibles',
     'errors.credits.mustBePositive': 'Saldo insuficiente: hay {saldo} {moneda} y hace falta superar {limite} para volver a habilitar el servicio',
 
+    // --- Pagos y codigos promocionales ---
+    'errors.payments.notConfigured': 'La compra de créditos no está configurada en este panel: falta {faltan} en el backend.',
+    'errors.payments.priceNotSet': 'Todavía no hay un precio del crédito configurado, así que no se puede comprar saldo. Escribinos y lo resolvemos.',
+    'errors.payments.gatewayFailed': 'No pudimos conectarnos con Mercado Pago. Probá de nuevo en unos minutos.',
+    'errors.payments.creditsPositive': 'La cantidad de créditos tiene que ser mayor a cero',
+    'errors.payments.belowMin': 'La recarga mínima es de {min} créditos',
+    'errors.payments.aboveMax': 'La recarga máxima es de {max} créditos',
+    'errors.payments.amountTooSmall': 'El importe resultante es demasiado chico para cobrarlo',
+    'errors.payments.notFound': 'No existe el pago {id}',
+    // A diferencia del canje del registro, acá el mensaje SÍ dice qué pasó: el
+    // usuario ya tiene sesión, así que no hay ninguna cuenta que enumerar.
+    'errors.promo.invalid': 'Ese código no existe, ya venció o se agotó',
+    'errors.promo.alreadyUsed': 'Ya canjeaste ese código',
+
     // --- Maquinas virtuales ---
     'errors.vm.notFound': 'No existe la máquina {id}',
     'errors.vm.mustBeOff': 'La máquina tiene que estar apagada para esta operación',
@@ -228,6 +242,17 @@ const MESSAGES = {
 
     'errors.credits.insufficient': 'Not enough credits: at least {necesario} {moneda} are needed for one hour and {disponible} are available',
     'errors.credits.mustBePositive': 'Not enough credits: there are {saldo} {moneda} and the balance has to be above {limite} to re-enable the service',
+
+    'errors.payments.notConfigured': 'Credit purchases are not configured on this panel: {faltan} is missing on the backend.',
+    'errors.payments.priceNotSet': 'There is no credit price configured yet, so credits cannot be purchased. Get in touch and we will sort it out.',
+    'errors.payments.gatewayFailed': 'We could not reach Mercado Pago. Try again in a few minutes.',
+    'errors.payments.creditsPositive': 'The amount of credits has to be greater than zero',
+    'errors.payments.belowMin': 'The minimum top-up is {min} credits',
+    'errors.payments.aboveMax': 'The maximum top-up is {max} credits',
+    'errors.payments.amountTooSmall': 'The resulting amount is too small to charge',
+    'errors.payments.notFound': 'There is no payment {id}',
+    'errors.promo.invalid': 'That code does not exist, has expired or has run out',
+    'errors.promo.alreadyUsed': 'You already redeemed that code',
 
     'errors.vm.notFound': 'There is no machine {id}',
     'errors.vm.mustBeOff': 'The machine has to be powered off for this operation',

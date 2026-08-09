@@ -318,5 +318,16 @@
   "bridges.toast.updated": "Bridge actualizado",
   "bridges.toast.created": "Bridge creado",
   "bridges.toast.deleted": "Bridge eliminado",
-  "ippool.toast.updated": "IP actualizada"
+  "ippool.toast.updated": "IP actualizada",
+  "plans.topupTitle": "Compra de créditos",
+  "plans.topupHelp": "Cuánta plata cuesta un crédito. No confundir con el nombre de la moneda de arriba: ese es la etiqueta de la unidad interna del panel, y esto es dinero real, el que cobra Mercado Pago.",
+  "plans.creditPrice": "Precio de un crédito",
+  "plans.creditPriceHint": "En {currency}",
+  "plans.paymentCurrency": "Moneda de cobro",
+  "plans.paymentCurrencyHint": "Código de tres letras (ARS)",
+  "plans.minTopup": "Recarga mínima",
+  "plans.maxTopup": "Recarga máxima",
+  "plans.zeroMeansNoLimit": "0 = sin límite",
+  "plans.creditPriceExample": "Con este precio, el plan «{plan}» ({credits} por mes) le sale al cliente {money} por mes.",
+  "plans.creditPriceZero": "Con el precio del crédito en cero, la compra de créditos no se le ofrece a nadie: regalaría el saldo."
 }

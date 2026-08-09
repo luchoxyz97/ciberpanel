@@ -90,5 +90,6 @@
   "common.age.hours": "hace {n} h",
   "common.age.days": "hace {n} d",
   "common.state.applying": "Aplicando…",
-  "common.actions.hide": "Ocultar"
+  "common.actions.hide": "Ocultar",
+  "common.nav.credits": "Cargar saldo"
 }

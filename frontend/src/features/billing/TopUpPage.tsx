@@ -1,0 +1,256 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Alert, Box, Button, Card, CardContent, Chip, Divider, Grid2 as Grid, Stack,
+  Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography
+} from '@mui/material'
+import PaymentsIcon from '@mui/icons-material/PaymentsOutlined'
+import RedeemIcon from '@mui/icons-material/RedeemOutlined'
+
+import { billingApi, paymentsApi, promoCodesApi, type Payment } from '../../api/endpoints'
+import { qk } from '../../shared/queryKeys'
+import { PageHeader } from '../../shared/PageHeader'
+import { ErrorAlert } from '../../shared/ErrorAlert'
+import { errorMessage } from '../../shared/errorMessage'
+import { useToast } from '../../shared/useToast'
+import { useFormato } from '../../i18n/format'
+import { useT } from '../../i18n/t'
+
+/**
+ * Cargar saldo.
+ *
+ * ------------------------------------------------------------------------
+ * DOS CAMINOS QUE NO DEPENDEN UNO DEL OTRO
+ * ------------------------------------------------------------------------
+ *
+ * La compra con Mercado Pago **no se renderiza** si el backend contesta
+ * `enabled: false` —sin pasarela configurada o sin precio del crédito—, con el
+ * mismo criterio que el enlace a «Crear cuenta» cuando no hay SMTP: ofrecer un
+ * botón que lleva a un formulario condenado es peor que no mostrarlo.
+ *
+ * El canje de códigos, en cambio, **se muestra siempre**: no necesita pasarela,
+ * y es justamente el camino por el que una recarga puede salir gratis.
+ *
+ * ------------------------------------------------------------------------
+ * EL IMPORTE QUE SE VE ACÁ ES UNA CUENTA, NO UNA PROMESA
+ * ------------------------------------------------------------------------
+ *
+ * Lo que vale es lo que calcula el servidor: el panel manda cuántos créditos
+ * quiere y recibe la URL de pago ya armada. La conversión en vivo es para que el
+ * usuario entienda qué está comprando, y por eso usa el mismo `credit_price` que
+ * el backend acaba de devolver.
+ */
+
+const COLOR_ESTADO: Record<Payment['status'], 'default' | 'success' | 'error' | 'warning'> = {
+  pending: 'warning',
+  approved: 'success',
+  rejected: 'error',
+  cancelled: 'default',
+  refunded: 'default',
+  expired: 'default'
+}
+
+export function TopUpPage () {
+  const t = useT()
+  const qc = useQueryClient()
+  const { conMoneda, monto, fecha } = useFormato()
+  const { setToast, toast } = useToast()
+
+  const [error, setError] = useState<string | null>(null)
+  const [creditos, setCreditos] = useState('')
+  const [codigo, setCodigo] = useState('')
+
+  const methods = useQuery({ queryKey: qk.paymentMethods, queryFn: paymentsApi.methods })
+  const summary = useQuery({ queryKey: qk.billingMe, queryFn: billingApi.me })
+  const historial = useQuery({
+    queryKey: qk.payments({ limit: 10 }),
+    queryFn: () => paymentsApi.list({ limit: 10 }),
+    // Solo tiene sentido si alguna vez hubo un pago; sin pasarela nunca lo hubo.
+    enabled: methods.data?.enabled === true
+  })
+
+  const m = methods.data
+  const cantidad = Number(creditos)
+  const cantidadValida = Number.isFinite(cantidad) && cantidad > 0
+  const importe = m && cantidadValida ? cantidad * m.credit_price : 0
+
+  const fueraDeRango = Boolean(m && cantidadValida && (
+    (m.min_credits > 0 && cantidad < m.min_credits) ||
+    (m.max_credits > 0 && cantidad > m.max_credits)
+  ))
+
+  const comprar = useMutation({
+    mutationFn: () => paymentsApi.create(cantidad),
+    onSuccess: (pago) => {
+      // Se navega en la MISMA pestaña. Abrir Mercado Pago en una nueva es lo
+      // que hace que el bloqueador de ventanas emergentes se coma el pago sin
+      // que el usuario entienda por qué no pasó nada.
+      window.location.href = pago.init_point
+    },
+    onError: (e) => setError(errorMessage(e, t('billing.topup.createFailed')))
+  })
+
+  const canjear = useMutation({
+    mutationFn: () => promoCodesApi.redeem(codigo.trim()),
+    onSuccess: (r) => {
+      setCodigo('')
+      setError(null)
+      setToast(t('billing.topup.redeemed', { credits: monto(r.credits), code: r.code }))
+      // El saldo cambió: la barra superior y el tablero lo leen de esta clave.
+      qc.invalidateQueries({ queryKey: qk.billingMe })
+    },
+    onError: (e) => setError(errorMessage(e, t('billing.topup.redeemFailed')))
+  })
+
+  return (
+    <Box>
+      <PageHeader title={t('billing.topup.title')} />
+      <ErrorAlert error={error} onClose={() => setError(null)} />
+
+      <Grid container spacing={2} sx={{ maxWidth: 980 }}>
+        <Grid size={{ xs: 12, md: 7 }}>
+          <Stack spacing={2}>
+            {m?.enabled && (
+              <Card>
+                <CardContent>
+                  <Stack spacing={2.5}>
+                    <Stack direction="row" spacing={1.5} alignItems="center">
+                      <PaymentsIcon color="action" />
+                      <Typography variant="subtitle1">{t('billing.topup.buyTitle')}</Typography>
+                    </Stack>
+
+                    <Typography variant="body2" color="text.secondary">
+                      {t('billing.topup.rate', {
+                        credit: conMoneda(1, m.currency, m.currency_position),
+                        price: `${monto(m.credit_price)} ${m.payment_currency}`
+                      })}
+                    </Typography>
+
+                    <TextField
+                      type="number" label={t('billing.topup.credits')} value={creditos}
+                      onChange={(e) => setCreditos(e.target.value)}
+                      error={fueraDeRango}
+                      helperText={
+                        fueraDeRango
+                          ? t('billing.topup.outOfRange', {
+                            min: m.min_credits > 0 ? monto(m.min_credits) : '—',
+                            max: m.max_credits > 0 ? monto(m.max_credits) : '—'
+                          })
+                          : t('billing.topup.creditsHint')
+                      }
+                    />
+
+                    {/* La conversión, grande y en vivo: es la pregunta que el
+                        usuario tiene en la cabeza mientras escribe el número. */}
+                    <Box>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {t('billing.topup.youPay')}
+                      </Typography>
+                      <Typography variant="h5">
+                        {cantidadValida ? `${monto(importe)} ${m.payment_currency}` : '—'}
+                      </Typography>
+                    </Box>
+
+                    <Box>
+                      <Button
+                        variant="contained" startIcon={<PaymentsIcon />}
+                        disabled={!cantidadValida || fueraDeRango || comprar.isPending}
+                        onClick={() => { setError(null); comprar.mutate() }}
+                      >
+                        {comprar.isPending ? t('common.state.sending') : t('billing.topup.payWithMp')}
+                      </Button>
+                    </Box>
+
+                    <Alert severity="info">{t('billing.topup.creditNotice')}</Alert>
+                  </Stack>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Siempre visible: no depende de la pasarela. */}
+            <Card>
+              <CardContent>
+                <Stack spacing={2.5}>
+                  <Stack direction="row" spacing={1.5} alignItems="center">
+                    <RedeemIcon color="action" />
+                    <Typography variant="subtitle1">{t('billing.topup.promoTitle')}</Typography>
+                  </Stack>
+
+                  <Typography variant="body2" color="text.secondary">
+                    {t('billing.topup.promoHelp')}
+                  </Typography>
+
+                  <Stack direction="row" spacing={1}>
+                    <TextField
+                      fullWidth size="small" label={t('billing.topup.promoCode')}
+                      value={codigo}
+                      // En mayúsculas al tipear, igual que en el registro: son
+                      // códigos que se copian a mano desde una imagen.
+                      onChange={(e) => setCodigo(e.target.value.toUpperCase())}
+                      onKeyDown={(e) => { if (e.key === 'Enter' && codigo.trim()) canjear.mutate() }}
+                    />
+                    <Button
+                      variant="outlined"
+                      disabled={!codigo.trim() || canjear.isPending}
+                      onClick={() => { setError(null); canjear.mutate() }}
+                    >
+                      {canjear.isPending ? t('common.state.sending') : t('billing.topup.redeem')}
+                    </Button>
+                  </Stack>
+                </Stack>
+              </CardContent>
+            </Card>
+
+            {!m?.enabled && (
+              <Alert severity="info">{t('billing.topup.notAvailable')}</Alert>
+            )}
+          </Stack>
+        </Grid>
+
+        <Grid size={{ xs: 12, md: 5 }}>
+          <Card>
+            <CardContent>
+              <Typography variant="caption" color="text.secondary" display="block">
+                {t('billing.topup.currentBalance')}
+              </Typography>
+              <Typography variant="h4" sx={{ mb: 2 }}>
+                {summary.data
+                  ? conMoneda(summary.data.balance, summary.data.currency, summary.data.currency_position)
+                  : '—'}
+              </Typography>
+
+              {historial.data && historial.data.data.length > 0 && (
+                <>
+                  <Divider sx={{ my: 1 }} />
+                  <Typography variant="subtitle2" sx={{ mb: 1 }}>{t('billing.topup.history')}</Typography>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>{t('common.date')}</TableCell>
+                        <TableCell align="right">{t('billing.topup.credits')}</TableCell>
+                        <TableCell>{t('common.state.label')}</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {historial.data.data.map((p) => (
+                        <TableRow key={p.id}>
+                          <TableCell>{fecha(p.created_at)}</TableCell>
+                          <TableCell align="right">{monto(p.credits)}</TableCell>
+                          <TableCell>
+                            <Chip size="small" color={COLOR_ESTADO[p.status]} label={t(`billing.topup.status.${p.status}`)} />
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </>
+              )}
+            </CardContent>
+          </Card>
+        </Grid>
+      </Grid>
+
+      {toast}
+    </Box>
+  )
+}

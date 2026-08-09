@@ -315,6 +315,61 @@ export function PlansPage () {
               </Grid>
             </Grid>
 
+            <Divider sx={{ my: 2.5 }} />
+
+            {/* La conversión a PLATA. Está separada de los precios por unidad
+                porque contesta otra pregunta: aquellos dicen cuántos créditos
+                cuesta un recurso, esto dice cuántos pesos cuesta un crédito.
+                Confundir las dos monedas es el error caro de esta pantalla, y
+                por eso el ejemplo de abajo muestra un plan real convertido. */}
+            <Typography variant="subtitle1" fontWeight={500}>{t('plans.topupTitle')}</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              {t('plans.topupHelp')}
+            </Typography>
+            <Grid container spacing={2}>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <TextField fullWidth type="number" label={t('plans.creditPrice')}
+                  helperText={t('plans.creditPriceHint', { currency: priceForm.payment_currency || 'ARS' })}
+                  value={priceForm.credit_price ?? ''}
+                  onChange={(e) => setPriceForm({ ...priceForm, credit_price: Number(e.target.value) })} />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <TextField fullWidth label={t('plans.paymentCurrency')}
+                  helperText={t('plans.paymentCurrencyHint')}
+                  value={priceForm.payment_currency ?? ''}
+                  onChange={(e) => setPriceForm({ ...priceForm, payment_currency: e.target.value.toUpperCase().slice(0, 3) })} />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <TextField fullWidth type="number" label={t('plans.minTopup')}
+                  helperText={t('plans.zeroMeansNoLimit')}
+                  value={priceForm.min_topup_credits ?? ''}
+                  onChange={(e) => setPriceForm({ ...priceForm, min_topup_credits: Number(e.target.value) })} />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <TextField fullWidth type="number" label={t('plans.maxTopup')}
+                  helperText={t('plans.zeroMeansNoLimit')}
+                  value={priceForm.max_topup_credits ?? ''}
+                  onChange={(e) => setPriceForm({ ...priceForm, max_topup_credits: Number(e.target.value) })} />
+              </Grid>
+            </Grid>
+
+            {/* Un cero de más en `credit_price` vende barato TODO el catálogo y
+                no hay forma de que el panel lo valide. Lo único que lo hace
+                evidente es ver un plan real convertido, así que va acá. */}
+            {(priceForm.credit_price ?? 0) > 0 && plans.data && plans.data.length > 0 && (
+              <Alert severity="info" sx={{ mt: 2 }}>
+                {t('plans.creditPriceExample', {
+                  plan: plans.data[0].name,
+                  credits: porMes(plans.data[0].price_per_hour),
+                  money: `${(plans.data[0].price_per_month * (priceForm.credit_price ?? 0)).toFixed(2)} ${priceForm.payment_currency || 'ARS'}`
+                })}
+              </Alert>
+            )}
+
+            {(priceForm.credit_price ?? 0) <= 0 && (
+              <Alert severity="warning" sx={{ mt: 2 }}>{t('plans.creditPriceZero')}</Alert>
+            )}
+
             <Button variant="contained" sx={{ mt: 2 }} disabled={savePrices.isPending}
               onClick={() => savePrices.mutate()}>
               {t('plans.savePrices')}

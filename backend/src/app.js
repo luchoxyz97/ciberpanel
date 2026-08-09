@@ -92,6 +92,12 @@ app.use('/api/auth/me/avatar', limiter(30))
 // credenciales. Alcanza a los mensajes de un ticket ademas del alta, que es
 // donde de verdad se puede insistir.
 app.use('/api/support/tickets', limiter(60))
+// El webhook es el unico endpoint publico que mueve dinero. El tope es alto
+// porque Mercado Pago reintenta por diseño y cortarle los avisos legitimos
+// dejaria pagos sin acreditar; lo que acota es la inundacion.
+app.use('/api/payments/webhook', limiter(300))
+// El canje quema un codigo si acierta, asi que probar a ciegas tiene que costar.
+app.use('/api/promo-codes/redeem', limiter(10))
 
 app.get('/api/health', asyncHandler(async (req, res) => {
   await db.raw('SELECT 1')
@@ -116,6 +122,10 @@ app.use('/api/billing', require('./routes/billing'))
 // de la ruta de facturacion lo mezclaria con los endpoints de saldo, que no lo
 // son. El CANJE no vive aca sino en el registro, ver `routes/promoCodes.js`.
 app.use('/api/promo-codes', require('./routes/promoCodes'))
+// Recarga de saldo con pasarela de pago. Aparte de `/api/billing`, que es el
+// saldo YA existente y sus movimientos: aca hay un tercero de por medio, una
+// maquina de estados propia y un webhook publico.
+app.use('/api/payments', require('./routes/payments'))
 app.use('/api/ip-pool', require('./routes/ipPool'))
 // Capacidad del host. Aparte de `/api/settings` aunque los topes sean un ajuste:
 // lo que devuelve es sobre todo estado medido -- cuanto hierro hay y cuanto esta

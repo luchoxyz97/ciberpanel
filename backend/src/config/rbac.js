@@ -16,6 +16,13 @@ const PERMISSIONS = {
   'credits.read.own': 'Ver el saldo y los movimientos de creditos propios',
   'credits.read.all': 'Ver el saldo y los movimientos de cualquier usuario',
   'credits.manage': 'Acreditar, ajustar y reembolsar creditos a un usuario',
+  // Recargar es del USUARIO y `credits.manage` es del administrador: uno paga
+  // por si mismo y el otro acredita a un tercero. Un permiso que sirviera para
+  // las dos cosas le daria a cualquiera la lapicera sobre el saldo ajeno.
+  'payments.create': 'Comprar creditos por la pasarela de pago',
+  'payments.read.own': 'Ver los pagos propios',
+  'payments.read.all': 'Ver los pagos de cualquier usuario',
+  'promo.redeem': 'Canjear un codigo promocional desde la cuenta',
   'plans.read': 'Ver el catalogo de planes y sus precios',
   'plans.manage': 'Crear, editar y eliminar planes',
   'billing.manage': 'Configurar los precios por unidad y el umbral de suspension',
@@ -91,6 +98,9 @@ const PERMISSIONS = {
 const USER_PERMISSIONS = [
   'templates.read',
   'credits.read.own',
+  'payments.create',
+  'payments.read.own',
+  'promo.redeem',
   // El usuario ve el catalogo y los precios: sin eso no puede elegir un plan al
   // crear una VM ni saber cuanto le va a costar.
   'plans.read',
@@ -129,6 +139,7 @@ const ADMIN_PERMISSIONS = [
   'users.write',
   'credits.read.all',
   'credits.manage',
+  'payments.read.all',
   'plans.manage',
   'roles.read',
   'templates.write',
