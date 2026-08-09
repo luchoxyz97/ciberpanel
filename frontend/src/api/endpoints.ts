@@ -435,7 +435,15 @@ export interface BillingSummary {
   currency: string
   currency_position: 'prefix' | 'suffix'
   suspend_below: number
+  /**
+   * Cuánto saldo hace falta por cada crédito/hora de tarifa para poder crear.
+   * Es un ciclo de cobro expresado en horas: con la cadencia de un minuto, 1/60.
+   * Lo manda el servidor porque sale de su configuración, no de una constante
+   * que el navegador pueda conocer.
+   */
+  min_hours_to_create: number
   hourly_burn: number
+  minute_burn: number
   daily_burn: number
   monthly_burn: number
   /** `null` = sin consumo, o sea autonomía indefinida. */

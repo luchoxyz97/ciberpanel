@@ -510,7 +510,7 @@ mandar `0` («la IP va incluida en este plan»).
 
 **`DELETE /plans/:id`** — 409 si alguna VM usa el plan. Se pide deshabilitarlo (`enabled: false`) en vez de borrarlo, así deja de ofrecerse sin perder de dónde salió cada VM.
 
-**`POST /vms`** — o `plan_id`, o los tres recursos (`vcpus`, `memory_mb`, `disk_gb`). Con plan, los recursos salen del plan y lo que se mande aparte se ignora. Sin plan hace falta `plans.manage`. Devuelve **402 `INSUFFICIENT_CREDITS`** si el saldo no alcanza para al menos una hora.
+**`POST /vms`** — o `plan_id`, o los tres recursos (`vcpus`, `memory_mb`, `disk_gb`). Con plan, los recursos salen del plan y lo que se mande aparte se ignora. Sin plan hace falta `plans.manage`. Devuelve **402 `INSUFFICIENT_CREDITS`** si el saldo no alcanza para al menos un ciclo de cobro — hoy, un minuto.
 
 ### 3.10 Red — `/network`
 

@@ -207,8 +207,13 @@ export function VmWizardPage () {
 
   const hourlyRate = form.billing_exempt ? 0 : computeRate + ipRate
 
+  // El mismo cálculo que `billing.assertCanAfford` hace en el servidor: hace
+  // falta saldo para UN CICLO de cobro, no para una hora. `min_hours_to_create`
+  // viene del resumen porque sale de la cadencia del ciclo, que vive en una
+  // variable de entorno del backend; hardcodear el 1/60 acá dejaría al asistente
+  // diciendo que no alcanza justo cuando el alta sí funciona.
   const afford = !summary.data || hourlyRate === 0 ||
-    (summary.data.balance - summary.data.suspend_below) >= hourlyRate
+    (summary.data.balance - summary.data.suspend_below) >= hourlyRate * summary.data.min_hours_to_create
 
   // Qué hay realmente adentro de «opciones avanzadas» para ESTE usuario y ESTE
   // formulario. Cuatro de los cinco campos son de administrador y el quinto solo
@@ -380,7 +385,7 @@ export function VmWizardPage () {
                     {ipRate > 0 && computeRate > 0 && (
                       <>{t('vms.wizard.costBreakdown', { plan: porMes(computeRate), ip: porMes(ipRate) })}</>
                     )}
-                    {!afford && <>{t('vms.wizard.notEvenAnHour')}</>}
+                    {!afford && <>{t('vms.wizard.notEnoughBalance')}</>}
                   </Alert>
                 )}
 

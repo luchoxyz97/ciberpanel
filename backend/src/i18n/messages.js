@@ -84,7 +84,10 @@ const MESSAGES = {
     'errors.db.referenced': 'No se puede completar: hay otros datos que dependen de esto',
 
     // --- Saldo ---
-    'errors.credits.insufficient': 'Saldo insuficiente: hacen falta al menos {necesario} {moneda} para una hora y hay {disponible} disponibles',
+    // Sin nombrar el periodo: lo exigido es un ciclo de cobro, que es
+    // configurable (`BILLING_CYCLE_INTERVAL_MS`). Decia "para una hora" y ademas
+    // de quedar viejo describia mal lo que pedia. `{necesario}` ya trae la cifra.
+    'errors.credits.insufficient': 'Saldo insuficiente: hacen falta al menos {necesario} {moneda} y hay {disponible} disponibles',
     'errors.credits.mustBePositive': 'Saldo insuficiente: hay {saldo} {moneda} y hace falta superar {limite} para volver a habilitar el servicio',
 
     // --- Pagos y codigos promocionales ---
@@ -240,7 +243,7 @@ const MESSAGES = {
     'errors.db.duplicate': 'A record with that data already exists',
     'errors.db.referenced': "Can't complete: other data depends on this",
 
-    'errors.credits.insufficient': 'Not enough credits: at least {necesario} {moneda} are needed for one hour and {disponible} are available',
+    'errors.credits.insufficient': 'Not enough credits: at least {necesario} {moneda} are needed and {disponible} are available',
     'errors.credits.mustBePositive': 'Not enough credits: there are {saldo} {moneda} and the balance has to be above {limite} to re-enable the service',
 
     'errors.payments.notConfigured': 'Credit purchases are not configured on this panel: {faltan} is missing on the backend.',

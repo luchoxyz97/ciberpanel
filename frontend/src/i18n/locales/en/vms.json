@@ -202,7 +202,7 @@
   "vms.wizard.balance": "Balance:",
   "vms.wizard.costsPerMonth": " · this VM costs <b>{month} per month</b> ({minute} per minute)",
   "vms.wizard.costBreakdown": " ({plan} the plan + {ip} the public IP)",
-  "vms.wizard.notEvenAnHour": " — that's not even enough for an hour.",
+  "vms.wizard.notEnoughBalance": " — that's not enough balance.",
   "vms.wizard.dedicatedIp": "Dedicated public IP",
   "vms.wizard.dedicatedIpPrice": " — <b>+{price} per month</b>",
   "vms.wizard.dedicatedIpHelp": "An IPv4 of your own, reachable from the internet: you can publish ports and point a domain at it.",

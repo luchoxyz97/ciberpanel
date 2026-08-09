@@ -1,5 +1,6 @@
 'use strict'
 
+const config = require('../config')
 const db = require('../db/knex')
 const { ApiError } = require('../utils/errors')
 const { HORAS_MES } = require('../utils/schemas')
@@ -19,6 +20,10 @@ const { HORAS_MES } = require('../utils/schemas')
  * bloque que se cobra. El ciclo corre cada minuto (`config.billing`) y por eso
  * los cargos se acumulan en una fila de libro mayor por VM por dia; ver
  * `record` con `aggregateDaily`.
+ *
+ * De ahi sale tambien la unidad minima para CREAR: `assertCanAfford` pide saldo
+ * para un ciclo -un minuto- y no para una hora, que es lo que pedia antes sin
+ * ninguna razon que lo sostuviera.
  *
  * TRES DECISIONES QUE NO SON OBVIAS:
  *
@@ -40,6 +45,29 @@ const { HORAS_MES } = require('../utils/schemas')
  */
 
 const SECONDS_PER_HOUR = 3600
+
+/** Un ciclo de cobro, medido en horas: la unidad minima con la que opera el panel. */
+const HORAS_POR_CICLO = config.billing.cycleIntervalMs / 3_600_000
+
+/**
+ * El saldo que hace falta para dar de alta un recurso a esta tarifa: lo que
+ * consume en UN CICLO.
+ *
+ * Antes eran sesenta ciclos, sin que nada lo dijera: `assertCanAfford` comparaba
+ * contra la tarifa horaria pelada, o sea que exigia una hora entera de saldo. El
+ * motivo del gate -no crear algo que el proximo ciclo apaga- nunca pidio tanto,
+ * porque el ciclo corre cada minuto y el cobro se prorratea al segundo. Pedir un
+ * ciclo es pedir exactamente lo que ese motivo necesita, ni mas ni menos, y es lo
+ * que hace que se pueda crear una VM para usarla un minuto.
+ *
+ * Sale de `cycleIntervalMs` y no de un `1/60` escrito a mano para que las dos
+ * cifras no puedan separarse: si un dia se espacia el ciclo, el gate se sigue
+ * justificando solo. La contracara -que ese intervalo ya no es un knob puramente
+ * de cadencia- esta anotada donde se configura, en `config/index.js`.
+ */
+function montoMinimoParaCrear (hourlyRate) {
+  return hourlyRate * HORAS_POR_CICLO
+}
 
 /**
  * Los precios por unidad, cacheados en memoria.
@@ -290,6 +318,12 @@ async function getSummary (userId) {
     // las dos son la MISMA decision: como se escribe un importe en este panel.
     currency_position: settings.currency_position || 'suffix',
     suspend_below: Number(settings.suspend_below),
+    // Cuanto saldo hace falta por cada credito/hora de tarifa para poder crear.
+    // Va aca por el mismo motivo que `suspend_below`: el asistente de alta
+    // calcula su propio "te alcanza" y sin este numero tendria que hardcodear la
+    // cadencia del ciclo, que vive en una variable de entorno del backend que el
+    // navegador no puede leer.
+    min_hours_to_create: HORAS_POR_CICLO,
     hourly_burn: burn,
     minute_burn: burn / 60,
     daily_burn: burn * 24,
@@ -312,20 +346,28 @@ async function getSummary (userId) {
 }
 
 /**
- * Puerta de entrada al alta y al resize: sin saldo para al menos una hora, no
- * se crea. Cobrar por adelantado no aplica -el modelo es por hora vencida-,
+ * Puerta de entrada al alta y al resize: sin saldo para al menos un ciclo de
+ * cobro, no se crea. Cobrar por adelantado no aplica -el modelo es vencido-,
  * pero dejar crear una VM que se va a suspender en el proximo ciclo es peor
  * que negarla ahora con un mensaje claro.
+ *
+ * Cuanto es "un ciclo" lo decide `montoMinimoParaCrear`; con la cadencia de un
+ * minuto de hoy, la unidad minima para crear es el minuto.
  */
 async function assertCanAfford (userId, hourlyRate, trx = db) {
   if (hourlyRate <= 0) return true
   const [balance, settings] = await Promise.all([getBalance(userId, trx), getSettings(trx)])
   const usable = balance - Number(settings.suspend_below)
-  if (usable < hourlyRate) {
+  const requerido = montoMinimoParaCrear(hourlyRate)
+  if (usable < requerido) {
     throw ApiError.paymentRequiredKey(
       'errors.credits.insufficient',
-      { necesario: hourlyRate.toFixed(4), moneda: settings.currency, disponible: usable.toFixed(4) },
-      { balance, required: hourlyRate }
+      // Seis decimales y no cuatro: con la cadencia de un minuto lo exigido es
+      // 1/60 de la tarifa horaria, y el plan mas barato redondeado a cuatro se
+      // leeria como "hacen falta 0.0001" -o directamente 0.0000-. Es la misma
+      // escala con la que el panel guarda el dinero.
+      { necesario: requerido.toFixed(6), moneda: settings.currency, disponible: usable.toFixed(6) },
+      { balance, required: requerido }
     )
   }
   return true
@@ -334,7 +376,7 @@ async function assertCanAfford (userId, hourlyRate, trx = db) {
 /**
  * Exige que el usuario esté POR ENCIMA del umbral, sin mirar ninguna tarifa.
  *
- * Es la pregunta distinta de `assertCanAfford`: aquella pide saldo para una hora
+ * Es la pregunta distinta de `assertCanAfford`: aquella pide saldo para un ciclo
  * de un recurso NUEVO, esta pide simplemente estar en verde. La usan las
  * operaciones que reviven o habilitan algo que ya existe -- reanudar una VM
  * suspendida por deuda, levantar una red VPN-- donde no hay tarifa nueva que
@@ -728,6 +770,10 @@ module.exports = {
   getLedger,
   getSummary,
   assertCanAfford,
+  // Pura y sincrona, y por eso la unica mitad de la puerta de entrada que se
+  // puede probar con numeros a mano. Ver `test/billing.test.js`.
+  montoMinimoParaCrear,
+  HORAS_POR_CICLO,
   assertSolvent,
   settleVm,
   settleVpnNetwork,

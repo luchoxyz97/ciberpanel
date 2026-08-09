@@ -253,6 +253,14 @@ module.exports = {
     // Bajarlo de 5 min a 1 min solo es sostenible porque los cargos se acumulan
     // en una fila de libro mayor por VM por dia (`billing.record` con
     // `aggregateDaily`). Con una fila por ciclo serian 1440 por VM por dia.
+    //
+    // OJO, ya no es un knob puramente de cadencia: de aca sale tambien LA UNIDAD
+    // MINIMA PARA CREAR (`billing.montoMinimoParaCrear`), que pide saldo para un
+    // ciclo. Espaciarlo a 5 minutos encarece la entrada cinco veces; bajarlo a
+    // 10 s deja crear una VM con diez segundos de saldo. Es a proposito -el gate
+    // existe para no crear algo que el proximo ciclo apaga, asi que su motivo
+    // sigue siendo cierto en cualquier cadencia-, pero hay que saberlo antes de
+    // tocarlo por performance.
     cycleIntervalMs: Number(process.env.BILLING_CYCLE_INTERVAL_MS ?? 60000)
   }
 }

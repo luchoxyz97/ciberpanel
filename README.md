@@ -635,6 +635,45 @@ Dos consecuencias que no son obvias:
   6 decimales **una vez** y manda el mismo número a los dos. Verificado: 6 ciclos seguidos con
   diferencia exacta de 0.
 
+### La unidad mínima para crear es un ciclo, y antes era una hora
+
+`billing.assertCanAfford` es la puerta de entrada al alta, al resize, a la transferencia y a la red
+VPN. Comparaba el saldo contra la **tarifa horaria pelada**, así que de hecho exigía **una hora**
+de crédito para poder crear algo — sesenta veces lo que su propia justificación pedía («no crear
+algo que el próximo ciclo apaga»), porque ese próximo ciclo llega dentro de un minuto. El síntoma
+era el que se ve desde afuera: no se podía crear una VM para usarla un minuto, aunque el motor de
+cobro supiera facturar un minuto perfectamente.
+
+Ahora pide **un ciclo**, y el número sale de `config.billing.cycleIntervalMs` en vez de un `1/60`
+escrito a mano. No es purismo: son dos cifras que tienen que moverse juntas o el gate deja de
+significar lo que dice. La contrapartida hay que tenerla presente —
+**`BILLING_CYCLE_INTERVAL_MS` dejó de ser un knob puramente de cadencia**: espaciar el ciclo a 5
+minutos por performance encarece la entrada 5×, y bajarlo a 10 s deja crear con diez segundos de
+saldo. Queda anotado en `config/index.js` y en `.env.example`, que es donde alguien lo va a tocar.
+
+El asistente de alta calcula el mismo «te alcanza» del lado del navegador, así que el resumen de
+facturación expone `min_hours_to_create`: es un dato de configuración del servidor y el frontend no
+tiene cómo conocerlo solo. El mensaje del 402 dejó de nombrar el período por el mismo motivo —
+`{necesario}` ya trae la cifra exacta y no puede quedar viejo.
+
+### El aprovisionamiento no se factura
+
+`billed_until` **arranca en `NULL`** y lo pone en hora el `update` que sigue a `startDomain`, no el
+`INSERT`. Clonar el qcow2, armar el seed ISO, inyectar la credencial de Windows con libguestfs y
+arrancar el dominio pueden llevar varios minutos, y el usuario compró una VM andando, no eso.
+
+Con una hora de mínimo el detalle no se notaba. Con un minuto sí: cobrando desde el `INSERT`, una
+VM podía **suspenderse por falta de saldo mientras todavía se estaba creando**. No hizo falta tocar
+el motor: la columna ya era nullable y el ciclo ya filtra con `whereNotNull('billed_until')`, o sea
+que una fila en NULL simplemente no devenga.
+
+Eso mismo abre una fuga, y por eso se tapa en el mismo lugar. Si el proceso muere entre el `INSERT`
+y el arranque del dominio, la compensación del alta no corre, la fila sobrevive con el reloj en
+NULL y **esa VM no se factura nunca** — invisible, porque el ciclo la filtra por diseño.
+`destrabarOperacionesColgadas` (el barrido de arranque que ya destraba las operaciones a medio
+camino) ahora también le pone el reloj en hora. Desde ese momento y no desde `created_at`: cobrar
+el rato que estuvo trabada sería cobrar un servicio que no se prestó.
+
 ### La IP pública se cobra aparte, y el plan puede fijar su precio
 
 `price_per_public_ip_hour` **se suma al plan**, no lo reemplaza. El plan pone el cómputo; la IPv4

@@ -310,10 +310,17 @@ async function createVm ({ ownerId, body }) {
       plan_id: plan ? plan.id : null,
       hourly_rate: hourlyRate,
       billing_exempt: exempt,
-      // Empieza a devengar desde ahora. Si el alta falla despues de este punto
-      // la VM se borra y con ella su `billed_until`, asi que no queda cobrando
-      // algo que no existe.
-      billed_until: trx.fn.now()
+      // NO empieza a devengar aca. Clonar el qcow2, armar el seed, inyectar la
+      // credencial de Windows y arrancar el dominio pueden llevar varios minutos,
+      // y el usuario no compro eso: compro una VM andando. El reloj lo arranca el
+      // update que sigue a `startDomain`, mas abajo.
+      //
+      // Mientras esta en NULL la fila es invisible para el cobro: `chargeCycle`
+      // filtra con `whereNotNull('billed_until')` y `settleVm` con NULL obtiene
+      // `elapsed_seconds` nulo y sale sin cobrar. Con el minimo para crear en un
+      // minuto esto dejo de ser un detalle: cobrando desde el INSERT, una VM
+      // podia suspenderse por falta de saldo mientras todavia se aprovisionaba.
+      billed_until: null
     })
 
     if (ipPoolRow) {
@@ -389,9 +396,9 @@ async function createVm ({ ownerId, body }) {
       if (inyeccion.ok) {
         credentialsStatus = 'inyectada'
       } else {
-        // No se aborta el alta: la VM ya esta creada y facturando, y queda el
-        // respaldo por guest agent. Pero se deja constancia, que es justo lo que
-        // faltaba antes.
+        // No se aborta el alta: la VM ya esta creada y queda el respaldo por
+        // guest agent. Pero se deja constancia, que es justo lo que faltaba
+        // antes.
         console.warn(`[windows-firstboot] ${body.name}: no se pudo inyectar la credencial -- ${inyeccion.detail}`)
       }
     }
@@ -414,7 +421,16 @@ async function createVm ({ ownerId, body }) {
 
     await libvirtDomain.startDomain(body.name)
 
-    await db('vms').where({ id: vmId }).update({ last_known_state: 'running', state_synced_at: db.fn.now(), updated_at: db.fn.now() })
+    // Aca arranca el reloj de facturacion, junto con el estado y en el mismo
+    // update: el instante en que la VM pasa a ser un servicio prestado es uno
+    // solo, y separarlo en dos escrituras abriria una ventana en la que esta
+    // corriendo y no factura. Ver el `billed_until: null` del INSERT.
+    await db('vms').where({ id: vmId }).update({
+      last_known_state: 'running',
+      billed_until: db.fn.now(),
+      state_synced_at: db.fn.now(),
+      updated_at: db.fn.now()
+    })
 
     // Windows: verificar por el guest agent que la red quedo realmente
     // aplicada, y corregirla si no. cloudbase-init demostro no ser confiable
