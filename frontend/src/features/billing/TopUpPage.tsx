@@ -14,7 +14,7 @@ import { ErrorAlert } from '../../shared/ErrorAlert'
 import { errorMessage } from '../../shared/errorMessage'
 import { useToast } from '../../shared/useToast'
 import { useFormato, envolverMoneda } from '../../i18n/format'
-import { formatBalance, formatDebt } from './formatBalance'
+import { formatBalance } from './formatBalance'
 import { Trans } from '../../i18n/Trans'
 import { useT } from '../../i18n/t'
 
@@ -55,7 +55,7 @@ const COLOR_ESTADO: Record<Payment['status'], 'default' | 'success' | 'error' | 
 export function TopUpPage () {
   const t = useT()
   const qc = useQueryClient()
-  const { conMoneda, monto, fecha } = useFormato()
+  const { conMoneda, monto, credito, fecha } = useFormato()
   const { setToast, toast } = useToast()
 
   const [error, setError] = useState<string | null>(null)
@@ -73,7 +73,8 @@ export function TopUpPage () {
 
   const m = methods.data
   // El saldo pasa por el MISMO filtro que la barra superior y el panel de inicio:
-  // nunca negativo, y con la escala de los saldos y no la de las tarifas.
+  // nunca negativo, con la deuda aparte. El formato lo pone `credito()`, igual
+  // que en las otras tres pantallas.
   const saldo = summary.data ? formatBalance(summary.data.balance) : null
   const cantidad = Number(creditos)
   const cantidadValida = Number.isFinite(cantidad) && cantidad > 0
@@ -100,7 +101,7 @@ export function TopUpPage () {
     onSuccess: (r) => {
       setCodigo('')
       setError(null)
-      setToast(t('billing.topup.redeemed', { credits: monto(r.credits), code: r.code }))
+      setToast(t('billing.topup.redeemed', { credits: credito(r.credits), code: r.code }))
       // El saldo cambió: la barra superior y el tablero lo leen de esta clave.
       qc.invalidateQueries({ queryKey: qk.billingMe })
     },
@@ -138,8 +139,8 @@ export function TopUpPage () {
                       helperText={
                         fueraDeRango
                           ? t('billing.topup.outOfRange', {
-                            min: m.min_credits > 0 ? monto(m.min_credits) : '—',
-                            max: m.max_credits > 0 ? monto(m.max_credits) : '—'
+                            min: m.min_credits > 0 ? credito(m.min_credits) : '—',
+                            max: m.max_credits > 0 ? credito(m.max_credits) : '—'
                           })
                           : t('billing.topup.creditsHint')
                       }
@@ -228,14 +229,14 @@ export function TopUpPage () {
                   a la que se llega cuando falta saldo. */}
               <Typography variant="h4" sx={{ mb: 2 }}>
                 {saldo && summary.data
-                  ? envolverMoneda(saldo.display, summary.data.currency, summary.data.currency_position)
+                  ? envolverMoneda(credito(saldo.display), summary.data.currency, summary.data.currency_position)
                   : '—'}
               </Typography>
 
               {saldo?.debt != null && summary.data && (
                 <Alert severity="error" sx={{ mb: 2 }}>
                   <Trans k="billing.topup.debt" c={{ b: <b /> }}
-                    v={{ amount: envolverMoneda(formatDebt(saldo.debt), summary.data.currency, summary.data.currency_position) }} />
+                    v={{ amount: envolverMoneda(credito(saldo.debt), summary.data.currency, summary.data.currency_position) }} />
                 </Alert>
               )}
 
@@ -255,7 +256,7 @@ export function TopUpPage () {
                       {historial.data.data.map((p) => (
                         <TableRow key={p.id}>
                           <TableCell>{fecha(p.created_at)}</TableCell>
-                          <TableCell align="right">{monto(p.credits)}</TableCell>
+                          <TableCell align="right">{credito(p.credits)}</TableCell>
                           <TableCell>
                             <Chip size="small" color={COLOR_ESTADO[p.status]} label={t(`billing.topup.status.${p.status}`)} />
                           </TableCell>

@@ -3,10 +3,10 @@ import { useQuery } from '@tanstack/react-query'
 import { Box, Stack, Tooltip, Typography, alpha } from '@mui/material'
 import PaymentsIcon from '@mui/icons-material/PaymentsOutlined'
 import { billingApi } from '../../api/endpoints'
-import { formatBalance, formatDebt } from './formatBalance'
+import { formatBalance } from './formatBalance'
 import { describeRunway } from './runway'
 import { qk } from '../../shared/queryKeys'
-import { envolverMoneda } from '../../i18n/format'
+import { envolverMoneda, useFormato } from '../../i18n/format'
 import { useT } from '../../i18n/t'
 
 /**
@@ -24,6 +24,7 @@ import { useT } from '../../i18n/t'
 export function CreditsBadge () {
   const t = useT()
   const navigate = useNavigate()
+  const { credito } = useFormato()
 
   const summary = useQuery({
     queryKey: qk.billingMe,
@@ -59,7 +60,7 @@ export function CreditsBadge () {
   // Sin signo menos a propósito: el color ya dice que es deuda, y un `-` delante
   // de un número que encima está en rojo se lee como un error de la pantalla más
   // que como un importe.
-  const importe = envolverMoneda(critical ? formatDebt(debt) : display, currency, posicion)
+  const importe = envolverMoneda(credito(critical ? debt : display), currency, posicion)
 
   // El importe llega ya compuesto con su etiqueta: el texto del catálogo tiene
   // un solo hueco justamente para que la moneda pueda ir de cualquiera de los

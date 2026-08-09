@@ -14,10 +14,10 @@ import { billingApi, vmsApi, ipPoolApi, MAX_PAGE_LIMIT } from '../../api/endpoin
 import { qk } from '../../shared/queryKeys'
 import { readRecentVms, writeRecentVms, describeAge } from './recentVms'
 import { VmStateIcon } from './VmStateIcon'
-import { formatBalance, formatDebt } from '../billing/formatBalance'
+import { formatBalance } from '../billing/formatBalance'
 import { describeRunway } from '../billing/runway'
 import { gb } from '../../shared/format'
-import { envolverMoneda } from '../../i18n/format'
+import { envolverMoneda, useFormato } from '../../i18n/format'
 import { useT } from '../../i18n/t'
 import { Trans } from '../../i18n/Trans'
 
@@ -75,6 +75,7 @@ function PanelCard ({ title, children, action }: {
 export function DashboardPage () {
   const t = useT()
   const navigate = useNavigate()
+  const { credito } = useFormato()
   const user = useAuthStore((s) => s.user)
   const hasPermission = useAuthStore((s) => s.hasPermission)
   const canIps = hasPermission('ippool.read')
@@ -203,7 +204,7 @@ export function DashboardPage () {
                       {usage.data.currency}
                     </Typography>
                   )}
-                  {balanceView.display}
+                  {credito(balanceView.display)}
                   {usage.data.currency_position !== 'prefix' && (
                     <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
                       {usage.data.currency}
@@ -223,7 +224,7 @@ export function DashboardPage () {
                 {balanceView.debt !== null && (
                   <Alert severity="error" sx={{ mb: 2 }}>
                     <Trans k="dashboard.debt" c={{ b: <b /> }}
-                      v={{ amount: envolverMoneda(formatDebt(balanceView.debt), usage.data.currency, usage.data.currency_position) }} />
+                      v={{ amount: envolverMoneda(credito(balanceView.debt), usage.data.currency, usage.data.currency_position) }} />
                   </Alert>
                 )}
 
@@ -236,11 +237,11 @@ export function DashboardPage () {
                 <Divider sx={{ mb: 1.5 }} />
                 <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.5 }}>
                   <Typography variant="body2" color="text.secondary">{t('dashboard.perDay')}</Typography>
-                  <Typography variant="body2">{usage.data.daily_burn.toFixed(3)}</Typography>
+                  <Typography variant="body2">{credito(usage.data.daily_burn)}</Typography>
                 </Stack>
                 <Stack direction="row" justifyContent="space-between">
                   <Typography variant="body2" color="text.secondary">{t('dashboard.perMonth')}</Typography>
-                  <Typography variant="body2">{usage.data.monthly_burn.toFixed(2)}</Typography>
+                  <Typography variant="body2">{credito(usage.data.monthly_burn)}</Typography>
                 </Stack>
               </>
             ) : (

@@ -19,7 +19,7 @@ import type { QuoteReport } from '../../api/endpoints'
  */
 export function Informe ({ report, compacto = false }: { report: QuoteReport, compacto?: boolean }) {
   const t = useT()
-  const { montoAuto, conMoneda } = useFormato()
+  const { credito, conMoneda } = useFormato()
   const moneda = report.credits.currency
   const posicion = report.credits.currency_position
   /** Un importe con su etiqueta, del lado que dicen los ajustes. */
@@ -61,7 +61,7 @@ export function Informe ({ report, compacto = false }: { report: QuoteReport, co
                 {item.lines.length > 1 && item.lines.map((l) => (
                   <Box key={l.key} sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
                     <Typography variant="caption" color="text.secondary">· {t(l.labelKey, l.vars)}</Typography>
-                    <Typography variant="caption" color="text.secondary">{montoAuto(l.period_total)}</Typography>
+                    <Typography variant="caption" color="text.secondary">{credito(l.period_total)}</Typography>
                   </Box>
                 ))}
 
@@ -83,7 +83,7 @@ export function Informe ({ report, compacto = false }: { report: QuoteReport, co
                 ))}
               </TableCell>
               <TableCell align="right" sx={{ px: 0, whiteSpace: 'nowrap' }}>
-                <Typography variant="body2" fontWeight={500}>{montoAuto(item.period_total)}</Typography>
+                <Typography variant="body2" fontWeight={500}>{credito(item.period_total)}</Typography>
               </TableCell>
             </TableRow>
           ))}
@@ -142,7 +142,7 @@ export function Informe ({ report, compacto = false }: { report: QuoteReport, co
                 <Typography variant="caption" color="text.secondary" display="block">
                   {t(`quotes.period.${u}`, { count: 1 })}
                 </Typography>
-                <Typography variant="body2" fontWeight={500}>{montoAuto(report.totals.equivalencias[u])}</Typography>
+                <Typography variant="body2" fontWeight={500}>{credito(report.totals.equivalencias[u])}</Typography>
               </Box>
             ))}
           </Box>

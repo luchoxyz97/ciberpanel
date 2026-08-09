@@ -32,23 +32,31 @@ test('ningun importe distinto de cero se imprime como cero', () => {
   }
 })
 
-test('el cero SI se imprime como cero, y con dos decimales', () => {
-  // El caso legitimo: no hay nada que cargar. Seis decimales de ceros seria
-  // ruido, y el PDF ademas cambia el rotulo en ese caso.
-  assert.equal(montoAuto(0, 'es'), '0,00')
+test('el cero tambien lleva la escala completa', () => {
+  // Antes se imprimia "0,00": la regla era adaptativa y el cero caia del lado de
+  // los dos decimales. Con una cifra fija no hay lado, y el cero no es un caso
+  // especial -- el PDF ya cambia el rotulo cuando no hay nada que cargar, que es
+  // donde de verdad se comunica ese caso.
+  assert.equal(montoAuto(0, 'es'), '0,000000')
 })
 
-test('de 1 para arriba se leen dos decimales, no seis', () => {
-  // Un total de 305 no se lee mejor con "305,000000".
-  assert.equal(montoAuto(305.0013, 'es'), '305,00')
-  assert.equal(montoAuto(18, 'es'), '18,00')
-  assert.equal(montoAuto(1, 'es'), '1,00')
+test('de 1 para arriba tambien van seis, y eso es lo que se paga', () => {
+  // La contracara de tener UNA sola regla, y esta escrita para que se vea: antes
+  // esto daba "305,00". Se acepta a cambio de que el mismo importe no pueda
+  // escribirse de dos formas segun la pantalla que lo muestre.
+  assert.equal(montoAuto(305.0013, 'es'), '305,001300')
+  assert.equal(montoAuto(18, 'es'), '18,000000')
+  assert.equal(montoAuto(1, 'es'), '1,000000')
 })
 
 test('el separador decimal sigue al idioma', () => {
   assert.equal(montoAuto(0.000411, 'es'), '0,000411')
   assert.equal(montoAuto(0.000411, 'en'), '0.000411')
-  assert.equal(montoAuto(1234.5, 'es'), '1234,50'.replace('1234', '1.234'))
+  // Lo que se prueba acá son los DOS separadores a la vez -- el de miles y el
+  // decimal, que en español van al revés que en inglés--, no la precisión. Los
+  // ceros de la derecha son del cambio a seis fijos.
+  assert.equal(montoAuto(1234.5, 'es'), '1.234,500000')
+  assert.equal(montoAuto(1234.5, 'en'), '1,234.500000')
 })
 
 test('un periodo sub-hora no colapsa a cero, y sus lineas suman el total', () => {

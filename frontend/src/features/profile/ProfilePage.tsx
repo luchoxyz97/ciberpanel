@@ -14,7 +14,8 @@ import { UserAvatar } from '../../shared/UserAvatar'
 import { useToast } from '../../shared/useToast'
 import { errorMessage, erroresPorCampo } from '../../shared/errorMessage'
 import { redimensionarAvatar, ImagenInvalida } from '../../shared/resizeImage'
-import { formatBalance, formatDebt } from '../billing/formatBalance'
+import { formatBalance } from '../billing/formatBalance'
+import { useFormato } from '../../i18n/format'
 import { THEMES, type ThemeId } from '../../theme/catalog'
 import { useThemeStore } from '../../theme/themeStore'
 import { useI18nStore } from '../../i18n/store'
@@ -31,6 +32,7 @@ const PASSWORD_MIN = 10
 export function ProfilePage () {
   const t = useT()
   const qc = useQueryClient()
+  const { credito } = useFormato()
   const { toast, setToast } = useToast()
   const { data: user } = useAuthMe()
   const setUser = useAuthStore((s) => s.setUser)
@@ -136,10 +138,10 @@ export function ProfilePage () {
                 <Typography variant="caption" color="text.secondary" display="block">
                   {t('profile.account.credits')}
                 </Typography>
-                <Typography variant="h6">{saldo.display}</Typography>
+                <Typography variant="h6">{credito(saldo.display)}</Typography>
                 {saldo.debt !== null && (
                   <Typography variant="body2" color="error.main">
-                    {t('profile.account.debt')}: {formatDebt(saldo.debt)}
+                    {t('profile.account.debt')}: {credito(saldo.debt)}
                   </Typography>
                 )}
               </Box>

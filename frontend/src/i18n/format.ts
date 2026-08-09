@@ -1,6 +1,6 @@
 import { useI18nStore } from './store'
 import { toBcp47, type Locale } from './locale'
-import { decimalesPara } from '../shared/format'
+import { DECIMALES_CREDITO } from '../shared/format'
 
 /**
  * Fechas y números por idioma.
@@ -94,19 +94,32 @@ export function formatearNumero (n: number, locale: Locale, decimales = 2): stri
   return numFmt(locale, { minimumFractionDigits: decimales, maximumFractionDigits: decimales }).format(n)
 }
 
-/** Montos de saldo. Ver la trampa 1 del encabezado. */
+/**
+ * Un importe en CRÉDITOS, la moneda interna del panel.
+ *
+ * Seis decimales SIEMPRE, aunque sobren ceros. Es la escala real de
+ * `users.credits` (`DECIMAL(12,6)`), así que lo que se lee en pantalla es
+ * exactamente lo que hay en la base.
+ *
+ * Fijo y no adaptativo, y eso es una corrección: hubo dos reglas adaptativas
+ * conviviendo —una para tarifas y otra para saldos, con umbrales distintos— y lo
+ * único que lograron fue que el mismo número se escribiera distinto según la
+ * pantalla que lo mostrara. Ver `DECIMALES_CREDITO`.
+ */
+export function formatearCredito (n: number, locale: Locale): string {
+  return formatearNumero(n, locale, DECIMALES_CREDITO)
+}
+
+/**
+ * Un importe en PESOS: el precio del crédito, el total que se paga en la
+ * pasarela, cualquier cosa que lleve `payment_currency` al lado.
+ *
+ * **No es un formateador de dinero genérico**, y ahí estuvo la trampa: se usaba
+ * indistintamente para las dos monedas, así que los créditos que pasaban por acá
+ * salían redondeados a dos. Para créditos va `formatearCredito`.
+ */
 export function formatearMonto (n: number, locale: Locale): string {
   return formatearNumero(n, locale, 2)
-}
-
-/** Para tarifas por hora, donde los centavos importan. */
-export function formatearMontoPreciso (n: number, locale: Locale): string {
-  return formatearNumero(n, locale, 6)
-}
-
-/** El monto con la precisión que ese número necesita (ver `decimalesPara`). */
-export function formatearMontoAuto (n: number, locale: Locale): string {
-  return formatearNumero(n, locale, decimalesPara(n))
 }
 
 /** Dónde va la etiqueta de la moneda respecto del número. */
@@ -123,19 +136,24 @@ export type PosicionMoneda = 'prefix' | 'suffix'
  * `currency_position` de los ajustes.
  *
  * Espejo de `conMoneda` del PDF: es lo que hace que la pantalla y el papel
- * escriban el importe igual.
+ * escriban el importe igual. Los dos usan seis decimales fijos; si se cambia uno
+ * hay que cambiar el otro, porque son copias y no un módulo compartido.
+ *
+ * Siempre se lo llama con `settings.currency`, o sea créditos: por eso formatea
+ * con `formatearCredito` y no con `formatearMonto`.
  */
 export function formatearConMoneda (
   n: number, locale: Locale, moneda: string | null | undefined, posicion: PosicionMoneda = 'suffix'
 ): string {
-  return envolverMoneda(formatearMontoAuto(n, locale), moneda, posicion)
+  return envolverMoneda(formatearCredito(n, locale), moneda, posicion)
 }
 
 /**
  * La misma composición, sobre un importe YA formateado.
  *
- * Existe porque el saldo no se formatea con `montoAuto`: pasa por
- * `formatBalance`, que además decide si mostrarlo como deuda. Sin esta variante,
+ * Existe porque el saldo pasa antes por `formatBalance`, que decide si el número
+ * a mostrar es el saldo o la deuda, y recién después se formatea. Sin esta
+ * variante,
  * esos lugares tendrían que volver a concatenar a mano —y ahí es donde se
  * escapa un «{monto} {moneda}» que ignora la posición configurada.
  */
@@ -164,9 +182,10 @@ export function useFormato () {
     fechaCorta: (iso: string | null | undefined) => formatearFechaCorta(iso, locale),
     desde: (iso: string | number | null | undefined) => formatearRelativo(iso, locale),
     numero: (n: number, decimales?: number) => formatearNumero(n, locale, decimales),
+    /** Un importe en CRÉDITOS. Es el que va en casi todo el panel. */
+    credito: (n: number) => formatearCredito(n, locale),
+    /** Un importe en PESOS: solo pasarela de pago. Ver `formatearMonto`. */
     monto: (n: number) => formatearMonto(n, locale),
-    montoPreciso: (n: number) => formatearMontoPreciso(n, locale),
-    montoAuto: (n: number) => formatearMontoAuto(n, locale),
     conMoneda: (n: number, moneda: string | null | undefined, posicion: PosicionMoneda = 'suffix') =>
       formatearConMoneda(n, locale, moneda, posicion),
     /** Para un importe ya formateado (el saldo pasa por `formatBalance`). */

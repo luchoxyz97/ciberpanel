@@ -82,8 +82,7 @@ function monto (n, locale, decimales) {
 }
 
 /**
- * Un importe con la precision que ESE numero necesita: seis decimales por
- * debajo de 1, dos de ahi para arriba.
+ * Un importe en CREDITOS: seis decimales, SIEMPRE.
  *
  * ------------------------------------------------------------------------
  * TODO LO QUE SE IMPRIME PASA POR ACA
@@ -96,16 +95,31 @@ function monto (n, locale, decimales) {
  * creditos a cargar. Un presupuesto que afirma que todo es gratis.
  *
  * Paso exactamente eso: la correccion original toco solo tres sitios y dejo los
- * otros seis con `monto(n, locale)` a dos decimales. Por eso ahora `monto` es
- * privada y sin default: para que un sitio nuevo no pueda quedarse corto por
- * omision.
+ * otros seis con `monto(n, locale)` a dos decimales. Por eso `monto` es privada
+ * y sin default: para que un sitio nuevo no pueda quedarse corto por omision.
  *
- * El mismo criterio vive en `formatearMontoAuto` del frontend, y por eso la
- * pantalla y el papel dicen el mismo numero.
+ * ------------------------------------------------------------------------
+ * POR QUE FIJO Y NO ADAPTATIVO, QUE ES LO QUE ERA
+ * ------------------------------------------------------------------------
+ *
+ * Daba seis decimales por debajo de 1 y dos de ahi para arriba. Resolvia el caso
+ * de arriba, pero no era la unica regla de su tipo: el panel tenia otra, con
+ * OTRO umbral, para los saldos. Dos reglas parecidas conviviendo hicieron que el
+ * mismo importe se escribiera de dos formas segun la pantalla que lo mostrara.
+ *
+ * Seis fijos cubren el caso chico igual de bien --0,000411 se imprime entero-- y
+ * ademas no pueden discrepar con nada. Lo que se paga es el otro extremo: un
+ * total de 305 se imprime "305,000000". Es el precio de tener una sola regla.
+ *
+ * Seis y no otro numero porque es la escala de `users.credits` (DECIMAL(12,6)):
+ * lo que se imprime es exactamente lo que hay en la base.
+ *
+ * El mismo criterio vive en `formatearCredito` del frontend, y por eso la
+ * pantalla y el papel dicen el mismo numero. Son COPIAS, no un modulo
+ * compartido: si se toca una hay que tocar la otra.
  */
 function montoAuto (n, locale) {
-  const v = Math.abs(Number(n) || 0)
-  return monto(n, locale, v > 0 && v < 1 ? 6 : 2)
+  return monto(n, locale, 6)
 }
 
 /**

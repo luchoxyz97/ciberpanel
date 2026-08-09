@@ -21,7 +21,7 @@ import { errorMessage } from '../../../shared/errorMessage'
 import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { PageHeader } from '../../../shared/PageHeader'
-import { gb, porMes, porMinuto } from '../../../shared/format'
+import { gb, porMes, porMinuto, DECIMALES_CREDITO } from '../../../shared/format'
 import { qk } from '../../../shared/queryKeys'
 import { useFormato } from '../../../i18n/format'
 import { useT } from '../../../i18n/t'
@@ -52,7 +52,7 @@ export function PlansPage () {
   const [form, setForm] = useState(EMPTY)
   const [deleting, setDeleting] = useState<Plan | null>(null)
   const { setToast, toast } = useToast()
-  const { conMoneda } = useFormato()
+  const { conMoneda, credito, monto } = useFormato()
   const [error, setError] = useState<string | null>(null)
 
   const plans = useQuery({ queryKey: qk.plans, queryFn: plansApi.list, staleTime: CATALOGO_STALE_MS })
@@ -135,7 +135,10 @@ export function PlansPage () {
       vcpus: plan.vcpus,
       memory_mb: plan.memory_mb,
       disk_gb: plan.disk_gb,
-      price_per_month: Number(plan.price_per_month.toFixed(2)),
+      // Con la escala del credito y no con dos decimales, que es lo que habia:
+      // esto no es display sino el valor que se REESCRIBE al guardar, asi que
+      // redondearlo acá truncaba el precio del plan con solo abrir y aceptar.
+      price_per_month: Number(plan.price_per_month.toFixed(DECIMALES_CREDITO)),
       // El camino inverso del guardado: `null` vuelve a ser el campo vacío, o
       // sea «sigue al global».
       price_per_public_ip_month: plan.price_per_public_ip_hour === null
@@ -192,11 +195,11 @@ export function PlansPage () {
                 {/* Por minuto y no por hora: es la cadencia real del cobro
                     (el ciclo corre cada minuto y prorratea por segundo). */}
                 <TableCell align="right"><code style={{ fontSize: 12 }}>{porMinuto(p.price_per_hour)}</code></TableCell>
-                <TableCell align="right"><b>{p.price_per_month.toFixed(2)}</b></TableCell>
+                <TableCell align="right"><b>{credito(p.price_per_month)}</b></TableCell>
                 <TableCell align="right">
                   {p.price_per_public_ip_hour === null
-                    ? <Typography variant="caption" color="text.secondary">global ({p.effective_public_ip_price_per_month.toFixed(2)})</Typography>
-                    : <b>{p.effective_public_ip_price_per_month.toFixed(2)}</b>}
+                    ? <Typography variant="caption" color="text.secondary">global ({credito(p.effective_public_ip_price_per_month)})</Typography>
+                    : <b>{credito(p.effective_public_ip_price_per_month)}</b>}
                 </TableCell>
                 <TableCell>
                   <Chip size="small" variant="outlined" label={p.enabled ? 'activo' : 'deshabilitado'}
@@ -361,7 +364,7 @@ export function PlansPage () {
                 {t('plans.creditPriceExample', {
                   plan: plans.data[0].name,
                   credits: porMes(plans.data[0].price_per_hour),
-                  money: `${(plans.data[0].price_per_month * (priceForm.credit_price ?? 0)).toFixed(2)} ${priceForm.payment_currency || 'ARS'}`
+                  money: `${monto(plans.data[0].price_per_month * (priceForm.credit_price ?? 0))} ${priceForm.payment_currency || 'ARS'}`
                 })}
               </Alert>
             )}
@@ -403,20 +406,24 @@ export function PlansPage () {
             </Grid>
             <TextField fullWidth type="number" label={t('plans.pricePerMonth')} value={form.price_per_month}
               helperText={t('plans.priceStoredAs', {
-                hour: (form.price_per_month / HORAS_MES).toFixed(6),
-                minute: (form.price_per_month / MINUTOS_MES).toFixed(6)
+                hour: credito(form.price_per_month / HORAS_MES),
+                minute: credito(form.price_per_month / MINUTOS_MES)
               })}
               onChange={(e) => setForm({ ...form, price_per_month: Number(e.target.value) })} />
             {/* La IP pública se cobra APARTE del plan: el plan pone el cómputo y
                 la IPv4 es un recurso escaso e independiente. Este campo solo
                 existe para pisar el precio global en este plan; dejarlo vacío
                 es lo normal. */}
+            {/* El `placeholder` va con la escala del crédito pero SIN `credito()`:
+                vive adentro de un `type="number"`, y el separador del idioma
+                pondría «8,000000», que es justo lo que ese input rechaza. Misma
+                razón por la que no se formatea un `value` (ver `format.ts`). */}
             <TextField fullWidth type="number" label={t('plans.publicIpPerMonth')}
-              placeholder={globalIpMonthly.toFixed(2)}
+              placeholder={globalIpMonthly.toFixed(DECIMALES_CREDITO)}
               value={form.price_per_public_ip_month}
               helperText={form.price_per_public_ip_month === ''
-                ? t('plans.ipEmptyHint', { price: globalIpMonthly.toFixed(2) })
-                : t('plans.ipOverrideHint', { hour: (Number(form.price_per_public_ip_month) / HORAS_MES).toFixed(6) })}
+                ? t('plans.ipEmptyHint', { price: credito(globalIpMonthly) })
+                : t('plans.ipOverrideHint', { hour: credito(Number(form.price_per_public_ip_month) / HORAS_MES) })}
               onChange={(e) => setForm({ ...form, price_per_public_ip_month: e.target.value })} />
             <TextField fullWidth type="number" label={t('plans.order')} value={form.sort_order}
               helperText={t('plans.orderHint')}

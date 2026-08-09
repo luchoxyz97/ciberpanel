@@ -18,8 +18,7 @@ import { usersApi, billingApi, rolesApi, MAX_PAGE_LIMIT, type UserRow, type Cred
 import { useAuthStore } from '../../../auth/store'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
 import { describeRunway } from '../../billing/runway'
-import { formatDebt } from '../../billing/formatBalance'
-import { decimalesDeSaldo } from '../../../shared/format'
+import { useFormato } from '../../../i18n/format'
 import { errorMessage, erroresPorCampo } from '../../../shared/errorMessage'
 import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
@@ -40,6 +39,7 @@ const KIND_LABEL: Record<CreditTransaction['kind'], string> = {
 }
 
 export function UsersPage () {
+  const { credito } = useFormato()
   const t = useT()
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('md'))
@@ -194,7 +194,7 @@ export function UsersPage () {
       field: 'credits', headerName: t('users.credits'), width: 110, align: 'right', headerAlign: 'right',
       renderCell: (p) => (
         <Typography variant="body2" color={p.row.credits <= 0 ? 'error.main' : 'inherit'}>
-          {Number(p.row.credits).toFixed(2)}
+          {credito(Number(p.row.credits))}
         </Typography>
       )
     },
@@ -360,7 +360,7 @@ export function UsersPage () {
                     {summaryQuery.data.currency}
                   </Typography>
                 )}
-                {summaryQuery.data.balance.toFixed(2)}
+                {credito(summaryQuery.data.balance)}
                 {summaryQuery.data.currency_position !== 'prefix' && (
                   <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
                     {summaryQuery.data.currency}
@@ -368,7 +368,7 @@ export function UsersPage () {
                 )}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                {t('users.dailyBurn', { amount: summaryQuery.data.daily_burn.toFixed(decimalesDeSaldo(summaryQuery.data.daily_burn)) })}
+                {t('users.dailyBurn', { amount: credito(summaryQuery.data.daily_burn) })}
                 {summaryQuery.data.runway_hours !== null && <>{t('users.runwayLeft', { runway: describeRunway(summaryQuery.data.runway_hours) })}</>}
               </Typography>
               {/* Acá va el saldo REAL con su signo: esta pantalla es
@@ -376,7 +376,7 @@ export function UsersPage () {
                   lado, y conviene que quien lo atiende sepa que ve otra cosa. */}
               {summaryQuery.data.balance < 0 && (
                 <Typography variant="caption" color="error.main">
-                  {t('users.inRed', { amount: formatDebt(Math.abs(summaryQuery.data.balance)) })}
+                  {t('users.inRed', { amount: credito(Math.abs(summaryQuery.data.balance)) })}
                 </Typography>
               )}
             </Box>
@@ -420,7 +420,7 @@ export function UsersPage () {
                       </TableCell>
                       <TableCell align="right">
                         <Typography variant="body2" color={t.amount < 0 ? 'error.main' : 'success.main'}>
-                          {t.amount > 0 ? '+' : ''}{t.amount.toFixed(decimalesDeSaldo(t.amount))}
+                          {t.amount > 0 ? '+' : ''}{credito(t.amount)}
                         </Typography>
                       </TableCell>
                     </TableRow>

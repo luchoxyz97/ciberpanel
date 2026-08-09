@@ -69,7 +69,7 @@ export function VmWizardPage () {
   const user = useAuthStore((s) => s.user)
   const hasPermission = useAuthStore((s) => s.hasPermission)
   const provisioning = useProvisioningStore()
-  const { conMoneda } = useFormato()
+  const { conMoneda, credito } = useFormato()
 
   // Elegir una IP puntual del pool es atribución de administrador; el usuario
   // común recibe la primera libre automáticamente (lo resuelve el backend).
@@ -354,7 +354,7 @@ export function VmWizardPage () {
                                 </Box>
                                 <Box sx={{ textAlign: 'right', flexShrink: 0, pl: 1 }}>
                                   <Typography variant="body2" fontWeight={500}>
-                                    {p.price_per_month.toFixed(2)}
+                                    {credito(p.price_per_month)}
                                   </Typography>
                                   <Typography variant="caption" color="text.secondary" display="block">{t('vms.wizard.perMonth')}</Typography>
                                   {/* El mensual es el que se puede tener en la
@@ -546,7 +546,7 @@ export function VmWizardPage () {
                         </Grid>
                         <Alert severity="info" sx={{ mt: 2 }}>
                           <Trans k="vms.wizard.unitPricing" c={{ b: <b /> }}
-                            v={{ month: porMes(hourlyRate), hour: hourlyRate.toFixed(6) }} />
+                            v={{ month: porMes(hourlyRate), hour: credito(hourlyRate) }} />
                         </Alert>
                       </Collapse>
                     </Box>

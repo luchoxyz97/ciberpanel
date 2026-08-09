@@ -13,6 +13,7 @@ import { CATALOGO_STALE_MS } from '../../app/queryClient'
 import { errorMessage } from '../../shared/errorMessage'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { gb, porMinuto } from '../../shared/format'
+import { useFormato } from '../../i18n/format'
 import { qk } from '../../shared/queryKeys'
 import { useT } from '../../i18n/t'
 import { Trans } from '../../i18n/Trans'
@@ -39,6 +40,7 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
   onDone: (mensaje: string) => void
 }) {
   const t = useT()
+  const { credito } = useFormato()
   const hasPermission = useAuthStore((s) => s.hasPermission)
   const canCustom = hasPermission('plans.manage')
 
@@ -210,7 +212,7 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                                 )}
                               </Box>
                               <Typography variant="body2" fontWeight={500} sx={{ flexShrink: 0, pl: 1 }}>
-                                {plan.price_per_month.toFixed(2)}
+                                {credito(plan.price_per_month)}
                               </Typography>
                             </Stack>
                           </CardContent>
@@ -268,7 +270,7 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                   <Typography variant="body2">
                     {t('vms.wizard.dedicatedIp')}
                     {netOptions.data && <Trans k="vms.edit.publicIpPrice" c={{ b: <b /> }}
-                      v={{ price: netOptions.data.public_ip.price_per_month.toFixed(2) }} />}
+                      v={{ price: credito(netOptions.data.public_ip.price_per_month) }} />}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
                     {t('vms.edit.uncheckHelp')}
@@ -296,7 +298,7 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                       <TableCell sx={{ width: 180 }}>{t('common.cost')}</TableCell>
                       <TableCell>
                         <Trans k="vms.edit.rateChange" c={{ b: <b /> }}
-                          v={{ before: p.tarifa.antes_por_mes.toFixed(2), after: p.tarifa.despues_por_mes.toFixed(2) }} />
+                          v={{ before: credito(p.tarifa.antes_por_mes), after: credito(p.tarifa.despues_por_mes) }} />
                         <Typography variant="caption" color="text.secondary" display="block">
                           {t('vms.edit.perMinuteFixed', { price: porMinuto(p.tarifa.despues_por_hora) })}
                         </Typography>
