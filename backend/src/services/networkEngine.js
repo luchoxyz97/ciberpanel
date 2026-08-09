@@ -147,6 +147,27 @@ function puertoDeAcceso (osFamily) {
 }
 
 /**
+ * El forward de acceso publicado de una VM, o `null` si no tiene.
+ *
+ * Vive al lado de `provisionDefaultPorts`, que es quien lo escribe, y eso es a
+ * proposito: las rutas hacian cada una su propia consulta y se desincronizaron
+ * del escritor. Cuando el insert de abajo paso de `kind: 'system'` a
+ * `kind: 'user'`, los dos lectores de `routes/vms.js` siguieron filtrando por
+ * 'system', su WHERE dejo de matchear para siempre y ambos cayeron al fallback
+ * -- el .rdp salia con el 3389 en vez del puerto ofuscado, que es el bug que
+ * esto viene a cerrar. Por eso NO se filtra por `kind` aca: el kind es una
+ * politica de permisos sobre quien puede cerrar el puerto, no parte de la
+ * identidad del forward.
+ *
+ * El unique (vm_id, private_port, protocol) garantiza que hay a lo sumo una fila.
+ */
+async function accessForward (vmId, osFamily) {
+  return db('vm_port_forwards')
+    .where({ vm_id: vmId, private_port: puertoDeAcceso(osFamily), protocol: 'tcp' })
+    .first()
+}
+
+/**
  * Sortea un puerto publico libre dentro del rango ofuscado.
  *
  * El 22 y el 3389 NUNCA se publican en su valor real: son los dos puertos que
@@ -439,6 +460,7 @@ async function provisionDefaultPorts (vmId, { os = 'linux' } = {}) {
 module.exports = {
   syncAllRules,
   puertoDeAcceso,
+  accessForward,
   cortarAccesoVpn,
   resolvePortMode,
   listPorts,

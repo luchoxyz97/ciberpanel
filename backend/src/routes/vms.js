@@ -904,7 +904,17 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
 
   const shaped = shape(vm)
   const publicIp = shaped.network.ip_address
-  const forwards = await db('vm_port_forwards').where({ vm_id: vm.id, kind: 'system' })
+  // Sin filtrar por `kind`: el forward de acceso se crea como 'user' (ver
+  // networkEngine.provisionDefaultPorts) y filtrar por 'system' hacia que este
+  // endpoint anunciara siempre el 3389/22 en vez del puerto real.
+  //
+  // Se piden los dos por separado y no uno segun `vm.os_family`, porque con
+  // 'unknown' se ofrecen AMBOS metodos: una sola busqueda devolveria el forward
+  // del 22 y el metodo RDP anunciaria el puerto del SSH.
+  const [rdpForward, sshForward] = await Promise.all([
+    networkEngine.accessForward(vm.id, 'windows'),
+    networkEngine.accessForward(vm.id, 'linux')
+  ])
 
   const template = vm.template_id ? await db('os_templates').where({ id: vm.template_id }).first() : null
   const defaultUser = template && template.default_user
@@ -923,21 +933,24 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
   methods.push({ type: 'vnc', label: 'Consola VNC', available: running, in_browser: true })
 
   if (vm.os_family === 'windows' || vm.os_family === 'unknown') {
-    const fwd = forwards.find((f) => f.private_port === 3389)
+    // Un forward cerrado a mano no esta en nftables: anunciarlo como disponible
+    // manda al usuario contra un puerto que no responde.
+    const cerrado = Boolean(rdpForward && !rdpForward.enabled)
     methods.push({
       type: 'rdp',
       label: 'Escritorio remoto (RDP)',
-      available: reachable,
+      available: reachable && !cerrado,
       host: publicIp,
-      port: fwd ? fwd.public_port : 3389,
+      port: rdpForward ? rdpForward.public_port : 3389,
       username: defaultUser,
-      note: reachable ? undefined : 'Esta VM no recibe conexiones desde internet: entrá por la consola VNC.',
-      recommended: vm.os_family === 'windows' && reachable
+      note: !reachable
+        ? 'Esta VM no recibe conexiones desde internet: entrá por la consola VNC.'
+        : (cerrado ? 'El puerto de acceso RDP está cerrado: volvé a abrirlo desde Puertos.' : undefined),
+      recommended: vm.os_family === 'windows' && reachable && !cerrado
     })
   }
 
   if (vm.os_family === 'linux' || vm.os_family === 'unknown') {
-    const fwd = forwards.find((f) => f.private_port === 22)
     // La terminal del panel NO es un cliente SSH: es la consola serie de libvirt
     // (ver services/serialConsole.js), tan out-of-band como el VNC. Por eso
     // `available` mira si la VM esta encendida y no si tiene IP publica: sin esa
@@ -951,7 +964,7 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
       label: reachable ? 'SSH' : 'Terminal del panel',
       available: running,
       host: reachable ? publicIp : null,
-      port: reachable ? (fwd ? fwd.public_port : 22) : null,
+      port: reachable ? (sshForward ? sshForward.public_port : 22) : null,
       username: defaultUser,
       in_browser: true,
       note: reachable
@@ -1004,10 +1017,20 @@ router.get('/:id/rdp', authorizeAny('console.own', 'console.all'), asyncHandler(
     throw ApiError.badRequest('Esta VM corre Linux: usa SSH o la consola VNC, no RDP')
   }
 
-  const systemForward = await db('vm_port_forwards')
-    .where({ vm_id: vm.id, kind: 'system', private_port: 3389 })
-    .first()
-  const port = systemForward ? systemForward.public_port : 3389
+  // El puerto sale del helper de `networkEngine` -- el mismo que usa
+  // `/connection` -- y no de una consulta propia: cuando esta ruta filtraba por
+  // su cuenta se quedo atras del insert que la crea y sirvio el 3389 durante
+  // meses. Ver networkEngine.accessForward.
+  const fwd = await networkEngine.accessForward(vm.id, vm.os_family)
+
+  // Un forward cerrado a mano no esta en nftables. Servir el 3389 igual seria
+  // darle al usuario un archivo que no conecta y un error de red sin causa
+  // visible; el motivo real lo sabe el panel y hay que decirlo.
+  if (fwd && !fwd.enabled) {
+    throw ApiError.badRequest('El puerto de acceso RDP de esta VM esta cerrado: volve a abrirlo desde Puertos')
+  }
+
+  const port = fwd ? fwd.public_port : 3389
 
   let username = 'Administrator'
   if (vm.template_id) {

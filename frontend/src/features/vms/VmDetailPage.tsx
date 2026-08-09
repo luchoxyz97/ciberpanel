@@ -541,7 +541,21 @@ export function VmDetailPage () {
                 <Table size="small">
                   <TableBody>
                     <TableRow><TableCell>{t('vms.detail.os')}</TableCell><TableCell>{vm.os_name || OS_LABEL[vm.os_family]}</TableCell></TableRow>
-                    <TableRow><TableCell>{t('vms.detail.remoteAccess')}</TableCell><TableCell>{vm.remote_port ? `puerto ${vm.remote_port} (${vm.os_family === 'windows' ? 'RDP' : 'SSH'})` : '—'}</TableCell></TableRow>
+                    {/* `remote_port` es el puerto DENTRO del huesped (3389 fijo en
+                        Windows, 22 en Linux), no por donde se conecta uno: el
+                        publicado es el ofuscado de `vm_port_forwards`. Esta fila
+                        decia "Acceso remoto: puerto 3389" y mandaba a la gente a
+                        probar el 3389 contra la IP publica, que esta cerrado. El
+                        dato de conexion de verdad esta en la pestaña Acceso, que
+                        lo pide a /connection. */}
+                    <TableRow>
+                      <TableCell>{t('vms.detail.guestPort')}</TableCell>
+                      <TableCell>
+                        {vm.remote_port
+                          ? t('vms.detail.guestPortValue', { port: vm.remote_port, proto: vm.os_family === 'windows' ? 'RDP' : 'SSH' })
+                          : '—'}
+                      </TableCell>
+                    </TableRow>
                     <TableRow><TableCell>{t('vms.detail.status')}</TableCell><TableCell>{vm.live_state || vm.last_known_state}</TableCell></TableRow>
                     <TableRow><TableCell>MAC</TableCell><TableCell><code>{vm.mac_address || '—'}</code></TableCell></TableRow>
                     <TableRow><TableCell>{t('vms.detail.uuid')}</TableCell><TableCell><code style={{ fontSize: 11 }}>{vm.libvirt_uuid}</code></TableCell></TableRow>
