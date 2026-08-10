@@ -155,7 +155,11 @@ async function crearPreferencia ({ payment, user, panelName, notificationUrl }) 
     body: {
       items: [{
         id: `creditos-${payment.id}`,
-        title: `${panelName} — ${payment.credits} créditos`,
+        // `Number()` y no la columna cruda: `payment.credits` es un DECIMAL(12,6)
+        // y el driver lo entrega como "80.000000", asi que el titulo que ve el
+        // cliente en la pasarela decia "80.000000 créditos". Los ceros de la
+        // escala interna no tienen por que salir del panel.
+        title: `${panelName} — ${Number(payment.credits)} créditos`,
         quantity: 1,
         currency_id: payment.currency,
         unit_price: Number(payment.amount)
@@ -171,6 +175,13 @@ async function crearPreferencia ({ payment, user, panelName, notificationUrl }) 
       // entra en el UPDATE condicional que acredita -- o sea, plata cobrada y
       // creditos no entregados. Con caducidad, cuando el barrido llega la
       // pasarela ya rechaza el pago y los dos lados dicen lo mismo.
+      //
+      // `expires` VA SI O SI, y es el error que se comio la primera version:
+      // `expiration_date_to` sola se guarda pero NO se aplica. Consultando la
+      // preferencia recien creada se veia la fecha puesta y `expires: false` al
+      // lado, o sea una caducidad decorativa -- y con ella, un barrido que
+      // vencia filas que Mercado Pago habria seguido cobrando.
+      expires: true,
       expiration_date_to: expiraEn(config.payments.pendingTtlHours),
       back_urls: {
         success: `${base}/creditos/resultado?pago=${payment.id}`,
