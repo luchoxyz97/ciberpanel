@@ -2,6 +2,9 @@
 
 const config = require('../config')
 const db = require('../db/knex')
+// Sin ciclo: `trialAccounts` solo depende de la base y de los errores, no de
+// facturacion. Si algun dia lo hiciera, este `require` es el que se rompe.
+const trialAccounts = require('./trialAccounts')
 const { ApiError } = require('../utils/errors')
 const { HORAS_MES } = require('../utils/schemas')
 
@@ -317,6 +320,16 @@ async function getSummary (userId) {
     // Donde va la etiqueta respecto del numero. Va junto con `currency` porque
     // las dos son la MISMA decision: como se escribe un importe en este panel.
     currency_position: settings.currency_position || 'suffix',
+    // Si la cuenta todavia no pago. Va aca y no en `/auth/me` por dos motivos:
+    // esta respuesta ya es "las condiciones economicas de esta cuenta", que es
+    // exactamente lo que el trial es; y agregarlo al usuario de la sesion
+    // arrastraria la trampa de `sameUser()` en el store del frontend, donde un
+    // campo nuevo que no se compare se queda pegado en `sessionStorage`.
+    //
+    // Lo necesita el asistente de alta para avisar que la maquina se borra si la
+    // cuenta se queda sin saldo. `plans.selectable` no alcanza para eso: si todos
+    // los planes admiten trials, ninguno trae el motivo y el aviso no saldria.
+    is_trial: await trialAccounts.esTrial(userId),
     suspend_below: Number(settings.suspend_below),
     // Cuanto saldo hace falta por cada credito/hora de tarifa para poder crear.
     // Va aca por el mismo motivo que `suspend_below`: el asistente de alta
@@ -475,12 +488,52 @@ async function suspendForDebt (userId, trx = db) {
     .where({ owner_user_id: userId, admin_suspended: 0 })
     .where('billing_exempt', 0)
     .whereNot('hourly_rate', 0)
-    .select('id', 'name')
+    .select('id', 'name', 'created_by_trial')
   if (!vms.length) return []
   await trx('vms')
     .whereIn('id', vms.map(v => v.id))
     .update({ admin_suspended: true, suspend_reason: SUSPEND_REASON, updated_at: trx.fn.now() })
+
+  // Las de prueba ademas arrancan su cuenta regresiva. La suspension es el
+  // vencimiento: una cuenta trial sin creditos es una prueba terminada, y sus VMs
+  // ya no van a volver salvo que alguien pague.
+  //
+  // Se guarda la FECHA y no un contador: queda congelada al momento de la
+  // suspension, asi que bajar el ajuste de 24 a 8 horas no le adelanta la
+  // ejecucion a alguien a quien ya se le prometio un dia. Y el aviso por correo
+  // puede decir el dia y la hora en vez de "en algun momento".
+  //
+  // Con el ajuste en 0 no se escribe nada y quedan suspendidas para siempre, como
+  // cualquier otra: 0 es "no borrar nunca", la convencion del repo.
+  const dePrueba = vms.filter((v) => v.created_by_trial).map((v) => v.id)
+  if (dePrueba.length) {
+    const horas = await horasParaBorrarVmDePrueba(trx)
+    if (horas > 0) {
+      await trx('vms').whereIn('id', dePrueba).update({
+        // En SQL y no en Node: el host esta en UTC-3 y el driver devuelve los
+        // TIMESTAMP con el desfasaje adentro. Ver la nota 2 del encabezado.
+        trial_delete_after: trx.raw('NOW() + INTERVAL ? HOUR', [horas]),
+        updated_at: trx.fn.now()
+      })
+    }
+  }
+
   return vms
+}
+
+/**
+ * Cuantas horas sobrevive una VM de prueba despues de que la suspenden. `0` = no
+ * se borra nunca.
+ *
+ * Vive en `app_settings` y no en `billing_settings` aunque lo lea la facturacion:
+ * es politica de cuentas, y `quotes.pricing_snapshot` congela la fila entera de
+ * `billing_settings` dentro de cada presupuesto.
+ */
+async function horasParaBorrarVmDePrueba (trx = db) {
+  const fila = await trx('app_settings').where({ id: 1 }).select('trial_delete_after_hours').first()
+  // Sin fila manda el default de la columna, no un cero: que falte un ajuste no
+  // puede convertirse en "borrar" ni en "no borrar nunca" por accidente.
+  return fila ? Number(fila.trial_delete_after_hours) : 24
 }
 
 /**
@@ -593,6 +646,15 @@ async function liftSuspension (vmIds, trx = db) {
     admin_suspended: false,
     suspend_reason: null,
     billed_until: trx.fn.now(),
+    // La cuenta regresiva se cancela al reanimar. Sin esto, una VM que volvio a
+    // andar porque el dueño recargo seguiria teniendo su sentencia escrita y el
+    // barrido la borraria ANDANDO, que es el peor de los casos posibles: la
+    // persona pago justamente para conservarla.
+    //
+    // Se limpia siempre y no solo en las de prueba: en una VM que no lo es la
+    // columna ya vale NULL, asi que escribirlo no cambia nada y ahorra un `if`
+    // que habria que acordarse de mantener.
+    trial_delete_after: null,
     updated_at: trx.fn.now()
   })
 }

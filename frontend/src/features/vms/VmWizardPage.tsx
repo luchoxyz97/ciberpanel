@@ -314,6 +314,13 @@ export function VmWizardPage () {
                 {!hayLugar && (
                   <Alert severity="error" sx={{ mb: 2 }}>{t('vms.wizard.hostFull')}</Alert>
                 )}
+                {/* Que la máquina se borra si la cuenta se queda sin saldo se
+                    avisa ACÁ, antes de elegir nada, y no cuando ya pasó. Es la
+                    misma promesa que hacen las tarjetas grisadas: el formulario
+                    dice las condiciones antes de confirmar. */}
+                {summary.data?.is_trial && (
+                  <Alert severity="info" sx={{ mb: 2 }}>{t('vms.wizard.trialDeletes')}</Alert>
+                )}
                 <Grid container spacing={1.5}>
                   {(plans.data || []).map((p) => {
                     const selected = String(p.id) === form.plan_id
@@ -326,7 +333,13 @@ export function VmWizardPage () {
                     // al host. Es la misma promesa que el de arriba: el
                     // formulario dice que no ANTES de confirmar, no después.
                     const noEntra = !entra(p.vcpus, p.memory_mb, p.disk_gb)
-                    const bloqueado = tooSmall || noEntra
+                    // Tercer motivo, y el único que no depende del servidor sino
+                    // de quién está mirando: el plan que no admite cuentas de
+                    // prueba. Viene resuelto del backend en `selectable` —la
+                    // pantalla no sabe si el usuario es trial, y no debería
+                    // tener que deducirlo.
+                    const noParaTrial = !p.selectable
+                    const bloqueado = tooSmall || noEntra || noParaTrial
                     return (
                       <Grid size={{ xs: 12, sm: 6 }} key={p.id}>
                         <Card sx={{
@@ -353,6 +366,17 @@ export function VmWizardPage () {
                                   {!tooSmall && noEntra && (
                                     <Typography variant="caption" color="error">
                                       {t('vms.wizard.noCapacity')}
+                                    </Typography>
+                                  )}
+                                  {/* Último en la cadena de motivos, y a
+                                      propósito: los otros dos son impedimentos
+                                      reales —no entra, no alcanza— y este es una
+                                      condición de la cuenta que se resuelve
+                                      pagando. Si coinciden, conviene leer primero
+                                      el que no tiene salida. */}
+                                  {!tooSmall && !noEntra && noParaTrial && (
+                                    <Typography variant="caption" color="warning.main">
+                                      {t('vms.wizard.trialPlan')}
                                     </Typography>
                                   )}
                                 </Box>

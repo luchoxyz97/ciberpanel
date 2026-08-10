@@ -372,6 +372,75 @@ ${BOTON('{{billing_url}}', 'Add credits')}`
     }
   },
 
+  /**
+   * La hermana de `service.suspended` para cuando lo suspendido incluye una VM de
+   * prueba con fecha de borrado.
+   *
+   * Existe por una sola razon, y es que la otra dice literalmente "No se borro
+   * nada". Para una VM de prueba eso deja de ser cierto, y mandarle esa promesa a
+   * quien esta por perder su maquina seria la peor forma posible de estrenar el
+   * borrado automatico.
+   *
+   * El orden de las frases: primero QUE pasa y CUANDO --con fecha, no "pronto"--,
+   * despues como evitarlo, y recien al final que lo suspendido no cobra. La fecha
+   * va temprano porque es el unico dato con el que la persona puede tomar una
+   * decision.
+   */
+  'service.suspendedTrial': {
+    descripcion: 'Suspensión por falta de créditos, con aviso de borrado de las máquinas de prueba.',
+    vars: ['full_name', 'resources', 'balance', 'currency', 'billing_url', 'delete_at'],
+    defaults: {
+      es: {
+        subject: 'Tu prueba quedó suspendida: se borra el {{delete_at}}',
+        body_html: `<p style="${P}">Hola {{full_name}}:</p>
+<p style="${P}">Tu saldo llegó a <b>{{balance}} {{currency}}</b> y suspendimos lo que estaba consumiendo:</p>
+<p style="${P}">{{resources}}</p>
+<p style="${P}">Como es una cuenta de prueba, <b>lo que quedó suspendido se elimina el {{delete_at}}</b>, con su disco y sin vuelta atrás.</p>
+<p style="${P}">Para conservarlo alcanza con cargar saldo antes de esa fecha: la máquina vuelve a andar tal como la dejaste y deja de tener fecha de borrado. Con la primera recarga tu cuenta además deja de ser de prueba.</p>
+${BOTON('{{billing_url}}', 'Cargar saldo y conservarla')}
+<p style="${CHICO}">Mientras está suspendida no se te cobra nada.</p>`
+      },
+      en: {
+        subject: 'Your trial was suspended: it will be deleted on {{delete_at}}',
+        body_html: `<p style="${P}">Hi {{full_name}},</p>
+<p style="${P}">Your balance reached <b>{{balance}} {{currency}}</b> and we suspended what was accruing charges:</p>
+<p style="${P}">{{resources}}</p>
+<p style="${P}">Because this is a trial account, <b>what was suspended will be deleted on {{delete_at}}</b>, along with its disk and with no way back.</p>
+<p style="${P}">To keep it, just add credits before that date: the machine comes back exactly as you left it and loses its deletion date. With your first top-up the account also stops being a trial.</p>
+${BOTON('{{billing_url}}', 'Add credits and keep it')}
+<p style="${CHICO}">While suspended, nothing is charged.</p>`
+      }
+    }
+  },
+
+  /**
+   * El aviso posterior al borrado automatico.
+   *
+   * No se reusa `vm.deleted` porque termina en "si no pediste la baja,
+   * escribinos", y aca nadie la pidio: la pidio el sistema. Ese texto convertiria
+   * un final anunciado en la sospecha de que algo salio mal.
+   */
+  'vm.trialDeleted': {
+    descripcion: 'Se borró una máquina de prueba por vencerse el plazo tras la suspensión.',
+    vars: ['full_name', 'vm_name'],
+    defaults: {
+      es: {
+        subject: 'Se eliminó tu máquina de prueba "{{vm_name}}"',
+        body_html: `<p style="${P}">Hola {{full_name}}:</p>
+<p style="${P}">Se cumplió el plazo que te habíamos avisado y la máquina de prueba <b>{{vm_name}}</b> se eliminó junto con su disco. <b>No se puede recuperar.</b></p>
+<p style="${P}">Podés crear una nueva cuando quieras. Si cargás saldo, tu cuenta deja de ser de prueba y tus máquinas ya no tienen fecha de vencimiento.</p>
+<p style="${CHICO}">Cualquier duda, escribinos a {{support_email}}.</p>`
+      },
+      en: {
+        subject: 'Your trial machine "{{vm_name}}" was deleted',
+        body_html: `<p style="${P}">Hi {{full_name}},</p>
+<p style="${P}">The deadline we told you about has passed and the trial machine <b>{{vm_name}}</b> was deleted along with its disk. <b>It cannot be recovered.</b></p>
+<p style="${P}">You can create a new one whenever you want. If you add credits, your account stops being a trial and your machines no longer have an expiry date.</p>
+<p style="${CHICO}">Any questions, write to us at {{support_email}}.</p>`
+      }
+    }
+  },
+
   'account.suspended': {
     descripcion: 'Un administrador suspendió la cuenta.',
     vars: ['full_name', 'reason'],

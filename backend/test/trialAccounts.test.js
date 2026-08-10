@@ -164,6 +164,59 @@ test('assertPuedeCrearVm bloquea la fila del usuario antes de contar', async () 
   )
 })
 
+test('assertPuedeUsarPlan no le mira el plan a una cuenta que ya pago', async () => {
+  const trx = trxPorTabla({ users: { is_trial: 0 } })
+  assert.equal(await trialAccounts.assertPuedeUsarPlan(1, { name: 'Alto rendimiento', trial_allowed: 0 }, trx), true)
+})
+
+test('assertPuedeUsarPlan rechaza a un trial el plan que no lo admite', async () => {
+  const trx = trxPorTabla({ users: { is_trial: 1 } })
+  await assert.rejects(
+    () => trialAccounts.assertPuedeUsarPlan(1, { name: 'Alto rendimiento', trial_allowed: 0 }, trx),
+    (err) => {
+      assert.equal(err.status, 400)
+      assert.equal(err.messageKey, 'errors.vm.trialPlanNotAllowed')
+      // El nombre viaja como parametro: el usuario esta mirando una lista de
+      // varios planes y tiene que saber cual le reboto.
+      assert.equal(err.params.plan, 'Alto rendimiento')
+      return true
+    }
+  )
+})
+
+test('assertPuedeUsarPlan no prohibe nada sin dato: una VM a medida o un plan sin la columna', async () => {
+  // Los dos casos en que la ausencia se tiene que leer como "permitido". El
+  // default de la columna es `true`, asi que un plan leido con un select parcial
+  // no puede volverse prohibido por accidente -- y una VM sin plan la arma un
+  // administrador, no un trial.
+  const trx = trxPorTabla({ users: { is_trial: 1 } })
+  assert.equal(await trialAccounts.assertPuedeUsarPlan(1, null, trx), true)
+  assert.equal(await trialAccounts.assertPuedeUsarPlan(1, { name: 'Básico' }, trx), true)
+  assert.equal(await trialAccounts.assertPuedeUsarPlan(1, { name: 'Básico', trial_allowed: 1 }, trx), true)
+})
+
+test('las dos plantillas del borrado automatico existen en los dos idiomas', () => {
+  const { PLANTILLAS } = require('../src/config/emailTemplates')
+
+  // La de suspension de un trial no es un duplicado por gusto: `service.suspended`
+  // promete literalmente "No se borro nada", y para una VM de prueba eso pasa a
+  // ser mentira. Este test es lo que impide que alguien las unifique de nuevo.
+  for (const locale of ['es', 'en']) {
+    const suspension = PLANTILLAS['service.suspendedTrial'].defaults[locale]
+    assert.ok(suspension, `falta service.suspendedTrial en ${locale}`)
+    assert.match(suspension.body_html, /\{\{delete_at\}\}/, `${locale}: tiene que decir CUANDO se borra`)
+    assert.match(suspension.subject, /\{\{delete_at\}\}/, `${locale}: la fecha tiene que estar en el asunto`)
+
+    const borrado = PLANTILLAS['vm.trialDeleted'].defaults[locale]
+    assert.ok(borrado, `falta vm.trialDeleted en ${locale}`)
+    assert.match(borrado.body_html, /\{\{vm_name\}\}/, `${locale}: tiene que nombrar la maquina`)
+  }
+
+  // Y la vieja tiene que seguir diciendo que no se borro nada: es cierta para
+  // todo el que no es trial, que es la mayoria.
+  assert.match(PLANTILLAS['service.suspended'].defaults.es.body_html, /No se borró nada/)
+})
+
 test('resolverIsTrial deja pasar el pedido tal cual sobre una cuenta de rol user', () => {
   assert.equal(trialAccounts.resolverIsTrial({ roleSlug: 'user', pedido: true }), true)
   assert.equal(trialAccounts.resolverIsTrial({ roleSlug: 'user', pedido: false }), false)

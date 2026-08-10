@@ -183,7 +183,14 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                   // Y el que no entra en lo que le queda al servidor, tampoco:
                   // el backend lo rechaza igual, y con el diálogo ya cerrado.
                   const noEntra = !entraDelta(plan.vcpus, plan.memory_mb, plan.disk_gb)
-                  const bloqueado = chico || noEntra
+                  // El mismo tercer motivo que en el asistente. Acá `selectable`
+                  // habla de QUIEN MIRA y el backend decide por el DUEÑO de la
+                  // VM: para el caso normal —un usuario editando su propia
+                  // máquina— son la misma persona, y para un administrador
+                  // mirando una ajena la vista previa igual trae el problema
+                  // resuelto contra el dueño.
+                  const noParaTrial = !plan.selectable
+                  const bloqueado = chico || noEntra || noParaTrial
                   const elegido = form.plan_id === String(plan.id)
                   return (
                     <Grid size={{ xs: 12, sm: 6 }} key={plan.id}>
@@ -208,6 +215,11 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                                 {!chico && noEntra && (
                                   <Typography variant="caption" color="error">
                                     {t('vms.wizard.noCapacity')}
+                                  </Typography>
+                                )}
+                                {!chico && !noEntra && noParaTrial && (
+                                  <Typography variant="caption" color="warning.main">
+                                    {t('vms.wizard.trialPlan')}
                                   </Typography>
                                 )}
                               </Box>

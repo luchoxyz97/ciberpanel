@@ -128,6 +128,10 @@ const MESSAGES = {
     // libera el lugar-- porque el mensaje se lee justo cuando la persona esta
     // convencida de que le falta algo que comprar.
     'errors.vm.trialMaxVms': 'Las cuentas de prueba pueden tener hasta {tope} máquina(s) al mismo tiempo, y ya llegaste a ese límite. Podés borrar una de las que tenés para hacer lugar, o hacer una recarga por Mercado Pago: con la primera compra de créditos la cuenta deja de ser de prueba y el tope desaparece.',
+    // Nombra el plan porque el usuario está mirando una lista de varios y tiene
+    // que saber cuál le rebotó, y dice que los otros SÍ están disponibles: sin esa
+    // frase el mensaje se lee como "no podés crear nada".
+    'errors.vm.trialPlanNotAllowed': 'El plan "{plan}" no está disponible para cuentas de prueba. Podés elegir cualquiera de los que sí lo están, o hacer una recarga por Mercado Pago: con la primera compra de créditos la cuenta deja de ser de prueba y se te habilita el catálogo completo.',
 
     // --- Capacidad del host ---
     // El mensaje nombra el recurso y los dos numeros. "No hay capacidad" a
@@ -289,6 +293,7 @@ const MESSAGES = {
     'errors.vm.needsPlan': 'You have to choose a plan',
     'errors.vm.trialNoPublicIp': 'Dedicated public IPs unlock with your first credit purchase: top up through Mercado Pago and the option becomes available right away. If you genuinely need one sooner, open a support ticket and we will reserve it by hand. In the meantime your machine is not cut off: you reach it through the panel console and over VPN, on every port.',
     'errors.vm.trialMaxVms': 'Trial accounts can have up to {tope} machine(s) at a time, and you have reached that limit. You can delete one of the machines you already have to make room, or top up through Mercado Pago: with your first credit purchase the account stops being a trial and the limit goes away.',
+    'errors.vm.trialPlanNotAllowed': 'The "{plan}" plan is not available to trial accounts. You can pick any of the ones that are, or top up through Mercado Pago: with your first credit purchase the account stops being a trial and the full catalogue opens up.',
 
     'errors.capacity.vcpus': 'The server does not have that many free vCPUs: you asked for {piden} and {disponible} are left',
     'errors.capacity.memory': 'The server does not have that much free memory: you asked for {piden} MB and {disponible} MB are left',

@@ -39,6 +39,7 @@ import { useToast } from '../../shared/useToast'
 import { porMes, porMinuto } from '../../shared/format'
 import { qk } from '../../shared/queryKeys'
 import { useT } from '../../i18n/t'
+import { useFormato } from '../../i18n/format'
 import { Trans } from '../../i18n/Trans'
 
 const TABS = ['overview', 'access', 'network', 'ports'] as const
@@ -108,6 +109,9 @@ function ConsumoTile ({ icon, label, detail, percent }: {
 
 export function VmDetailPage () {
   const t = useT()
+  // Fecha y hora completas, no la corta: lo que la persona necesita saber es hasta
+  // qué hora del día tiene para recargar.
+  const { fecha: fechaDeBorrado } = useFormato()
   const { id } = useParams()
   const vmId = Number(id)
   const navigate = useNavigate()
@@ -419,6 +423,14 @@ export function VmDetailPage () {
             <Chip size="small" color="error" label={t('vms.detail.suspendedChip')} />
           </Tooltip>
         )}
+        {/* El chip está desde el día uno, mucho antes de que haya fecha: lo que
+            informa es que ESTA máquina tiene una condición distinta, no que esté
+            por vencerse. La urgencia la comunica la alerta de abajo. */}
+        {vm.created_by_trial && (
+          <Tooltip title={t('vms.detail.trialChipHelp')}>
+            <Chip size="small" variant="outlined" color="info" label={t('vms.detail.trialChip')} />
+          </Tooltip>
+        )}
       </Stack>
 
       {/* Credenciales del alta: arriba de todo y una sola vez. */}
@@ -428,6 +440,17 @@ export function VmDetailPage () {
         <Alert severity="error" sx={{ mb: 2 }}>
           {t('vms.detail.adminSuspendedAlert')}
           {vm.suspend_reason ? t('vms.detail.adminSuspendedReason', { reason: vm.suspend_reason }) : ''}
+        </Alert>
+      )}
+      {/* Va DEBAJO de la de suspensión y no arriba: primero por qué se apagó,
+          después qué pasa si no hace nada. Al revés, la fecha de borrado llega
+          antes de que se entienda de dónde salió.
+
+          `warning` y no `error` a propósito: todavía se puede evitar, y el rojo
+          está tomado por la suspensión, que ya ocurrió. */}
+      {vm.trial_delete_after && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          {t('vms.detail.trialDeleteAlert', { date: fechaDeBorrado(vm.trial_delete_after) })}
         </Alert>
       )}
       {actionError && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setActionError(null)}>{actionError}</Alert>}

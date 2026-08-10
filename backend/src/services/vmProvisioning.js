@@ -195,13 +195,17 @@ async function buildSeed ({ template, vmName, uuid, sshPublicKey, network, force
  * valores por unidad. En los dos casos la tarifa resultante se GUARDA en la VM:
  * a partir de ahi es suya y no cambia aunque cambie el catalogo.
  */
-async function resolveSizingAndRate (body, bridgeMode) {
+async function resolveSizingAndRate (body, bridgeMode, ownerId) {
   const settings = await billing.getSettings()
 
   let plan = null
   if (body.plan_id) {
     plan = await db('plans').where({ id: body.plan_id, enabled: true }).first()
     if (!plan) throw ApiError.notFound(`No existe el plan ${body.plan_id} (o esta deshabilitado)`)
+    // Acá y no en la ruta, por lo mismo que el resto de las reglas de trial:
+    // este es el unico punto por el que pasa la eleccion de plan en el alta.
+    // Se pregunta por el DUEÑO, que es quien lo va a pagar.
+    await trialAccounts.assertPuedeUsarPlan(ownerId, plan)
   }
 
   const sizing = plan
@@ -228,7 +232,7 @@ async function createVm ({ ownerId, body }) {
   // El bridge se necesita antes de la transaccion porque la tarifa depende de
   // si la VM lleva IP publica dedicada.
   const bridgePreview = await resolveBridge(bridgeRequestFrom(body))
-  const { plan, sizing, hourlyRate, exempt } = await resolveSizingAndRate(body, bridgePreview.mode)
+  const { plan, sizing, hourlyRate, exempt } = await resolveSizingAndRate(body, bridgePreview.mode, ownerId)
 
   // Los minimos de la plantilla se validan contra el tamano YA resuelto: con un
   // plan chico y una plantilla Windows, el error tiene que salir aca y nombrar
@@ -313,10 +317,21 @@ async function createVm ({ ownerId, body }) {
       }
     }
 
+    // La marca de procedencia. Se relee en vez de sacarla de
+    // `assertPuedeCrearVm` --que ya lo consulto-- para no ensuciarle el contrato
+    // a un `assert` haciendole devolver datos: es una fila por id, dentro de una
+    // transaccion que ya tiene tomado el candado de ese mismo usuario.
+    //
+    // Se decide ACA y una sola vez, al nacer. Preguntar por el dueño cada vez que
+    // haga falta saberlo diria que es la cuenta HOY, y lo que importa despues es
+    // de donde vino la VM: `salirDeTrial` es quien apaga la marca, al pagar.
+    const dePrueba = await trialAccounts.esTrial(ownerId, trx)
+
     ;[vmId] = await trx('vms').insert({
       libvirt_uuid: uuid,
       name: body.name,
       owner_user_id: ownerId,
+      created_by_trial: dePrueba,
       template_id: template.id,
       os_family: osFamily,
       remote_port: networkEngine.puertoDeAcceso(osFamily),
@@ -775,6 +790,12 @@ async function resolveEditSizing (vm, patch) {
   if (patch.plan_id) {
     const plan = await db('plans').where({ id: patch.plan_id, enabled: true }).first()
     if (!plan) throw ApiError.notFound(`No existe el plan ${patch.plan_id} (o esta deshabilitado)`)
+    // El mismo limite que en el alta, y sin esto el del alta no serviria de nada:
+    // se crea la VM en el plan chico --que a un trial se le permite-- y se la
+    // agranda enseguida al grande. Es GANAR el plan lo que se bloquea, no tenerlo:
+    // una VM que ya esta en un plan vedado se puede seguir editando, igual que
+    // pasa con la IP publica.
+    await trialAccounts.assertPuedeUsarPlan(vm.owner_user_id, plan)
     // El qcow2 no se puede achicar sin arriesgar los datos del huesped -- habria
     // que reducir antes el sistema de archivos desde adentro, que el panel no
     // puede saber si se hizo. Se rechaza en vez de cobrar un plan que no se

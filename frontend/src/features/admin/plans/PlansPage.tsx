@@ -37,7 +37,7 @@ import { Trans } from '../../../i18n/Trans'
 const EMPTY = {
   name: '', description: '', vcpus: 2, memory_mb: 4096, disk_gb: 40,
   price_per_month: 10, price_per_public_ip_month: '' as string | number,
-  enabled: true, sort_order: 0
+  enabled: true, trial_allowed: true, sort_order: 0
 }
 
 export function PlansPage () {
@@ -90,6 +90,7 @@ export function PlansPage () {
           ? null
           : Number((Number(form.price_per_public_ip_month) / HORAS_MES).toFixed(6)),
         enabled: form.enabled,
+        trial_allowed: form.trial_allowed,
         sort_order: form.sort_order
       }
       return editing ? plansApi.update(editing.id, body) : plansApi.create(body)
@@ -153,6 +154,7 @@ export function PlansPage () {
         ? ''
         : Number(porMes(plan.price_per_public_ip_hour)),
       enabled: plan.enabled,
+      trial_allowed: plan.trial_allowed,
       sort_order: plan.sort_order
     })
   }
@@ -439,6 +441,23 @@ export function PlansPage () {
             <FormControlLabel
               control={<Switch checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />}
               label={t('plans.available')}
+            />
+            {/* Con ayuda al lado, a diferencia del de arriba, porque los dos
+                interruptores se leen parecido y hacen cosas distintas: aquel saca
+                el plan del catálogo, este lo deja a la vista pero sin poder
+                elegirse. Sin el texto, la diferencia hay que adivinarla. */}
+            <FormControlLabel
+              sx={{ alignItems: 'flex-start', ml: 0 }}
+              control={
+                <Switch checked={form.trial_allowed}
+                  onChange={(e) => setForm({ ...form, trial_allowed: e.target.checked })} />
+              }
+              label={
+                <Box sx={{ pt: 1 }}>
+                  <Typography variant="body2">{t('plans.trialAllowed')}</Typography>
+                  <Typography variant="caption" color="text.secondary">{t('plans.trialAllowedHint')}</Typography>
+                </Box>
+              }
             />
           </Stack>
         </DialogContent>

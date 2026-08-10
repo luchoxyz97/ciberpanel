@@ -91,6 +91,21 @@ async function assertPuedeTomarIpPublica (userId, trx = db) {
  */
 async function salirDeTrial (userId, trx = db) {
   await trx('users').where({ id: userId, is_trial: true }).update({ is_trial: false, updated_at: trx.fn.now() })
+
+  // Y sus VMs dejan de ser de prueba. Esta linea es la que vuelve segura a toda
+  // la funcion de borrado automatico: `created_by_trial` es una marca de
+  // procedencia, y una marca de procedencia que nadie apaga es una bomba de
+  // tiempo. Sin esto, un cliente que pago hace seis meses y un dia se queda en
+  // cero perderia su maquina porque nacio durante la prueba -- por una decision
+  // que tomamos nosotros y que el ya habia dejado atras pagando.
+  //
+  // Va sin condicion de estado y para TODAS sus VMs: si alguna estaba suspendida
+  // con fecha puesta, el pago tambien la salva. `liftSuspension` la va a reanimar
+  // en el mismo ciclo, y llegar ahi con la sentencia todavia escrita seria una
+  // carrera perdida por el usuario.
+  await trx('vms')
+    .where({ owner_user_id: userId, created_by_trial: true })
+    .update({ created_by_trial: false, trial_delete_after: null, updated_at: trx.fn.now() })
 }
 
 /**
@@ -136,6 +151,61 @@ async function assertPuedeCrearVm (userId, trx = db) {
   if (tiene < tope) return true
 
   throw ApiError.conflictKey('errors.vm.trialMaxVms', { tope: String(tope) })
+}
+
+/**
+ * Que planes puede elegir una cuenta de prueba.
+ *
+ * Se pregunta por el DUEÑO y no por quien manda el pedido, igual que el resto de
+ * las reglas de este archivo: el plan lo va a pagar --o no-- la cuenta que recibe
+ * la VM. Un administrador que quiera darle una maquina grande a un trial le apaga
+ * el flag de la cuenta, que es la decision explicita.
+ *
+ * `plan` es la fila ya leida y no un id: quien llama la acaba de traer para
+ * resolver el tamaño y la tarifa, y volver a buscarla seria una consulta de mas
+ * dentro del alta.
+ */
+async function assertPuedeUsarPlan (userId, plan, trx = db) {
+  // Sin plan es una VM a medida, que solo arma un administrador. Y un
+  // `trial_allowed` ausente --una fila leida con un select parcial-- se trata
+  // como permitido: el default de la columna es `true`, asi que un plan sin el
+  // dato no puede volverse prohibido por accidente.
+  if (!plan || plan.trial_allowed === undefined || Boolean(plan.trial_allowed)) return true
+  if (!(await esTrial(userId, trx))) return true
+  throw ApiError.badRequestKey('errors.vm.trialPlanNotAllowed', { plan: plan.name })
+}
+
+/**
+ * Las VMs de prueba a las que se les vencio el plazo.
+ *
+ * El predicado vive aca --y no suelto en el barrido de `server.js`-- por lo mismo
+ * que el resto: una segunda version de esta condicion escrita en otro archivo es
+ * una que se desincroniza el dia que se agregue una excepcion.
+ *
+ * Cada filtro tapa un agujero distinto:
+ *
+ *   - `created_by_trial` y no el `is_trial` del dueño: la marca la limpia
+ *     `salirDeTrial` al pagar, asi que preguntar por la VM ya contesta lo mismo
+ *     sin el join, y ademas respeta la procedencia de una VM transferida.
+ *   - `admin_suspended`: el disparador es la suspension, no la fecha. La fecha
+ *     sola no alcanza porque puede haber quedado escrita de una suspension
+ *     anterior; las dos juntas dicen "sigue caida y ya se le acabo el plazo".
+ *   - `managed`: las VMs adoptadas del host no las creo el panel y no le
+ *     corresponde borrarlas, aunque su dueño resulte ser un trial.
+ *   - `last_known_state`: una VM en pleno alta o en pleno borrado tiene una
+ *     operacion en curso. `beginOp` lo rechazaria igual con un 409, pero pedirlo
+ *     aca evita el ruido de un error por pasada.
+ */
+async function vmsDePruebaVencidas (trx = db) {
+  return trx('vms')
+    .where({ created_by_trial: true, admin_suspended: true, managed: true })
+    .whereNotNull('trial_delete_after')
+    // La comparacion va EN SQL: el host esta en UTC-3 y el driver devuelve los
+    // TIMESTAMP con ese desfasaje adentro, asi que compararlos en Node da tres
+    // horas de diferencia. Es la nota 2 del encabezado de `billing.js`.
+    .whereRaw('trial_delete_after < NOW()')
+    .whereNotIn('last_known_state', ['provisioning', 'deleting'])
+    .select('id', 'name', 'ip_pool_id', 'owner_user_id')
 }
 
 /**
@@ -188,6 +258,8 @@ module.exports = {
   assertPuedeTomarIpPublica,
   contarVms,
   assertPuedeCrearVm,
+  assertPuedeUsarPlan,
+  vmsDePruebaVencidas,
   salirDeTrial,
   aplicaAlRol,
   resolverIsTrial

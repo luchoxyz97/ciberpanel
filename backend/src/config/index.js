@@ -285,5 +285,23 @@ module.exports = {
     // sigue siendo cierto en cualquier cadencia-, pero hay que saberlo antes de
     // tocarlo por performance.
     cycleIntervalMs: Number(process.env.BILLING_CYCLE_INTERVAL_MS ?? 60000)
+  },
+
+  trial: {
+    /**
+     * Cada cuanto se buscan VMs de prueba con el plazo vencido.
+     *
+     * Una hora, y no hay ninguna urgencia en bajarlo: lo que decide CUANDO se
+     * borra una VM es su `trial_delete_after`, no esta cadencia. Acelerarla solo
+     * achica el retraso entre el vencimiento y la ejecucion, que a nadie le
+     * importa -- la VM ya estaba suspendida y sin servicio desde horas antes.
+     *
+     * Con `?? ` y no `||` para que un 0 explicito sea utilizable como
+     * interruptor, igual que `reconcileIntervalMs`: poner 0 apaga el barrido sin
+     * tocar el codigo. Ojo que eso es distinto de poner en 0 el ajuste del panel
+     * -- ese dice "no le pongas fecha a ninguna VM"; esto dice "no ejecutes las
+     * fechas ya puestas", que es el freno de mano para una emergencia.
+     */
+    sweepIntervalMs: Number(process.env.TRIAL_SWEEP_INTERVAL_MS ?? 3_600_000)
   }
 }

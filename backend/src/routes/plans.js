@@ -5,6 +5,7 @@ const { z } = require('zod')
 
 const db = require('../db/knex')
 const billing = require('../services/billing')
+const trialAccounts = require('../services/trialAccounts')
 const audit = require('../middleware/audit')
 const { authenticate, authorize } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
@@ -37,15 +38,33 @@ const planSchema = z.object({
   // mandar nada.
   price_per_public_ip_hour: z.coerce.number().min(0).max(10000).nullish(),
   enabled: z.boolean().optional(),
+  // Si una cuenta de prueba puede elegirlo. Distinto de `enabled`: aquel saca el
+  // plan del catalogo, este lo deja a la vista pero sin poder elegirse -- que es
+  // el punto, porque el plan que un trial no puede tomar es el argumento para que
+  // pague.
+  trial_allowed: z.boolean().optional(),
   sort_order: z.coerce.number().int().min(0).optional()
 })
 
 
-function serialize (row, settings) {
+/**
+ * `esTrial` es la condicion de QUIEN PREGUNTA, y la elegibilidad sale ya resuelta
+ * en `selectable`.
+ *
+ * Se resuelve en el servidor por el mismo motivo que
+ * `effective_public_ip_price_per_hour`: para que la pantalla no tenga que
+ * replicar la regla. Y ademas por uno mas fuerte -- el frontend hoy NO tiene forma
+ * confiable de saber si el usuario es trial. `AuthUser` no trae el flag, y el
+ * `reason: 'trial'` de `/network/options` esta enmascarado por precedencia: con el
+ * bridge dedicado apagado, un trial recibe `'no_bridge'` y creeria que puede
+ * elegir cualquier plan.
+ */
+function serialize (row, settings, esTrial = false) {
   const ownIpRate = row.price_per_public_ip_hour === null || row.price_per_public_ip_hour === undefined
     ? null
     : Number(row.price_per_public_ip_hour)
   const effectiveIpRate = billing.publicIpRate(row, settings)
+  const trialAllowed = Boolean(row.trial_allowed)
 
   return {
     ...row,
@@ -61,7 +80,16 @@ function serialize (row, settings) {
     price_per_public_ip_hour: ownIpRate,
     effective_public_ip_price_per_hour: effectiveIpRate,
     effective_public_ip_price_per_month: effectiveIpRate * HORAS_MES,
-    enabled: Boolean(row.enabled)
+    // Los booleanos van DESPUES del spread: MariaDB los devuelve como 0/1 y el
+    // `...row` de arriba trae el crudo. Es la misma correccion que ya tenia
+    // `enabled`, y el motivo por el que conviene que sigan juntos.
+    enabled: Boolean(row.enabled),
+    trial_allowed: trialAllowed,
+    // El motivo va al lado del booleano y no en su lugar: el asistente lo usa
+    // para decir POR QUE no se puede, y hoy hay un solo motivo pero no tiene por
+    // que seguir habiendo uno solo.
+    selectable: !(esTrial && !trialAllowed),
+    not_selectable_reason: esTrial && !trialAllowed ? 'trial' : null
   }
 }
 
@@ -71,7 +99,12 @@ router.get('/', authorize('plans.read'), asyncHandler(async (req, res) => {
   // elegirlos y solo ensucian el catalogo.
   if (!req.user.permissions.includes('plans.manage')) query.where({ enabled: true })
   const settings = await billing.getSettings()
-  return ok(res, (await query).map((row) => serialize(row, settings)))
+  // A diferencia de `enabled`, por `trial_allowed` NO se filtra: el pedido es
+  // grisarlo, no esconderlo. Un plan que no podes elegir todavia es el motivo por
+  // el que conviene pagar, y esconderlo lo convierte en una funcion que nadie
+  // sabe que existe.
+  const esTrial = await trialAccounts.esTrial(req.user.id)
+  return ok(res, (await query).map((row) => serialize(row, settings, esTrial)))
 }))
 
 router.post('/', authorize('plans.manage'), validate(planSchema), asyncHandler(async (req, res) => {

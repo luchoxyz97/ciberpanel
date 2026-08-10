@@ -130,6 +130,18 @@ export interface Vm {
   hourly_rate: number
   /** VM sin cargo (infraestructura propia). Sobrevive a los cambios de tamaño. */
   billing_exempt: boolean
+  /**
+   * Nació en una cuenta de prueba, así que se borra sola si esa cuenta se queda
+   * sin saldo. La marca la apaga el primer pago aprobado, en todas las VMs del
+   * usuario: dice «es una VM de prueba», no «alguna vez lo fue».
+   */
+  created_by_trial: boolean
+  /**
+   * Cuándo se borra, si ya está suspendida por deuda. `null` mientras no tenga
+   * fecha — que es el estado normal de cualquier VM que sigue andando. Recargar
+   * la reanima y lo devuelve a `null`.
+   */
+  trial_delete_after: string | null
   created_at: string
   updated_at: string
 }
@@ -455,6 +467,12 @@ export interface BillingSummary {
    * que el navegador pueda conocer.
    */
   min_hours_to_create: number
+  /**
+   * La cuenta todavía no hizo ninguna compra. Viaja acá y no en el usuario de la
+   * sesión porque esta respuesta ya es «las condiciones económicas de la cuenta»,
+   * que es exactamente lo que el trial es.
+   */
+  is_trial: boolean
   hourly_burn: number
   minute_burn: number
   daily_burn: number
@@ -505,6 +523,23 @@ export interface Plan {
   effective_public_ip_price_per_hour: number
   effective_public_ip_price_per_month: number
   enabled: boolean
+  /**
+   * Si una cuenta de prueba puede elegirlo. Distinto de `enabled`, que saca el
+   * plan del catálogo: este lo deja a la vista pero sin poder elegirse.
+   */
+  trial_allowed: boolean
+  /**
+   * Ya resuelto para **quien pregunta**: `false` cuando el que mira es una cuenta
+   * de prueba y el plan no la admite.
+   *
+   * Viene calculado del servidor y no se deduce en la pantalla, porque el
+   * frontend no tiene forma confiable de saber si el usuario es trial —
+   * `AuthUser` no trae el flag y el `reason` de `/network/options` está
+   * enmascarado por precedencia.
+   */
+  selectable: boolean
+  /** Por qué no se puede elegir. `null` cuando sí se puede. */
+  not_selectable_reason: 'trial' | null
   sort_order: number
 }
 
@@ -706,6 +741,12 @@ export interface AppSettings {
    * `settings.manage`.
    */
   trial_max_vms?: number
+  /**
+   * Cuántas horas sobrevive una VM de prueba después de que la suspenden por
+   * falta de saldo. `0` = no se borra nunca. Igual que la de arriba, solo llega
+   * por `GET /settings`.
+   */
+  trial_delete_after_hours?: number
   /**
    * `provider: null` = no hay captcha configurado y no hay que cargar nada.
    * La clave del sitio es pública por diseño: viaja en el HTML de cualquier

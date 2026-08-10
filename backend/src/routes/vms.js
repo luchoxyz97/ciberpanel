@@ -224,6 +224,11 @@ const VM_COLUMNS = [
   'vms.admin_suspended', 'vms.suspend_reason', 'vms.vnc_port',
   'vms.managed', 'vms.last_known_state', 'vms.state_synced_at', 'vms.created_at', 'vms.updated_at',
   'vms.plan_id', 'vms.hourly_rate', 'vms.billing_exempt',
+  // La marca de procedencia y su fecha de vencimiento. Las dos las necesita el
+  // panel para avisar: la marca desde el dia uno --"esta maquina se borra si te
+  // quedas sin saldo"-- y la fecha recien cuando ya esta puesta, que es cuando el
+  // aviso deja de ser informativo y pasa a ser urgente.
+  'vms.created_by_trial', 'vms.trial_delete_after',
   'users.email as owner_email', 'ip_pool.ip_address', 'ip_pool.prefix_len', 'ip_pool.gateway', 'ip_pool.mtu',
   'os_templates.name as template_name', 'os_templates.os_family as template_os_family',
   // El usuario administrativo sale de la PLANTILLA (`ubuntu`, `debian`,
@@ -280,6 +285,7 @@ function shape (row) {
     admin_suspended: Boolean(rest.admin_suspended),
     managed: Boolean(rest.managed),
     internet_egress: Boolean(rest.internet_egress),
+    created_by_trial: Boolean(rest.created_by_trial),
     owner: { id: ownerId, email: ownerEmail },
     // Solo cuando hay algo que decir: en Linux, y en las VMs anteriores a la
     // columna, va null y la UI no muestra nada.
@@ -547,6 +553,13 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
     if (!plan) throw ApiError.notFound(`No existe el plan ${patch.plan_id} (o esta deshabilitado)`)
     if (plan.disk_gb < vm.disk_gb) {
       problemas.push(`El plan "${plan.name}" da ${plan.disk_gb} GB y la VM ya tiene ${vm.disk_gb} GB: el disco no se puede achicar.`)
+    }
+    // Va como PROBLEMA y no como excepcion, a diferencia del plan inexistente de
+    // arriba: el diálogo tiene que poder explicarlo en su lista junto al resto, y
+    // un 404 lo dejaria sin nada que mostrar. La que decide igual es
+    // `resolveEditSizing`, y pregunta por el dueño como acá.
+    if (!plan.trial_allowed && await trialAccounts.esTrial(vm.owner_user_id)) {
+      problemas.push(`El plan "${plan.name}" no está disponible para cuentas de prueba: se habilita con la primera compra de créditos.`)
     }
     sizing = { vcpus: plan.vcpus, memory_mb: plan.memory_mb, disk_gb: plan.disk_gb }
   } else if (patch.vcpus !== undefined || patch.memory_mb !== undefined || patch.disk_gb !== undefined) {

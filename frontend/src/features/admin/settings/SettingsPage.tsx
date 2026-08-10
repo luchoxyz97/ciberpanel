@@ -46,7 +46,7 @@ export function SettingsPage () {
 
   const [form, setForm] = useState({
     panel_name: '', logo_url: '', support_email: '', registration_enabled: false, allowed_email_domains: '',
-    trial_max_vms: 1
+    trial_max_vms: 1, trial_delete_after_hours: 24
   })
 
   // La vista previa se retrasa a propósito: sin esto, cada tecla mientras se
@@ -65,7 +65,8 @@ export function SettingsPage () {
       allowed_email_domains: ajustes.data.allowed_email_domains || '',
       // `??` y no `||`: un tope guardado en 0 significa SIN TOPE, y con `||` se
       // leería como ausente y el formulario lo mostraría como 1.
-      trial_max_vms: ajustes.data.trial_max_vms ?? 1
+      trial_max_vms: ajustes.data.trial_max_vms ?? 1,
+      trial_delete_after_hours: ajustes.data.trial_delete_after_hours ?? 24
     })
   }, [ajustes.data])
 
@@ -79,7 +80,8 @@ export function SettingsPage () {
       support_email: form.support_email.trim() || null,
       registration_enabled: form.registration_enabled,
       allowed_email_domains: form.allowed_email_domains.trim() || null,
-      trial_max_vms: form.trial_max_vms
+      trial_max_vms: form.trial_max_vms,
+      trial_delete_after_hours: form.trial_delete_after_hours
     }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.appSettings })
@@ -213,6 +215,21 @@ export function SettingsPage () {
                 {form.trial_max_vms === 0 && (
                   <Alert severity="warning">{t('admin.settings.trial.noLimitWarning')}</Alert>
                 )}
+                <TextField
+                  type="number"
+                  label={t('admin.settings.trial.deleteAfter')}
+                  value={form.trial_delete_after_hours}
+                  onChange={(e) => setForm({ ...form, trial_delete_after_hours: Math.max(0, Number(e.target.value)) })}
+                  helperText={t('admin.settings.trial.deleteAfterHint')}
+                />
+                {/* Los dos extremos avisan, y dicen cosas distintas: en 0 no se
+                    borra nada y el disco abandonado queda para siempre; con un
+                    plazo puesto, el aviso es que esto destruye datos. */}
+                <Alert severity={form.trial_delete_after_hours === 0 ? 'info' : 'warning'}>
+                  {form.trial_delete_after_hours === 0
+                    ? t('admin.settings.trial.deleteOffNotice')
+                    : t('admin.settings.trial.deleteWarning', { hours: form.trial_delete_after_hours })}
+                </Alert>
               </Stack>
             </CardContent>
           </Card>
