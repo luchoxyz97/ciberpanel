@@ -4,7 +4,7 @@
 #   systemctl daemon-reload && systemctl enable --now vpscp-backend
 
 [Unit]
-Description=VPSCP Backend API
+Description=LuchoVMs Backend API
 After=network-online.target mariadb.service libvirtd.service
 Wants=network-online.target
 

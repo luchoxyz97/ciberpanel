@@ -31,7 +31,7 @@ import { CredentialsBanner } from './CredentialsBanner'
 import { EditVmDialog } from './EditVmDialog'
 import { useProvisioningStore } from './provisioningStore'
 import { rememberVm, forgetVm } from '../dashboard/recentVms'
-import { OS_LABEL } from '../../shared/constants'
+import { OS_LABEL, REFRESCO_ESTADO_MS } from '../../shared/constants'
 import { openConsoleWindow } from './consoleWindow'
 import { useWindowFocused } from '../../shared/useWindowFocused'
 import { errorMessage } from '../../shared/errorMessage'
@@ -132,7 +132,15 @@ export function VmDetailPage () {
   const freshCreds = creds && creds.vmId === vmId ? creds : null
   const provisioning = useProvisioningStore()
 
-  const vmQuery = useQuery({ queryKey: qk.vm(vmId), queryFn: () => vmsApi.get(vmId) })
+  // El estado de la máquina se refresca solo: antes esta consulta no se repetía
+  // nunca, así que el chip de estado y la fila "Estado" se quedaban con lo que
+  // hubiera al abrir la pantalla aunque la VM se apagara delante del usuario.
+  // Se frena con la ventana sin foco, igual que `usageQuery`.
+  const vmQuery = useQuery({
+    queryKey: qk.vm(vmId),
+    queryFn: () => vmsApi.get(vmId),
+    refetchInterval: ventanaEnfocada ? REFRESCO_ESTADO_MS : false
+  })
   // Solo se pinta en la pestaña de Acceso, igual que `netQuery` y `portsQuery`:
   // pedirlo siempre le agregaba una consulta a cada apertura de VM, y el caso
   // mayoritario es quedarse en Resumen y no abrir esta pestaña nunca.

@@ -1,4 +1,4 @@
-# Panel de Control VPS
+# LuchoVMs
 
 Panel web para administrar máquinas virtuales KVM sobre este host, con RBAC, créditos y planes, catálogo de plantillas y consolas web. Especificación original en `/root/vpscp.md`.
 
@@ -1447,6 +1447,22 @@ cuando hay una disputa. Cerrar los saca de la bandeja.
 
 Los avisos van a `app_settings.support_email`; si está vacío, no se inventa un destinatario: se
 registra por consola una vez y el ticket se abre igual.
+
+**Adjuntos**: hasta 3 por mensaje. Imágenes (PNG, JPEG, WebP) y documentos (PDF, `.xls`, `.xlsx`,
+`.zip`, `.rar`). Van como data-URL dentro del JSON, no por multipart, y se guardan como blob en la
+base. La imagen la recomprime el navegador antes de subirla y no puede pasar de 512 KB; el documento
+va tal cual —ya viene comprimido, recodificarlo lo rompería— y llega hasta 5 MB, con un tope de
+~5,5 MB para la tanda completa.
+
+El tipo se decide **por los bytes**, no por lo que declara el cliente, y lo declarado tiene que
+coincidir. La única excepción es la familia ZIP: un `.xlsx` *es* un zip, así que ninguna firma los
+separa; ahí los bytes fijan la familia y la extensión elige adentro. Al servir, todo va con
+`Content-Disposition: attachment`, `nosniff` y una CSP que lo aísla, así que nada se abre dentro del
+panel.
+
+Esas dos rutas son las únicas de la API que aceptan un cuerpo de 8 MB en vez de 1 MB — hay que
+acompañarlo con `client_max_body_size` en el vhost de la API (ver `deploy/nginx/api.conf.example`).
+Si el que corta es nginx, la respuesta es HTML y el panel la muestra como "UNKNOWN".
 
 ## Presupuestos
 

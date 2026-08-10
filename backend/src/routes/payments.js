@@ -345,7 +345,7 @@ router.post('/', authorize('payments.create'), validate(crearSchema), asyncHandl
     pref = await mercadoPago.crearPreferencia({
       payment: fila,
       user: req.user,
-      panelName: (app && app.panel_name) || 'VPS Control Panel',
+      panelName: (app && app.panel_name) || 'LuchoVMs',
       notificationUrl: `${base}/api/payments/webhook/mercadopago`
     })
   } catch (err) {

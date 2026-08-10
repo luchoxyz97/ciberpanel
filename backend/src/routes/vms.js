@@ -20,6 +20,7 @@ const guestNetwork = require('../services/guestNetwork')
 const osDetect = require('../services/osDetect')
 const provisioningStatus = require('../services/provisioningStatus')
 const vmUsage = require('../services/vmUsage')
+const vmState = require('../services/vmState')
 const billing = require('../services/billing')
 const cloudInit = require('../services/cloudInit')
 const vpnEligibility = require('../services/vpnEligibility')
@@ -368,15 +369,30 @@ router.get('/', authorizeAny('vms.read.own', 'vms.read.all'), validate(listQuery
   const [{ total }] = await filtered().count({ total: 'vms.id' })
   const rows = await filtered().select(VM_COLUMNS).orderBy('vms.id').limit(page.limit).offset(page.offset)
 
-  return ok(res, rows.map(shape), pageMeta(page, Number(total)))
+  // El listado salia solo de la base, y la base se quedaba vieja: una VM apagada
+  // desde adentro del huesped seguia figurando encendida hasta que alguien la
+  // tocaba. Un unico `virsh list --all` trae el estado de todas -- el costo no
+  // crece con la cantidad de VMs-- y de paso corrige lo guardado, asi que abrir
+  // esta pantalla es lo que cura el dato viejo en todo el panel.
+  const estados = await vmState.estadoRealLote(rows)
+
+  return ok(res, rows.map((row) => {
+    const estado = estados.get(row.id) ?? row.last_known_state
+    // Los dos campos, y con el mismo valor: `estadoRealLote` ya dejo ese estado
+    // escrito en la base, asi que devolver el `last_known_state` que se leyo
+    // ANTES de sincronizar seria informar como guardado algo que ya no lo es.
+    return { ...shape(row), last_known_state: estado, live_state: estado }
+  }), pageMeta(page, Number(total)))
 }))
 
 router.get('/:id', authorizeAny('vms.read.own', 'vms.read.all'), asyncHandler(async (req, res) => {
   const row = await scopeToActor(baseQuery(), req.user).where('vms.id', Number(req.params.id)).select(VM_COLUMNS).first()
   if (!row) throw ApiError.notFound(`No existe la VM ${req.params.id}`)
 
-  const liveState = await hostInventory.domainState(row.name).catch(() => null)
-  return ok(res, { ...shape(row), live_state: liveState })
+  // `estadoReal` ademas sincroniza: este endpoint ya preguntaba a libvirt y
+  // tiraba la respuesta sin guardarla.
+  const liveState = await vmState.estadoReal(row)
+  return ok(res, { ...shape(row), last_known_state: liveState, live_state: liveState })
 }))
 
 // --- Alta, edicion y baja ----------------------------------------------------
@@ -539,7 +555,12 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
     const [{ libres }] = await db('ip_pool').where({ status: 'free' }).count({ libres: 'id' })
     if (Number(libres) === 0) problemas.push('No hay IPs públicas libres en el pool.')
   }
-  if (vm.last_known_state !== 'shut off') problemas.push('La VM tiene que estar apagada para aplicar el cambio.')
+  // A libvirt y no a la base: `last_known_state` es un cache que solo escribian
+  // las acciones del panel, asi que una VM apagada desde adentro del huesped
+  // -- o con un apagado que se paso del timeout de 30 s, que con Windows es lo
+  // normal-- quedaba figurando encendida para siempre y este aviso no se podia
+  // sacar de encima nunca. Ver `services/vmState.js`.
+  if ((await vmState.estadoReal(vm)) !== 'shut off') problemas.push('La VM tiene que estar apagada para aplicar el cambio.')
 
   // Un cambio de red se escribe en frio, y la configuracion de ADENTRO del
   // huesped se aplica al encender, por el guest agent. Si el agente no esta, la
@@ -883,8 +904,19 @@ router.post('/:id/shutdown', authorizeAny('vms.power.own', 'vms.power.all'), asy
   if (state !== 'running') throw ApiError.conflict('La VM no esta encendida')
 
   const { stopped } = await libvirtDomain.shutdownDomain(vm.name)
+  // Si el apagado se paso del timeout se escribe **lo que libvirt dice ahora**,
+  // no el estado que habia antes.
+  //
+  // Dejar `vm.last_known_state` era escribir a sabiendas algo que se sospecha
+  // falso: `shutdownDomain` se rinde a los 30 s (`VIRSH_SHUTDOWN_TIMEOUT_MS`) y
+  // Windows tarda mas que eso en un apagado normal, asi que la VM terminaba
+  // apagandose un minuto despues y en la base quedaba `running` PARA SIEMPRE
+  // -- nada la volvia a mirar--, lo que bloqueaba para siempre editarla o darle
+  // una IP publica. El `pending` se mantiene: sigue siendo cierto que el panel
+  // no llego a ver el apagado.
+  const observado = stopped ? 'shut off' : (await libvirtDomain.domainState(vm.name).catch(() => null))
   await db('vms').where({ id: vm.id }).update({
-    last_known_state: stopped ? 'shut off' : vm.last_known_state,
+    last_known_state: observado || vm.last_known_state,
     state_synced_at: db.fn.now(), updated_at: db.fn.now()
   })
 
@@ -1204,7 +1236,10 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
     ? template.default_user
     : (vm.os_family === 'windows' ? 'Administrator' : 'vpscp')
 
-  const running = shaped.last_known_state === 'running'
+  // Estado real y no el de la base: de esto depende si se ofrecen la consola y
+  // los comandos de acceso, y con el cache viejo una VM encendida por fuera del
+  // panel aparecia sin ninguna forma de entrar.
+  const running = (await vmState.estadoReal(vm)) === 'running'
   // Una VM en NAT compartida no es alcanzable desde internet: no hay comando ni
   // archivo .rdp que darle al usuario, y su unico acceso son las dos consolas
   // del panel.

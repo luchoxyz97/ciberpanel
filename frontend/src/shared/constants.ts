@@ -15,6 +15,22 @@ import { tRaw } from '../i18n/t'
 export const HORAS_MES = 730
 export const MINUTOS_MES = HORAS_MES * 60
 
+/**
+ * Cada cuánto se vuelve a pedir el estado de las VMs para que se actualice solo,
+ * en el listado y en el detalle.
+ *
+ * Vive acá y no en cada pantalla porque las dos tienen que moverse al mismo
+ * ritmo: con dos valores distintos, pasar del listado al detalle cambiaría cada
+ * cuánto se refresca lo mismo, sin ningún motivo visible.
+ *
+ * Diez segundos y no uno. El listado le cuesta al host un único `virsh list
+ * --all` para todas las máquinas —cacheado dos segundos en el backend—, pero
+ * sigue siendo un proceso por ciclo, y el dato que se mira (encendida o apagada)
+ * no cambia más rápido que eso. El sondeo se corta con la ventana sin foco: ver
+ * `useWindowFocused`.
+ */
+export const REFRESCO_ESTADO_MS = 10_000
+
 /** Cómo se llama cada familia de sistema operativo en la interfaz. */
 export const OS_LABEL: Record<string, string> = {
   linux: 'Linux',

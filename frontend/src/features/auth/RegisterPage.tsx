@@ -11,6 +11,7 @@ import { ErrorAlert } from '../../shared/ErrorAlert'
 import { errorMessage, erroresPorCampo } from '../../shared/errorMessage'
 import { useRecaptcha } from '../../shared/useRecaptcha'
 import { PublicLayout } from './PublicLayout'
+import { BeneficiosPanel } from './BeneficiosPanel'
 
 const PASSWORD_MIN = 10
 
@@ -79,7 +80,11 @@ export function RegisterPage () {
   }
 
   return (
-    <PublicLayout icon={<PersonAddIcon color="primary" />} title={t('auth.register.title')}>
+    <PublicLayout
+      icon={<PersonAddIcon color="primary" />}
+      title={t('auth.register.title')}
+      aside={<BeneficiosPanel />}
+    >
       <Typography variant="body2" color="text.secondary">{t('auth.register.subtitle')}</Typography>
 
       <form onSubmit={onSubmit} noValidate>

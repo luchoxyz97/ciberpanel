@@ -1,4 +1,4 @@
-# API REST — Panel de Control VPS
+# API REST — LuchoVMs
 
 Base URL: `https://api-vms.luchoxyz97.com/api` (en desarrollo, `http://192.168.15.2:8080/api`).
 
@@ -34,7 +34,7 @@ Error:
 | 404 | `NOT_FOUND` | El recurso o la ruta no existen |
 | 409 | `CONFLICT` | Unicidad, referencia entre tablas o estado incompatible |
 | 409 | `QUOTA_EXCEEDED` | La operación supera la cuota del usuario |
-| 413 | `PAYLOAD_TOO_LARGE` | Cuerpo mayor a 1 MB |
+| 413 | `PAYLOAD_TOO_LARGE` | Cuerpo mayor a 1 MB. Las dos rutas que reciben adjuntos de soporte (`POST /support/tickets` y `POST /support/tickets/:id/messages`) admiten 8 MB |
 | 429 | `RATE_LIMITED` | Más de 20 peticiones a `/api/auth` en 15 minutos |
 | 500 | `INTERNAL_ERROR` | Error no contemplado (con stack fuera de producción) |
 
@@ -410,7 +410,21 @@ cero. Tres casos normales:
 se extendió en el primer arranque. El panel avisa cuando la diferencia pasa el 5%: si no, el usuario
 ve 288 GB donde pagó 300 y parece un error de facturación.
 
-En esta fase las VMs son de **solo lectura**. El listado sale de la base y `GET /vms/:id` agrega `live_state`, consultado a libvirt en el momento (sin escribirlo: la sincronización periódica es de la Fase 2).
+**El estado siempre sale de libvirt, y se sincroniza de paso.** Tanto el listado como `GET /vms/:id`
+devuelven `live_state` consultado en el momento, y escriben lo que ven en `last_known_state` +
+`state_synced_at` si difiere de lo guardado. Por eso los dos campos vienen con el mismo valor: la
+respuesta ya refleja lo que quedó en la base.
+
+El listado resuelve todas las máquinas con un único `virsh list --all` (cacheado 2 s), así que su
+costo no crece con la cantidad de VMs; `GET /vms/:id` paga un `domstate`.
+
+Sin esta sincronización `last_known_state` solo lo escribían las acciones del panel, y quedaba
+mintiendo para siempre en dos casos: cuando el huésped se apaga solo, y cuando el apagado del panel
+se pasa de `VIRSH_SHUTDOWN_TIMEOUT_MS` (30 s — Windows tarda más). El síntoma era una VM apagada a la
+que el panel se negaba a asignarle una IP pública repitiendo "la VM tiene que estar apagada".
+
+Las marcas de operación (`provisioning`, `deleting`) viven en esa misma columna y **no** se
+sobrescriben con lo que diga libvirt: son las que impiden que se toque una VM en pleno alta o baja.
 
 ```json
 { "data": {

@@ -494,7 +494,7 @@ router.get('/:id/pdf', authorizeAny(...VER), asyncHandler(async (req, res) => {
     quote: completo.quote,
     report: informeGuardado(completo, settings),
     owner: dueño || {},
-    panelName: app?.panel_name || 'VPS Control Panel',
+    panelName: app?.panel_name || 'LuchoVMs',
     supportEmail: app?.support_email || null,
     // El idioma del PEDIDO, no el del dueño: quien baja el PDF puede ser un
     // administrador mirando el presupuesto de otro, y el papel tiene que salir

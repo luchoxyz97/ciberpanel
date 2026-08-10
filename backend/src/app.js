@@ -46,7 +46,31 @@ app.use(cors({
   },
   credentials: true
 }))
-app.use(express.json({ limit: '1mb' }))
+/**
+ * El cuerpo maximo: 1 MB en TODA la API, salvo las dos rutas que reciben
+ * adjuntos de soporte.
+ *
+ * Los adjuntos viajan como data-URL adentro del JSON (ver
+ * `services/supportAttachments.js`), y desde que se aceptan documentos -- un PDF
+ * o un ZIP no se pueden recomprimir en el navegador como una captura-- ya no
+ * entran en 1 MB.
+ *
+ * Subir el limite global habria sido una linea menos y bastante peor: cada
+ * endpoint que recibe JSON pasaria a poder bufferear 8 MB en memoria por
+ * peticion, con `express.json()` acumulando el cuerpo entero antes de que
+ * ninguna validacion llegue a mirarlo. El costo se paga solo donde hace falta.
+ *
+ * `client_max_body_size` de nginx tiene que acompañar: si el que corta es nginx,
+ * la respuesta es una pagina HTML y el cliente la muestra como "UNKNOWN".
+ */
+const RUTAS_CON_ADJUNTOS = /^\/api\/support\/tickets(\/\d+\/messages)?\/?$/
+const jsonNormal = express.json({ limit: '1mb' })
+const jsonConAdjuntos = express.json({ limit: '8mb' })
+
+app.use((req, res, next) => {
+  const grande = req.method === 'POST' && RUTAS_CON_ADJUNTOS.test(req.path)
+  return (grande ? jsonConAdjuntos : jsonNormal)(req, res, next)
+})
 
 function limiter (max) {
   return rateLimit({

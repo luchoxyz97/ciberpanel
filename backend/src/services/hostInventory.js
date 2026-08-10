@@ -43,6 +43,71 @@ async function domainState (name) {
 }
 
 /**
+ * Estado de TODOS los dominios de una sola vez: `Map<nombre, estado>`.
+ *
+ * Existe para que el listado de VMs pueda mostrar el estado real sin pagar un
+ * `domstate` por maquina: `virsh list --all` imprime nombre y estado de todo el
+ * host en UN solo `fork+exec`, asi que el costo no crece con la cantidad de VMs.
+ * Con `domainState` en un bucle, veinte VMs eran veinte procesos por refresco, y
+ * el refresco es automatico.
+ *
+ * El parseo va por posicion y no por `split(/\s+/)`: el estado tiene ESPACIOS
+ * ('shut off', 'in shutdown'), asi que se toman los dos primeros campos y todo
+ * el resto de la linea es el estado. La cabecera se descarta buscando la linea
+ * de guiones, que `virsh` siempre imprime.
+ *
+ *   Id   Name          State
+ *   ----------------------------
+ *   1    web-01        running
+ *   -    win-ltsc-01   shut off
+ */
+function parseDomainList (out) {
+  const map = new Map()
+  const lines = String(out).split('\n')
+  const sep = lines.findIndex(l => /^\s*-{3,}\s*$/.test(l))
+  // Sin la linea de guiones no se puede saber donde termina la cabecera, y
+  // adivinar significaria registrar un dominio llamado "Name" en estado "State".
+  if (sep === -1) return map
+  for (const line of lines.slice(sep + 1)) {
+    const m = line.match(/^\s*\S+\s+(\S+)\s+(.+?)\s*$/)
+    if (m) map.set(m[1], m[2])
+  }
+  return map
+}
+
+/** `parseDomainList` sobre el host de verdad. */
+async function domainStates () {
+  const out = await run('virsh', ['-c', config.infra.libvirtUri, 'list', '--all'])
+  return parseDomainList(out)
+}
+
+/**
+ * `domainStates` con una cache de 2 segundos.
+ *
+ * Mismo motivo que el `RESPUESTA_TTL_MS` de `vmUsage`: el listado se refresca
+ * solo cada pocos segundos y basta con dos pestañas abiertas -- o un admin que ve
+ * todas las VMs mientras el dueño ve las suyas-- para multiplicar los `virsh`
+ * sobre el host. La ventana es corta a proposito: mas que eso y el refresco
+ * automatico dejaria de sentirse inmediato, que es justo lo que se buscaba.
+ *
+ * Se cachea la PROMESA y no el resultado: dos pedidos simultaneos con la cache
+ * vencida esperan la misma ejecucion en vez de lanzar dos. Un fallo no se
+ * cachea -- se limpia la entrada-- para que un libvirt que se recupera no quede
+ * dando error dos segundos de mas.
+ */
+const ESTADOS_TTL_MS = 2000
+let estadosCache = null
+
+async function domainStatesCached () {
+  const ahora = Date.now()
+  if (estadosCache && ahora - estadosCache.at < ESTADOS_TTL_MS) return estadosCache.promise
+  const promise = domainStates()
+  estadosCache = { at: ahora, promise }
+  promise.catch(() => { if (estadosCache && estadosCache.promise === promise) estadosCache = null })
+  return promise
+}
+
+/**
  * Tamano virtual del qcow2 en GiB, redondeado hacia arriba.
  * `-U` evita pedir el lock de escritura, que qemu ya tiene tomado si la VM
  * esta encendida; sin eso el comando falla en toda VM corriendo.
@@ -147,6 +212,9 @@ async function linkExists (name) {
 
 module.exports = {
   domainState,
+  parseDomainList,
+  domainStates,
+  domainStatesCached,
   diskSizeGb,
   describeDomain,
   inventory,

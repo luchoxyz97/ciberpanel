@@ -40,11 +40,11 @@
   "support.new.submit": "Abrir el ticket",
   "support.new.created": "Ticket abierto. Te avisamos por correo cuando respondamos.",
 
-  "support.attach.add": "Adjuntar captura",
-  "support.attach.hint": "Hasta {max} imágenes. Se achican solas antes de subirse.",
-  "support.attach.tooMany": "Se pueden adjuntar hasta {max} imágenes",
-  "support.attach.tooHeavy": "Las imágenes juntas pesan demasiado. Probá con menos.",
-  "support.attach.notImage": "Solo se pueden adjuntar imágenes",
+  "support.attach.add": "Adjuntar archivo",
+  "support.attach.hint": "Hasta {max} archivos: imágenes, PDF, Excel, ZIP o RAR. Las imágenes se achican solas; los documentos van tal cual, hasta {mb} MB cada uno.",
+  "support.attach.tooMany": "Se pueden adjuntar hasta {max} archivos",
+  "support.attach.tooHeavy": "Los archivos juntos pesan demasiado. Cada documento puede pesar hasta {mb} MB; probá con menos.",
+  "support.attach.badType": "Solo se pueden adjuntar imágenes, PDF, Excel (.xls y .xlsx), ZIP o RAR",
 
   "support.detail.reply": "Responder",
   "support.detail.replyPlaceholder": "Escribí tu respuesta…",

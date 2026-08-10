@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Instalador del panel VPS sobre una maquina Debian 13 limpia.
+# Instalador de LuchoVMs sobre una maquina Debian 13 limpia.
 #
 #   sudo ./deploy/install.sh
 #

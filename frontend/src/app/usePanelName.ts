@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { settingsApi } from '../api/endpoints'
 
 /** Lo que se muestra mientras la consulta viaja, y si el backend no contesta. */
-const POR_DEFECTO = 'VPS Control Panel'
+const POR_DEFECTO = 'LuchoVMs'
 
 export const PANEL_NAME_QUERY_KEY = ['panel-name']
 

@@ -14,6 +14,7 @@ const diskImage = require('./diskImage')
 const cloudInit = require('./cloudInit')
 const libvirtXml = require('./libvirtXml')
 const libvirtDomain = require('./libvirtDomain')
+const vmState = require('./vmState')
 const networkEngine = require('./networkEngine')
 const windowsNetwork = require('./windowsNetwork')
 const windowsCredentials = require('./windowsCredentials')
@@ -853,7 +854,10 @@ async function switchNetwork (vm, wantPublic, trx) {
  * si no todo el tiempo corrido desde el ultimo ciclo se cobraria al precio nuevo.
  */
 async function editVm (vm, patch) {
-  if (vm.last_known_state !== 'shut off') {
+  // El estado se le pregunta a libvirt, no a `vm.last_known_state`: esa columna
+  // es un cache que se quedaba viejo y dejaba la edicion bloqueada para siempre.
+  // Ver el encabezado de `services/vmState.js`.
+  if ((await vmState.estadoReal(vm)) !== 'shut off') {
     throw ApiError.conflict('La VM debe estar apagada para editarse')
   }
 

@@ -18,7 +18,8 @@ import { useToast } from '../../shared/useToast'
 import { errorMessage } from '../../shared/errorMessage'
 import { useT } from '../../i18n/t'
 import { useFormato } from '../../i18n/format'
-import { MAX_ADJUNTOS, prepararAdjuntos, AdjuntosInvalidos } from './adjuntos'
+import { MAX_ADJUNTOS, MAX_MB, ACCEPT_ADJUNTOS, prepararAdjuntos, AdjuntosInvalidos } from './adjuntos'
+import { iconoDeAdjunto } from './iconoAdjunto'
 
 const PRIORIDADES = ['low', 'normal', 'high', 'urgent'] as const
 
@@ -27,15 +28,28 @@ const COLOR_ESTADO: Record<string, 'warning' | 'success' | 'default'> = {
 }
 
 /**
- * Miniatura de un adjunto.
+ * Un adjunto del hilo: miniatura si es una imagen, tarjeta si es un documento.
  *
  * El archivo se baja por `fetch` autenticado y se muestra desde un object URL:
  * un `<img src>` directo no serviría porque la ruta exige el header
  * Authorization. La URL se revoca al desmontar — sin eso, abrir varios tickets
  * deja un blob por imagen en memoria hasta recargar la página.
+ *
+ * La bifurcación por `mime_type` es lo que hace falta desde que se aceptan
+ * documentos: antes esto renderizaba `<img>` con lo que viniera, así que un PDF
+ * salía como una imagen rota. El dato ya viajaba en la respuesta y no se usaba.
+ *
+ * El documento se ofrece con `download` y no `target="_blank"`: el backend lo
+ * sirve con `Content-Disposition: attachment` y una CSP que lo aísla, así que
+ * abrirlo en una pestaña dejaría una ventana en blanco antes de la descarga.
  */
-function Adjunto ({ ticketId, attId, filename }: { ticketId: number, attId: number, filename: string }) {
+function Adjunto ({ ticketId, attId, filename, mime, bytes }: {
+  ticketId: number, attId: number, filename: string, mime: string, bytes: number
+}) {
+  const { bytes: formatearBytes } = useFormato()
   const [url, setUrl] = useState<string | null>(null)
+  const esImagen = mime?.startsWith('image/')
+  const Icono = iconoDeAdjunto(mime)
 
   useEffect(() => {
     let creada: string | null = null
@@ -48,12 +62,35 @@ function Adjunto ({ ticketId, attId, filename }: { ticketId: number, attId: numb
 
   if (!url) return <Chip size="small" icon={<AttachFileIcon />} label={filename} />
 
+  if (esImagen) {
+    return (
+      <Link href={url} target="_blank" rel="noopener" title={filename}>
+        <Box
+          component="img" src={url} alt={filename}
+          sx={{ maxWidth: 180, maxHeight: 140, borderRadius: 1, border: 1, borderColor: 'divider', display: 'block' }}
+        />
+      </Link>
+    )
+  }
+
   return (
-    <Link href={url} target="_blank" rel="noopener" title={filename}>
-      <Box
-        component="img" src={url} alt={filename}
-        sx={{ maxWidth: 180, maxHeight: 140, borderRadius: 1, border: 1, borderColor: 'divider', display: 'block' }}
-      />
+    <Link
+      href={url} download={filename} title={filename}
+      underline="none" color="inherit"
+      sx={{
+        display: 'flex', alignItems: 'center', gap: 1,
+        maxWidth: 260, px: 1.5, py: 1,
+        border: 1, borderColor: 'divider', borderRadius: 1,
+        '&:hover': { borderColor: 'primary.main', bgcolor: 'action.hover' }
+      }}
+    >
+      <Icono color="primary" />
+      <Box sx={{ minWidth: 0 }}>
+        {/* `noWrap` + `minWidth: 0`: sin las dos, un nombre largo estira la
+            tarjeta en vez de cortarse con puntos suspensivos. */}
+        <Typography variant="body2" noWrap>{filename}</Typography>
+        <Typography variant="caption" color="text.secondary">{formatearBytes(bytes)}</Typography>
+      </Box>
     </Link>
   )
 }
@@ -91,7 +128,10 @@ function Mensaje ({ m, ticketId }: { m: TicketMessage, ticketId: number }) {
         {m.attachments.length > 0 && (
           <Stack direction="row" spacing={1} sx={{ mt: 1.5, flexWrap: 'wrap', gap: 1 }}>
             {m.attachments.map((a) => (
-              <Adjunto key={a.id} ticketId={ticketId} attId={a.id} filename={a.filename} />
+              <Adjunto
+                key={a.id} ticketId={ticketId} attId={a.id}
+                filename={a.filename} mime={a.mime_type} bytes={a.byte_size}
+              />
             ))}
           </Stack>
         )}
@@ -160,7 +200,7 @@ export function SupportTicketPage () {
       if (e instanceof AdjuntosInvalidos) {
         setError(e.motivo === 'muchos'
           ? t('support.attach.tooMany', { max: MAX_ADJUNTOS })
-          : e.motivo === 'pesados' ? t('support.attach.tooHeavy') : t('support.attach.notImage'))
+          : e.motivo === 'pesados' ? t('support.attach.tooHeavy', { mb: MAX_MB }) : t('support.attach.badType'))
         return
       }
       setError(errorMessage(e))
@@ -283,7 +323,7 @@ export function SupportTicketPage () {
                 <Button component="label" startIcon={<AttachFileIcon />} size="small">
                   {t('support.attach.add')}
                   <input
-                    hidden type="file" accept="image/*" multiple
+                    hidden type="file" accept={ACCEPT_ADJUNTOS} multiple
                     onChange={(e) => setArchivos(Array.from(e.target.files || []).slice(0, MAX_ADJUNTOS))}
                   />
                 </Button>

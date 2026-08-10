@@ -3,7 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>VPS Control Panel</title>
+
+    <!--
+      El ícono de la pestaña.
+
+      Hasta ahora no había NINGUNA etiqueta de ícono: existía `favicon.svg` en
+      `public/` pero nadie lo declaraba, así que el navegador hacía lo de
+      siempre —pedir `/favicon.ico` a la raíz— y ahí el vhost del panel devuelve
+      `index.html` con un 200 por el fallback de la SPA. Un HTML donde esperaba
+      una imagen es un ícono roto, y por eso la pestaña salía en blanco.
+
+      Se declaran los dos formatos de la misma imagen: el `.ico` lo entiende
+      cualquier navegador y además es el que se pide solo en marcadores y
+      lectores que ignoran estas etiquetas; el `.png` evita que los que sí las
+      leen tengan que decodificar un contenedor ICO.
+
+      `favicon.svg` queda en el repo sin referenciar a propósito: es el ícono
+      anterior, y declararlo ganaría, porque los navegadores modernos prefieren
+      el SVG cuando hay varios candidatos.
+    -->
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/png" href="/favicon.png" sizes="32x32" />
+
+    <title>LuchoVMs</title>
     <script>
       // Pinta el fondo ANTES de que baje el JavaScript.
       //

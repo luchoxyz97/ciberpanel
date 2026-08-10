@@ -1,7 +1,7 @@
 {
   "name": "vpscp-backend",
   "version": "0.1.0",
-  "description": "Panel de Control VPS - Backend API",
+  "description": "LuchoVMs - Backend API",
   "main": "src/server.js",
   "scripts": {
     "test": "node --test \"test/*.test.js\"",

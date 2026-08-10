@@ -78,7 +78,7 @@ async function current () {
   // Sin fila (base a medio migrar) se devuelven los valores por defecto en vez
   // de reventar: que el panel no tenga nombre no puede impedir que se entre.
   return {
-    panel_name: row ? row.panel_name : 'VPS Control Panel',
+    panel_name: row ? row.panel_name : 'LuchoVMs',
     support_email: (row && row.support_email) || null,
     registration_enabled: Boolean(row && row.registration_enabled),
     allowed_email_domains: (row && row.allowed_email_domains) || null
@@ -358,7 +358,7 @@ router.post('/email-templates/preview', authenticate, authorize('settings.manage
   const valores = muestra(req.user)
   const settings = await db('app_settings').where({ id: 1 }).first()
   const globales = {
-    panel_name: settings?.panel_name || 'Panel VPS',
+    panel_name: settings?.panel_name || 'LuchoVMs',
     support_email: settings?.support_email || 'soporte@ejemplo.com',
     panel_url: 'https://ejemplo',
     year: String(new Date().getFullYear())

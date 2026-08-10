@@ -22,7 +22,7 @@ import { useDebounced } from '../../shared/useDebounced'
 import { errorMessage, erroresPorCampo } from '../../shared/errorMessage'
 import { useT } from '../../i18n/t'
 import { useFormato } from '../../i18n/format'
-import { MAX_ADJUNTOS, prepararAdjuntos, AdjuntosInvalidos } from './adjuntos'
+import { MAX_ADJUNTOS, MAX_MB, ACCEPT_ADJUNTOS, prepararAdjuntos, AdjuntosInvalidos } from './adjuntos'
 
 const ESTADOS = ['open', 'answered', 'closed'] as const
 const PRIORIDADES = ['low', 'normal', 'high', 'urgent'] as const
@@ -113,8 +113,8 @@ export function SupportListPage () {
         const clave = e.motivo === 'muchos'
           ? t('support.attach.tooMany', { max: MAX_ADJUNTOS })
           : e.motivo === 'pesados'
-            ? t('support.attach.tooHeavy')
-            : t('support.attach.notImage')
+            ? t('support.attach.tooHeavy', { mb: MAX_MB })
+            : t('support.attach.badType')
         setError(clave)
         return
       }
@@ -269,12 +269,12 @@ export function SupportListPage () {
               <Button component="label" startIcon={<AttachFileIcon />} size="small">
                 {t('support.attach.add')}
                 <input
-                  hidden type="file" accept="image/*" multiple
+                  hidden type="file" accept={ACCEPT_ADJUNTOS} multiple
                   onChange={(e) => setArchivos(Array.from(e.target.files || []).slice(0, MAX_ADJUNTOS))}
                 />
               </Button>
               <Typography variant="caption" display="block" color="text.secondary">
-                {archivos.length ? archivos.map((f) => f.name).join(', ') : t('support.attach.hint', { max: MAX_ADJUNTOS })}
+                {archivos.length ? archivos.map((f) => f.name).join(', ') : t('support.attach.hint', { max: MAX_ADJUNTOS, mb: MAX_MB })}
               </Typography>
             </Box>
           </Stack>

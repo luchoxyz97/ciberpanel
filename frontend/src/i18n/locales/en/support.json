@@ -40,11 +40,11 @@
   "support.new.submit": "Open the ticket",
   "support.new.created": "Ticket opened. We'll email you when we reply.",
 
-  "support.attach.add": "Attach a screenshot",
-  "support.attach.hint": "Up to {max} images. They're resized before uploading.",
-  "support.attach.tooMany": "You can attach up to {max} images",
-  "support.attach.tooHeavy": "The images are too heavy together. Try with fewer.",
-  "support.attach.notImage": "Only images can be attached",
+  "support.attach.add": "Attach a file",
+  "support.attach.hint": "Up to {max} files: images, PDF, Excel, ZIP or RAR. Images are resized automatically; documents are sent as-is, up to {mb} MB each.",
+  "support.attach.tooMany": "You can attach up to {max} files",
+  "support.attach.tooHeavy": "The files are too heavy together. Each document can be up to {mb} MB; try with fewer.",
+  "support.attach.badType": "Only images, PDF, Excel (.xls and .xlsx), ZIP or RAR can be attached",
 
   "support.detail.reply": "Reply",
   "support.detail.replyPlaceholder": "Write your reply…",

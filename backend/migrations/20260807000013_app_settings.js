@@ -16,13 +16,13 @@
 exports.up = async function up (knex) {
   await knex.schema.createTable('app_settings', (t) => {
     t.increments('id').primary()
-    t.string('panel_name', 64).notNullable().defaultTo('VPS Control Panel')
+    t.string('panel_name', 64).notNullable().defaultTo('LuchoVMs')
     t.timestamps(true, true)
   })
 
   await knex('app_settings').insert({
     id: 1,
-    panel_name: process.env.PANEL_NAME || 'VPS Control Panel'
+    panel_name: process.env.PANEL_NAME || 'LuchoVMs'
   })
 }
 

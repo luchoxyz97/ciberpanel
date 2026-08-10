@@ -18,7 +18,37 @@ server {
     listen [::]:80;
     server_name api.ejemplo.com;
 
+    # 1 MB para toda la API, que es lo que necesita cualquier endpoint que reciba
+    # JSON, y el mismo valor que aplica `express.json()` en `app.js`.
+    client_max_body_size 1m;
+
     location / {
+        proxy_pass http://192.168.15.2:8080;
+        proxy_http_version 1.1;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # La excepcion: abrir un ticket y responderlo llevan adjuntos, y desde que se
+    # aceptan documentos (PDF, Excel, ZIP, RAR) ya no entran en 1 MB. Van como
+    # data-URL adentro del JSON, asi que el que crece es el CUERPO -- no hay
+    # multipart-- y el limite tiene que subir en los dos lados: aca y en el
+    # `express.json()` de esas dos rutas.
+    #
+    # Acotado a estas rutas a proposito. Si nginx es el que corta, el cliente
+    # recibe una pagina HTML de error donde esperaba JSON y el panel la muestra
+    # como "UNKNOWN", que no le dice nada a nadie: el que tiene que rechazar un
+    # cuerpo demasiado grande es el backend, que contesta un error entendible.
+    #
+    # Los 8 MB son el limite del cuerpo entero, no de un archivo: cada adjunto
+    # puede pesar hasta 5 MB y la tanda completa ~5,5 MB, mas el mensaje y el
+    # resto del JSON.
+    location ~ ^/api/support/tickets(/[0-9]+/messages)?/?$ {
+        client_max_body_size 8m;
+
         proxy_pass http://192.168.15.2:8080;
         proxy_http_version 1.1;
 

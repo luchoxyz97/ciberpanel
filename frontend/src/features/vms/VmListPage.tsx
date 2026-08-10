@@ -26,7 +26,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { VmStateIcon } from '../dashboard/VmStateIcon'
 import { forgetVm } from '../dashboard/recentVms'
 import { conCola } from '../../shared/conCola'
-import { HORAS_MES, OS_LABEL } from '../../shared/constants'
+import { HORAS_MES, OS_LABEL, REFRESCO_ESTADO_MS } from '../../shared/constants'
 import { openConsoleWindow } from './consoleWindow'
 import { errorMessage } from '../../shared/errorMessage'
 import { useToast } from '../../shared/useToast'
@@ -35,8 +35,8 @@ import { PageHeader } from '../../shared/PageHeader'
 import { EmptyState } from '../../shared/EmptyState'
 import { gb, porMes } from '../../shared/format'
 import { qk } from '../../shared/queryKeys'
+import { useWindowFocused } from '../../shared/useWindowFocused'
 import { useT } from '../../i18n/t'
-
 
 export function VmListPage () {
   const t = useT()
@@ -55,7 +55,17 @@ export function VmListPage () {
   const { setToast, toast } = useToast()
   const [error, setError] = useState<string | null>(null)
 
-  const query = useQuery({ queryKey: qk.vms, queryFn: () => vmsApi.list({ limit: 100 }) })
+  // `useWindowFocused` y no solo el pausado de react-query: este sondeo mide
+  // FOCO, no visibilidad. La consola se abre con `window.open` encima de esta
+  // pantalla y las dos ventanas cuentan como visibles, asi que sin esto el host
+  // recibiria el doble de trabajo mirando una sola.
+  const enfocado = useWindowFocused()
+
+  const query = useQuery({
+    queryKey: qk.vms,
+    queryFn: () => vmsApi.list({ limit: 100 }),
+    refetchInterval: enfocado ? REFRESCO_ESTADO_MS : false
+  })
 
   const invalidate = () => qc.invalidateQueries({ queryKey: qk.vms })
   const onError = (e: unknown) => setError(errorMessage(e, t('vms.errors.actionFailed')))
