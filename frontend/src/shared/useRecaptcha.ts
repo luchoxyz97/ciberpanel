@@ -35,9 +35,14 @@ import { usePublicSettings } from '../app/usePanelName'
  * LA INSIGNIA
  * ------------------------------------------------------------------------
  *
- * Se oculta por CSS (`index.css`), que es lo que Google permite siempre que la
- * atribución aparezca en el formulario. Esa leyenda es `auth.captcha.notice` y
- * la ponen las páginas; sin ella, esconder la insignia incumple sus términos.
+ * Se oculta con el `GlobalStyles` de `PublicLayout`, que es lo que Google permite
+ * siempre que la atribución aparezca en el formulario. Esa leyenda es
+ * `auth.captcha.notice` y la pone el mismo `PublicLayout`; sin ella, esconder la
+ * insignia incumple sus términos.
+ *
+ * Decía `index.css` y ese archivo no existe —nunca existió—, así que hasta que el
+ * login se mudó a `PublicLayout` era la única pantalla con captcha donde la
+ * insignia quedaba a la vista y sin atribución al lado.
  */
 
 declare global {

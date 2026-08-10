@@ -18,11 +18,12 @@ const { ok, asyncHandler } = require('../utils/http')
  * Ajustes de presentacion del panel, correo saliente y plantillas.
  *
  * La LECTURA de `/public` es publica y sin autenticar, y eso es deliberado: la
- * pantalla de login muestra el nombre del panel, la de cuenta suspendida el
- * correo de contacto, y el formulario de registro necesita saber si el alta esta
- * abierta -- los tres hacen falta ANTES de tener token, o justamente cuando ya no
- * se va a tener ninguno. Lo unico que expone es como se llama el producto, a
- * donde escribir y si se puede crear una cuenta: nada que proteger.
+ * pantalla de login muestra el nombre y el isotipo del panel, la de cuenta
+ * suspendida el correo de contacto, y el formulario de registro necesita saber si
+ * el alta esta abierta -- los tres hacen falta ANTES de tener token, o justamente
+ * cuando ya no se va a tener ninguno. Lo unico que expone es como se llama el
+ * producto, con que imagen se presenta, a donde escribir y si se puede crear una
+ * cuenta: nada que proteger.
  *
  * TODO LO DEMAS es exclusivo de superadmin. Y hay una linea que no se cruza:
  * **ni la configuracion de SMTP ni las plantillas asoman por `/public`**. La
@@ -36,8 +37,47 @@ const { ok, asyncHandler } = require('../utils/http')
 
 const router = express.Router()
 
+/**
+ * Valida la direccion del isotipo.
+ *
+ * Lista BLANCA de esquemas, y no una lista negra de `javascript:`. Esto no es
+ * paranoia de manual: el valor termina crudo en el `src` de una imagen que se
+ * pinta en el LOGIN, o sea sin sesion y para todo el que entre. Una lista negra
+ * la esquiva cualquier variante que el navegador normaliza y un regex no
+ * --`JaVaScRiPt:`, un tabulador en el medio, un caracter de control adelante--,
+ * y perder esa carrera se paga con XSS almacenado. `new URL()` implementa la
+ * misma normalizacion que el navegador, asi que comparar `protocol` contra dos
+ * valores es la unica forma de no correrla.
+ *
+ * `//host/x` se rechaza aparte: empieza con `/`, asi que pasaria por "ruta del
+ * propio sitio", pero es protocolo-relativa y apunta a OTRO dominio. Quien
+ * quiera un CDN escribe `https://` y se ve lo que esta haciendo.
+ */
+function esUrlDeImagen (valor) {
+  const v = String(valor == null ? '' : valor).trim()
+  if (!v) return false
+  if (v.startsWith('//')) return false
+  // Ruta del propio sitio. Se rechaza la barra invertida porque Windows y
+  // algunos navegadores la normalizan a `/`, y `/\evil.tld` termina siendo
+  // protocolo-relativa por la puerta de atras.
+  if (v.startsWith('/')) return !v.includes('\\')
+  try {
+    const u = new URL(v)
+    return u.protocol === 'http:' || u.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 const settingsSchema = z.object({
   panel_name: z.string().min(1).max(64),
+  // Vacio se guarda como NULL, igual que `support_email`: es lo que le permite a
+  // la barra decidir entre mostrar el isotipo o no mostrar nada.
+  logo_url: z.union([
+    z.literal('').transform(() => null),
+    z.null(),
+    z.string().trim().max(512).refine(esUrlDeImagen, 'Tiene que ser una ruta que empiece con "/" o una URL http/https')
+  ]).optional(),
   // El campo vacio se guarda como NULL, no como cadena vacia: es lo que le
   // permite a la pantalla de suspension decidir entre mostrar un enlace de
   // correo o el texto generico, sin tener que adivinar.
@@ -79,6 +119,9 @@ async function current () {
   // de reventar: que el panel no tenga nombre no puede impedir que se entre.
   return {
     panel_name: row ? row.panel_name : 'LuchoVMs',
+    // El `||` colapsa la cadena vacia a NULL tambien: una fila escrita a mano por
+    // SQL puede tener `''`, y para la barra eso significa lo mismo que no tener.
+    logo_url: (row && row.logo_url) || null,
     support_email: (row && row.support_email) || null,
     registration_enabled: Boolean(row && row.registration_enabled),
     allowed_email_domains: (row && row.allowed_email_domains) || null
@@ -89,6 +132,10 @@ router.get('/public', asyncHandler(async (_req, res) => {
   const s = await current()
   return ok(res, {
     panel_name: s.panel_name,
+    // Tan publico como el nombre: es la cara del producto y se pinta en el
+    // login, o sea antes de que exista un token. Ademas el archivo al que apunta
+    // lo sirve nginx sin autenticar de todas formas.
+    logo_url: s.logo_url,
     support_email: s.support_email,
     // El registro se ofrece SOLO si ademas hay SMTP: sin correo el alta no
     // puede completarse nunca, y mostrar un boton que lleva a un formulario
@@ -378,3 +425,7 @@ router.post('/email-templates/preview', authenticate, authorize('settings.manage
 }))
 
 module.exports = router
+// Se exporta aparte del router para poder probarlo sin levantar Express ni la
+// base: es una funcion pura y es la que decide si una cadena entra o no al `src`
+// de una imagen que ve todo el mundo.
+module.exports.esUrlDeImagen = esUrlDeImagen

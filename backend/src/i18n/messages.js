@@ -107,6 +107,7 @@ const MESSAGES = {
     // usuario ya tiene sesión, así que no hay ninguna cuenta que enumerar.
     'errors.promo.invalid': 'Ese código no existe, ya venció o se agotó',
     'errors.promo.alreadyUsed': 'Ya canjeaste ese código',
+    'errors.promo.limitReached': 'Ya usaste ese código todas las veces permitidas',
 
     // --- Maquinas virtuales ---
     'errors.vm.notFound': 'No existe la máquina {id}',
@@ -266,6 +267,7 @@ const MESSAGES = {
     'errors.payments.checkoutExpired': 'This checkout expired. Start a new top-up and you will be able to pay it.',
     'errors.promo.invalid': 'That code does not exist, has expired or has run out',
     'errors.promo.alreadyUsed': 'You already redeemed that code',
+    'errors.promo.limitReached': 'You already used that code as many times as allowed',
 
     'errors.vm.notFound': 'There is no machine {id}',
     'errors.vm.mustBeOff': 'The machine has to be powered off for this operation',

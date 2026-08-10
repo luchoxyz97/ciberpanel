@@ -3,11 +3,13 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useNavigate, useLocation, Link as RouterLink } from 'react-router-dom'
-import { Box, Paper, TextField, Button, Typography, Alert, Container, Link, Stack } from '@mui/material'
+import { Box, TextField, Button, Typography, Alert, Link, Stack } from '@mui/material'
+import LoginIcon from '@mui/icons-material/LoginOutlined'
 import { authApi } from '../../api/endpoints'
 import { ApiError } from '../../api/client'
 import { useAuthStore, takeLogoutReason, setLogoutReason } from '../../auth/store'
-import { usePanelName, usePublicSettings } from '../../app/usePanelName'
+import { usePublicSettings } from '../../app/usePanelName'
+import { PublicLayout } from './PublicLayout'
 import { useRecaptcha } from '../../shared/useRecaptcha'
 import { queryClient } from '../../app/queryClient'
 import { AUTH_ME_KEY } from '../../auth/useAuthMe'
@@ -35,8 +37,8 @@ export function LoginPage () {
   const navigate = useNavigate()
   const location = useLocation() as { state?: { from?: { pathname: string } } }
   // Se pide sin autenticar (`/settings/public`): es lo único que el panel
-  // muestra antes de que exista un token.
-  const panelName = usePanelName()
+  // muestra antes de que exista un token. Acá se usa solo para saber si ofrecer
+  // el enlace de registro; la marca la pinta la barra de `PublicLayout`.
   const settings = usePublicSettings()
   // Por qué terminó la sesión anterior, si terminó sola. Se lee una sola vez al
   // montar: si no, recargar el login repetiría el cartel para siempre.
@@ -76,50 +78,47 @@ export function LoginPage () {
   }
 
   return (
-    <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', bgcolor: 'background.default' }}>
-      <Container maxWidth="xs">
-        <Paper variant="outlined" sx={{ p: { xs: 3, sm: 4 } }}>
-          <Typography variant="h5" gutterBottom>{panelName}</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>{t('auth.login.title')}</Typography>
-          {/* `suspended` no aparece acá: tiene su propia pantalla, y el
-              `AuthGuard` manda para allá antes de llegar al login. */}
-          {notice === 'expired' && (
-            <Alert severity="info" sx={{ mb: 2 }}>{t('auth.session.expired')}</Alert>
-          )}
-          {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-          <Box component="form" onSubmit={handleSubmit(onSubmit)} noValidate>
-            <TextField
-              label={t('common.form.email')} fullWidth margin="normal" autoComplete="username"
-              error={Boolean(errors.email)} helperText={errors.email?.message}
-              {...register('email')}
-            />
-            <TextField
-              label={t('common.form.password')} type="password" fullWidth margin="normal" autoComplete="current-password"
-              error={Boolean(errors.password)} helperText={errors.password?.message}
-              {...register('password')}
-            />
-            <Button type="submit" variant="contained" fullWidth size="large" sx={{ mt: 2 }} disabled={isSubmitting}>
-              {t('auth.login.submit')}
-            </Button>
-          </Box>
+    // `maxWidth="xs"`: el mismo ancho que tenía con marco propio. El nombre del
+    // panel ya no se repite acá adentro porque está en la barra, ahora con el
+    // isotipo al lado.
+    <PublicLayout icon={<LoginIcon color="primary" />} title={t('auth.login.title')} maxWidth="xs">
+      {/* `suspended` no aparece acá: tiene su propia pantalla, y el
+          `AuthGuard` manda para allá antes de llegar al login. */}
+      {notice === 'expired' && (
+        <Alert severity="info">{t('auth.session.expired')}</Alert>
+      )}
+      {error && <Alert severity="error">{error}</Alert>}
+      <Box component="form" onSubmit={handleSubmit(onSubmit)} noValidate>
+        <TextField
+          label={t('common.form.email')} fullWidth margin="normal" autoComplete="username"
+          error={Boolean(errors.email)} helperText={errors.email?.message}
+          {...register('email')}
+        />
+        <TextField
+          label={t('common.form.password')} type="password" fullWidth margin="normal" autoComplete="current-password"
+          error={Boolean(errors.password)} helperText={errors.password?.message}
+          {...register('password')}
+        />
+        <Button type="submit" variant="contained" fullWidth size="large" sx={{ mt: 2 }} disabled={isSubmitting}>
+          {t('auth.login.submit')}
+        </Button>
+      </Box>
 
-          <Stack spacing={0.5} sx={{ mt: 2.5 }}>
-            <Typography variant="body2">
-              <Link component={RouterLink} to="/forgot">{t('auth.login.forgot')}</Link>
-            </Typography>
-            {/* El botón de registro solo si el alta está abierta Y hay correo
-                configurado — el backend ya combina las dos cosas en ese campo.
-                Ofrecer un camino que termina en un formulario condenado a fallar
-                es peor que no ofrecerlo. */}
-            {settings.data?.registration_enabled && (
-              <Typography variant="body2" color="text.secondary">
-                {t('auth.login.noAccount')}{' '}
-                <Link component={RouterLink} to="/register">{t('auth.login.register')}</Link>
-              </Typography>
-            )}
-          </Stack>
-        </Paper>
-      </Container>
-    </Box>
+      <Stack spacing={0.5}>
+        <Typography variant="body2">
+          <Link component={RouterLink} to="/forgot">{t('auth.login.forgot')}</Link>
+        </Typography>
+        {/* El botón de registro solo si el alta está abierta Y hay correo
+            configurado — el backend ya combina las dos cosas en ese campo.
+            Ofrecer un camino que termina en un formulario condenado a fallar
+            es peor que no ofrecerlo. */}
+        {settings.data?.registration_enabled && (
+          <Typography variant="body2" color="text.secondary">
+            {t('auth.login.noAccount')}{' '}
+            <Link component={RouterLink} to="/register">{t('auth.login.register')}</Link>
+          </Typography>
+        )}
+      </Stack>
+    </PublicLayout>
   )
 }

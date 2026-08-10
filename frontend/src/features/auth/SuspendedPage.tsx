@@ -4,7 +4,8 @@ import {
 } from '@mui/material'
 import BlockIcon from '@mui/icons-material/BlockOutlined'
 import { useAuthStore, takeLogoutReason } from '../../auth/store'
-import { usePublicSettings, usePanelName } from '../../app/usePanelName'
+import { usePublicSettings } from '../../app/usePanelName'
+import { PanelBrand } from '../../shared/PanelBrand'
 import { resetAppQueries } from '../../app/queryClient'
 import { useT } from '../../i18n/t'
 import { Trans } from '../../i18n/Trans'
@@ -28,7 +29,6 @@ export function SuspendedPage () {
   const navigate = useNavigate()
   const accessToken = useAuthStore((s) => s.accessToken)
   const clear = useAuthStore((s) => s.clear)
-  const panelName = usePanelName()
   const settings = usePublicSettings()
   const supportEmail = settings.data?.support_email
 
@@ -52,7 +52,7 @@ export function SuspendedPage () {
           cuenta. Nada de eso tiene sentido para quien no puede operar. */}
       <AppBar position="fixed" color="appBar" sx={{ zIndex: (t) => t.zIndex.drawer + 1 }}>
         <Toolbar>
-          <Typography variant="h6" noWrap sx={{ fontWeight: 400 }}>{panelName}</Typography>
+          <PanelBrand />
         </Toolbar>
       </AppBar>
       {/* Espaciador: la barra es `fixed` y sin esto el contenido arranca debajo. */}

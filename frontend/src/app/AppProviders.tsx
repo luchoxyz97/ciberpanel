@@ -15,15 +15,23 @@ import { useAuthStore } from '../auth/store'
  * de las tablas, el `Autocomplete` y demás. Al revés no se podría.
  *
  * ------------------------------------------------------------------------
- * CÓMO SE EVITA EL PARPADEO, EN CUATRO ESCALONES
+ * CÓMO SE EVITA EL PARPADEO, EN CINCO ESCALONES
  * ------------------------------------------------------------------------
  *
- * 1. Un `<script>` en `index.html` pinta el fondo antes de que baje el JS.
+ * 1. Un `<script>` en `index.html` pinta el fondo antes de que baje el JS. Si no
+ *    hay ninguna elección guardada, lo resuelve con `prefers-color-scheme`.
  * 2. Los dos stores leen `localStorage` de forma **síncrona**, así que el primer
- *    render de React ya sale con el tema y el idioma correctos.
+ *    render de React ya sale con el tema y el idioma correctos — y, sin nada
+ *    guardado, con los que pide el sistema operativo y el navegador.
  * 3. Los overrides de texto se hidratan del espejo local, también síncrono.
- * 4. Recién cuando llega `/auth/me` se aplica la preferencia del servidor, si es
- *    que difiere.
+ * 4. Mientras nadie eligió, un listener de `matchMedia` sigue al sistema en vivo,
+ *    así que cambiarlo con la pestaña abierta se ve al instante.
+ * 5. Recién cuando llega `/auth/me` se aplica la preferencia del servidor, si es
+ *    que difiere. Es la que gana: si no, tocar el tema en el login le cambiaría
+ *    la configuración guardada a la próxima persona que entre en esa máquina.
+ *
+ * La cadena de precedencia, de mayor a menor: cuenta → `localStorage` → sistema
+ * operativo → `gcp-light`.
  *
  * La única ventana de disonancia es la primera visita en una máquina nueva, o
  * dos usuarios distintos en la misma. Se corrige sola en el primer render
@@ -32,6 +40,8 @@ import { useAuthStore } from '../auth/store'
 export function AppProviders ({ children }: { children: ReactNode }) {
   const themeId = useThemeStore((s) => s.id)
   const setThemeId = useThemeStore((s) => s.setThemeId)
+  const auto = useThemeStore((s) => s.auto)
+  const sincronizarConElSistema = useThemeStore((s) => s.sincronizarConElSistema)
 
   const locale = useI18nStore((s) => s.locale)
   const setLocale = useI18nStore((s) => s.setLocale)
@@ -70,6 +80,19 @@ export function AppProviders ({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (userTheme && userTheme !== themeId) setThemeId(userTheme)
   }, [userTheme, themeId, setThemeId])
+
+  // Mientras nadie eligió, el panel sigue al sistema operativo EN VIVO: quien
+  // tiene el cambio automático al atardecer lo ve pasar sin recargar. Ni se
+  // suscribe cuando hay una elección explícita o una preferencia de cuenta,
+  // porque entonces `auto` es falso y no hay nada a qué seguir.
+  useEffect(() => {
+    if (!auto) return
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)')
+    if (!mq) return
+    const alCambiar = () => sincronizarConElSistema()
+    mq.addEventListener('change', alCambiar)
+    return () => mq.removeEventListener('change', alCambiar)
+  }, [auto, sincronizarConElSistema])
 
   useEffect(() => {
     if (userLocale && userLocale !== locale) setLocale(userLocale as 'es' | 'en')

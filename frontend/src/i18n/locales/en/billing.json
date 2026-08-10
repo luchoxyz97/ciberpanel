@@ -14,7 +14,7 @@
   "billing.topup.createFailed": "The payment could not be started",
   "billing.topup.notAvailable": "Buying credits is not available on this panel yet. Get in touch and we will tell you how to add balance.",
   "billing.topup.promoTitle": "I have a promo code",
-  "billing.topup.promoHelp": "If you have a code, redeem it here and the credits are added right away. Each code can be used once per account.",
+  "billing.topup.promoHelp": "If you have a code, redeem it here and the credits are added right away. Each code has its own usage limits.",
   "billing.topup.promoCode": "Code",
   "billing.topup.redeem": "Redeem",
   "billing.topup.redeemed": "{credits} credits were added with code {code}",

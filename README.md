@@ -361,6 +361,20 @@ Tres cosas que no son obvias:
 - **Las teclas del teclado VNC no son `Button` de MUI** sino `Box component="button"`, así que no
   heredan `typography.button`. Es lo que hace que un cambio de tema no las despeine.
 
+**La marca —isotipo y nombre— se pinta con un solo componente**, `shared/PanelBrand.tsx`, y no
+suelta en cada barra: estaba escrita en cuatro lugares (`AppShell`, `PublicLayout`, `SuspendedPage`
+y la tarjeta del login) y cuatro copias de algo que crece es cómo se termina con isotipo en tres
+pantallas y en la cuarta no. Los dos valores salen de `app_settings` —`panel_name` y `logo_url`— y
+no del código, por lo mismo que el nombre: el frontend es un build estático, así que cambiarlos
+compilados exigiría recompilar y volver a publicar.
+
+`logo_url` vacío significa **sin ícono**, y es un estado válido: la barra queda mostrando solo el
+nombre. Si apunta a una dirección muerta pasa lo mismo, y no aparece el glifo de imagen rota. Eso se
+resuelve con `onError` y no mirando el código de respuesta, porque el `location /` de nginx termina
+en `try_files ... /index.html`: una ruta que no existe devuelve **`index.html` con un 200**, que es
+el mismo fallback de la SPA que ya había roto el favicon. La imagen falla al *decodificar*, no al
+descargar.
+
 El cajón se contrae a modo mini (solo iconos) y la elección se guarda en `localStorage`
 (`vpscp_nav_collapsed`), igual que el teclado VNC guarda su altura.
 
@@ -1424,9 +1438,34 @@ reencole, y que un fallo real de SMTP sí reintente.
 ## Temas e idioma
 
 Siete temas (`Google Cloud` claro y oscuro, `Neón violeta`, `Terminal`, `Synthwave`, `Brasa`,
-`Hielo`), elegibles desde Perfil y guardados por usuario. El idioma —español o inglés— también, y
-alcanza a los mensajes de error del servidor: el panel manda `Accept-Language` y el backend los
-renderiza.
+`Hielo`), guardados por usuario. El idioma —español o inglés— también, y alcanza a los mensajes de
+error del servidor: el panel manda `Accept-Language` y el backend los renderiza.
+
+Los dos se eligen desde Perfil **y desde la barra de las pantallas sin sesión** (login, registro,
+verificación, recuperación). Estaban solo en Perfil, o sea detrás del login: quien llegaba a la
+pantalla de ingreso con el idioma o el tema equivocados no tenía forma de arreglarlo hasta después
+de entrar. Lo que se elige ahí se guarda en el dispositivo, y en el **registro viaja al alta**, así
+que la cuenta nueva nace con esa preferencia en vez de con el valor por defecto de la columna.
+
+**El tema arranca solo según el sistema operativo.** Si nadie eligió nada, se resuelve con
+`prefers-color-scheme`: oscuro va a `gcp-dark`, claro a `gcp-light`. Es el mismo escalón que el
+idioma ya tenía con `navigator.languages`, y que al tema le faltaba —caía siempre al claro, así que
+quien tiene el sistema en oscuro recibía una pantalla blanca.
+
+Lo detectado **no se guarda**, y eso es lo que hace que «automático» sea automático: si se guardara,
+el panel dejaría de seguir al sistema apenas se abre una vez. La ausencia de la clave *es* el
+centinela de «nadie eligió», igual que con el idioma. Mientras dura, un listener de `matchMedia`
+sigue al sistema en vivo: cambiarlo con la pestaña abierta se ve al instante.
+
+La cadena de precedencia, de mayor a menor:
+
+    cuenta (/auth/me)  →  localStorage  →  sistema operativo  →  gcp-light
+
+La cuenta gana a propósito. Lo contrario haría que tocar el tema en el login le cambiara la
+configuración guardada a la próxima persona que entre en esa máquina. Consecuencia a conocer: una
+cuenta creada antes de esto tiene `gcp-light` por el default de la columna, no porque alguien lo
+haya elegido, así que con el sistema en oscuro el login sale oscuro y al entrar pasa a claro. Se
+arregla eligiendo un tema en Perfil, una vez.
 
 Los textos del panel se pueden **pisar desde la pantalla de administración** sin tocar el servidor.
 Y por eso existe la vía de escape: **`?i18n=off` en la URL ignora todos los textos personalizados**.
@@ -1434,7 +1473,15 @@ Sin ella, dejar vacío el texto del botón "Ingresar" te deja afuera del panel s
 
 El tema se guarda en `localStorage` y no en `sessionStorage` donde vive la sesión. Es deliberado: si
 muriera con ella, cada login sería un destello blanco antes de que llegue la preferencia del
-servidor. En una máquina compartida, quien entra ve el tema del anterior por unos 200 ms.
+servidor. En una máquina compartida, quien entra ve el tema del anterior por unos 200 ms —salvo que
+el anterior nunca haya elegido nada, y entonces no dejó ninguna clave y el que llega arranca con
+**su** sistema operativo.
+
+El destello se ataja antes de que baje el JavaScript con un `<script>` en `index.html` que pinta el
+fondo. Lee el color ya resuelto (`vpscp_theme_bg`) para no tener que conocer el catálogo, y si no
+hay ninguno consulta `prefers-color-scheme` y elige entre los fondos de los dos temas por defecto.
+Esos dos hex son la única cosa del catálogo duplicada en el HTML, y siguen siendo dos aunque los
+temas lleguen a veinte: `theme/catalog.ts` lo avisa al lado de cada valor.
 
 ## Soporte
 
@@ -1819,6 +1866,32 @@ configurado: es el camino por el que una recarga puede salir gratis. Es el mismo
 registro con dos diferencias deliberadas — se acredita ya (la cuenta está verificada) y **el error
 dice qué pasó** («ya lo usaste» en vez de «no sirve»), porque acá hay sesión y no hay ninguna
 cuenta que enumerar.
+
+### Dos topes por código, y por qué `use_index`
+
+Cada código acota **el total** (`max_uses`) y **cuántas veces lo puede canjear una misma cuenta**
+(`max_uses_per_user`). Son independientes: 1000 en total y 3 por cuenta, o al revés. En los dos,
+vacío o `0` significa sin límite — el `0` se normaliza a `NULL` al guardar, así que en la base hay
+una sola forma de decirlo y ninguna consulta tiene que acordarse de dos.
+
+El de por cuenta **no existía**, y no era un tope puesto en uno: era el esquema. El
+`UNIQUE(promo_code_id, user_id)` de `promo_redemptions` hacía que el segundo canje de una cuenta
+chocara contra el índice. No había número que cambiar.
+
+Borrarlo habría sido un retroceso. Ese índice es la mitad de una pareja: el `UPDATE` condicional
+sobre `uses_count` acota el total y el UNIQUE acota por cuenta, y los dos existen porque un
+`SELECT` seguido de un `INSERT` es una carrera que un código publicado en redes pierde. Por eso el
+índice no se borró sino que **creció**: `use_index` numera los canjes de esa cuenta —1 el primero,
+2 el segundo— y el UNIQUE pasa a ser de tres columnas. Dos canjes simultáneos de la misma cuenta
+cuentan los mismos previos, calculan el mismo ordinal y uno choca, exactamente como antes.
+
+Detalle que parece de ahorro y no lo es: los canjes se cuentan **siempre**, incluso con el tope en
+ilimitado. El número no se usa solo para comparar, también *es* el `use_index` de la fila que se
+inserta. Saltear la cuenta cuando no hay tope dejaría todos los canjes en `use_index = 1` y el
+UNIQUE rechazaría el segundo — o sea que «ilimitado» sería el único valor roto.
+
+Y el tope por cuenta se mira **antes** del `UPDATE` condicional: al revés se consumiría un uso del
+tope global para después rechazar el canje, y ese uso no vuelve.
 
 ### Configurar Mercado Pago
 

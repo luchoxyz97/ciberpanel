@@ -15,6 +15,12 @@ export interface RegisterBody {
   password: string
   full_name: string
   locale?: string
+  /**
+   * El tema elegido —o detectado del sistema operativo— en la barra de la
+   * pantalla de alta, para que la cuenta nazca con la preferencia puesta en vez
+   * de con el default de la columna.
+   */
+  theme?: string
   promo_code?: string
   /** Token de reCAPTCHA. `undefined` cuando el panel no tiene captcha configurado. */
   captcha_token?: string
@@ -657,6 +663,15 @@ export interface CapacityLimits {
 /** Ajustes de presentación del panel. */
 export interface AppSettings {
   panel_name: string
+  /**
+   * El isotipo que va al lado del nombre en la barra.
+   *
+   * `null` significa **sin ícono**, y es un estado legítimo, no un error: la
+   * barra queda mostrando solo el nombre. Puede ser una ruta del propio panel
+   * (`/isotipo.png`, que es lo que siembra la migración) o una URL http/https a
+   * cualquier lado.
+   */
+  logo_url: string | null
   /** A dónde escribir. `null` si no hay ninguna dirección cargada. */
   support_email: string | null
   /**
@@ -746,7 +761,15 @@ export interface PromoCode {
   credits: number
   description: string | null
   enabled: boolean
+  /** Tope global de canjes. `null` = sin límite. */
   max_uses: number | null
+  /**
+   * Cuántas veces puede canjearlo **una misma cuenta**. `null` = sin límite.
+   *
+   * Es independiente del global: un código puede admitir 1000 canjes en total y
+   * 3 por cuenta, o al revés.
+   */
+  max_uses_per_user: number | null
   uses_count: number
   expires_at: string | null
   created_at: string

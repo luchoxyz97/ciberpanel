@@ -15,6 +15,8 @@ import { useAuthStore } from '../../../auth/store'
 import { qk } from '../../../shared/queryKeys'
 import { PANEL_NAME_QUERY_KEY } from '../../../app/usePanelName'
 import { PageHeader } from '../../../shared/PageHeader'
+import { PanelBrand } from '../../../shared/PanelBrand'
+import { useDebounced } from '../../../shared/useDebounced'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
 import { useToast } from '../../../shared/useToast'
@@ -43,8 +45,12 @@ export function SettingsPage () {
   const captcha = useQuery({ queryKey: qk.captchaStatus, queryFn: settingsApi.captcha })
 
   const [form, setForm] = useState({
-    panel_name: '', support_email: '', registration_enabled: false, allowed_email_domains: ''
+    panel_name: '', logo_url: '', support_email: '', registration_enabled: false, allowed_email_domains: ''
   })
+
+  // La vista previa se retrasa a propósito: sin esto, cada tecla mientras se
+  // escribe «https://…» es un pedido de imagen al servidor y un `onError`.
+  const logoPreview = useDebounced(form.logo_url.trim(), 400)
 
   // Se hidrata cuando llega la consulta; sin esto el formulario arranca vacío y
   // guardar borraría los valores que había.
@@ -52,6 +58,7 @@ export function SettingsPage () {
     if (!ajustes.data) return
     setForm({
       panel_name: ajustes.data.panel_name || '',
+      logo_url: ajustes.data.logo_url || '',
       support_email: ajustes.data.support_email || '',
       registration_enabled: Boolean(ajustes.data.registration_enabled),
       allowed_email_domains: ajustes.data.allowed_email_domains || ''
@@ -61,6 +68,10 @@ export function SettingsPage () {
   const guardar = useMutation({
     mutationFn: () => settingsApi.update({
       panel_name: form.panel_name.trim(),
+      // Vacío va como `null` explícito, igual que el correo: es lo que le permite
+      // a la barra quedarse sin ícono en vez de guardar una cadena vacía que
+      // después hay que interpretar en cada lectura.
+      logo_url: form.logo_url.trim() || null,
       support_email: form.support_email.trim() || null,
       registration_enabled: form.registration_enabled,
       allowed_email_domains: form.allowed_email_domains.trim() || null
@@ -105,6 +116,30 @@ export function SettingsPage () {
                   label={t('admin.settings.identity.panelName')} value={form.panel_name}
                   onChange={(e) => setForm({ ...form, panel_name: e.target.value })}
                 />
+                <TextField
+                  label={t('admin.settings.identity.logoUrl')} value={form.logo_url}
+                  onChange={(e) => setForm({ ...form, logo_url: e.target.value })}
+                  helperText={t('admin.settings.identity.logoHint')}
+                  placeholder="/isotipo.png"
+                />
+
+                {/* La vista previa va sobre el color REAL de la barra (`appBar`,
+                    que en seis de los siete temas no es `primary`). Un isotipo
+                    oscuro sobre fondo oscuro es justo el error que esto existe
+                    para hacer visible ANTES de guardar. */}
+                <Box>
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                    {t('admin.settings.identity.logoPreview')}
+                  </Typography>
+                  <Box sx={{ bgcolor: 'appBar.main', color: 'appBar.contrastText', px: 2, py: 1.5, borderRadius: 1 }}>
+                    <PanelBrand
+                      name={form.panel_name || 'LuchoVMs'}
+                      logoUrl={logoPreview || null}
+                      size={32}
+                    />
+                  </Box>
+                </Box>
+
                 <TextField
                   label={t('admin.settings.identity.supportEmail')} value={form.support_email}
                   onChange={(e) => setForm({ ...form, support_email: e.target.value })}

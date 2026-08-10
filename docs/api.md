@@ -568,7 +568,7 @@ Acciones registradas hoy: `auth.login`, `auth.login.failed`, `user.create`, `use
 
 | Método | Ruta | Permiso | Notas |
 |---|---|---|---|
-| `POST` | `/auth/register` | público | Crea la cuenta en `pending` y manda el correo de verificación |
+| `POST` | `/auth/register` | público | Crea la cuenta en `pending` y manda el correo de verificación. Acepta `locale` y `theme`: son las preferencias elegidas en la barra de la pantalla de alta, y quedan guardadas en la cuenta |
 | `POST` | `/auth/verify` | público | Consume el token, activa la cuenta y canjea el promocional |
 | `POST` | `/auth/verify/resend` | público | Reenvía el enlace |
 | `POST` | `/auth/forgot` | público | Pide el enlace de recuperación |
@@ -605,6 +605,20 @@ Acciones registradas hoy: `auth.login`, `auth.login.failed`, `user.create`, `use
 dentro de la verificación del correo. No hay endpoint público de "verificar
 código" a propósito — sería un oráculo para descubrirlos a ciegas.
 
+Cada código lleva **dos topes independientes**, y los dos aceptan `null` o `0`
+para decir «sin límite» (el `0` se normaliza a `null` al guardar, así que en la
+base hay una sola forma de decirlo):
+
+| Campo | Qué acota |
+|---|---|
+| `max_uses` | Canjes **en total**, sumando todas las cuentas |
+| `max_uses_per_user` | Canjes **de una misma cuenta**. Por defecto `1` |
+
+Son ortogonales: un código puede admitir 1000 canjes en total y 3 por cuenta, o
+al revés. El global lo hace cumplir un `UPDATE` condicional sobre `uses_count`;
+el de por cuenta, el `UNIQUE(promo_code_id, user_id, use_index)` de
+`promo_redemptions`. Los dos límites los decide la base, no un `if`.
+
 ### 3.14 Ajustes y correo — `/settings`
 
 | Método | Ruta | Permiso |
@@ -618,9 +632,17 @@ código" a propósito — sería un oráculo para descubrirlos a ciegas.
 | `POST` | `/settings/email-templates/:key/:locale/reset` | `settings.manage` |
 | `POST` | `/settings/email-templates/preview` | `settings.manage` |
 
-> `/settings/public` devuelve `registration_enabled` ya combinado con "¿hay
-> SMTP?": sin correo el alta no puede completarse, así que el panel no ofrece el
-> botón. **Ni la configuración de SMTP ni las plantillas asoman por ahí.**
+> `/settings/public` devuelve `panel_name`, `logo_url`, `support_email`,
+> `allowed_email_domains`, la clave pública del captcha y `registration_enabled`
+> ya combinado con "¿hay SMTP?": sin correo el alta no puede completarse, así que
+> el panel no ofrece el botón. **Ni la configuración de SMTP ni las plantillas
+> asoman por ahí.**
+>
+> `logo_url` es el isotipo de la barra. `null` significa **sin ícono**, y es un
+> estado válido. Al escribirlo por `PUT` se acepta una ruta del propio panel
+> (`/isotipo.png`) o una URL `http`/`https`: el valor termina en el `src` de una
+> imagen que se pinta en el login, así que los demás esquemas —`javascript:`,
+> `data:`— y las direcciones protocolo-relativas (`//host/x`) se rechazan.
 >
 > El de prueba manda a `req.user.email` y solo ahí: aceptar un destinatario
 > convertiría el panel en un relay de spam autenticado.
@@ -764,7 +786,7 @@ roles ──< role_permissions >── permissions
 | `users` | Cuentas. `credits` DECIMAL(12,6). `status` es `active`/`suspended`/`pending`; `theme`, `locale` y `avatar_key` son preferencias del panel |
 | `user_avatars` | Foto de perfil (MEDIUMBLOB). Tabla aparte para que un `select *` sobre `users` no arrastre el blob |
 | `auth_tokens` | Verificación de correo y recuperación de contraseña. Guarda el sha256, nunca el token |
-| `promo_codes` / `promo_redemptions` | Códigos de saldo de regalo y sus canjes. El canje guarda una copia del texto del código, así sobrevive al borrado |
+| `promo_codes` / `promo_redemptions` | Códigos de saldo de regalo y sus canjes. El canje guarda una copia del texto del código, así sobrevive al borrado. `use_index` numera los canjes de una misma cuenta y sostiene el UNIQUE que hace cumplir `max_uses_per_user` |
 | `email_templates` | Plantillas de correo editables, por clave e idioma |
 | `mail_queue` | Cola de envío con reintentos. `variables` puede contener un token, así que ningún endpoint la expone |
 | `support_tickets` / `..._messages` / `..._attachments` | Soporte. Los mensajes son append-only y los adjuntos van como blob |
@@ -776,7 +798,7 @@ roles ──< role_permissions >── permissions
 | `ip_pool` | Las 17 `/32` públicas, con `gateway` y `mtu` |
 | `vms` | Estado lógico; `managed=0` para las adoptadas |
 | `audit_log` | Bitácora |
-| `app_settings` | Fila única: `panel_name` y `support_email`, lo único que la API expone **sin autenticar** (`GET /settings/public`), porque el login y la pantalla de cuenta suspendida los necesitan antes de que exista un token — o justo cuando dejó de existir |
+| `app_settings` | Fila única: `panel_name`, `logo_url` y `support_email`, lo único que la API expone **sin autenticar** (`GET /settings/public`), porque el login y la pantalla de cuenta suspendida los necesitan antes de que exista un token — o justo cuando dejó de existir |
 | `capacity_settings` | Fila única: los topes de hierro del host. El disco lleva **dos**: `max_disk_gb` acota lo prometido y `min_free_disk_gb` mira bytes reales. Ver el README |
 | `payments` | Recargas de saldo. `credit_price` congelado, `UNIQUE(provider, external_id)` contra el reintento del webhook y `credit_transaction_id` como prueba de que se acreditó una sola vez |
 | `network_bridges` | Los bridges del host y su `mode` (`dedicated_ip` / `nat_shared`). El usuario nunca los elige: manda un booleano y el backend resuelve |

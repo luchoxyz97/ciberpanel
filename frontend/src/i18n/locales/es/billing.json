@@ -14,7 +14,7 @@
   "billing.topup.createFailed": "No se pudo iniciar el pago",
   "billing.topup.notAvailable": "La compra de créditos todavía no está disponible en este panel. Escribinos y te decimos cómo cargar saldo.",
   "billing.topup.promoTitle": "Tengo un código promocional",
-  "billing.topup.promoHelp": "Si tenés un código, canjealo acá y el saldo se acredita en el momento. Cada código se puede usar una sola vez por cuenta.",
+  "billing.topup.promoHelp": "Si tenés un código, canjealo acá y el saldo se acredita en el momento. Cada código tiene sus propios límites de uso.",
   "billing.topup.promoCode": "Código",
   "billing.topup.redeem": "Canjear",
   "billing.topup.redeemed": "Se acreditaron {credits} créditos con el código {code}",

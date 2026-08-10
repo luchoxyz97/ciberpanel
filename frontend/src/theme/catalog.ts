@@ -136,6 +136,9 @@ export const THEMES: readonly ThemeDef[] = [
     hint: 'profile.theme.gcplight.hint',
     mode: 'light',
     tokens: {
+      // OJO: este valor está copiado en `index.html`, que pinta el fondo antes de
+      // que baje el JavaScript y no puede leer este archivo. Si cambia acá, hay
+      // que cambiarlo allá o vuelve el destello en la primera carga.
       default: '#F8F9FA',
       paper: '#FFFFFF',
       textPrimary: '#202124',
@@ -174,6 +177,8 @@ export const THEMES: readonly ThemeDef[] = [
     hint: 'profile.theme.gcpdark.hint',
     mode: 'dark',
     tokens: {
+      // Copiado en `index.html` igual que el de `gcp-light`: son los dos fondos
+      // que la detección automática puede elegir. Ver el comentario de allá.
       default: '#202124',
       paper: '#292A2D',
       textPrimary: '#E8EAED',
@@ -333,6 +338,21 @@ export const THEMES: readonly ThemeDef[] = [
 ]
 
 export const DEFAULT_THEME_ID: ThemeId = 'gcp-light'
+
+/**
+ * El oscuro que hace pareja con el claro por defecto: es lo que se pinta cuando
+ * nadie eligió nada todavía y el sistema operativo está en modo oscuro.
+ *
+ * `gcp-light` es el único `mode: 'light'` de los siete, así que la pareja no es
+ * una preferencia: `gcp-dark` es literalmente el mismo tema de noche —lo dice su
+ * propio `hint`—, mientras que los otros cinco son decisiones estéticas. Poner
+ * cualquiera de esos como respaldo automático sería elegir por el usuario.
+ *
+ * Vive en el catálogo y no en el store para que la relación esté escrita UNA vez:
+ * es el único vínculo entre dos temas, y desperdigarlo es cómo se termina con
+ * `gcp-light` emparejado con un tema distinto en cada archivo que lo consulte.
+ */
+export const DEFAULT_DARK_THEME_ID: ThemeId = 'gcp-dark'
 
 export function isThemeId (valor: unknown): valor is ThemeId {
   return typeof valor === 'string' && THEMES.some((t) => t.id === valor)

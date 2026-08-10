@@ -27,7 +27,7 @@ import { authApi } from '../api/endpoints'
 import { ProvisioningDialog } from '../features/vms/ProvisioningDialog'
 import { useForgetCredentialsOnLeave } from '../features/vms/provisioningStore'
 import { GlobalSearch } from '../features/search/GlobalSearch'
-import { usePanelName } from '../app/usePanelName'
+import { PanelBrand } from '../shared/PanelBrand'
 import { ErrorBoundary } from '../app/ErrorBoundary'
 import { resetAppQueries } from '../app/queryClient'
 import { CreditsBadge } from '../features/billing/CreditsBadge'
@@ -107,8 +107,6 @@ export function AppShell () {
   const navigate = useNavigate()
   const location = useLocation()
   const { user, hasPermission, refreshToken, clear } = useAuthStore()
-  // El nombre sale de la base (lo configura el superadmin), no de una constante.
-  const panelName = usePanelName()
 
   // Las credenciales del alta se muestran una sola vez: se descartan en cuanto
   // el usuario deja la página de esa VM.
@@ -246,13 +244,10 @@ export function AppShell () {
           >
             <MenuIcon />
           </IconButton>
-          <Typography
-            variant="h6"
-            noWrap
-            sx={{ fontWeight: 400, mr: 1, display: { xs: 'none', sm: 'block' } }}
-          >
-            {panelName}
-          </Typography>
+          {/* El isotipo se ve SIEMPRE, incluido el teléfono; el nombre sigue
+              ocultándose en `xs` para dejarle el ancho al buscador. Es
+              exactamente para lo que sirve un isotipo. */}
+          <PanelBrand ocultarNombreEnXs sx={{ mr: 1 }} />
 
           {/* Se estira solo: no lleva espaciador al lado porque el que tiene que
               ocupar el ancho sobrante es el buscador, no el hueco. */}

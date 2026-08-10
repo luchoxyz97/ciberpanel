@@ -6,6 +6,7 @@ import { authApi } from '../../api/endpoints'
 import { useAuthStore } from '../../auth/store'
 import { usePublicSettings } from '../../app/usePanelName'
 import { useI18nStore } from '../../i18n/store'
+import { useThemeStore } from '../../theme/themeStore'
 import { useT } from '../../i18n/t'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { errorMessage, erroresPorCampo } from '../../shared/errorMessage'
@@ -29,6 +30,7 @@ export function RegisterPage () {
   const navigate = useNavigate()
   const accessToken = useAuthStore((s) => s.accessToken)
   const locale = useI18nStore((s) => s.locale)
+  const themeId = useThemeStore((s) => s.id)
   const captcha = useRecaptcha()
   const settings = usePublicSettings()
 
@@ -56,6 +58,11 @@ export function RegisterPage () {
         password: form.password,
         full_name: form.full_name.trim(),
         locale,
+        // Los dos salen de los stores, que es lo que escriben los desplegables
+        // de la barra de arriba. Sin esto, la cuenta nacería con el tema por
+        // defecto de la columna y el primer login desharía lo que la persona
+        // acababa de elegir en esta misma pantalla.
+        theme: themeId,
         promo_code: form.promo_code.trim() || undefined,
         captcha_token: await captcha.ejecutar('register')
       })

@@ -8,7 +8,11 @@ const POR_DEFECTO = 'LuchoVMs'
 export const PANEL_NAME_QUERY_KEY = ['panel-name']
 
 /**
- * Ajustes públicos del panel: el nombre y el correo de contacto.
+ * Ajustes públicos del panel: el nombre, el isotipo y el correo de contacto.
+ *
+ * La clave sigue llamándose `panel-name` aunque ahora traiga también la imagen.
+ * Renombrarla obligaría a tocar los dos lugares que la invalidan a mano
+ * (`SettingsPage` y `PlansPage`) sin ganar nada.
  *
  * Van por API y no por variables de Vite porque el frontend es un build
  * **estático**: un `import.meta.env.VITE_PANEL_NAME` quedaría compilado adentro
@@ -29,6 +33,20 @@ export function usePublicSettings () {
     queryFn: settingsApi.public,
     staleTime: Infinity
   })
+}
+
+/**
+ * Nombre + isotipo: la marca completa, que es lo que pinta `PanelBrand`.
+ *
+ * Llama a `usePanelName()` en vez de leer el nombre por su cuenta para no
+ * duplicar el efecto que escribe el `<title>` del documento. Son dos usos de
+ * `usePublicSettings()` con la MISMA clave, así que react-query los resuelve
+ * contra la misma entrada de caché: no hay un segundo pedido.
+ */
+export function usePanelBrand (): { name: string, logoUrl: string | null } {
+  const query = usePublicSettings()
+  const name = usePanelName()
+  return { name, logoUrl: query.data?.logo_url || null }
 }
 
 /** Solo el nombre, que es lo que necesitan la barra y el título del documento. */

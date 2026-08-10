@@ -60,6 +60,8 @@
   "common.a11y.collapseMenu": "collapse menu",
   "common.a11y.menu": "menu",
   "common.a11y.account": "account",
+  "common.a11y.language": "language",
+  "common.a11y.theme": "theme",
   "common.a11y.refresh": "refresh",
   "common.a11y.sendText": "send text",
   "common.summary": "Summary",

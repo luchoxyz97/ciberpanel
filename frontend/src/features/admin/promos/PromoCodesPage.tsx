@@ -28,7 +28,10 @@ function paraDatetimeLocal (d: Date): string {
     `T${dosDigitos(d.getHours())}:${dosDigitos(d.getMinutes())}`
 }
 
-const EMPTY = { code: '', credits: '', description: '', max_uses: '', expires_at: '', enabled: true }
+// `max_uses_per_user` arranca en 1 y no vacío: es como se comportaban todos los
+// códigos antes de que el campo existiera, así que crear uno sin tocarlo no
+// cambia nada. Vaciarlo (o poner 0) es lo que lo abre.
+const EMPTY = { code: '', credits: '', description: '', max_uses: '', max_uses_per_user: '1', expires_at: '', enabled: true }
 
 export function PromoCodesPage () {
   const t = useT()
@@ -58,8 +61,10 @@ export function PromoCodesPage () {
         enabled: form.enabled,
         // Vacío significa "sin límite", y eso se manda como `null` EXPLÍCITO:
         // omitir el campo querría decir "no lo cambies", así que un tope puesto
-        // antes no se podría sacar nunca.
-        max_uses: form.max_uses ? Number(form.max_uses) : null,
+        // antes no se podría sacar nunca. Un 0 tecleado va tal cual y el backend
+        // lo normaliza a `null`, que quiere decir lo mismo.
+        max_uses: form.max_uses === '' ? null : Number(form.max_uses),
+        max_uses_per_user: form.max_uses_per_user === '' ? null : Number(form.max_uses_per_user),
         expires_at: form.expires_at ? new Date(form.expires_at).toISOString() : null
       }
       if (editando) return promoCodesApi.update(editando.id, body)
@@ -94,6 +99,7 @@ export function PromoCodesPage () {
       credits: String(p.credits),
       description: p.description || '',
       max_uses: p.max_uses === null ? '' : String(p.max_uses),
+      max_uses_per_user: p.max_uses_per_user === null ? '' : String(p.max_uses_per_user),
       // `datetime-local` quiere `YYYY-MM-DDTHH:mm` sin zona, y esa hora tiene
       // que ser LOCAL: es el inverso exacto del `new Date(form.expires_at)` de
       // arriba, que interpreta lo tecleado como local. Con `toISOString()` se
@@ -160,6 +166,11 @@ export function PromoCodesPage () {
                       <TableCell>{monto(p.credits)}</TableCell>
                       <TableCell>
                         {p.uses_count} / {p.max_uses === null ? '∞' : p.max_uses}
+                        {/* El tope por cuenta debajo del global: son dos límites
+                            distintos y confundirlos es leer mal la campaña. */}
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          {t('admin.promos.perUserShort')}: {p.max_uses_per_user === null ? '∞' : p.max_uses_per_user}
+                        </Typography>
                       </TableCell>
                       <TableCell>{p.expires_at ? fechaCorta(p.expires_at) : '—'}</TableCell>
                       <TableCell>{p.description || '—'}</TableCell>
@@ -217,11 +228,19 @@ export function PromoCodesPage () {
             />
 
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              {/* `min: 0` en los dos: el 0 ahora es una respuesta válida y
+                  significa lo mismo que dejarlo vacío. */}
               <TextField
                 fullWidth label={t('admin.promos.maxUses')} type="number" value={form.max_uses}
                 onChange={(e) => setForm({ ...form, max_uses: e.target.value })}
                 helperText={t('admin.promos.maxUsesHint')}
-                inputProps={{ min: '1', step: '1' }}
+                inputProps={{ min: '0', step: '1' }}
+              />
+              <TextField
+                fullWidth label={t('admin.promos.maxUsesPerUser')} type="number" value={form.max_uses_per_user}
+                onChange={(e) => setForm({ ...form, max_uses_per_user: e.target.value })}
+                helperText={t('admin.promos.maxUsesPerUserHint')}
+                inputProps={{ min: '0', step: '1' }}
               />
               <TextField
                 fullWidth label={t('admin.promos.expiresAt')} type="datetime-local" value={form.expires_at}

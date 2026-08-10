@@ -23,9 +23,20 @@ const { ApiError } = require('../utils/errors')
  * agoto, vencio o lo borraron-- y no hay ninguna ventana entre la comprobacion y
  * el efecto.
  *
- * El `UNIQUE(promo_code_id, user_id)` cierra el otro flanco, que es distinto: el
- * UPDATE acota el TOTAL de canjes y el UNIQUE acota los canjes POR CUENTA.
- * Hacen falta los dos.
+ * El `UNIQUE(promo_code_id, user_id, use_index)` cierra el otro flanco, que es
+ * distinto: el UPDATE acota el TOTAL de canjes y el UNIQUE acota los canjes POR
+ * CUENTA. Hacen falta los dos.
+ *
+ * Ese indice llevaba dos columnas y por eso el limite por cuenta era UNO y no se
+ * podia configurar. `use_index` -- el ordinal del canje para esa cuenta-- es lo
+ * que lo vuelve un tope de verdad (`promo_codes.max_uses_per_user`) sin perder la
+ * garantia: dos canjes simultaneos de la misma cuenta cuentan los mismos canjes
+ * previos, calculan el mismo ordinal y uno choca. La comprobacion en JS sigue
+ * siendo, como antes, para el mensaje y no para el limite.
+ *
+ * `max_uses_per_user` es NULL para "sin limite", igual que `max_uses`. La API
+ * acepta 0 y lo normaliza a NULL antes de guardar: en la base hay una sola forma
+ * de decirlo, asi que ninguna consulta tiene que acordarse de dos.
  *
  * ------------------------------------------------------------------------
  * SE VALIDA AL REGISTRARSE, SE ACREDITA AL VERIFICAR
@@ -96,6 +107,22 @@ async function buscarCanjeable (code, trx = db) {
 }
 
 /**
+ * Cuantas veces canjeo ya esta cuenta este codigo.
+ *
+ * Sirve para dos cosas a la vez: comparar contra `max_uses_per_user` y calcular
+ * el `use_index` del canje que viene. La consulta va por el propio
+ * `UNIQUE(promo_code_id, user_id, use_index)`, cuyas dos primeras columnas son
+ * exactamente las del `where`.
+ */
+async function contarCanjesDeLaCuenta (userId, promoCodeId, trx) {
+  const fila = await trx('promo_redemptions')
+    .where({ promo_code_id: promoCodeId, user_id: userId })
+    .count({ n: '*' })
+    .first()
+  return Number((fila && fila.n) || 0)
+}
+
+/**
  * Consume un canje y acredita el saldo. Devuelve `{ credits, code }` o `null`.
  *
  * Va SIEMPRE dentro de la transaccion de quien llama -- en el registro, la misma
@@ -104,6 +131,24 @@ async function buscarCanjeable (code, trx = db) {
  */
 async function canjear (userId, promoCodeId, trx) {
   if (!promoCodeId) return null
+
+  const codigo = await trx('promo_codes').where({ id: promoCodeId }).first()
+  if (!codigo) return null
+
+  // El tope POR CUENTA se mira ANTES del UPDATE condicional, y el orden importa:
+  // al reves se consumiria un uso del tope global para despues rechazar el canje,
+  // y ese uso no vuelve. Las dos rutas que llaman aca son transaccionales, asi
+  // que un rollback lo taparia -- pero depender del rollback para no descontar de
+  // mas es justo el tipo de cosa que deja de ser cierta el dia que alguien
+  // agregue una tercera ruta.
+  //
+  // Se cuenta SIEMPRE, incluso con el tope en ilimitado: el numero no se usa
+  // solo para comparar contra el tope, tambien es el `use_index` de la fila que
+  // se va a insertar. Saltear la cuenta cuando no hay tope dejaria todos los
+  // canjes de esa cuenta en `use_index = 1`, y el UNIQUE de tres columnas
+  // rechazaria el segundo -- o sea que "ilimitado" seria el unico caso roto.
+  const usados = await contarCanjesDeLaCuenta(userId, promoCodeId, trx)
+  if (codigo.max_uses_per_user != null && usados >= codigo.max_uses_per_user) return null
 
   // El UPDATE condicional descrito arriba: comprobar y consumir en un solo paso.
   const afectadas = await trx('promo_codes')
@@ -114,7 +159,6 @@ async function canjear (userId, promoCodeId, trx) {
 
   if (!afectadas) return null
 
-  const codigo = await trx('promo_codes').where({ id: promoCodeId }).first()
   const credits = Number(codigo.credits)
 
   await trx('promo_redemptions').insert({
@@ -123,7 +167,12 @@ async function canjear (userId, promoCodeId, trx) {
     // seguir diciendo de que campaña salio esta recarga.
     code_text: codigo.code,
     user_id: userId,
-    credits
+    credits,
+    // El ordinal que sostiene el `UNIQUE(promo_code_id, user_id, use_index)`. Es
+    // lo que sigue cerrando la carrera entre dos canjes simultaneos de la misma
+    // cuenta ahora que el tope no es siempre 1: los dos calculan el mismo numero
+    // y uno choca.
+    use_index: usados + 1
   })
 
   if (credits !== 0) {
@@ -173,9 +222,11 @@ async function resolverParaRegistro (code, trx = db) {
  *    adentro: decirle "ya lo usaste" en vez de "no sirve" es la diferencia entre
  *    entender y escribir un ticket.
  *
- * El tope lo siguen haciendo cumplir la base y el `UNIQUE(promo_code_id,
- * user_id)`, igual que siempre: esta funcion no agrega ni una comprobacion
- * propia, solo compone las dos que ya existen dentro de una transaccion.
+ * Los dos topes los siguen haciendo cumplir la base --el UPDATE condicional el
+ * global, el UNIQUE de tres columnas el de por cuenta--: lo que hay aca es solo
+ * la pregunta previa que elige el mensaje, y su respuesta puede quedar vieja
+ * entre la consulta y el insert. Por eso el `catch` de `ER_DUP_ENTRY` sigue
+ * estando y traduce a lo mismo.
  */
 async function canjearAhora (userId, code) {
   const normalizado = normalizar(code)
@@ -188,15 +239,28 @@ async function canjearAhora (userId, code) {
     // El UNIQUE es quien decide de verdad -- entre esta consulta y el insert
     // puede entrar otro pedido del mismo usuario--, pero preguntar antes da el
     // mensaje correcto en el caso normal en vez de un choque de indice.
-    const ya = await trx('promo_redemptions').where({ promo_code_id: fila.id, user_id: userId }).first()
-    if (ya) throw ApiError.conflictKey('errors.promo.alreadyUsed')
+    if (fila.max_uses_per_user != null) {
+      const usados = await contarCanjesDeLaCuenta(userId, fila.id, trx)
+      if (usados >= fila.max_uses_per_user) {
+        // Dos mensajes y no uno: con el tope en 1, "ya canjeaste ese codigo" es
+        // exacto y es lo que decia siempre. Con el tope en 3 seria falso -- si
+        // canjeo, y todavia podia--, asi que ahi el mensaje habla del limite.
+        throw ApiError.conflictKey(
+          fila.max_uses_per_user === 1 ? 'errors.promo.alreadyUsed' : 'errors.promo.limitReached'
+        )
+      }
+    }
 
     let resultado
     try {
       resultado = await canjear(userId, fila.id, trx)
     } catch (err) {
       // La carrera que el `if` de arriba no puede cerrar.
-      if (err && err.code === 'ER_DUP_ENTRY') throw ApiError.conflictKey('errors.promo.alreadyUsed')
+      if (err && err.code === 'ER_DUP_ENTRY') {
+        throw ApiError.conflictKey(
+          fila.max_uses_per_user === 1 ? 'errors.promo.alreadyUsed' : 'errors.promo.limitReached'
+        )
+      }
       throw err
     }
 

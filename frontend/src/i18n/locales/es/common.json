@@ -60,6 +60,8 @@
   "common.a11y.collapseMenu": "contraer menú",
   "common.a11y.menu": "menú",
   "common.a11y.account": "cuenta",
+  "common.a11y.language": "idioma",
+  "common.a11y.theme": "tema visual",
   "common.a11y.refresh": "actualizar",
   "common.a11y.sendText": "enviar texto",
   "common.summary": "Resumen",

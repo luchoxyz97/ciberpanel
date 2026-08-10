@@ -38,14 +38,33 @@
       // sería garantizar que se despeinen la primera vez que alguien agregue un
       // tema, y nadie se acordaría de tocar el HTML.
       //
-      // El valor lo escribe `theme/themeStore.ts` en cada cambio de tema. El
-      // respaldo es el fondo del tema claro, que es el default.
+      // El valor lo escribe `theme/themeStore.ts` en cada cambio de tema.
+      //
+      // SIN LA CLAVE, NADIE ELIGIÓ TODAVÍA Y MANDA EL SISTEMA OPERATIVO, que es
+      // lo mismo que hace el store al arrancar. El tema detectado no se guarda
+      // —si se guardara, el panel dejaría de seguir al sistema—, así que este
+      // script tiene que poder resolver ese caso solo.
+      //
+      // Los dos hex de abajo NO son la excepción del párrafo anterior. Son los
+      // fondos de los DOS temas por defecto, uno por modo, y van a seguir siendo
+      // dos aunque el catálogo llegue a veinte: lo que no se podía tener acá era
+      // una copia POR TEMA. Solo hay que tocar este archivo si cambia el fondo de
+      // alguno de esos dos, y `theme/catalog.ts` lo avisa al lado de cada valor.
+      //
+      //   #F8F9FA = gcp-light.tokens.default
+      //   #202124 = gcp-dark.tokens.default
+      //
+      // Se consulta `matchMedia` acá en vez de guardar el color detectado porque
+      // un color guardado queda viejo si el sistema cambia con la pestaña
+      // cerrada, y ahí el destello vuelve, en el otro sentido.
       try {
         document.documentElement.style.backgroundColor =
-          localStorage.getItem('vpscp_theme_bg') || '#F8F9FA'
+          localStorage.getItem('vpscp_theme_bg') ||
+          (matchMedia('(prefers-color-scheme: dark)').matches ? '#202124' : '#F8F9FA')
       } catch (e) {
-        // localStorage puede fallar en modo privado. Que no se pueda pintar el
-        // fondo antes de tiempo no impide que la aplicación arranque.
+        // localStorage y matchMedia pueden fallar en modo privado o en un
+        // navegador viejo. Que no se pueda pintar el fondo antes de tiempo no
+        // impide que la aplicación arranque.
       }
     </script>
   </head>

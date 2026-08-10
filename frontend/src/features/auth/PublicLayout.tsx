@@ -1,15 +1,29 @@
 import type { ReactNode } from 'react'
 import { AppBar, Box, Container, GlobalStyles, Grid2 as Grid, Link, Paper, Stack, Toolbar, Typography } from '@mui/material'
-import { usePanelName } from '../../app/usePanelName'
+import { PanelBrand } from '../../shared/PanelBrand'
+import { PreferenciasPublicas } from './PreferenciasPublicas'
 import { useRecaptcha } from '../../shared/useRecaptcha'
 import { Trans } from '../../i18n/Trans'
 
 /**
- * El marco de las pantallas sin sesión: registro, verificación, recuperación.
+ * El marco de las pantallas sin sesión: login, registro, verificación,
+ * recuperación.
  *
  * Sale del molde que ya tenía `SuspendedPage` —barra propia, `Container` chico,
- * `Paper` outlined— y existe para que las cinco pantallas nuevas no repitan
- * cincuenta líneas de layout cada una.
+ * `Paper` outlined— y existe para que las seis pantallas no repitan cincuenta
+ * líneas de layout cada una.
+ *
+ * **El login se mudó acá** y era la única pública que no lo usaba: tenía su
+ * propio `Box` + `Container` + `Paper`, o sea una cuarta copia de la barra que
+ * este archivo existe para no tener. Mudarlo es lo que le da el isotipo y los
+ * selectores de idioma y tema; de paso hereda la atribución de Google y el
+ * ocultado de la insignia de reCAPTCHA de más abajo, que le faltaban —llamaba a
+ * `useRecaptcha()` sin renderizar ninguna de las dos cosas, así que la insignia
+ * quedaba flotando sobre el formulario.
+ *
+ * La barra lleva ahora la marca a la izquierda y las preferencias a la derecha.
+ * Los selectores viven acá y no en cada pantalla a propósito: las seis
+ * comparten la política, y una segunda copia es lo que después se desincroniza.
  *
  * `color="appBar"` y no `"primary"`: la barra usa texto claro por `inherit`, y
  * en los temas oscuros el `primary` es un color vivo sobre el que ese texto no
@@ -24,13 +38,18 @@ import { Trans } from '../../i18n/Trans'
  * —misma `Container maxWidth="sm"`, mismo `Paper`—, así que las otras cuatro no
  * se enteran.
  */
-export function PublicLayout ({ icon, title, children, aside }: {
+export function PublicLayout ({ icon, title, children, aside, maxWidth }: {
   icon?: ReactNode
   title: string
   children: ReactNode
   aside?: ReactNode
+  /**
+   * Por defecto `md` con `aside` y `sm` sin él, que es lo que había. Lo pasa
+   * solo el login, que era `xs` cuando tenía marco propio y no tiene por qué
+   * ensancharse solo porque ahora comparte este.
+   */
+  maxWidth?: 'xs' | 'sm' | 'md'
 }) {
-  const panelName = usePanelName()
   // Acá y no en cada formulario: las cinco pantallas públicas comparten este
   // marco, así que la atribución de Google y el precargado del script se
   // resuelven una sola vez. `activo` es `false` cuando no hay captcha
@@ -46,15 +65,17 @@ export function PublicLayout ({ icon, title, children, aside }: {
         <GlobalStyles styles={{ '.grecaptcha-badge': { visibility: 'hidden' } }} />
       )}
       <AppBar position="fixed" color="appBar" sx={{ zIndex: (t) => t.zIndex.drawer + 1 }}>
-        <Toolbar>
-          <Typography variant="h6" noWrap sx={{ fontWeight: 400 }}>{panelName}</Typography>
+        <Toolbar sx={{ gap: 1 }}>
+          <PanelBrand />
+          <Box sx={{ flexGrow: 1 }} />
+          <PreferenciasPublicas />
         </Toolbar>
       </AppBar>
       {/* Espaciador: la barra es `fixed`. */}
       <Toolbar />
 
       <Box sx={{ display: 'flex', alignItems: 'center', minHeight: 'calc(100vh - 64px)', py: 4 }}>
-        <Container maxWidth={aside ? 'md' : 'sm'}>
+        <Container maxWidth={maxWidth || (aside ? 'md' : 'sm')}>
           <Grid container spacing={4} alignItems="center">
             <Grid size={{ xs: 12, md: aside ? 7 : 12 }}>
               <Paper variant="outlined" sx={{ p: { xs: 3, sm: 4 } }}>

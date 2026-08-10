@@ -57,15 +57,35 @@ router.post('/redeem',
     return ok(res, { code: r.code, credits: r.credits })
   }))
 
+/**
+ * Un tope de uso: el global (`max_uses`) o el de por cuenta
+ * (`max_uses_per_user`).
+ *
+ * `null` explicito = sin limite. Es la unica forma de poder SACAR un tope que ya
+ * estaba puesto: con `.optional()` a secas, omitirlo significaria "no lo cambies"
+ * y el tope quedaria para siempre.
+ *
+ * **El 0 tambien significa sin limite**, y se normaliza a `null` antes de
+ * guardar. Aceptar los dos en el borde es comodidad para quien completa el
+ * formulario; guardar uno solo es lo que impide que cada consulta tenga que
+ * acordarse de dos valores magicos -- y la clausula que se olvide de uno reparte
+ * saldo de mas sin fallar. Ver la decision 4 de `20260808000007_promo_codes`.
+ *
+ * Antes era `.positive()`, asi que escribir 0 daba un 400 sin explicacion util
+ * -- y el formulario lo mandaba, porque `'0'` es truthy en JavaScript.
+ */
+const topeSchema = z.union([
+  z.literal(null),
+  z.coerce.number().int().min(0)
+]).transform((v) => (v === 0 ? null : v))
+
 const createSchema = z.object({
   code: codeSchema,
   credits: z.coerce.number().positive('Los créditos tienen que ser mayores a cero'),
   description: z.string().trim().max(255).optional(),
   enabled: z.boolean().optional(),
-  // `null` explicito = sin limite. Es la unica forma de poder SACAR un tope que
-  // ya estaba puesto: con `.optional()` a secas, omitirlo significaria "no lo
-  // cambies" y el tope quedaria para siempre.
-  max_uses: z.union([z.literal(null), z.coerce.number().int().positive()]).optional(),
+  max_uses: topeSchema.optional(),
+  max_uses_per_user: topeSchema.optional(),
   expires_at: z.union([z.literal(null), z.coerce.date()]).optional()
 })
 
@@ -73,7 +93,8 @@ const patchSchema = nonEmptyPatch(z.object({
   credits: z.coerce.number().positive().optional(),
   description: z.union([z.literal('').transform(() => null), z.literal(null), z.string().trim().max(255)]).optional(),
   enabled: z.boolean().optional(),
-  max_uses: z.union([z.literal(null), z.coerce.number().int().positive()]).optional(),
+  max_uses: topeSchema.optional(),
+  max_uses_per_user: topeSchema.optional(),
   expires_at: z.union([z.literal(null), z.coerce.date()]).optional()
 }))
 
@@ -83,6 +104,7 @@ function shape (row) {
     credits: Number(row.credits),
     enabled: Boolean(row.enabled),
     max_uses: row.max_uses === null ? null : Number(row.max_uses),
+    max_uses_per_user: row.max_uses_per_user == null ? null : Number(row.max_uses_per_user),
     uses_count: Number(row.uses_count),
     // Lo que de verdad le importa a quien mira la lista: si todavia sirve. Es
     // derivado y no una columna para que no pueda quedar desincronizado.
@@ -111,6 +133,9 @@ router.post('/', authorize('billing.manage'), validate(createSchema), asyncHandl
     description: req.body.description || null,
     enabled: req.body.enabled ?? true,
     max_uses: req.body.max_uses ?? null,
+    // 1 y no `null` cuando no lo mandan: crear un codigo sin tocar el campo tiene
+    // que comportarse como se comportaba todo antes de que el campo existiera.
+    max_uses_per_user: req.body.max_uses_per_user === undefined ? 1 : req.body.max_uses_per_user,
     expires_at: req.body.expires_at ?? null,
     created_by_user_id: req.user.id
   })

@@ -56,6 +56,17 @@ const registerSchema = z.object({
   password: passwordSchema,
   full_name: z.string().trim().min(1, 'errors.validation.nameRequired').max(128),
   locale: z.enum(['es', 'en']).optional(),
+  // El tema que eligio en la barra de la pantalla de alta, para que la cuenta
+  // nazca con la preferencia puesta en vez de con el default de la columna.
+  //
+  // Permisivo --un string y no un enum-- por el mismo motivo por el que la
+  // columna es `varchar(32)` y no un ENUM (ver la migracion
+  // `20260808000011_preferencias_de_usuario`): el catalogo de temas vive en el
+  // frontend, y cerrar la lista aca obligaria a mantener sincronizados dos
+  // archivos en dos lenguajes, con una migracion con lock cada vez que se agrega
+  // un tema. Un id que el panel no conozca no rompe nada: `themeDef()` cae al
+  // tema por defecto al pintar.
+  theme: z.string().trim().min(1).max(32).optional(),
   promo_code: z.string().trim().max(32).optional(),
   captcha_token: captchaToken
 })
@@ -294,6 +305,10 @@ router.post('/register', requireCaptcha('register'), validate(registerSchema), a
     // y los dos reconciliadores de VPN ya exigen `active`.
     status: 'pending',
     locale,
+    // Spread condicional y no `theme: req.body.theme`: knex revienta con
+    // "Undefined binding(s)" si el valor es `undefined`, y cuando el campo no
+    // viene lo que se quiere es justamente el DEFAULT de la columna.
+    ...(req.body.theme ? { theme: req.body.theme } : {}),
     credits: 0,
     pending_promo_code_id: promoCodeId
   })

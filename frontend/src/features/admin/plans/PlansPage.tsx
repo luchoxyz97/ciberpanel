@@ -117,7 +117,15 @@ export function PlansPage () {
       // suspendida muestre el texto genérico en vez de un enlace a la nada.
       support_email: emailForm.trim() || null
     }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: PANEL_NAME_QUERY_KEY }); setToast(t('plans.settingsSaved')) },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: PANEL_NAME_QUERY_KEY })
+      // Y también la clave de la pantalla de Ajustes, que edita ESTA MISMA fila.
+      // Sin esto, el `staleTime: 30_000` del cliente le servía a Ajustes el
+      // nombre viejo desde la caché, el formulario se hidrataba con él y guardar
+      // ahí lo reescribía encima del que se acababa de poner acá.
+      qc.invalidateQueries({ queryKey: qk.appSettings })
+      setToast(t('plans.settingsSaved'))
+    },
     onError
   })
 
