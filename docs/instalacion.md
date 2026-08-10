@@ -354,6 +354,38 @@ Dos cosas a mirar antes de subir un tope:
 - **El disco tiene dos topes y hacen falta los dos**, porque los qcow2 se clonan
   con backing file y lo prometido siempre supera a lo ocupado. Ver el README.
 
+### Cuentas de prueba
+
+Toda cuenta nace de prueba y deja de serlo con el primer pago aprobado por la
+pasarela. Los dos límites que la acotan se siembran con la migración y se ajustan
+en **Ajustes → Cuentas de prueba**:
+
+| Ajuste | Default | `0` significa |
+|---|---|---|
+| `trial_max_vms` | 1 | sin tope de cantidad |
+| `trial_delete_after_hours` | 24 | no borrar nunca |
+
+El plazo se cuenta **desde que la VM queda suspendida por falta de saldo**, no
+desde que se creó, y al vencerse la VM se **elimina con su disco**. Es la única
+acción destructiva automática del panel, así que conviene decidir el número antes
+de abrir el registro. En `0` no se borra nada, con la contrapartida de que los
+discos abandonados se acumulan hasta que alguien los saque a mano.
+
+El tercer límite es por plan: **qué planes puede elegir una cuenta de prueba**
+(`plans.trial_allowed`, en la pantalla de Planes). El seed de una instalación
+nueva deja habilitados «Básico» y «Estándar» y vedados «Avanzado» y «Alto
+rendimiento» — un trial en el plan más grande se lleva 8 vCPU, así que con seis
+cuentas el servidor está lleno sin que nadie haya pagado.
+
+> Ojo con el orden: el seed es idempotente **por nombre de plan**, así que sobre
+> una base que ya tiene el catálogo cargado no cambia nada. Si venís de una
+> instalación anterior, los planes existentes quedan habilitados para trials
+> (el `DEFAULT` de la columna) hasta que los apagues desde la pantalla.
+
+La cadencia del barrido es `TRIAL_SWEEP_INTERVAL_MS` (1 h). En `0` se apaga, y es
+el freno de mano de una emergencia: distinto de poner el plazo en 0, que impide
+fijar fechas nuevas pero no cancela las ya escritas.
+
 ## 9. Verificación de punta a punta
 
 ```bash
@@ -454,6 +486,14 @@ puerto. `bridge -d link show dev <vnetX> | grep isolated` tiene que decir
 
 **El cobro no corre.** `journalctl -u vpscp-backend | grep billing`. Debería
 aparecer una línea por minuto.
+
+**Las VMs de prueba no se borran.** `journalctl -u vpscp-backend | grep trial`.
+El barrido solo loguea cuando borró algo, así que el silencio es normal. Si hay
+VMs que deberían haber vencido, revisar en ese orden: que
+`trial_delete_after_hours` no esté en 0, que `TRIAL_SWEEP_INTERVAL_MS` tampoco,
+que la VM tenga `created_by_trial = 1` **y** `trial_delete_after` en el pasado, y
+que siga `admin_suspended` — una recarga la reanima y le borra la fecha, que es
+el comportamiento buscado.
 
 ---
 

@@ -21,6 +21,7 @@ Panel web para administrar máquinas virtuales KVM sobre este host, con RBAC, cr
 │   │   ├── services/      vmProvisioning (alta, edición, REINSTALACIÓN, baja)
 │   │   │                  cloudInit (seed NoCloud) · libvirtXml/Domain · diskImage
 │   │   │                  billing (créditos, planes, cobro por hora)
+│   │   │                  trialAccounts (cuentas de prueba: sus cuatro límites)
 │   │   │                  networkEngine · nftGenerator/Apply · osDetect · guestAgent
 │   │   │                  guestNetwork → linuxNetwork/windowsNetwork (red del huésped)
 │   │   │                  windowsFirstBoot  credencial escrita en el DISCO del clon
@@ -39,9 +40,9 @@ Panel web para administrar máquinas virtuales KVM sobre este host, con RBAC, cr
 │   │   ├── app.js
 │   │   └── server.js
 │   ├── assets/fonts/      DejaVu, embebida en el PDF de los presupuestos
-│   ├── migrations/        35 migraciones Knex
+│   ├── migrations/        45 migraciones Knex
 │   ├── seeds/             roles+permisos · superadmin · plantillas · adopción · bridges
-│   │                      migración a gestionadas · planes y precios
+│   │                      migración a gestionadas · planes y precios · plantillas de correo
 │   ├── scripts/           create-admin.js (primer superadmin — la única puerta)
 │   │                      import-ips.js (carga masiva del pool, manual)
 │   │                      backfill-legacy-ports.js (puertos de las VMs pre-panel)
@@ -585,6 +586,11 @@ su **saldo**: cada VM consume créditos por hora **mientras existe**, encendida 
 disco y su IP pública siguen ocupados igual. Al caer por debajo del umbral, sus VMs se suspenden
 solas y se apagan; al recargar, se reanudan solas.
 
+Con una excepción que vale la pena leer entera, porque es donde esa tesis se rompió: para las
+**cuentas de prueba** el saldo acota el gasto pero nunca acotó la cantidad —crear una VM exige un
+minuto de crédito— así que llevan cuatro límites propios y sus máquinas además se **borran** al
+quedarse sin saldo. Ver «Cuentas de prueba», más abajo.
+
 | Pieza | Dónde |
 |---|---|
 | Motor de cobro | `backend/src/services/billing.js` |
@@ -592,6 +598,7 @@ solas y se apagan; al recargar, se reanudan solas.
 | Precios por unidad | tabla `billing_settings`, fila única (`billing.manage`, solo superadmin) |
 | Libro mayor | tabla `credit_transactions` — el porqué de cada movimiento de saldo |
 | Ciclo periódico | `server.js`, cada `BILLING_CYCLE_INTERVAL_MS` (**1 min** por defecto) |
+| Cuentas de prueba | `backend/src/services/trialAccounts.js` — sus cuatro límites y el barrido que borra sus VMs vencidas |
 
 ### Cinco decisiones que no son obvias
 
@@ -1713,6 +1720,128 @@ La suma no filtra por `managed`, ni por `billing_exempt`, ni por estado. Una VM 
 mismo hierro que una creada por el panel, una exenta también, y una apagada tiene el disco
 reservado igual. Filtrar cualquiera sería contar de menos justo donde el error es invisible: el
 número seguiría cerrando en la pantalla y el host se quedaría sin lugar.
+
+## Cuentas de prueba: el saldo acota el gasto, nunca acotó la cantidad
+
+El modelo de este panel dice que a un usuario lo limita su saldo. Por eso
+`20260807000007_billing` borró la tabla `user_quotas` con su `max_vms`, y para el **gasto** la
+tesis es cierta. Para la **cantidad** nunca lo fue, y el día que se abrió el registro público
+quedó a la vista.
+
+`assertCanAfford` exige **un ciclo de cobro** —un minuto—, así que con la tarifa de una VM de
+8 vCPU alcanzan milésimas de crédito para crear otra, y otra. Una sola cuenta de prueba, con los
+0,126028 créditos del cupón de bienvenida, creó cinco VMs y se llevó 36 de los 48 vCPU del tope
+del host. Nadie más pudo crear nada.
+
+Y no se recupera solo. Como cuenta la sección de capacidad, lo comprometido **suma todas las VMs
+sin mirar el estado**, con razón: una apagada tiene el disco reservado igual. Cuatro de esas cinco
+estaban apagadas y seguían ocupando el hierro. Ni apagarse ni la suspensión por deuda devuelven
+nada al pool; solo borrarlas.
+
+`users.is_trial` nace en `true` y se apaga con el primer pago aprobado por la pasarela o a mano
+desde la ficha del usuario. Una recarga que carga un administrador **no** saca del trial: no es un
+pago verificado, y para el cobro por transferencia está el interruptor, que es una decisión con
+una persona atrás.
+
+Toda la política vive en `services/trialAccounts.js`, con el predicado y su `assert` juntos para
+que no puedan divergir dos versiones de la misma regla.
+
+### Cuatro límites, y ninguno es el saldo
+
+**No puede pedir una IP pública dedicada.** Es el límite original y el más caro de no tener:
+suspender una VM no libera su dirección, así que una cuenta que no paga retiene una de las 17
+direcciones para siempre. `GET /network/options` devuelve el motivo (`trial`, `no_ips`,
+`no_bridge`) y no un booleano, porque los tres se arreglan de formas distintas y el mensaje
+equivocado manda a esperar algo que no desbloquea nada.
+
+**No puede tener más de N VMs** (`app_settings.trial_max_vms`, 1 por defecto, `0` = sin tope). Se
+cuentan **todas**, sin filtrar por estado: contar solo las activas dejaría a un trial insolvente
+creando para siempre —se queda sin saldo, el sistema le apaga la VM, deja de contar, crea otra—,
+que es literalmente el incidente. El chequeo toma un `FOR UPDATE` sobre la fila del usuario, o dos
+altas simultáneas leen las dos «tiene 0» y las dos pasan un tope de 1.
+
+**No puede elegir cualquier plan** (`plans.trial_allowed`). Acota el tamaño, que es la otra mitad
+del problema: con el catálogo restringido a los planes chicos, una cuenta de prueba ocupa 1 vCPU en
+vez de 8.
+
+**Un administrador no puede ser trial.** No es una rareza, es una contradicción: `network/options`
+calcula el motivo para *quien pregunta*, así que un admin marcado trial se ve el check de IP
+deshabilitado en **todas** las altas que haga, incluidas las de clientes que sí pagaron, con un
+cartel que le habla de comprar créditos. El PATCH rechaza el `true` y además fuerza el `false` al
+promover a alguien, para que la incoherencia no entre por la otra puerta.
+
+### El plan vedado se grisa, no se esconde
+
+`enabled` saca el plan del catálogo porque un plan de baja no le interesa a nadie. `trial_allowed`
+hace lo contrario a propósito: lo deja a la vista, opaco y no clickeable, con el motivo debajo. El
+plan que un trial **no** puede tomar es justamente el argumento para que pague; esconderlo lo
+convierte en una función que nadie sabe que existe.
+
+La elegibilidad la resuelve el servidor (`selectable` y `not_selectable_reason` en `GET /plans`),
+no la deduce la pantalla. No es sólo por no duplicar la regla: **el frontend no tiene forma
+confiable de saber si el usuario es trial**. `AuthUser` no trae el flag, y el `reason: 'trial'` de
+`network/options` está enmascarado por precedencia —con el bridge dedicado apagado, un trial recibe
+`no_bridge`— así que reusarlo daría falsos negativos. Para lo que sí necesita el asistente,
+`GET /billing/me` devuelve `is_trial`: esa respuesta ya es «las condiciones económicas de esta
+cuenta», que es exactamente lo que el trial es.
+
+### El borrado automático se cuelga de la suspensión, no de un reloj
+
+La primera versión era un plazo fijo desde la creación. Es peor: el plazo es arbitrario —una VM de
+veinte horas **con** saldo está en uso— y obliga a inventar un vencimiento cuando el panel ya tiene
+uno que dice lo que queremos decir. Una cuenta de prueba sin créditos es una prueba **terminada**:
+sus VMs ya están apagadas por el sistema y no vuelven salvo que alguien pague.
+
+Al suspender por deuda, las VMs marcadas reciben su `trial_delete_after`
+(`app_settings.trial_delete_after_hours`, 24 por defecto, `0` = no borrar nunca). Un barrido
+horario las elimina cuando la fecha pasa.
+
+Se guarda **la fecha y no un contador**, y eso compra dos cosas: el plazo queda congelado —bajar el
+ajuste de 24 a 8 no le adelanta la ejecución a alguien a quien ya se le prometió un día— y el aviso
+puede decir el día y la hora en vez de «en algún momento», que es la diferencia entre algo
+accionable y una amenaza vaga. Se formatea con `DATE_FORMAT` en SQL: pasarla por `new Date()` la
+correría tres horas, y una fecha equivocada en el correo es de las peores formas de estar mal
+porque la persona planifica con ella.
+
+### Las dos líneas que vuelven segura a la marca
+
+`vms.created_by_trial` se pone al nacer y **no** se consulta el `is_trial` del dueño al borrar: la
+cuenta dice qué es hoy, la VM dice de dónde viene. Pero una marca de procedencia que nadie apaga es
+una bomba de tiempo, así que:
+
+- **`salirDeTrial` la limpia** en todas las VMs del usuario, dentro de la transacción del pago
+  aprobado. Sin eso, un cliente que pagó hace seis meses perdería su máquina el día que se quede en
+  cero, porque nació durante la prueba. La marca dice «es una VM de prueba», no «alguna vez lo fue».
+- **`liftSuspension` limpia la fecha.** Una VM que volvió a andar porque el dueño recargó seguiría
+  con su sentencia escrita y el barrido la borraría **andando** — justo lo que la persona pagó por
+  evitar.
+
+El barrido revalida cada VM contra la base dentro del bucle, porque entre el `SELECT` y el borrado
+el dueño pudo recargar; es la misma precaución que toma el barrido de pagos vencidos. Va con
+`setTimeout` encadenado y un `try` **por VM**: una en pleno alta devuelve 409 desde `beginOp`, y sin
+ese `catch` cancelaría el borrado de todas las demás. Filtra además por `managed` —las VMs adoptadas
+del host no las creó el panel— y audita con actor `NULL` y `reason: trial_expired`, porque sin el
+motivo una baja automática se lee igual que una que pidió el usuario. Es la primera acción
+destructiva automática del panel.
+
+### El correo que pasaba a mentir
+
+`service.suspended` promete literalmente **«No se borró nada»**. Para una VM de prueba eso deja de
+ser cierto, y mandarle esa promesa a quien está por perderla habría sido la peor forma posible de
+estrenar un borrado automático. Va una plantilla hermana, `service.suspendedTrial`, con la fecha
+exacta y que una recarga la conserva: **ese** es el aviso previo, y el margen es el plazo completo.
+Un test verifica que las dos sigan existiendo por separado, para que nadie las unifique de vuelta.
+
+El aviso posterior tampoco reusa `vm.deleted`, que termina en «si no pediste la baja, escribinos»:
+acá nadie la pidió, y ese texto convertiría un final anunciado en la sospecha de que algo salió mal.
+
+### Lo que estos límites todavía no garantizan
+
+Acotan lo que puede hacer **cada** cuenta de prueba, no lo que pueden ocupar **todas juntas**. Nada
+impide que se registren sesenta y que, dentro de su ventana, llenen el host y le nieguen lugar a
+quien paga. La garantía dura sería una reserva de capacidad —un techo colectivo para los trials—, y
+no está hecha: con una VM por cuenta y sólo planes chicos habilitados, la exposición por cuenta baja
+de 8 vCPU a 1, y con eso alcanza mientras el volumen de registros sea el de hoy.
 
 ## Anti-bots: el límite por IP no frena a quien rota direcciones
 

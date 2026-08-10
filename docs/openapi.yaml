@@ -23,9 +23,21 @@ info:
     > saldo con pasarela de pago (`/payments`, incluido el webhook publico).
     > Ninguno figura aca; los tres estan en `docs/api.md`.
     >
+    > Al 2026-08-10 se suman las **cuentas de prueba**, que tampoco figuran:
+    > `users.is_trial` (y su `is_trial` en `PATCH /users/{id}`, que devuelve 400
+    > sobre un administrador), `plans.trial_allowed` con el `selectable` /
+    > `not_selectable_reason` ya resueltos en `GET /plans`, las columnas
+    > `created_by_trial` y `trial_delete_after` de `vms`, los ajustes
+    > `trial_max_vms` y `trial_delete_after_hours`, el campo `reason` de
+    > `GET /network/options` y el `is_trial` de `GET /billing/me`. El esquema
+    > `Vm` de este archivo tampoco tiene las dos columnas nuevas.
+    >
     > No se lo parchea de a pedazos a proposito: media spec al dia y media
     > mintiendo es peor que una spec que avisa que no hay que creerle. Rehacerlo
-    > es un trabajo propio, no el apendice de otro cambio.
+    > es un trabajo propio, no el apendice de otro cambio. Por eso esto que estas
+    > leyendo es un AVISO y no un parche: agregarle las cuentas de prueba a un
+    > documento que todavia describe cuotas de recursos que no existen lo dejaria
+    > igual de poco confiable, pero mas dificil de detectar.
 
     Estado: **Fase 1**. Autenticacion, RBAC y los ABMs de usuarios, roles,
     plantillas y pool de IPs estan implementados. Las operaciones sobre el

@@ -16,11 +16,26 @@
 
 const { HORAS_MES } = require('../src/utils/schemas')
 
+/**
+ * `trial_allowed` se siembra explicito aunque la columna tenga DEFAULT `true`, y
+ * los dos valores responden preguntas distintas.
+ *
+ * El DEFAULT de la migracion existe para NO cambiar el significado de los planes
+ * que ya estaban cuando se desplego la columna. El seed decide otra cosa: con que
+ * catalogo conviene que arranque una instalacion NUEVA, y ahi la respuesta es que
+ * una cuenta que todavia no pago llegue hasta el plan mediano.
+ *
+ * El corte esta entre Estandar y Avanzado por aritmetica del host, no por gusto:
+ * un trial en el plan mas grande se lleva 8 vCPU, asi que con seis cuentas de
+ * prueba el servidor esta lleno sin que nadie haya pagado. Acotado a los dos
+ * chicos, la misma cuenta ocupa 1 o 2 y hacen falta decenas para llegar al mismo
+ * lugar. Se cambia de a un plan desde la pantalla de planes.
+ */
 const PLANES = [
-  { name: 'Básico', description: '1 vCPU · 2 GB RAM · 20 GB disco', vcpus: 1, memory_mb: 2048, disk_gb: 20, mensual: 5, sort_order: 10 },
-  { name: 'Estándar', description: '2 vCPU · 4 GB RAM · 40 GB disco', vcpus: 2, memory_mb: 4096, disk_gb: 40, mensual: 10, sort_order: 20 },
-  { name: 'Avanzado', description: '4 vCPU · 8 GB RAM · 80 GB disco', vcpus: 4, memory_mb: 8192, disk_gb: 80, mensual: 20, sort_order: 30 },
-  { name: 'Alto rendimiento', description: '8 vCPU · 16 GB RAM · 160 GB disco', vcpus: 8, memory_mb: 16384, disk_gb: 160, mensual: 40, sort_order: 40 }
+  { name: 'Básico', description: '1 vCPU · 2 GB RAM · 20 GB disco', vcpus: 1, memory_mb: 2048, disk_gb: 20, mensual: 5, sort_order: 10, trial_allowed: true },
+  { name: 'Estándar', description: '2 vCPU · 4 GB RAM · 40 GB disco', vcpus: 2, memory_mb: 4096, disk_gb: 40, mensual: 10, sort_order: 20, trial_allowed: true },
+  { name: 'Avanzado', description: '4 vCPU · 8 GB RAM · 80 GB disco', vcpus: 4, memory_mb: 8192, disk_gb: 80, mensual: 20, sort_order: 30, trial_allowed: false },
+  { name: 'Alto rendimiento', description: '8 vCPU · 16 GB RAM · 160 GB disco', vcpus: 8, memory_mb: 16384, disk_gb: 160, mensual: 40, sort_order: 40, trial_allowed: false }
 ]
 
 exports.seed = async function seed (knex) {

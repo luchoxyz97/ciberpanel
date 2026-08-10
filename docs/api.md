@@ -19,7 +19,7 @@ cuando el documento distinguía fases. No hay ninguna ruta que devuelva `501 NOT
 
 Error:
 ```json
-{ "error": { "code": "QUOTA_EXCEEDED", "message": "...", "details": { ... } } }
+{ "error": { "code": "CONFLICT", "message": "...", "details": { ... } } }
 ```
 
 ### Códigos de error
@@ -33,7 +33,7 @@ Error:
 | 403 | `ACCOUNT_SUSPENDED` | La **cuenta** está suspendida. Lo devuelve cualquier endpoint, y también `/auth/login` y `/auth/refresh`. El panel cierra la sesión y vuelve al login con el motivo |
 | 404 | `NOT_FOUND` | El recurso o la ruta no existen |
 | 409 | `CONFLICT` | Unicidad, referencia entre tablas o estado incompatible |
-| 409 | `QUOTA_EXCEEDED` | La operación supera la cuota del usuario |
+| 409 | `CONFLICT` + `message_key` | Un límite de negocio. Hoy: `errors.vm.trialMaxVms` (la cuenta de prueba llegó a su tope de VMs) y los de capacidad del host |
 | 413 | `PAYLOAD_TOO_LARGE` | Cuerpo mayor a 1 MB. Las dos rutas que reciben adjuntos de soporte (`POST /support/tickets` y `POST /support/tickets/:id/messages`) admiten 8 MB |
 | 429 | `RATE_LIMITED` | Más de 20 peticiones a `/api/auth` en 15 minutos |
 | 500 | `INTERNAL_ERROR` | Error no contemplado (con stack fuera de producción) |
@@ -218,7 +218,7 @@ Usuario inexistente y contraseña incorrecta devuelven el **mismo** 401, para no
 | ✅ | `DELETE /users/:id` | `users.delete` + jerarquía |
 | ✅ | `GET /users/:id/usage` | `users.read` **o** ser uno mismo |
 
-**`GET /users`** — filtros `?status=active|suspended`, `?role=user|admin|superadmin`, `?q=<texto>` (busca en email y nombre).
+**`GET /users`** — filtros `?status=active|suspended`, `?role=user|admin|superadmin`, `?q=<texto>` (busca en email y nombre). Cada fila incluye `is_trial` como booleano de verdad, no como el 0/1 de MariaDB.
 
 **`POST /users`**
 ```json
@@ -227,7 +227,13 @@ Usuario inexistente y contraseña incorrecta devuelven el **mismo** 401, para no
 ```
 La contraseña se hashea con bcrypt (cost 12) y nunca vuelve en ninguna respuesta. `credits` es el **saldo inicial** y entra como movimiento en el libro mayor, no como una columna suelta.
 
-**`PATCH /users/:id`** — acepta cualquier subconjunto de `{email, password, full_name, role, status}`. **No acepta `credits`**: el saldo solo cambia por `POST /billing/users/:id/credits`, que además deja el movimiento asentado.
+Una cuenta creada por un administrador nace con `is_trial: false`, al revés que una del registro público: quien tiene `users.write` y da de alta a una persona ya decidió que es un cliente.
+
+**`PATCH /users/:id`** — acepta cualquier subconjunto de `{email, password, full_name, role, status, is_trial}`. **No acepta `credits`**: el saldo solo cambia por `POST /billing/users/:id/credits`, que además deja el movimiento asentado.
+
+`is_trial` es el interruptor de «cuenta de prueba»: apagarlo a mano es la vía para habilitarle a alguien las funciones completas antes de que pague por la pasarela (cobro por transferencia, un acuerdo, una demo). Lo automático es al revés — un pago aprobado lo apaga solo.
+
+**Solo aplica a cuentas de rol `user`.** Mandar `is_trial: true` sobre un administrador devuelve **400**, y cualquier PATCH que deje la cuenta con rol de administrador fuerza el `false` aunque no lo mencione: promover a alguien que estaba en prueba lo dejaría siendo un administrador de prueba, que es la misma incoherencia entrando por la otra puerta. Es 400 y no 403 porque no falta un permiso — un superadmin los tiene todos y tampoco puede.
 
 **`DELETE /users/:id`** — 409 si el usuario tiene VMs asignadas (hay que transferirlas o eliminarlas primero). No podés borrar tu propio usuario.
 
@@ -304,6 +310,23 @@ La contraseña se hashea con bcrypt (cost 12) y nunca vuelve en ninguna respuest
 | ✅ | `GET /vms/:id/rdp` | `console.own` / `.all` |
 | ✅ | `GET /vms/:id/usage` | `vms.read.own` / `.all` |
 | ✅ | `POST /vms/:id/edit-preview` | `vms.update.own` / `.all` |
+
+#### Máquinas de prueba
+
+Cada VM trae `created_by_trial` y `trial_delete_after`. La primera se pone al nacer, según si el
+**dueño** era una cuenta de prueba en ese momento; la segunda es `null` hasta que la VM se suspende
+por falta de saldo, y ahí pasa a ser la fecha exacta en que el barrido la borra.
+
+Son dos preguntas distintas y por eso hay una marca en la VM en vez de consultar el `is_trial` del
+dueño: la cuenta dice qué es **hoy**, la VM dice de dónde **viene**. La marca la limpia el primer
+pago aprobado en todas las VMs del usuario —dice «es una VM de prueba», no «alguna vez lo fue»— y
+`trial_delete_after` vuelve a `null` en cuanto una recarga la reanima.
+
+El alta de una cuenta de prueba tiene además dos límites propios: **409**
+(`errors.vm.trialMaxVms`) al pasarse de `app_settings.trial_max_vms`, contando **todas** sus VMs
+sin mirar el estado —una apagada reserva el disco igual—, y **400**
+(`errors.vm.trialPlanNotAllowed`) si el plan no admite cuentas de prueba. `POST /vms/:id/transfer`
+comprueba el mismo cupo sobre quien recibe: transferir no crea una VM, pero le suma una.
 
 #### Consolas — `POST /vms/:id/console/ticket` y `/ws/:kind/:id`
 
@@ -502,14 +525,20 @@ servidor, no del usuario, y vive en §3.16.
 { "data": {
   "balance": 37.5, "currency": "créditos", "suspend_below": 0,
   "hourly_burn": 0.0137, "minute_burn": 0.000228, "daily_burn": 0.3288, "monthly_burn": 10.0,
-  "runway_hours": 2737.2,
+  "runway_hours": 2737.2, "is_trial": false,
   "usage": { "vms": 2, "vcpus": 3, "memory_mb": 6144, "disk_gb": 60 }
 } }
 ```
 `runway_hours` en `null` significa **sin consumo** (autonomía indefinida), no cero. `monthly_burn`
 usa 730 h (el mes promedio), el mismo número con el que se muestra el precio de los planes.
 
-El ciclo de cobro corre **cada minuto** y prorratea por segundo. Los cargos de una VM se acumulan
+`is_trial` viaja acá y no en `GET /auth/me` porque esta respuesta ya es «las condiciones económicas
+de esta cuenta», que es exactamente lo que el trial es. Lo usa el asistente de alta para avisar que
+la máquina se borra si la cuenta se queda sin saldo.
+
+El ciclo de cobro corre **cada minuto** y prorratea por segundo. Aparte corre el barrido de VMs de prueba vencidas, cada `TRIAL_SWEEP_INTERVAL_MS` (1 h por defecto) — pero lo que decide **cuándo** se borra una VM es su `trial_delete_after`, no esa cadencia; la cadencia solo dice cuánto tarda en ejecutarse algo ya vencido. Ver §5.
+
+Los cargos de una VM se acumulan
 en **una fila de `credit_transactions` por día**; las recargas y ajustes nunca se agregan. Por eso
 el libro se ordena por `COALESCE(updated_at, created_at)`: la fila del día se sigue actualizando
 después de creada.
@@ -520,7 +549,32 @@ ya resuelto. Para mostrar un precio usar siempre los `effective_*`: la regla de 
 resuelve el servidor. En `PATCH`, mandar `null` limpia el override — que **no** es lo mismo que
 mandar `0` («la IP va incluida en este plan»).
 
-**`POST /billing/users/:id/credits`** — `{ "amount": 50, "kind": "topup|adjustment|refund", "description": "..." }`. Un monto negativo exige `kind: "adjustment"`. Recargar reanuda solas las VMs que estaban suspendidas **por falta de saldo** (no las suspendidas a mano por un administrador).
+Cada plan trae además `trial_allowed` y, ya resuelto para **quien pregunta**, `selectable` +
+`not_selectable_reason` (`'trial'` o `null`):
+
+```json
+{ "id": 4, "name": "Alto rendimiento", "trial_allowed": false,
+  "selectable": false, "not_selectable_reason": "trial" }
+```
+
+`trial_allowed` es el opuesto de `enabled` en su intención: aquel saca el plan del catálogo —el GET
+lo filtra para quien no tiene `plans.manage`— y este lo **deja a la vista sin poder elegirse**,
+porque el plan que una cuenta de prueba no puede tomar es justamente el argumento para que pague.
+Por eso el GET **no** filtra por él.
+
+La elegibilidad se resuelve en el servidor y no en la pantalla por el mismo motivo que los
+`effective_*`, y por uno más fuerte: el frontend no tiene forma confiable de saber si el usuario es
+trial. `AuthUser` no trae el flag y el `reason` de `/network/options` está enmascarado por
+precedencia.
+
+Elegir un plan con `selectable: false` devuelve **400** (`errors.vm.trialPlanNotAllowed`), tanto en
+el alta como en el resize: sin lo segundo lo primero no sirve de nada, porque se crearía en el plan
+chico para agrandarlo enseguida. Es **ganarlo** lo que se bloquea, no tenerlo — una VM que ya está
+en un plan vedado se puede seguir editando.
+
+**`POST /billing/users/:id/credits`** — `{ "amount": 50, "kind": "topup|adjustment|refund", "description": "..." }`. Un monto negativo exige `kind: "adjustment"`. Recargar reanuda solas las VMs que estaban suspendidas **por falta de saldo** (no las suspendidas a mano por un administrador), y de paso les borra la fecha de eliminación si eran de prueba: una VM que volvió a andar no puede seguir con su sentencia escrita.
+
+Ojo que este camino **no** saca del trial: es una acreditación a mano, no un pago verificado. Eso lo hace un pago aprobado por la pasarela, que además limpia la marca `created_by_trial` de todas las VMs del usuario.
 
 **`DELETE /plans/:id`** — 409 si alguna VM usa el plan. Se pide deshabilitarlo (`enabled: false`) en vez de borrarlo, así deja de ofrecerse sin perder de dónde salió cada VM.
 
@@ -542,7 +596,7 @@ gateways, la IP de salida compartida) nunca sale del backend.
 
 ```json
 { "data": {
-  "public_ip": { "available": true, "price_per_hour": 0.010959, "price_per_month": 8.0 },
+  "public_ip": { "available": true, "reason": null, "price_per_hour": 0.010959, "price_per_month": 8.0 },
   "private": { "available": true }
 } }
 ```
@@ -551,6 +605,26 @@ gateways, la IP de salida compartida) nunca sale del backend.
 información de capacidad. Al usuario le alcanza con `available`, que es lo que le permite al panel
 deshabilitar el checkbox y explicar por qué, en vez de dejarlo completar el formulario para fallar
 con un 409 al confirmar.
+
+`reason` dice **por qué** no se puede, y es `null` cuando sí se puede. Un booleano solo dejó de
+alcanzar cuando hubo más de un motivo: los tres se arreglan de formas distintas y el mensaje
+equivocado manda a esperar algo que no desbloquea nada.
+
+| `reason` | Significa | Se arregla |
+|---|---|---|
+| `no_bridge` | No hay bridge de IP dedicada habilitado en el host | Lo configura un administrador |
+| `trial` | La cuenta todavía no hizo ninguna compra | Recargando por Mercado Pago, o un ticket de soporte |
+| `no_ips` | El pool está sin direcciones libres | Esperar a que se libere una |
+
+La precedencia es esa: el trial va **antes** que `no_ips` porque es la condición del usuario y
+tiene una acción clara de su lado — decirle que no quedan IPs a alguien que igual no podría pedirla
+sería mandarlo a esperar algo que no lo desbloquea.
+
+> El motivo se calcula para **quien pregunta**, no para el futuro dueño de la VM. Un administrador
+> dando de alta una máquina para otra persona ve sus propias condiciones; quien decide de verdad es
+> `vmProvisioning.createVm`, que mira al dueño. Por lo mismo, `reason === 'trial'` **no** es un
+> predicado confiable de «soy una cuenta de prueba»: queda enmascarado por la precedencia. Para eso
+> está `is_trial` en `GET /billing/me`.
 
 ### 3.8 Auditoría — `/audit`
 
@@ -646,6 +720,22 @@ el de por cuenta, el `UNIQUE(promo_code_id, user_id, use_index)` de
 >
 > El de prueba manda a `req.user.email` y solo ahí: aceptar un destinatario
 > convertiría el panel en un relay de spam autenticado.
+
+**Cuentas de prueba.** `GET`/`PUT /settings` incluyen dos ajustes que **no** asoman por
+`/settings/public` —son política interna y esa respuesta es anónima—:
+
+| Campo | Default | `0` significa |
+|---|---|---|
+| `trial_max_vms` | 1 | sin tope de cantidad |
+| `trial_delete_after_hours` | 24 | no borrar nunca |
+
+En los dos, `0` apaga la regla en vez de volverla máxima, siguiendo la convención de
+`promo_codes.max_uses` y los topes de recarga. No es cosmético: el valor de un campo numérico
+vaciado es `0`, y con la lectura contraria vaciar el campo dejaría un panel donde nadie puede crear
+una sola VM. Por lo mismo el backend los lee con `??` y no con `||`, o un `0` guardado volvería
+como el default.
+
+El plazo se cuenta **desde la suspensión por falta de saldo**, no desde que la VM se creó. Ver §5.
 
 ### 3.15 Presupuestos — `/quotes`
 
@@ -783,23 +873,23 @@ roles ──< role_permissions >── permissions
 | Tabla | Rol |
 |---|---|
 | `roles`, `permissions`, `role_permissions` | RBAC; se resincronizan desde `src/config/rbac.js` |
-| `users` | Cuentas. `credits` DECIMAL(12,6). `status` es `active`/`suspended`/`pending`; `theme`, `locale` y `avatar_key` son preferencias del panel |
+| `users` | Cuentas. `credits` DECIMAL(12,6). `status` es `active`/`suspended`/`pending`; `theme`, `locale` y `avatar_key` son preferencias del panel. `is_trial` (DEFAULT `true`) marca a quien todavía no pagó: lo apaga el primer pago aprobado o un administrador a mano, y solo aplica a cuentas de rol `user` |
 | `user_avatars` | Foto de perfil (MEDIUMBLOB). Tabla aparte para que un `select *` sobre `users` no arrastre el blob |
 | `auth_tokens` | Verificación de correo y recuperación de contraseña. Guarda el sha256, nunca el token |
 | `promo_codes` / `promo_redemptions` | Códigos de saldo de regalo y sus canjes. El canje guarda una copia del texto del código, así sobrevive al borrado. `use_index` numera los canjes de una misma cuenta y sostiene el UNIQUE que hace cumplir `max_uses_per_user` |
 | `email_templates` | Plantillas de correo editables, por clave e idioma |
 | `mail_queue` | Cola de envío con reintentos. `variables` puede contener un token, así que ningún endpoint la expone |
 | `support_tickets` / `..._messages` / `..._attachments` | Soporte. Los mensajes son append-only y los adjuntos van como blob |
-| `plans` | Catálogo de planes: recursos y `price_per_hour` |
+| `plans` | Catálogo de planes: recursos y `price_per_hour`. `enabled` lo saca del catálogo; `trial_allowed` (DEFAULT `true`) lo deja visible pero no elegible por una cuenta de prueba |
 | `billing_settings` | Fila única: precios por unidad, moneda, umbral de suspensión |
 | `credit_transactions` | Libro mayor del saldo: el porqué de cada movimiento |
 | `refresh_tokens` | Sesiones; se guarda el SHA-256, nunca el token |
 | `os_templates` | Catálogo qcow2 |
 | `ip_pool` | Las 17 `/32` públicas, con `gateway` y `mtu` |
-| `vms` | Estado lógico; `managed=0` para las adoptadas |
+| `vms` | Estado lógico; `managed=0` para las adoptadas. `created_by_trial` marca las nacidas en una cuenta de prueba y `trial_delete_after` es su fecha de borrado, escrita al suspenderlas por deuda. Las dos las limpia el primer pago aprobado |
 | `audit_log` | Bitácora |
-| `app_settings` | Fila única: `panel_name`, `logo_url` y `support_email`, lo único que la API expone **sin autenticar** (`GET /settings/public`), porque el login y la pantalla de cuenta suspendida los necesitan antes de que exista un token — o justo cuando dejó de existir |
-| `capacity_settings` | Fila única: los topes de hierro del host. El disco lleva **dos**: `max_disk_gb` acota lo prometido y `min_free_disk_gb` mira bytes reales. Ver el README |
+| `app_settings` | Fila única. Política de cuentas (`registration_enabled`, `allowed_email_domains`, `trial_max_vms`, `trial_delete_after_hours`) más `panel_name`, `logo_url` y `support_email`, lo único que la API expone **sin autenticar** (`GET /settings/public`), porque el login y la pantalla de cuenta suspendida los necesitan antes de que exista un token — o justo cuando dejó de existir |
+| `capacity_settings` | Fila única: los topes de hierro del host. El disco lleva **dos**: `max_disk_gb` acota lo prometido y `min_free_disk_gb` mira bytes reales. Ver el README. **Los límites de las cuentas de prueba NO viven acá**: su `enabled` los apagaría en silencio, así que van en `app_settings` |
 | `payments` | Recargas de saldo. `credit_price` congelado, `UNIQUE(provider, external_id)` contra el reintento del webhook y `credit_transaction_id` como prueba de que se acreditó una sola vez |
 | `network_bridges` | Los bridges del host y su `mode` (`dedicated_ip` / `nat_shared`). El usuario nunca los elige: manda un booleano y el backend resuelve |
 | `network_settings` | Fila única: `cutover_active`, el interruptor del deny-by-default |
@@ -822,6 +912,40 @@ Estos valores están en `.env` y los consume `src/config/index.js`:
 | `VM_MTU` | `1400` | Impuesto por el túnel WireGuard `wg0`, que además hace MSS clamp a 1360 |
 | `TEMPLATES_PATH` | `/var/lib/libvirt/templates` | Pool libvirt `templates` |
 | `IMAGES_PATH` | `/var/lib/libvirt/images` | Pool libvirt `default`, discos de VMs |
+| `TRIAL_SWEEP_INTERVAL_MS` | `3600000` | Cada cuánto se buscan VMs de prueba vencidas. El plazo no está acá: lo fija el panel |
+
+### Ciclos periódicos
+
+Todos viven en `src/server.js`. Los que borran o suspenden van con `setTimeout` **encadenado** y no
+con `setInterval`: si una pasada tarda más que el intervalo, encadenado se corre menos seguido, y
+con `setInterval` dos pasadas concurrentes se pisarían sobre la misma fila.
+
+| Ciclo | Cadencia | Qué hace |
+|---|---|---|
+| Cobro | 1 min | Prorratea al segundo, suspende por deuda y reanuda a quien recargó |
+| Cola de correo | 20 s | Envía lo encolado, con reintentos |
+| Reconcile de red y VPN | 15 min | nftables y peers de WireGuard contra la base |
+| Checkouts vencidos | 1 h | Marca `expired` lo que la pasarela ya no acepta |
+| **VMs de prueba vencidas** | **1 h** | **Borra** las que pasaron su `trial_delete_after` |
+| Poda de tokens | 24 h | Limpia tokens y correo viejo |
+
+El barrido de VMs de prueba es la **única acción destructiva automática** del panel, y por eso:
+
+- Toma la fecha de `vms.trial_delete_after`, escrita al suspender por deuda. La cadencia solo
+  decide cuánto tarda en ejecutarse algo ya vencido, no cuándo vence.
+- **Revalida cada VM contra la base dentro del bucle**: entre el `SELECT` y el borrado el dueño
+  pudo recargar, y borrarla igual sería destruir algo que la persona acaba de pagar por conservar.
+- Filtra por `managed = 1` — las VMs adoptadas del host no las creó el panel — y saltea las que
+  tienen una operación en curso.
+- Un `try` **por VM**: una en pleno alta devuelve 409 y sin eso cancelaría el borrado de las demás.
+- Audita con `actor_user_id` NULL y `details.reason = 'trial_expired'`. Sin el motivo, una baja
+  automática se lee igual que una que pidió el usuario.
+- Manda `vm.trialDeleted`, y el aviso **previo** salió en la suspensión con la fecha exacta
+  (`service.suspendedTrial`).
+
+`TRIAL_SWEEP_INTERVAL_MS=0` apaga el barrido: es el freno de mano de una emergencia. Es distinto de
+poner `trial_delete_after_hours` en 0 desde el panel — aquel dice «no le pongas fecha a ninguna VM
+nueva», este dice «no ejecutes las fechas que ya están puestas».
 
 Las 17 IPs públicas **no forman un rango contiguo**: son `/32` ruteadas individualmente al bridge desde los `PostUp` de `/etc/wireguard/wg0.conf`.
 
