@@ -9,6 +9,7 @@ const audit = require('../middleware/audit')
 const billing = require('../services/billing')
 const mercadoPago = require('../services/mercadoPago')
 const networkEngine = require('../services/networkEngine')
+const trialAccounts = require('../services/trialAccounts')
 const { authenticate, authorize, authorizeAny, hasPermission } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
 const { ApiError } = require('../utils/errors')
@@ -210,6 +211,18 @@ async function conciliarPago ({ externalId = null, filaId: refId = null }) {
     const mov = await trx('credit_transactions')
       .where({ user_id: fila.user_id }).orderBy('id', 'desc').first()
     await trx('payments').where({ id: filaId }).update({ credit_transaction_id: mov ? mov.id : null })
+
+    // Este es EL pago que saca a la cuenta del trial y le habilita las IP
+    // publicas dedicadas. Va en la misma transaccion por el mismo motivo que la
+    // acreditacion: separarlo dejaria el instante "el pago entro pero la cuenta
+    // sigue sin poder pedir la IP", que es justo el momento en que el usuario
+    // vuelve del checkout a probar si se habilito.
+    //
+    // Solo lo hace un pago de la pasarela y no cualquier movimiento de saldo: una
+    // recarga que carga un administrador a mano no es un pago verificado. Para
+    // esos casos --cobro por transferencia, un acuerdo-- esta el interruptor de
+    // la ficha del usuario, que es una decision con una persona atras.
+    await trialAccounts.salirDeTrial(fila.user_id, trx)
 
     acreditado = Number(fila.credits)
   })

@@ -8,6 +8,7 @@ const db = require('../db/knex')
 const config = require('../config')
 const billing = require('./billing')
 const hostCapacity = require('./hostCapacity')
+const trialAccounts = require('./trialAccounts')
 const macAddress = require('./macAddress')
 const privateIpAllocator = require('./privateIpAllocator')
 const diskImage = require('./diskImage')
@@ -278,6 +279,20 @@ async function createVm ({ ownerId, body }) {
     const quierePublica = bridge.mode === 'dedicated_ip' || Boolean(body.public_ip) || Boolean(body.ip_pool_id)
 
     if (quierePublica) {
+      // La tercera condicion para crear, y va ACA y no en la ruta a proposito:
+      // esta linea es el unico lugar por el que pasan las TRES formas de pedir
+      // una publica -- el `public_ip` del usuario, el `ip_pool_id` del
+      // administrador y el bridge legacy--, asi que es el unico punto donde el
+      // limite no se puede esquivar por el costado.
+      //
+      // Se pregunta por el DUEÑO y no por quien manda el pedido, igual que
+      // `assertCanAfford` unas lineas mas arriba: la IP la va a retener la cuenta
+      // que recibe la VM. Un administrador que quiera darle una a un trial le
+      // saca el estado de trial primero -- un clic en el panel-- y asi la cuenta
+      // queda diciendo la verdad, en vez de tener dos mecanismos que otorgan lo
+      // mismo y un flag que miente.
+      await trialAccounts.assertPuedeTomarIpPublica(ownerId, trx)
+
       // `ip_pool_id` explicito es la via del administrador (elige cual IP dar);
       // sin el, se toma la primera libre -que es el camino del usuario comun,
       // al que la IP publica se le asigna sola.
@@ -868,6 +883,14 @@ async function editVm (vm, patch) {
   const teniaPublica = Boolean(vm.ip_pool_id)
   const quierePublica = patch.public_ip === undefined ? teniaPublica : Boolean(patch.public_ip)
   const cambiaRed = quierePublica !== teniaPublica
+
+  // El mismo limite que en el alta, y sin esto el del alta no serviria de nada:
+  // se crea la VM en NAT --que a una cuenta trial se le permite-- y se la agranda
+  // enseguida pidiendo la publica. Es GANARLA lo que se bloquea, no tenerla: una
+  // VM que ya la tiene puede seguir editandose (y si la suelta, la suelta).
+  if (quierePublica && !teniaPublica) {
+    await trialAccounts.assertPuedeTomarIpPublica(vm.owner_user_id)
+  }
 
   const nextName = patch.name && patch.name !== vm.name ? patch.name : null
   if (nextName && await db('vms').where({ name: nextName }).first()) {

@@ -260,7 +260,9 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                 <Checkbox
                   checked={form.public_ip}
                   // Sacarla siempre se puede; ponerla depende de que quede
-                  // alguna libre en el pool.
+                  // alguna libre en el pool Y de que la cuenta no sea de prueba.
+                  // Las dos condiciones vienen resueltas en `available`; el
+                  // motivo se usa abajo para decir cuál de las dos falta.
                   disabled={!form.public_ip && !netOptions.data?.public_ip.available}
                   onChange={(e) => setForm({ ...form, public_ip: e.target.checked })}
                 />
@@ -278,6 +280,13 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                 </Box>
               }
             />
+
+            {/* Solo cuando el check está deshabilitado por el motivo, no cada
+                vez que la VM no tiene pública: a quien ya la tiene, o a quien
+                simplemente eligió no ponerla, este cartel no le dice nada. */}
+            {!form.public_ip && netOptions.data?.public_ip.reason === 'trial' && (
+              <Alert severity="info" sx={{ mt: 1 }}>{t('vms.wizard.trialNoIp')}</Alert>
+            )}
           </Box>
         </Stack>
 

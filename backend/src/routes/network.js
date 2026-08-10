@@ -5,6 +5,7 @@ const db = require('../db/knex')
 const audit = require('../middleware/audit')
 const billing = require('../services/billing')
 const networkEngine = require('../services/networkEngine')
+const trialAccounts = require('../services/trialAccounts')
 const { authenticate, authorize, hasPermission } = require('../middleware/auth')
 const { ApiError } = require('../utils/errors')
 const { ok, asyncHandler } = require('../utils/http')
@@ -45,13 +46,36 @@ router.get('/options', authorize('vms.create'), asyncHandler(async (req, res) =>
   const [{ free }] = await db('ip_pool').where({ status: 'free' }).count({ free: 'id' })
   const settings = await billing.getSettings()
   const pricePerHour = Number(settings.price_per_public_ip_hour)
+  const esTrial = await trialAccounts.esTrial(req.user.id)
+
+  // POR QUE no se puede pedir una publica, cuando no se puede. El booleano solo
+  // no alcanza desde que hay mas de un motivo: "no hay IPs libres" y "tu cuenta
+  // todavia no compro creditos" se arreglan de formas completamente distintas, y
+  // mostrar el mensaje equivocado manda al usuario a esperar a que se libere una
+  // direccion cuando en realidad le falta pagar.
+  //
+  // El orden importa: el trial va PRIMERO porque es la condicion del usuario y
+  // tiene una accion clara de su lado. Decirle que no quedan IPs a alguien que
+  // igual no podria pedirla seria mandarlo a esperar algo que no lo desbloquea.
+  const reason = !dedicated
+    ? 'no_bridge'
+    : esTrial
+      ? 'trial'
+      : Number(free) === 0 ? 'no_ips' : null
 
   return ok(res, {
     public_ip: {
       // El asistente tiene que poder DESHABILITAR el check y explicar por que,
       // en vez de dejar completar todo el formulario para fallar con un 409 al
       // confirmar, que es lo que pasaba antes.
-      available: Boolean(dedicated) && Number(free) > 0,
+      //
+      // Se calcula para QUIEN PREGUNTA. Un administrador que da de alta una VM
+      // para otra persona ve sus propias condiciones, asi que el check le va a
+      // aparecer habilitado aunque el dueño sea una cuenta de prueba: ahi decide
+      // `vmProvisioning.createVm`, que pregunta por el dueño y devuelve el motivo.
+      // Es una pantalla que solo ven administradores y el rechazo lo explica.
+      available: !reason,
+      reason,
       // Precio BASE. Un plan puede pisarlo con el suyo: el desglose fino sale de
       // `effective_public_ip_price_per_hour` de cada plan (ver routes/plans.js).
       price_per_hour: pricePerHour,

@@ -116,6 +116,13 @@ const MESSAGES = {
     'errors.vm.nameTaken': 'Ya existe una máquina llamada "{nombre}"',
     'errors.vm.diskShrink': 'El disco no se puede achicar',
     'errors.vm.needsPlan': 'Hay que elegir un plan',
+    // Tres frases y en este orden, porque un bloqueo sin salida se lee como una
+    // pared: primero la puerta que se abre sola (pagar), despues la que abre una
+    // persona (soporte), y al final que la maquina NO queda incomunicada
+    // mientras tanto -- sin esa ultima linea el mensaje sugiere que sin IP
+    // publica no se puede hacer nada, que es falso: se llega por la consola del
+    // panel y por VPN, y ahi la VM esta abierta en todos sus puertos.
+    'errors.vm.trialNoPublicIp': 'Las IP públicas dedicadas se habilitan con la primera compra de créditos: hacé una recarga por Mercado Pago y la opción te queda disponible al instante. Si de verdad necesitás una antes, abrí un ticket de soporte y la reservamos a mano. Mientras tanto tu máquina no queda aislada: entrás por la consola del panel y por VPN, con todos sus puertos.',
 
     // --- Capacidad del host ---
     // El mensaje nombra el recurso y los dos numeros. "No hay capacidad" a
@@ -275,6 +282,7 @@ const MESSAGES = {
     'errors.vm.nameTaken': 'A machine named "{nombre}" already exists',
     'errors.vm.diskShrink': 'The disk cannot be shrunk',
     'errors.vm.needsPlan': 'You have to choose a plan',
+    'errors.vm.trialNoPublicIp': 'Dedicated public IPs unlock with your first credit purchase: top up through Mercado Pago and the option becomes available right away. If you genuinely need one sooner, open a support ticket and we will reserve it by hand. In the meantime your machine is not cut off: you reach it through the panel console and over VPN, on every port.',
 
     'errors.capacity.vcpus': 'The server does not have that many free vCPUs: you asked for {piden} and {disponible} are left',
     'errors.capacity.memory': 'The server does not have that much free memory: you asked for {piden} MB and {disponible} MB are left',

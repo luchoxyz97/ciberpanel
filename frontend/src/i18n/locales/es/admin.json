@@ -257,6 +257,8 @@
   "users.role": "Rol",
   "users.statusActive": "activo",
   "users.statusSuspended": "suspendido",
+  "users.trial": "Cuenta de prueba",
+  "users.trialHelp": "Mientras esté encendido, la cuenta no puede pedir una IP pública dedicada. Se apaga sola con la primera compra de créditos por Mercado Pago; apagala a mano solo si querés habilitarle una IP antes de que pague.",
   "users.toast.created": "Usuario creado",
   "users.toast.updated": "Usuario actualizado",
   "users.toast.movementRecorded": "Movimiento registrado",

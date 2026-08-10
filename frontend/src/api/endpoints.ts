@@ -429,6 +429,13 @@ export interface UserRow {
   full_name: string
   status: 'active' | 'suspended'
   credits: number
+  /**
+   * Cuenta de prueba: todavía no hizo ninguna compra por la pasarela. Lo único
+   * que cambia es que no puede pedir una IP pública dedicada. Se apaga solo con
+   * el primer pago aprobado; el interruptor de la ficha existe para el caso
+   * inverso —conceder a mano— y no para restringir.
+   */
+  is_trial: boolean
   role: { id: number, slug: string, name: string }
 }
 
@@ -623,6 +630,14 @@ export const bridgesApi = {
 export interface NetworkOptions {
   public_ip: {
     available: boolean
+    /**
+     * Por qué no está disponible, o `null` si lo está. Hace falta porque los
+     * motivos no se arreglan igual: `trial` se resuelve comprando créditos,
+     * `no_ips` esperando a que se libere una, y `no_bridge` avisándole a un
+     * administrador. Con solo el booleano, la pantalla mostraba el mensaje de
+     * "no hay IPs libres" en los tres casos.
+     */
+    reason: 'trial' | 'no_ips' | 'no_bridge' | null
     price_per_hour: number
     price_per_month: number
     /** Solo para quien administra el pool: al usuario le alcanza `available`. */

@@ -49,13 +49,25 @@ const USER_COLUMNS = [
   // van: son preferencias personales, no datos que un administrador necesite
   // ver ni tocar.
   'users.avatar_key',
+  // Este SI lo necesita un administrador: es lo que decide si la cuenta puede
+  // pedir una IP publica dedicada, y el interruptor para darsela a mano vive en
+  // esta misma pantalla. Ver `services/trialAccounts.js`.
+  'users.is_trial',
   'users.role_id', 'roles.slug as role_slug', 'roles.name as role_name', 'roles.level as role_level'
 ]
 
 function shape (row) {
   if (!row) return null
-  const { role_id: roleId, role_slug: roleSlug, role_name: roleName, role_level: roleLevel, credits, ...rest } = row
-  return { ...rest, credits: Number(credits), role: { id: roleId, slug: roleSlug, name: roleName, level: roleLevel } }
+  const { role_id: roleId, role_slug: roleSlug, role_name: roleName, role_level: roleLevel, credits, is_trial: isTrial, ...rest } = row
+  return {
+    ...rest,
+    credits: Number(credits),
+    // MySQL devuelve 0/1 y el panel pinta un interruptor: sin esto, `0` llega
+    // como numero y cualquier `!value` del lado del cliente funciona por
+    // accidente hasta que alguien compare con `false`.
+    is_trial: Boolean(isTrial),
+    role: { id: roleId, slug: roleSlug, name: roleName, level: roleLevel }
+  }
 }
 
 const createSchema = z.object({
@@ -72,7 +84,13 @@ const updateSchema = nonEmptyPatch(z.object({
   password: z.string().min(10).optional(),
   full_name: z.string().min(1).max(128).optional(),
   role: z.enum(['user', 'admin', 'superadmin']).optional(),
-  status: z.enum(['active', 'suspended']).optional()
+  status: z.enum(['active', 'suspended']).optional(),
+  // El interruptor de "cuenta de prueba". Apagarlo es la via manual para darle
+  // una IP publica dedicada a alguien que todavia no pago por la pasarela --
+  // cobro por transferencia, un acuerdo, una demo-- y es a proposito una decision
+  // con una persona atras. Lo automatico es al reves: un pago aprobado lo apaga
+  // solo (`routes/payments.js`).
+  is_trial: z.boolean().optional()
   // `credits` NO se edita por aca a proposito: el saldo solo cambia por
   // `POST /api/billing/users/:id/credits`, que ademas deja el movimiento en el
   // libro mayor. Escribir la columna directo dejaria un saldo sin explicacion.
@@ -154,7 +172,13 @@ router.post('/', authorize('users.write'), validate(createSchema), asyncHandler(
       full_name: body.full_name,
       role_id: role.id,
       status: body.status,
-      credits: 0
+      credits: 0,
+      // Una cuenta que crea un administrador a mano NO nace de prueba, al reves
+      // que una del registro publico (donde manda el DEFAULT de la columna).
+      // Alguien con `users.write` que da de alta a una persona ya decidio que es
+      // un cliente; hacerle pedir despues la IP por soporte seria trabar el alta
+      // con un tramite que la misma persona acaba de autorizar.
+      is_trial: false
     })
 
     // El saldo inicial entra como movimiento, no como columna: asi el libro
@@ -205,6 +229,11 @@ router.patch('/:id', authorize('users.write'), validate(updateSchema), asyncHand
     const role = await assertCanAssignRole(req.user, req.body.role)
     patch.role_id = role.id
   }
+  // No revoca sesiones ni toca nada mas: cambia lo que la cuenta PUEDE PEDIR de
+  // ahora en adelante, no lo que ya tiene. Volver a marcar trial a alguien no le
+  // saca la IP que ya esta usando -- para eso hay que editar la VM--, igual que
+  // subirle el precio a un plan no reescribe lo que paga una VM que ya andaba.
+  if (req.body.is_trial !== undefined) patch.is_trial = req.body.is_trial
 
   patch.updated_at = db.fn.now()
   await db('users').where({ id }).update(patch)

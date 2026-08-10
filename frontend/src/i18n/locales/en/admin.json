@@ -257,6 +257,8 @@
   "users.role": "Role",
   "users.statusActive": "active",
   "users.statusSuspended": "suspended",
+  "users.trial": "Trial account",
+  "users.trialHelp": "While this is on, the account cannot request a dedicated public IP. It turns off by itself with the first credit purchase through Mercado Pago; turn it off by hand only to grant an IP before they pay.",
   "users.toast.created": "User created",
   "users.toast.updated": "User updated",
   "users.toast.movementRecorded": "Transaction recorded",

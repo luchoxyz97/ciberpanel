@@ -24,6 +24,7 @@ const vmState = require('../services/vmState')
 const billing = require('../services/billing')
 const cloudInit = require('../services/cloudInit')
 const vpnEligibility = require('../services/vpnEligibility')
+const trialAccounts = require('../services/trialAccounts')
 const wgEngine = require('../services/wgEngine')
 const mailer = require('../services/mailer')
 const mailQueue = require('../services/mailQueue')
@@ -427,8 +428,16 @@ router.post('/', authorize('vms.create'), validate(createSchema), asyncHandler(a
   }
 
   // Notar que pedir `public_ip: true` NO requiere permiso: no es una atribucion,
-  // es una compra. Lo que la limita es el saldo (`assertCanAfford` ya calcula la
-  // tarifa con la IP incluida) y que queden IPs libres en el pool.
+  // es una compra. Lo que la limita son TRES cosas, y ninguna se comprueba aca:
+  // el saldo (`assertCanAfford` ya calcula la tarifa con la IP incluida), que
+  // queden IPs libres en el pool, y que la cuenta que va a recibir la VM no sea
+  // trial (`trialAccounts.assertPuedeTomarIpPublica`).
+  //
+  // Las tres viven en `vmProvisioning.createVm`, dentro de la transaccion y
+  // colgadas de `quierePublica`, que es el unico punto por el que pasan las tres
+  // formas de pedir una publica: `public_ip`, `ip_pool_id` y el bridge legacy.
+  // Repetir cualquiera de ellas aca seria una segunda copia de la regla que se
+  // desincroniza, y ademas una que se saltea entrando por otra puerta.
 
   // Salirse del catalogo es atribucion de quien lo administra: el precio de una
   // VM a medida no sale de un plan sino de los precios por unidad, y dejar que
@@ -552,6 +561,19 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
   }
 
   if (quierePublica && !teniaPublica) {
+    // Los dos motivos por los que ganar una publica puede fallar, y el preview
+    // los muestra JUNTOS: el diálogo lista todo lo que hay que resolver de una
+    // vez, en vez de hacer descubrir el segundo problema recien despues de
+    // arreglar el primero.
+    //
+    // Es un aviso y no la comprobacion: la que decide es
+    // `vmProvisioning.editVm`, que corre con la VM ya bloqueada. Aca se pregunta
+    // por el DUEÑO de la VM y no por quien mira, que es lo mismo que hace el
+    // apply -- si un administrador previsualiza el resize de una VM ajena, lo que
+    // importa es si el dueño puede tenerla.
+    if (await trialAccounts.esTrial(vm.owner_user_id)) {
+      problemas.push('Las IP públicas dedicadas se habilitan con la primera compra de créditos, o a pedido por soporte.')
+    }
     const [{ libres }] = await db('ip_pool').where({ status: 'free' }).count({ libres: 'id' })
     if (Number(libres) === 0) problemas.push('No hay IPs públicas libres en el pool.')
   }

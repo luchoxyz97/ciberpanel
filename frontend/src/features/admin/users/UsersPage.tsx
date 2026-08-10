@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Box, Typography, Button, Stack, Dialog, DialogTitle, DialogContent, DialogActions,
   TextField, MenuItem, Chip, useMediaQuery, useTheme, Alert, IconButton, Menu,
-  ListItemIcon, Grid2 as Grid, InputAdornment, Table, TableBody, TableCell, TableRow
+  ListItemIcon, Grid2 as Grid, InputAdornment, Table, TableBody, TableCell, TableRow,
+  Switch, FormControlLabel
 } from '@mui/material'
 import { DataGrid, type GridColDef } from '@mui/x-data-grid'
 import AddIcon from '@mui/icons-material/Add'
@@ -51,7 +52,7 @@ export function UsersPage () {
   const [createOpen, setCreateOpen] = useState(false)
   const [createForm, setCreateForm] = useState(EMPTY_CREATE)
   const [editUser, setEditUser] = useState<UserRow | null>(null)
-  const [editForm, setEditForm] = useState({ email: '', full_name: '', role: 'user', status: 'active', password: '' })
+  const [editForm, setEditForm] = useState({ email: '', full_name: '', role: 'user', status: 'active', password: '', is_trial: false })
   const [creditsUser, setCreditsUser] = useState<UserRow | null>(null)
   const [creditsForm, setCreditsForm] = useState({ amount: '', description: '' })
   const [deleteUser, setDeleteUser] = useState<UserRow | null>(null)
@@ -125,7 +126,8 @@ export function UsersPage () {
       // Solo se mandan los campos con valor: el backend rechaza un PATCH vacío
       // y no queremos pisar la contraseña con una cadena vacía.
       const body: Record<string, unknown> = {
-        email: editForm.email, full_name: editForm.full_name, role: editForm.role, status: editForm.status
+        email: editForm.email, full_name: editForm.full_name, role: editForm.role, status: editForm.status,
+        is_trial: editForm.is_trial
       }
       if (editForm.password) body.password = editForm.password
       return usersApi.update(editUser!.id, body)
@@ -159,7 +161,7 @@ export function UsersPage () {
   })
 
   function openEdit (u: UserRow) {
-    setEditForm({ email: u.email, full_name: u.full_name, role: u.role.slug, status: u.status, password: '' })
+    setEditForm({ email: u.email, full_name: u.full_name, role: u.role.slug, status: u.status, password: '', is_trial: u.is_trial })
     setEditUser(u)
     setError(null)
     setEditErrores({})
@@ -336,6 +338,23 @@ export function UsersPage () {
               <MenuItem value="active">{t('users.active')}</MenuItem>
               <MenuItem value="suspended">{t('users.suspended')}</MenuItem>
             </TextField>
+            {/* Apagarlo es la vía manual para darle una IP pública dedicada a
+                quien todavía no pagó por la pasarela. Un pago aprobado lo apaga
+                solo, así que acá casi siempre se usa al revés de lo que parece:
+                para conceder, no para restringir. */}
+            <FormControlLabel
+              sx={{ alignItems: 'flex-start', ml: 0 }}
+              control={
+                <Switch checked={editForm.is_trial}
+                  onChange={(e) => setEditForm({ ...editForm, is_trial: e.target.checked })} />
+              }
+              label={
+                <Box sx={{ pt: 1 }}>
+                  <Typography variant="body2">{t('users.trial')}</Typography>
+                  <Typography variant="caption" color="text.secondary">{t('users.trialHelp')}</Typography>
+                </Box>
+              }
+            />
           </Stack>
         </DialogContent>
         <DialogActions>

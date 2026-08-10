@@ -167,6 +167,10 @@ export function VmWizardPage () {
 
   const selectedTemplate = templates.data?.find((t) => String(t.id) === form.template_id)
   const publicIpAvailable = netOptions.data?.public_ip.available ?? false
+  // El motivo por el que no se puede, para elegir QUÉ decir. Los tres se
+  // arreglan de formas distintas —pagar, esperar una IP, avisarle a un admin— y
+  // el mensaje equivocado manda al usuario a hacer lo que no lo desbloquea.
+  const publicIpReason = netOptions.data?.public_ip.reason ?? null
 
   // Al elegir plantilla, subir los recursos al mínimo que exige (Windows pide
   // 40 GB y 2 GB de RAM): evita que el alta falle recién al confirmar.
@@ -427,8 +431,21 @@ export function VmWizardPage () {
                 />
 
                 {!publicIpAvailable && (
-                  <Alert severity="warning" sx={{ mt: 1 }}>
-                    {t('vms.wizard.noFreeIps')}
+                  // `info` y no `warning` para el trial: no es que algo salió
+                  // mal, es una función que todavía no está habilitada y que se
+                  // habilita sola pagando. Pintarlo de amarillo lo haría leer
+                  // como una falla del panel.
+                  <Alert severity={publicIpReason === 'trial' ? 'info' : 'warning'} sx={{ mt: 1 }}>
+                    {publicIpReason === 'trial' && (
+                      <>
+                        {t('vms.wizard.trialNoIp')}
+                        <Typography variant="caption" component="p" sx={{ mt: 1 }}>
+                          {t('vms.wizard.trialNoIpStillWorks')}
+                        </Typography>
+                      </>
+                    )}
+                    {publicIpReason === 'no_bridge' && t('vms.wizard.noBridge')}
+                    {publicIpReason !== 'trial' && publicIpReason !== 'no_bridge' && t('vms.wizard.noFreeIps')}
                   </Alert>
                 )}
 
