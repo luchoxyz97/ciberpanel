@@ -126,10 +126,13 @@ export function UsersPage () {
       // Solo se mandan los campos con valor: el backend rechaza un PATCH vacío
       // y no queremos pisar la contraseña con una cadena vacía.
       const body: Record<string, unknown> = {
-        email: editForm.email, full_name: editForm.full_name, role: editForm.role, status: editForm.status,
-        is_trial: editForm.is_trial
+        email: editForm.email, full_name: editForm.full_name, role: editForm.role, status: editForm.status
       }
       if (editForm.password) body.password = editForm.password
+      // Solo para cuentas de rol `user`: el trial no aplica a un administrador y
+      // el backend rechaza el `true`. Se manda por rol y no por "es otro", que es
+      // la misma condición que decide si el interruptor se dibuja.
+      if (editForm.role === 'user') body.is_trial = editForm.is_trial
       return usersApi.update(editUser!.id, body)
     },
     onSuccess: () => { invalidate(); setEditUser(null); setEditErrores({}); setToast(t('users.toast.updated')) },
@@ -341,20 +344,28 @@ export function UsersPage () {
             {/* Apagarlo es la vía manual para darle una IP pública dedicada a
                 quien todavía no pagó por la pasarela. Un pago aprobado lo apaga
                 solo, así que acá casi siempre se usa al revés de lo que parece:
-                para conceder, no para restringir. */}
-            <FormControlLabel
-              sx={{ alignItems: 'flex-start', ml: 0 }}
-              control={
-                <Switch checked={editForm.is_trial}
-                  onChange={(e) => setEditForm({ ...editForm, is_trial: e.target.checked })} />
-              }
-              label={
-                <Box sx={{ pt: 1 }}>
-                  <Typography variant="body2">{t('users.trial')}</Typography>
-                  <Typography variant="caption" color="text.secondary">{t('users.trialHelp')}</Typography>
-                </Box>
-              }
-            />
+                para conceder, no para restringir.
+
+                Solo se dibuja para el rol `user`. La condición es el ROL y no "no
+                soy yo", y con eso sola alcanza para los dos casos: un
+                administrador no puede marcarse a sí mismo ni marcar a otro. De
+                paso queda reactiva dentro del diálogo — cambiar el rol a
+                Administrador acá arriba hace desaparecer el interruptor. */}
+            {editForm.role === 'user' && (
+              <FormControlLabel
+                sx={{ alignItems: 'flex-start', ml: 0 }}
+                control={
+                  <Switch checked={editForm.is_trial}
+                    onChange={(e) => setEditForm({ ...editForm, is_trial: e.target.checked })} />
+                }
+                label={
+                  <Box sx={{ pt: 1 }}>
+                    <Typography variant="body2">{t('users.trial')}</Typography>
+                    <Typography variant="caption" color="text.secondary">{t('users.trialHelp')}</Typography>
+                  </Box>
+                }
+              />
+            )}
           </Stack>
         </DialogContent>
         <DialogActions>

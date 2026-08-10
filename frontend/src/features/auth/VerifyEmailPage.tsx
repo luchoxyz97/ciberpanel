@@ -23,7 +23,7 @@ import { PublicLayout } from './PublicLayout'
  */
 export function VerifyEmailPage () {
   const t = useT()
-  const { monto } = useFormato()
+  const { credito } = useFormato()
   const [params] = useSearchParams()
   const token = params.get('token') || ''
 
@@ -74,7 +74,10 @@ export function VerifyEmailPage () {
         <Typography variant="body1" color="text.secondary">{t('auth.verify.okBody')}</Typography>
         {promo && (
           <Alert severity="success">
-            {t('auth.verify.promo', { credits: monto(promo.credits), code: promo.code })}
+            {/* Son CRÉDITOS: con `monto` se redondeaban a dos decimales, así que
+                el número de la bienvenida no coincidía con el saldo que la persona
+                encontraba al entrar. */}
+            {t('auth.verify.promo', { credits: credito(promo.credits), code: promo.code })}
           </Alert>
         )}
         <Box>

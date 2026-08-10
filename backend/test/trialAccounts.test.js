@@ -74,6 +74,39 @@ test('salirDeTrial solo toca las filas que siguen en trial', async () => {
   assert.equal(update.u.is_trial, false)
 })
 
+test('resolverIsTrial deja pasar el pedido tal cual sobre una cuenta de rol user', () => {
+  assert.equal(trialAccounts.resolverIsTrial({ roleSlug: 'user', pedido: true }), true)
+  assert.equal(trialAccounts.resolverIsTrial({ roleSlug: 'user', pedido: false }), false)
+  // Sin pedido no se escribe la columna: un PATCH que solo cambia el nombre no
+  // tiene por que tocar el interruptor.
+  assert.equal(trialAccounts.resolverIsTrial({ roleSlug: 'user', pedido: undefined }), undefined)
+})
+
+test('resolverIsTrial rechaza marcar trial a un administrador', () => {
+  for (const roleSlug of ['admin', 'superadmin']) {
+    assert.throws(
+      () => trialAccounts.resolverIsTrial({ roleSlug, pedido: true }),
+      (err) => {
+        // 400 y no 403: no es que le falte un permiso -- un superadmin los tiene
+        // todos-- sino que el pedido no significa nada.
+        assert.equal(err.status, 400)
+        return true
+      },
+      `${roleSlug} no deberia poder quedar en trial`
+    )
+  }
+})
+
+test('resolverIsTrial apaga el trial de un administrador aunque el pedido no lo mencione', () => {
+  // El caso que se cuela solo: promover a alguien que estaba en trial. Sin esto
+  // queda un administrador trial sin que nadie haya pedido nada raro.
+  assert.equal(trialAccounts.resolverIsTrial({ roleSlug: 'admin', pedido: undefined }), false)
+  // Y un `false` explicito no es contradiccion, es lo mismo que se va a escribir.
+  // Importa porque el dialogo del panel manda el campo en todos los guardados: si
+  // esto tirara error, editarle el nombre a un administrador fallaria.
+  assert.equal(trialAccounts.resolverIsTrial({ roleSlug: 'admin', pedido: false }), false)
+})
+
 test('el mensaje del rechazo nombra las dos salidas y que la VM sigue siendo alcanzable', () => {
   const { MESSAGES } = require('../src/i18n/messages')
   for (const locale of ['es', 'en']) {

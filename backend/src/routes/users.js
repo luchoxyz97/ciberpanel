@@ -10,6 +10,7 @@ const tokens = require('../services/tokens')
 const consoleTickets = require('../services/consoleTickets')
 const wgEngine = require('../services/wgEngine')
 const networkEngine = require('../services/networkEngine')
+const trialAccounts = require('../services/trialAccounts')
 const config = require('../config')
 const mailer = require('../services/mailer')
 const mailQueue = require('../services/mailQueue')
@@ -89,7 +90,8 @@ const updateSchema = nonEmptyPatch(z.object({
   // una IP publica dedicada a alguien que todavia no pago por la pasarela --
   // cobro por transferencia, un acuerdo, una demo-- y es a proposito una decision
   // con una persona atras. Lo automatico es al reves: un pago aprobado lo apaga
-  // solo (`routes/payments.js`).
+  // solo (`routes/payments.js`). Solo aplica a cuentas de rol `user`: ver
+  // `assertTrialAplicaAlRol`.
   is_trial: z.boolean().optional()
   // `credits` NO se edita por aca a proposito: el saldo solo cambia por
   // `POST /api/billing/users/:id/credits`, que ademas deja el movimiento en el
@@ -233,7 +235,15 @@ router.patch('/:id', authorize('users.write'), validate(updateSchema), asyncHand
   // ahora en adelante, no lo que ya tiene. Volver a marcar trial a alguien no le
   // saca la IP que ya esta usando -- para eso hay que editar la VM--, igual que
   // subirle el precio a un plan no reescribe lo que paga una VM que ya andaba.
-  if (req.body.is_trial !== undefined) patch.is_trial = req.body.is_trial
+  //
+  // La regla de a quien le aplica vive en el servicio y no aca: el rol resultante
+  // manda (un mismo PATCH puede cambiar rol e interruptor a la vez) y un
+  // administrador no puede ser trial, ni siquiera si es uno mismo.
+  const valorTrial = trialAccounts.resolverIsTrial({
+    roleSlug: req.body.role !== undefined ? req.body.role : target.role_slug,
+    pedido: req.body.is_trial
+  })
+  if (valorTrial !== undefined) patch.is_trial = valorTrial
 
   patch.updated_at = db.fn.now()
   await db('users').where({ id }).update(patch)

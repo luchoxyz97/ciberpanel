@@ -35,7 +35,7 @@ const EMPTY = { code: '', credits: '', description: '', max_uses: '', max_uses_p
 
 export function PromoCodesPage () {
   const t = useT()
-  const { fechaCorta, monto } = useFormato()
+  const { fechaCorta, credito } = useFormato()
   const qc = useQueryClient()
   const { toast, setToast } = useToast()
 
@@ -163,7 +163,10 @@ export function PromoCodesPage () {
                           {vencido && <Chip size="small" color="default" label={t('admin.promos.expired')} />}
                         </Stack>
                       </TableCell>
-                      <TableCell>{monto(p.credits)}</TableCell>
+                      {/* `credito` y no `monto`: son CRÉDITOS, y el formateador de
+                          pesos los redondeaba a dos decimales. Un cupón de 0,126028
+                          se leía "0,13" acá y "0,126028" en el saldo que acreditaba. */}
+                      <TableCell>{credito(p.credits)}</TableCell>
                       <TableCell>
                         {p.uses_count} / {p.max_uses === null ? '∞' : p.max_uses}
                         {/* El tope por cuenta debajo del global: son dos límites

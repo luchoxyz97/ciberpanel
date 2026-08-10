@@ -79,8 +79,55 @@ async function salirDeTrial (userId, trx = db) {
   await trx('users').where({ id: userId, is_trial: true }).update({ is_trial: false, updated_at: trx.fn.now() })
 }
 
+/**
+ * El trial describe a un CLIENTE que todavia no pago, asi que solo tiene sentido
+ * sobre una cuenta de rol `user`. Un administrador de prueba no es un caso raro:
+ * es una contradiccion, y una que se cobra cara.
+ *
+ * `GET /network/options` calcula el motivo para QUIEN PREGUNTA y no para el dueño
+ * de la VM que se esta dando de alta. Un administrador marcado trial ve el check
+ * de IP publica deshabilitado en TODAS las altas que haga -- incluidas las de
+ * clientes que si pagaron-- con un cartel que le dice que compre creditos por
+ * Mercado Pago. El alta no llega a fallar, porque quien decide es `createVm`
+ * mirando al dueño, pero el formulario ya no le deja marcar la opcion: se
+ * autoinhabilita una funcion y el mensaje que recibe habla de otra cosa.
+ */
+function aplicaAlRol (roleSlug) {
+  return roleSlug === 'user'
+}
+
+/**
+ * Que valor de `is_trial` corresponde a un PATCH de usuario. `undefined` significa
+ * "no escribas la columna".
+ *
+ * `roleSlug` es el rol RESULTANTE y no el que la cuenta tenia: un mismo PATCH puede
+ * cambiar el rol y el interruptor a la vez, y lo que importa es como queda al final.
+ *
+ * Las dos mitades de la regla no son la misma cosa:
+ *
+ *   - El `false` forzado es el que sostiene el invariante. Sin el, promover a
+ *     administrador a alguien que estaba en trial lo dejaria siendo un
+ *     administrador trial: la misma incoherencia entrando por la otra puerta, y
+ *     sin que nadie haya pedido nada raro.
+ *
+ *   - El rechazo es solo para la contradiccion EXPLICITA, y mira el VALOR y no la
+ *     presencia del campo. El dialogo del panel manda `is_trial` en todos los
+ *     guardados, este tocado o no; fallar porque el campo viene romperia cualquier
+ *     edicion de un administrador --cambiarle el nombre-- sin que nadie haya
+ *     tocado el interruptor.
+ */
+function resolverIsTrial ({ roleSlug, pedido }) {
+  if (aplicaAlRol(roleSlug)) return pedido
+  if (pedido === true) {
+    throw ApiError.badRequest('Una cuenta con rol de administrador no puede ser de prueba: el trial significa "todavia no pago" y lo unico que hace es limitar pedir una IP publica dedicada')
+  }
+  return false
+}
+
 module.exports = {
   esTrial,
   assertPuedeTomarIpPublica,
-  salirDeTrial
+  salirDeTrial,
+  aplicaAlRol,
+  resolverIsTrial
 }
