@@ -924,7 +924,17 @@ export const paymentsApi = {
    * pregunta a Mercado Pago por el estado real. Es lo que rescata un pago cuyo
    * aviso se perdió, y por eso la pantalla de resultado consulta esto.
    */
-  get: (id: number) => apiRequest<Payment>(`/payments/${id}`)
+  get: (id: number) => apiRequest<Payment>(`/payments/${id}`),
+  /**
+   * La URL para volver al checkout que quedó a medias. Es el camino de vuelta de
+   * quien tocó «atrás» en Mercado Pago por error.
+   *
+   * No cambia nada del pago: el backend le pregunta a la pasarela por la
+   * preferencia y devuelve a dónde ir. Falla con 409 si ya no está pendiente o
+   * si el checkout venció, y ahí lo que corresponde es una recarga nueva.
+   */
+  retry: (id: number) =>
+    apiRequest<{ init_point: string }>(`/payments/${id}/reintentar`, { method: 'POST' })
 }
 
 export const hostApi = {

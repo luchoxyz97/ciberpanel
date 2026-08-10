@@ -396,6 +396,49 @@ router.get('/:id', authorizeAny(...VER), asyncHandler(async (req, res) => {
   return ok(res, shape(fresca, { conDetalle: hasPermission(req.user, 'payments.read.all') }))
 }))
 
+/**
+ * Volver al checkout que quedo a medias.
+ *
+ * El caso real: el usuario esta en Mercado Pago, toca "atras" del navegador por
+ * error, y la fila queda `pending`. Hasta ahora eso era un callejon sin salida
+ * -- el panel no devolvia ni el `preference_id`, asi que no habia con que
+ * reconstruir la URL-- y lo unico que le quedaba era escribir el monto otra vez,
+ * generando una preferencia nueva y dejando la anterior tirada.
+ *
+ * Se le PREGUNTA a Mercado Pago en vez de guardarnos el `init_point` al crear:
+ * la pasarela es la unica que sabe si el checkout sigue vivo. Desde que la
+ * preferencia lleva `expires`, a las 24 h deja de aceptar pagos, y una URL
+ * guardada seguiria ahi apuntando a algo muerto. Ademas asi funciona con las
+ * filas que ya existen, que una columna nueva dejaria sin arreglo.
+ *
+ * No cambia ningun estado: es una consulta que devuelve a donde ir.
+ */
+router.post('/:id/reintentar', authorize('payments.create'), asyncHandler(async (req, res) => {
+  const fila = await db('payments').where({ id: Number(req.params.id) }).first()
+  if (!fila) throw ApiError.notFoundKey('errors.payments.notFound', { id: req.params.id })
+  // Mismo criterio que `GET /payments/:id`: el propio, o el permiso de ver todos.
+  if (fila.user_id !== req.user.id && !hasPermission(req.user, 'payments.read.all')) {
+    throw ApiError.forbiddenKey('errors.auth.forbidden')
+  }
+  if (fila.status !== 'pending') throw ApiError.conflictKey('errors.payments.notRetryable')
+  if (!fila.preference_id) throw ApiError.conflictKey('errors.payments.noCheckout')
+
+  mercadoPago.assertConfigured()
+
+  const pref = await mercadoPago.consultarPreferencia(fila.preference_id)
+    .catch(() => null)
+  if (!pref || !pref.init_point) throw ApiError.conflictKey('errors.payments.checkoutGone')
+
+  // `expires` + `expiration_date_to` los pone `crearPreferencia`. Se comprueba
+  // aca y no se confia en la edad de la fila: el que manda es el vencimiento que
+  // tiene la pasarela, que es quien va a rechazar el pago.
+  const vencida = pref.expires && pref.expiration_date_to &&
+    new Date(pref.expiration_date_to).getTime() <= Date.now()
+  if (vencida) throw ApiError.conflictKey('errors.payments.checkoutExpired')
+
+  return ok(res, { init_point: pref.init_point })
+}))
+
 // El router es la exportacion principal, asi `app.js` sigue montando este modulo
 // tal cual. `barrerPendientes` viaja como propiedad para que `server.js` pueda
 // programarlo sin que la conciliacion se mude de archivo: vive acá, al lado de

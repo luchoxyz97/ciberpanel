@@ -31,6 +31,7 @@
   "billing.topup.resultTitle": "Payment result",
   "billing.topup.resultUnknown": "We could not find that payment. If you were charged, contact us with the date and amount.",
   "billing.topup.approvedDetail": "Done: {credits} credits were added to your account.",
+  "billing.topup.resume": "Resume payment",
   "billing.topup.pendingDetail": "The payment is not confirmed yet. You can close this page: once Mercado Pago confirms it, the credits are added automatically.",
   "billing.topup.failedDetail": "The payment did not go through, so nothing was charged and nothing was added.",
   "billing.topup.resultAmount": "{credits} credits for {amount}",

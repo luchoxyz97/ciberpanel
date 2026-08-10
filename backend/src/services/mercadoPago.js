@@ -202,6 +202,23 @@ async function consultarPago (id) {
 }
 
 /**
+ * La preferencia, para saber si el checkout TODAVIA se puede pagar.
+ *
+ * Es una pregunta distinta de `consultarPago`: aquella mira un pago que ya
+ * existe; esta mira el checkout, que puede no haberse usado nunca. La usa el
+ * reintento, y lo que le importa es `init_point` -- la URL a la que volver-- y
+ * si la preferencia caduco.
+ *
+ * Se le pregunta a Mercado Pago en vez de guardarnos la URL porque la pasarela
+ * es la unica que sabe si sigue viva: desde que la preferencia lleva `expires`,
+ * a las 24 h deja de aceptar pagos, y una URL guardada seguiria apuntando ahi
+ * como si nada.
+ */
+async function consultarPreferencia (id) {
+  return pedir(`/checkout/preferences/${encodeURIComponent(id)}`)
+}
+
+/**
  * Busca los pagos de UNA intencion nuestra por su `external_reference`.
  *
  * Existe para el caso que `consultarPago` no cubre: el aviso nunca llego, asi
@@ -290,6 +307,7 @@ module.exports = {
   describe,
   crearPreferencia,
   consultarPago,
+  consultarPreferencia,
   buscarPorReferencia,
   validarFirma,
   mapearEstado

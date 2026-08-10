@@ -99,6 +99,10 @@ const MESSAGES = {
     'errors.payments.aboveMax': 'La recarga máxima es de {max} créditos',
     'errors.payments.amountTooSmall': 'El importe resultante es demasiado chico para cobrarlo',
     'errors.payments.notFound': 'No existe el pago {id}',
+    'errors.payments.notRetryable': 'Este pago ya no está pendiente, así que no hay nada que retomar',
+    'errors.payments.noCheckout': 'Este pago nunca llegó a generar un checkout en Mercado Pago',
+    'errors.payments.checkoutGone': 'Mercado Pago ya no reconoce este checkout. Generá una recarga nueva.',
+    'errors.payments.checkoutExpired': 'Este checkout venció. Generá una recarga nueva y vas a poder pagarla.',
     // A diferencia del canje del registro, acá el mensaje SÍ dice qué pasó: el
     // usuario ya tiene sesión, así que no hay ninguna cuenta que enumerar.
     'errors.promo.invalid': 'Ese código no existe, ya venció o se agotó',
@@ -254,6 +258,10 @@ const MESSAGES = {
     'errors.payments.aboveMax': 'The maximum top-up is {max} credits',
     'errors.payments.amountTooSmall': 'The resulting amount is too small to charge',
     'errors.payments.notFound': 'There is no payment {id}',
+    'errors.payments.notRetryable': 'This payment is no longer pending, so there is nothing to resume',
+    'errors.payments.noCheckout': 'This payment never got as far as creating a Mercado Pago checkout',
+    'errors.payments.checkoutGone': 'Mercado Pago no longer recognises this checkout. Start a new top-up.',
+    'errors.payments.checkoutExpired': 'This checkout expired. Start a new top-up and you will be able to pay it.',
     'errors.promo.invalid': 'That code does not exist, has expired or has run out',
     'errors.promo.alreadyUsed': 'You already redeemed that code',
 

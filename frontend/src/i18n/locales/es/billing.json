@@ -31,6 +31,7 @@
   "billing.topup.resultTitle": "Resultado del pago",
   "billing.topup.resultUnknown": "No pudimos encontrar ese pago. Si te cobraron, escribinos con la fecha y el importe.",
   "billing.topup.approvedDetail": "Listo: se acreditaron {credits} créditos a tu cuenta.",
+  "billing.topup.resume": "Continuar el pago",
   "billing.topup.pendingDetail": "El pago todavía no se confirmó. Podés cerrar esta página: cuando Mercado Pago confirme, el saldo se acredita solo.",
   "billing.topup.failedDetail": "El pago no se completó, así que no se acreditó nada ni se te cobró.",
   "billing.topup.resultAmount": "{credits} créditos por {amount}",

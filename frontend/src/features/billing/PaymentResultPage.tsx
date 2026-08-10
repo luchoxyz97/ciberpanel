@@ -1,6 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Box, Button, Card, CardContent, CircularProgress, Stack, Typography } from '@mui/material'
 import CheckCircleIcon from '@mui/icons-material/CheckCircleOutline'
 import HourglassIcon from '@mui/icons-material/HourglassEmptyOutlined'
@@ -9,6 +9,7 @@ import ErrorIcon from '@mui/icons-material/ErrorOutline'
 import { paymentsApi } from '../../api/endpoints'
 import { qk } from '../../shared/queryKeys'
 import { PageHeader } from '../../shared/PageHeader'
+import { errorMessage } from '../../shared/errorMessage'
 import { useFormato } from '../../i18n/format'
 import { useT } from '../../i18n/t'
 
@@ -41,7 +42,8 @@ export function PaymentResultPage () {
   const t = useT()
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const { monto } = useFormato()
+  const { monto, credito } = useFormato()
+  const [retryError, setRetryError] = useState<string | null>(null)
   const [params] = useSearchParams()
 
   const id = Number(params.get('pago'))
@@ -68,8 +70,28 @@ export function PaymentResultPage () {
     if (pago?.status === 'approved') qc.invalidateQueries({ queryKey: qk.billingMe })
   }, [pago?.status, qc])
 
+  /**
+   * Volver al MISMO checkout, no generar uno nuevo.
+   *
+   * Es el camino de vuelta de quien tocó «atrás» en Mercado Pago por error: sin
+   * esto, la única salida era escribir el monto de nuevo, lo que dejaba la
+   * preferencia anterior tirada hasta que el barrido la venciera.
+   *
+   * Si el backend contesta 409 —ya no está pendiente, o el checkout venció— se
+   * muestra el motivo y queda «volver a créditos», que es lo que corresponde:
+   * empezar una recarga nueva.
+   */
+  const reintentar = useMutation({
+    mutationFn: () => paymentsApi.retry(id),
+    onSuccess: (r) => { window.location.href = r.init_point },
+    onError: (e) => setRetryError(errorMessage(e))
+  })
+
   const volver = (
-    <Button variant="contained" onClick={() => navigate('/creditos')}>
+    <Button
+      variant={pago?.status === 'pending' ? 'outlined' : 'contained'}
+      onClick={() => navigate('/creditos')}
+    >
       {t('billing.topup.backToCredits')}
     </Button>
   )
@@ -105,7 +127,7 @@ export function PaymentResultPage () {
 
               {pago.status === 'approved' && (
                 <Alert severity="success">
-                  {t('billing.topup.approvedDetail', { credits: monto(pago.credits) })}
+                  {t('billing.topup.approvedDetail', { credits: credito(pago.credits) })}
                 </Alert>
               )}
 
@@ -113,18 +135,34 @@ export function PaymentResultPage () {
                 <Alert severity="info">{t('billing.topup.pendingDetail')}</Alert>
               )}
 
+              {retryError && <Alert severity="warning">{retryError}</Alert>}
+
               {!['approved', 'pending'].includes(pago.status) && (
                 <Alert severity="warning">{t('billing.topup.failedDetail')}</Alert>
               )}
 
               <Typography variant="body2" color="text.secondary">
                 {t('billing.topup.resultAmount', {
-                  credits: monto(pago.credits),
+                  credits: credito(pago.credits),
                   amount: `${monto(pago.amount)} ${pago.currency}`
                 })}
               </Typography>
 
-              {volver}
+              {/* El reintento va PRIMERO y en primario: si el pago quedó
+                  pendiente, lo más probable es que se haya vuelto atrás sin
+                  querer, y retomar es lo que esa persona vino a hacer. */}
+              <Stack direction="row" spacing={1.5}>
+                {pago.status === 'pending' && !retryError && (
+                  <Button
+                    variant="contained"
+                    disabled={reintentar.isPending}
+                    onClick={() => { setRetryError(null); reintentar.mutate() }}
+                  >
+                    {reintentar.isPending ? t('common.state.loading') : t('billing.topup.resume')}
+                  </Button>
+                )}
+                {volver}
+              </Stack>
             </Stack>
           )}
         </CardContent>
