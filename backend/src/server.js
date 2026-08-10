@@ -17,6 +17,7 @@ const vpnEligibility = require('./services/vpnEligibility')
 const mailer = require('./services/mailer')
 const mailQueue = require('./services/mailQueue')
 const authTokens = require('./services/authTokens')
+const payments = require('./routes/payments')
 
 const server = app.listen(config.server.port, config.server.bindAddr, () => {
   console.log(`[vpscp] API escuchando en http://${config.server.bindAddr}:${config.server.port} (${config.env})`)
@@ -384,6 +385,33 @@ const tokenPruneTimer = setInterval(runTokenPrune, TOKEN_PRUNE_MS)
 tokenPruneTimer.unref()
 
 /**
+ * Barrido de checkouts abandonados.
+ *
+ * Es la cuarta tabla que crecia con filas que no se resolvian solas, pero el
+ * problema no era el tamano sino la mentira: un pago abandonado quedaba
+ * `pending` para siempre y el usuario veia "pendiente" en su historial meses
+ * despues, sobre algo que ya no podia pagar.
+ *
+ * No va con la poda de arriba aunque las dos sean lentas: aquella BORRA filas
+ * propias, esta le PREGUNTA A UN TERCERO por cada una y puede acreditar dinero
+ * si encuentra un pago cuyo aviso se perdio. Meterla ahi la escondia adentro de
+ * algo que se lee como limpieza.
+ *
+ * Se demora un minuto igual que la poda, para no competir con el arranque.
+ */
+async function runPaymentSweep () {
+  try {
+    await payments.barrerPendientes()
+  } catch (err) {
+    console.error(`[payments] el barrido de pendientes fallo: ${err.message}`)
+  }
+}
+
+setTimeout(runPaymentSweep, 60_000).unref()
+const paymentSweepTimer = setInterval(runPaymentSweep, config.payments.sweepIntervalMs)
+paymentSweepTimer.unref()
+
+/**
  * Worker de la cola de correo.
  *
  * `setTimeout` encadenado y no `setInterval`, por el mismo motivo que el ciclo de
@@ -463,6 +491,7 @@ async function shutdown (signal) {
   if (mailTimer) clearTimeout(mailTimer)
   clearInterval(consoleSweep)
   clearInterval(tokenPruneTimer)
+  clearInterval(paymentSweepTimer)
 
   // Cerrar las consolas primero. `server.close()` solo deja de aceptar
   // conexiones nuevas: NO corta las abiertas, y un WebSocket de consola VNC

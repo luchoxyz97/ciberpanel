@@ -177,7 +177,17 @@ async function conciliarPago ({ externalId = null, filaId: refId = null }) {
     // La comprobacion Y el efecto, en una sola sentencia atomica. Ver el
     // encabezado: sin esto el reintento de Mercado Pago acredita dos veces.
     const afectadas = await trx('payments')
-      .where({ id: filaId, status: 'pending' })
+      .where({ id: filaId })
+      // `expired` tambien, y no solo `pending`. El barrido marca vencido lo que
+      // Mercado Pago ya no acepta, pero entre que caduca la preferencia y que el
+      // barrido pasa hay hasta una hora: un pago hecho en ese hueco llegaria
+      // contra una fila ya vencida y, filtrando solo por `pending`, este UPDATE
+      // afectaria cero filas -- plata cobrada y creditos no entregados.
+      //
+      // No debilita el candado del doble acreditamiento: sigue siendo UNA
+      // sentencia condicional atomica, y en cuanto la fila queda `approved`
+      // cualquier reintento afecta cero filas igual que antes.
+      .whereIn('status', ['pending', 'expired'])
       .update({
         status: 'approved',
         external_id: String(pago.id),
@@ -217,6 +227,53 @@ async function conciliarPago ({ externalId = null, filaId: refId = null }) {
   }
 
   return 'approved'
+}
+
+/**
+ * Marca vencidos los checkouts que nadie pago.
+ *
+ * Sin esto la fila queda `pending` PARA SIEMPRE: quien abandona el pago se
+ * encuentra el historial diciendo "pendiente" meses despues, sobre algo que ya
+ * no puede pagar ni le va a cobrar nadie.
+ *
+ * LO IMPORTANTE ES EL ORDEN: primero se le pregunta a Mercado Pago, y recien
+ * despues se vence. Nunca al reves. Esa consulta hace dos cosas a la vez --
+ * rescata el pago que si se hizo y cuyo aviso se perdio, acreditandolo, y
+ * confirma que el que no se hizo efectivamente no existe--, asi que el barrido
+ * no puede matar un pago real. Si `conciliarPago` lo aprobo, el UPDATE de abajo
+ * ya no lo encuentra `pending` y no lo toca.
+ *
+ * Y el vencimiento solo es honesto porque la preferencia CADUCA (ver
+ * `expiration_date_to` en `mercadoPago.crearPreferencia`, con el mismo numero de
+ * horas). Sin eso, la pasarela seguiria aceptando el pago de algo que nosotros
+ * dimos por muerto.
+ */
+async function barrerPendientes () {
+  if (!mercadoPago.isConfigured()) return { revisados: 0, vencidos: 0 }
+
+  const horas = config.payments.pendingTtlHours
+  // La edad se calcula EN SQL, por lo mismo que el ciclo de cobro: el driver
+  // devuelve los TIMESTAMP con el desfasaje del host y restarlos en Node da tres
+  // horas de mas (ver la nota 2 de `services/billing.js`).
+  const viejos = await db('payments')
+    .where('status', 'pending')
+    .whereRaw('created_at < NOW() - INTERVAL ? HOUR', [horas])
+    .select('id', 'external_id')
+
+  let vencidos = 0
+  for (const fila of viejos) {
+    await conciliarPago({ externalId: fila.external_id, filaId: fila.id })
+      .catch((e) => console.warn(`[payments] no se pudo reconsultar el pago ${fila.id}: ${e.message}`))
+
+    // Condicional a proposito: si la consulta de arriba lo aprobo, lo rechazo o
+    // lo cancelo, esto afecta cero filas y el estado real queda.
+    vencidos += await db('payments')
+      .where({ id: fila.id, status: 'pending' })
+      .update({ status: 'expired', updated_at: db.fn.now() })
+  }
+
+  if (vencidos) console.log(`[payments] ${vencidos} checkout(s) sin pagar marcados vencidos`)
+  return { revisados: viejos.length, vencidos }
 }
 
 // --- De acá para abajo, todo exige sesión -----------------------------------
@@ -339,4 +396,9 @@ router.get('/:id', authorizeAny(...VER), asyncHandler(async (req, res) => {
   return ok(res, shape(fresca, { conDetalle: hasPermission(req.user, 'payments.read.all') }))
 }))
 
+// El router es la exportacion principal, asi `app.js` sigue montando este modulo
+// tal cual. `barrerPendientes` viaja como propiedad para que `server.js` pueda
+// programarlo sin que la conciliacion se mude de archivo: vive acá, al lado de
+// los tres candados del webhook, que es lo que hay que leer para entenderla.
 module.exports = router
+module.exports.barrerPendientes = barrerPendientes

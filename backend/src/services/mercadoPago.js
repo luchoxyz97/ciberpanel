@@ -127,6 +127,24 @@ async function pedir (ruta, { method = 'GET', body, idempotencyKey } = {}) {
  * `external_reference` es el id de nuestra fila. Es el hilo que permite atar el
  * aviso a un pago aunque se pierda todo lo demas.
  */
+/**
+ * Un instante futuro con el formato que pide Mercado Pago: ISO 8601 CON offset
+ * explicito (`2026-08-09T21:45:39.000-03:00`). Un ISO en Z lo rechaza.
+ *
+ * El offset sale del reloj del host via `getTimezoneOffset`, que devuelve los
+ * minutos AL REVES del signo habitual -- UTC-3 da +180-- y por eso se invierte.
+ */
+function expiraEn (horas) {
+  const t = new Date(Date.now() + horas * 3_600_000)
+  const offMin = -t.getTimezoneOffset()
+  const signo = offMin >= 0 ? '+' : '-'
+  const abs = Math.abs(offMin)
+  const hh = String(Math.floor(abs / 60)).padStart(2, '0')
+  const mm = String(abs % 60).padStart(2, '0')
+  const local = new Date(t.getTime() + offMin * 60_000).toISOString().slice(0, 23)
+  return `${local}${signo}${hh}:${mm}`
+}
+
 async function crearPreferencia ({ payment, user, panelName, notificationUrl }) {
   const base = config.mail.panelPublicUrl
   if (!base) throw ApiError.badRequestKey('errors.payments.notConfigured', { faltan: 'PANEL_PUBLIC_URL' })
@@ -145,6 +163,15 @@ async function crearPreferencia ({ payment, user, panelName, notificationUrl }) 
       payer: { email: user.email },
       external_reference: String(payment.id),
       notification_url: notificationUrl,
+      // La preferencia CADUCA, y sin esto no caducaba nunca.
+      //
+      // No es cosmetico: es lo que habilita al barrido de pendientes a marcar
+      // `expired` sin riesgo. Sin caducidad, Mercado Pago sigue aceptando el
+      // pago semanas despues, y una fila marcada `expired` de nuestro lado ya no
+      // entra en el UPDATE condicional que acredita -- o sea, plata cobrada y
+      // creditos no entregados. Con caducidad, cuando el barrido llega la
+      // pasarela ya rechaza el pago y los dos lados dicen lo mismo.
+      expiration_date_to: expiraEn(config.payments.pendingTtlHours),
       back_urls: {
         success: `${base}/creditos/resultado?pago=${payment.id}`,
         pending: `${base}/creditos/resultado?pago=${payment.id}`,

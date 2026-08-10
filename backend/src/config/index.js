@@ -241,7 +241,30 @@ module.exports = {
       // llamadas contestan en milisegundos y el tope es solo por si el otro
       // lado se cuelga.
       timeoutMs: Number(process.env.MP_TIMEOUT_MS || 15_000)
-    }
+    },
+
+    /**
+     * Cuanto vive un checkout sin pagar, en horas.
+     *
+     * Son DOS cosas a la vez y por eso es un solo numero: se le manda a Mercado
+     * Pago como `expiration_date_to` al crear la preferencia, y es la edad a
+     * partir de la cual el barrido marca `expired` la fila que quedo `pending`.
+     *
+     * Que sean el mismo numero no es comodidad, es lo que vuelve seguro al
+     * barrido: marcar `expired` una fila que Mercado Pago TODAVIA aceptaria
+     * pagar seria cobrarle a alguien sin darle los creditos. Poniendole
+     * caducidad a la preferencia, cuando el barrido llega la pasarela ya no la
+     * toma, asi que la fila y la realidad dicen lo mismo.
+     */
+    pendingTtlHours: Number(process.env.PAYMENTS_PENDING_TTL_HOURS || 24),
+
+    /**
+     * Cada cuanto se barren los pendientes vencidos. Una hora: no hay ninguna
+     * urgencia -- lo unico que corrige es una etiqueta en el historial-- y cada
+     * pasada le pregunta a Mercado Pago por cada fila, asi que tampoco conviene
+     * apurarlo.
+     */
+    sweepIntervalMs: Number(process.env.PAYMENTS_SWEEP_INTERVAL_MS || 3_600_000)
   },
 
   billing: {

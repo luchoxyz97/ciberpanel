@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Alert, Box, Button, Card, CardContent, Chip, Divider, Grid2 as Grid, Stack,
@@ -55,6 +56,7 @@ const COLOR_ESTADO: Record<Payment['status'], 'default' | 'success' | 'error' | 
 export function TopUpPage () {
   const t = useT()
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const { conMoneda, monto, credito, fecha } = useFormato()
   const { setToast, toast } = useToast()
 
@@ -253,8 +255,20 @@ export function TopUpPage () {
                       </TableRow>
                     </TableHead>
                     <TableBody>
+                      {/* Clickeable: lleva al detalle del pago, que NO es una
+                          lectura pasiva -- al abrirlo el backend reconsulta a
+                          Mercado Pago y actualiza la fila (ver `GET /payments/:id`).
+                          Sin este enlace no habia forma de llegar ahi desde la
+                          interfaz: esa pantalla existia solo como destino del
+                          redirect de la pasarela, asi que un pago que quedaba
+                          "pendiente" no tenia como resolverse a mano. */}
                       {historial.data.data.map((p) => (
-                        <TableRow key={p.id}>
+                        <TableRow
+                          key={p.id}
+                          hover
+                          onClick={() => navigate(`/creditos/resultado?pago=${p.id}`)}
+                          sx={{ cursor: 'pointer' }}
+                        >
                           <TableCell>{fecha(p.created_at)}</TableCell>
                           <TableCell align="right">{credito(p.credits)}</TableCell>
                           <TableCell>
