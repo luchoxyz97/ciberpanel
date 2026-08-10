@@ -123,6 +123,11 @@ const MESSAGES = {
     // publica no se puede hacer nada, que es falso: se llega por la consola del
     // panel y por VPN, y ahi la VM esta abierta en todos sus puertos.
     'errors.vm.trialNoPublicIp': 'Las IP públicas dedicadas se habilitan con la primera compra de créditos: hacé una recarga por Mercado Pago y la opción te queda disponible al instante. Si de verdad necesitás una antes, abrí un ticket de soporte y la reservamos a mano. Mientras tanto tu máquina no queda aislada: entrás por la consola del panel y por VPN, con todos sus puertos.',
+    // Mismo criterio que el de arriba: el tope con su numero, y las DOS formas de
+    // salir. La primera es la que nadie adivina -- que borrar la que ya tenes
+    // libera el lugar-- porque el mensaje se lee justo cuando la persona esta
+    // convencida de que le falta algo que comprar.
+    'errors.vm.trialMaxVms': 'Las cuentas de prueba pueden tener hasta {tope} máquina(s) al mismo tiempo, y ya llegaste a ese límite. Podés borrar una de las que tenés para hacer lugar, o hacer una recarga por Mercado Pago: con la primera compra de créditos la cuenta deja de ser de prueba y el tope desaparece.',
 
     // --- Capacidad del host ---
     // El mensaje nombra el recurso y los dos numeros. "No hay capacidad" a
@@ -283,6 +288,7 @@ const MESSAGES = {
     'errors.vm.diskShrink': 'The disk cannot be shrunk',
     'errors.vm.needsPlan': 'You have to choose a plan',
     'errors.vm.trialNoPublicIp': 'Dedicated public IPs unlock with your first credit purchase: top up through Mercado Pago and the option becomes available right away. If you genuinely need one sooner, open a support ticket and we will reserve it by hand. In the meantime your machine is not cut off: you reach it through the panel console and over VPN, on every port.',
+    'errors.vm.trialMaxVms': 'Trial accounts can have up to {tope} machine(s) at a time, and you have reached that limit. You can delete one of the machines you already have to make room, or top up through Mercado Pago: with your first credit purchase the account stops being a trial and the limit goes away.',
 
     'errors.capacity.vcpus': 'The server does not have that many free vCPUs: you asked for {piden} and {disponible} are left',
     'errors.capacity.memory': 'The server does not have that much free memory: you asked for {piden} MB and {disponible} MB are left',

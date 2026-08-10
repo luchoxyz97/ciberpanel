@@ -46,8 +46,22 @@ const { ApiError } = require('../utils/errors')
  * escondido en medio de un webhook.
  */
 
-async function esTrial (userId, trx = db) {
-  const fila = await trx('users').where({ id: userId }).select('is_trial').first()
+/**
+ * `bloquear` toma un `FOR UPDATE` sobre la fila del usuario, y solo tiene sentido
+ * dentro de una transaccion (por eso el `trx !== db`).
+ *
+ * Lo necesita `assertPuedeCrearVm` y no el resto: contar y despues insertar es una
+ * carrera de manual. Dos altas simultaneas de la misma cuenta leen las dos "tiene
+ * 0 VMs" -- MariaDB en REPEATABLE READ no lo impide-- y las dos pasan un tope de 1.
+ * Con el candado sobre `users`, la segunda espera a que la primera termine y ahi si
+ * cuenta 1. Es la misma tactica que `hostCapacity.topes({ bloquear: true })`, pero
+ * sobre la fila del usuario en vez de una fila global de ajustes: dos usuarios
+ * distintos no tienen por que esperarse.
+ */
+async function esTrial (userId, trx = db, { bloquear = false } = {}) {
+  const q = trx('users').where({ id: userId }).select('is_trial')
+  if (bloquear && trx !== db) q.forUpdate()
+  const fila = await q.first()
   if (!fila) throw ApiError.notFound(`No existe el usuario ${userId}`)
   return Boolean(fila.is_trial)
 }
@@ -77,6 +91,51 @@ async function assertPuedeTomarIpPublica (userId, trx = db) {
  */
 async function salirDeTrial (userId, trx = db) {
   await trx('users').where({ id: userId, is_trial: true }).update({ is_trial: false, updated_at: trx.fn.now() })
+}
+
+/**
+ * Cuantas VMs tiene la cuenta. TODAS: no filtra por estado ni por
+ * `admin_suspended`, y esa es la decision que hace que el tope sirva.
+ *
+ * Es el mismo criterio que `hostCapacity.comprometido` y por el mismo motivo: una
+ * VM apagada tiene el disco reservado igual, y una suspendida por deuda tambien
+ * -- `suspendForDebt` solo marca la fila, no libera nada--. Contar solo las activas
+ * (como hace `vpnEligibility.aplicarFiltroVmPrivadaActiva`, que persigue otra cosa)
+ * dejaria a un trial insolvente creando VMs para siempre: se queda sin saldo, el
+ * sistema le apaga la VM, deja de contar, crea otra. Es literalmente el incidente
+ * que este tope existe para evitar.
+ */
+async function contarVms (userId, trx = db) {
+  const fila = await trx('vms').where({ owner_user_id: userId }).count({ total: 'id' }).first()
+  return Number(fila.total || 0)
+}
+
+/**
+ * Puerta de las dos operaciones que le pueden dar una VM mas a una cuenta: el alta
+ * y la transferencia.
+ *
+ * El tope sale de `app_settings.trial_max_vms` y `0` significa sin tope, la misma
+ * convencion que los topes de recarga. Se lee DENTRO de la transaccion a proposito:
+ * lo que decide es lo que hay cuando se inserta, no lo que habia cuando el
+ * formulario se dibujo.
+ *
+ * 409 y no 400, igual que `hostCapacity.assertCabe`: el pedido esta bien formado,
+ * lo que falta es lugar.
+ */
+async function assertPuedeCrearVm (userId, trx = db) {
+  if (!(await esTrial(userId, trx, { bloquear: true }))) return true
+
+  const ajustes = await trx('app_settings').where({ id: 1 }).select('trial_max_vms').first()
+  // Sin fila --base a medio migrar-- manda el default de la columna. Es el mismo
+  // criterio defensivo de `routes/settings.js`: que falte un ajuste no puede
+  // volverse un limite de cero, que seria un panel donde nadie puede crear nada.
+  const tope = ajustes ? Number(ajustes.trial_max_vms) : 1
+  if (tope <= 0) return true
+
+  const tiene = await contarVms(userId, trx)
+  if (tiene < tope) return true
+
+  throw ApiError.conflictKey('errors.vm.trialMaxVms', { tope: String(tope) })
 }
 
 /**
@@ -127,6 +186,8 @@ function resolverIsTrial ({ roleSlug, pedido }) {
 module.exports = {
   esTrial,
   assertPuedeTomarIpPublica,
+  contarVms,
+  assertPuedeCrearVm,
   salirDeTrial,
   aplicaAlRol,
   resolverIsTrial

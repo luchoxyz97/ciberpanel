@@ -698,6 +698,15 @@ export interface AppSettings {
   /** Separados por coma. `null` o vacío = cualquier dominio, no ninguno. */
   allowed_email_domains: string | null
   /**
+   * Cuántas VMs puede tener a la vez una cuenta de prueba. `0` = sin tope, la
+   * misma convención que los topes de recarga.
+   *
+   * Opcional porque **no viaja en `/settings/public`**: es política interna y esa
+   * respuesta es anónima. Solo llega por `GET /settings`, detrás de
+   * `settings.manage`.
+   */
+  trial_max_vms?: number
+  /**
    * `provider: null` = no hay captcha configurado y no hay que cargar nada.
    * La clave del sitio es pública por diseño: viaja en el HTML de cualquier
    * página con reCAPTCHA. La secreta no sale nunca del backend.

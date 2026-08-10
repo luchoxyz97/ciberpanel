@@ -24,6 +24,32 @@ function trxConUsuario (fila) {
   return trx
 }
 
+/**
+ * La variante para `assertPuedeCrearVm`, que toca TRES tablas en una pasada:
+ * `users` (¿es trial?), `app_settings` (¿cuál es el tope?) y `vms` (¿cuántas
+ * tiene?). El de arriba devuelve la misma fila para todo, así que no alcanza.
+ *
+ * Anota además si se pidió `forUpdate`, que es lo único que hace que el tope
+ * resista dos altas simultáneas.
+ */
+function trxPorTabla (filas) {
+  const llamadas = []
+  const trx = (tabla) => {
+    llamadas.push({ op: 'from', tabla })
+    const chain = {
+      where: () => chain,
+      select: () => chain,
+      count: () => chain,
+      forUpdate: () => { llamadas.push({ op: 'forUpdate', tabla }); return chain },
+      first: async () => filas[tabla]
+    }
+    return chain
+  }
+  trx.fn = { now: () => 'NOW()' }
+  trx.llamadas = llamadas
+  return trx
+}
+
 test('esTrial lee la columna y la devuelve como booleano', async () => {
   // MySQL devuelve 0/1, no true/false: si esto se propagara crudo, un `=== true`
   // rio abajo fallaria en silencio.
@@ -72,6 +98,70 @@ test('salirDeTrial solo toca las filas que siguen en trial', async () => {
   // que afectar cero filas en vez de volver a escribir.
   assert.deepEqual(where.w, { id: 7, is_trial: true })
   assert.equal(update.u.is_trial, false)
+})
+
+test('assertPuedeCrearVm no le pone tope a una cuenta que ya pago', async () => {
+  // Ni siquiera llega a contar: el tope es del trial, no de todos. La cuenta que
+  // pago tiene diez VMs y pasa igual.
+  const trx = trxPorTabla({
+    users: { is_trial: 0 },
+    app_settings: { trial_max_vms: 1 },
+    vms: { total: 10 }
+  })
+  assert.equal(await trialAccounts.assertPuedeCrearVm(1, trx), true)
+})
+
+test('assertPuedeCrearVm deja crear la primera y rechaza la segunda', async () => {
+  const conVms = (total) => trxPorTabla({
+    users: { is_trial: 1 },
+    app_settings: { trial_max_vms: 1 },
+    vms: { total }
+  })
+
+  assert.equal(await trialAccounts.assertPuedeCrearVm(1, conVms(0)), true)
+
+  await assert.rejects(
+    () => trialAccounts.assertPuedeCrearVm(1, conVms(1)),
+    (err) => {
+      // 409 y no 400, igual que la guarda de capacidad: el pedido esta bien
+      // formado, lo que falta es lugar.
+      assert.equal(err.status, 409)
+      assert.equal(err.messageKey, 'errors.vm.trialMaxVms')
+      // El numero viaja como parametro: el mensaje tiene que poder decir CUAL es
+      // el tope, que es configurable.
+      assert.equal(err.params.tope, '1')
+      return true
+    }
+  )
+})
+
+test('assertPuedeCrearVm trata el cero como sin tope y no como cero VMs', async () => {
+  // La convencion de `max_uses` y de los topes de recarga. Importa que sea asi y
+  // no al reves: vaciar el campo del formulario deja 0, y con la otra lectura eso
+  // seria un panel donde nadie puede crear nada.
+  const trx = trxPorTabla({
+    users: { is_trial: 1 },
+    app_settings: { trial_max_vms: 0 },
+    vms: { total: 7 }
+  })
+  assert.equal(await trialAccounts.assertPuedeCrearVm(1, trx), true)
+})
+
+test('assertPuedeCrearVm bloquea la fila del usuario antes de contar', async () => {
+  // Sin el FOR UPDATE, dos altas simultaneas de la misma cuenta cuentan las dos
+  // "tiene 0" y las dos pasan un tope de 1. Es la unica parte de esta regla que
+  // un test de logica puede verificar y una prueba manual no.
+  const trx = trxPorTabla({
+    users: { is_trial: 1 },
+    app_settings: { trial_max_vms: 1 },
+    vms: { total: 0 }
+  })
+  await trialAccounts.assertPuedeCrearVm(1, trx)
+
+  assert.ok(
+    trx.llamadas.some((c) => c.op === 'forUpdate' && c.tabla === 'users'),
+    'tiene que tomar el candado sobre la fila del usuario'
+  )
 })
 
 test('resolverIsTrial deja pasar el pedido tal cual sobre una cuenta de rol user', () => {

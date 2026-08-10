@@ -45,7 +45,8 @@ export function SettingsPage () {
   const captcha = useQuery({ queryKey: qk.captchaStatus, queryFn: settingsApi.captcha })
 
   const [form, setForm] = useState({
-    panel_name: '', logo_url: '', support_email: '', registration_enabled: false, allowed_email_domains: ''
+    panel_name: '', logo_url: '', support_email: '', registration_enabled: false, allowed_email_domains: '',
+    trial_max_vms: 1
   })
 
   // La vista previa se retrasa a propósito: sin esto, cada tecla mientras se
@@ -61,7 +62,10 @@ export function SettingsPage () {
       logo_url: ajustes.data.logo_url || '',
       support_email: ajustes.data.support_email || '',
       registration_enabled: Boolean(ajustes.data.registration_enabled),
-      allowed_email_domains: ajustes.data.allowed_email_domains || ''
+      allowed_email_domains: ajustes.data.allowed_email_domains || '',
+      // `??` y no `||`: un tope guardado en 0 significa SIN TOPE, y con `||` se
+      // leería como ausente y el formulario lo mostraría como 1.
+      trial_max_vms: ajustes.data.trial_max_vms ?? 1
     })
   }, [ajustes.data])
 
@@ -74,7 +78,8 @@ export function SettingsPage () {
       logo_url: form.logo_url.trim() || null,
       support_email: form.support_email.trim() || null,
       registration_enabled: form.registration_enabled,
-      allowed_email_domains: form.allowed_email_domains.trim() || null
+      allowed_email_domains: form.allowed_email_domains.trim() || null,
+      trial_max_vms: form.trial_max_vms
     }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.appSettings })
@@ -184,6 +189,30 @@ export function SettingsPage () {
                   helperText={t('admin.settings.registration.domainsHint')}
                   multiline minRows={2}
                 />
+              </Stack>
+            </CardContent>
+          </Card>
+
+          {/* Va acá, pegado al registro, porque es la otra mitad de la misma
+              pregunta: el registro decide QUIÉN entra y esto decide cuánto se
+              puede llevar mientras no haya pagado. No está con los topes del host
+              a propósito —esa pantalla tiene un interruptor general que apagaría
+              este límite en silencio— ni con los precios, que se congelan enteros
+              dentro de cada presupuesto. */}
+          <Card>
+            <CardContent>
+              <Stack spacing={2}>
+                <Typography variant="subtitle1">{t('admin.settings.trial.title')}</Typography>
+                <TextField
+                  type="number"
+                  label={t('admin.settings.trial.maxVms')}
+                  value={form.trial_max_vms}
+                  onChange={(e) => setForm({ ...form, trial_max_vms: Math.max(0, Number(e.target.value)) })}
+                  helperText={t('admin.settings.trial.maxVmsHint')}
+                />
+                {form.trial_max_vms === 0 && (
+                  <Alert severity="warning">{t('admin.settings.trial.noLimitWarning')}</Alert>
+                )}
               </Stack>
             </CardContent>
           </Card>

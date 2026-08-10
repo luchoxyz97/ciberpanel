@@ -91,7 +91,12 @@ const settingsSchema = z.object({
     z.literal('').transform(() => null),
     z.null(),
     z.string().max(4000)
-  ]).optional()
+  ]).optional(),
+  // Cuantas VMs puede tener a la vez una cuenta de prueba; `0` es sin tope. El
+  // techo de 100 no pretende ser una politica: es el mismo tipo de red de
+  // seguridad que `MAX_SOBRESUSCRIPCION_CPU`, para que un cero de mas tipeado en
+  // el formulario no se convierta en un tope que no limita nada.
+  trial_max_vms: z.coerce.number().int().min(0).max(100).optional()
 })
 
 /**
@@ -124,7 +129,11 @@ async function current () {
     logo_url: (row && row.logo_url) || null,
     support_email: (row && row.support_email) || null,
     registration_enabled: Boolean(row && row.registration_enabled),
-    allowed_email_domains: (row && row.allowed_email_domains) || null
+    allowed_email_domains: (row && row.allowed_email_domains) || null,
+    // El `??` y no `||`: con `||`, un tope guardado en 0 --que significa SIN
+    // TOPE-- se leeria como ausente y volveria como 1. Es justo el valor que hay
+    // que poder guardar.
+    trial_max_vms: Number(row?.trial_max_vms ?? 1)
   }
 }
 

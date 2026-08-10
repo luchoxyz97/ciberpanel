@@ -252,15 +252,22 @@ async function createVm ({ ownerId, body }) {
 
   let vmId, bridge, ipPoolRow, privateIp
   await db.transaction(async (trx) => {
-    // Crear pide DOS condiciones, y son preguntas distintas: si el usuario
-    // puede pagarlo (saldo para al menos una hora) y si el host puede
-    // sostenerlo (queda hierro libre). Ninguna implica a la otra -- sobra saldo
-    // en un host lleno, y sobra host en una cuenta vacia--, asi que van las dos.
+    // Crear pide TRES condiciones, y son preguntas distintas: si el usuario
+    // puede pagarlo (saldo para al menos una hora), si el host puede
+    // sostenerlo (queda hierro libre) y si a esa cuenta le queda cupo. Ninguna
+    // implica a las otras -- sobra saldo en un host lleno, y sobra host en una
+    // cuenta vacia--, asi que van las tres.
     //
-    // El orden no es casual: primero el saldo, que es del usuario y se arregla
-    // cargando creditos, y despues la capacidad, que no depende de el. Al reves,
-    // a quien no le alcanza el saldo se le diria que el problema es el servidor.
+    // El orden no es casual: primero lo que es del usuario y se arregla desde su
+    // lado, despues la capacidad, que no depende de el. Al reves, a quien no le
+    // alcanza el saldo se le diria que el problema es el servidor.
+    //
+    // El cupo va antes que la capacidad por lo mismo: "llegaste al tope de tu
+    // plan de prueba" es accionable --borra la que tenes, o carga creditos-- y "el
+    // servidor esta lleno" no lo es. Un trial que choca con las dos tiene que leer
+    // la suya, que ademas es la que probablemente causo la otra.
     await billing.assertCanAfford(ownerId, hourlyRate, trx)
+    await trialAccounts.assertPuedeCrearVm(ownerId, trx)
     await hostCapacity.assertCabe(sizing, trx)
 
     bridge = await resolveBridge(bridgeRequestFrom(body), trx)
@@ -1021,6 +1028,13 @@ async function transferVm (vm, toUserId) {
 
   await db.transaction(async (trx) => {
     await billing.assertCanAfford(toUserId, Number(vm.hourly_rate), trx)
+
+    // La puerta de atras del tope del alta. Transferir no crea una VM, pero le
+    // suma una a la cuenta que la recibe, que para el cupo es lo mismo: sin esto
+    // se le pueden dar tres a un trial creandolas desde otra cuenta y pasandoselas.
+    // Se pregunta por quien la RECIBE, igual que el `assertCanAfford` de arriba.
+    await trialAccounts.assertPuedeCrearVm(toUserId, trx)
+
     await trx('vms').where({ id: vm.id }).update({ owner_user_id: toUserId, updated_at: trx.fn.now() })
 
     // Las redes VPN que la tenian autorizada son del dueño VIEJO. Dejarlas seria
