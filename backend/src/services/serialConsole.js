@@ -22,6 +22,39 @@ async function ptyPath (name) {
   return m ? m[1] : null
 }
 
+/**
+ * Abre el pty esclavo de QEMU. Vive aparte de `attach` para que la regresion que
+ * importa se pueda probar sin base y sin WebSocket: lo unico que hay que sostener
+ * aca son las FLAGS.
+ *
+ * `O_NOCTTY` explicito, y por eso no se puede usar el modo `'r+'`: este pty es una
+ * TERMINAL, no un archivo comun. Si la abre un lider de sesion que todavia no tiene
+ * terminal de control, el kernel se la asigna como terminal de control de la sesion
+ * entera. El backend cumple las dos condiciones POR SER UN SERVICIO DE SYSTEMD
+ * --systemd le hace `setsid()`, asi que el proceso principal arranca como lider de
+ * sesion y sin tty-- y entonces el pty de una VM cualquiera quedaba adoptado como la
+ * terminal de login del panel.
+ *
+ * Desde ahi, cuando muere el QEMU de esa VM se cierra el maestro del pty y el kernel
+ * manda SIGHUP a la sesion. Node no trae handler de SIGHUP: el proceso se moria en el
+ * acto y sin escribir una linea. Y como systemd cuenta SIGHUP como salida limpia,
+ * `Restart=on-failure` tampoco lo levantaba.
+ *
+ * Incidente del 10/08/2026: una consola serie abierta a las 18:13 tiro abajo la API a
+ * las 23:19 --cuando se apago esa VM-- y quedo caida casi diez horas.
+ *
+ * Cerrar el fd no desarma nada, porque la asociacion vive en la SESION y no en el
+ * descriptor; y la toma la PRIMERA consola de cada arranque, porque la regla exige "no
+ * tiene terminal de control" y las siguientes ya no la desplazan. No alcanza con cerrar
+ * prolijo: hay que no adoptarla nunca.
+ *
+ * Se mantiene lectura Y escritura (`O_RDWR`): la consola del panel es interactiva, y
+ * abrirla de solo lectura la dejaria sin poder tipear.
+ */
+function abrirPty (path) {
+  return fs.openSync(path, fs.constants.O_RDWR | fs.constants.O_NOCTTY)
+}
+
 async function attach (ws, vmId) {
   const vm = await db('vms').where({ id: vmId }).first()
   if (!vm) return ws.close(1011, 'La VM ya no existe')
@@ -34,7 +67,7 @@ async function attach (ws, vmId) {
 
   let fd
   try {
-    fd = fs.openSync(path, 'r+')
+    fd = abrirPty(path)
   } catch {
     return ws.close(1011, 'No se pudo abrir la consola serie')
   }
@@ -66,4 +99,4 @@ async function attach (ws, vmId) {
   ws.on('error', cleanup)
 }
 
-module.exports = { attach }
+module.exports = { attach, abrirPty }

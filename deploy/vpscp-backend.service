@@ -19,7 +19,16 @@ ExecStart=/usr/bin/node src/server.js
 # con nginx devolviendo 502 a todo el panel durante ese rato.
 TimeoutStopSec=15
 
-Restart=on-failure
+# `always` y no `on-failure`: hay muertes que systemd considera limpias y que para el
+# panel no lo son. Una señal de terminacion "normal" (SIGHUP, SIGINT, SIGPIPE) o un
+# `exit 0` inesperado se registran como `Deactivated successfully`, y con `on-failure`
+# el servicio se queda ABAJO hasta que alguien lo note a mano. Fue lo que convirtio el
+# bug de la consola serie del 10/08/2026 --83 ms entre la muerte de una VM y la del
+# backend-- en casi diez horas de panel caido de madrugada.
+#
+# El reinicio ordenado por systemctl no se ve afectado: un `stop` explicito no relanza
+# la unidad ni con `always`.
+Restart=always
 RestartSec=3
 
 # root porque el panel habla con libvirt (`qemu:///system`), aplica reglas de

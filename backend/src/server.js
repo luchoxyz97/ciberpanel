@@ -648,3 +648,17 @@ async function shutdown (signal) {
 
 process.on('SIGTERM', () => shutdown('SIGTERM'))
 process.on('SIGINT', () => shutdown('SIGINT'))
+
+// SIGHUP NO cierra el panel, y por eso se registra un handler que no hace nada:
+// alcanza con que exista para tapar la accion por defecto de Node, que es terminar.
+// Para un demonio la señal no significa nada --no hay configuracion que recargar--
+// pero fue exactamente lo que mato al proceso el 10/08/2026, cuando la consola serie
+// adoptaba el pty de una VM como terminal de control (ver services/serialConsole.js).
+//
+// Aquel `O_NOCTTY` es el arreglo de la causa; esto es la red por si alguna vez otro
+// camino vuelve a adoptar una terminal: que quede escrito en el log en lugar de tirar
+// abajo la API entera y en silencio. No se reusa `shutdown()` a proposito -- cerrar
+// limpio seguiria siendo cerrar, que es justo lo que no queremos que pase.
+process.on('SIGHUP', () => {
+  console.warn('[vpscp] SIGHUP recibido: se ignora (el panel no se cierra por una terminal)')
+})
