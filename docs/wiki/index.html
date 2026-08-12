@@ -270,54 +270,61 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
 .s-banner { background: var(--p-banner); border: 1px solid var(--p-warn); border-left-width: 4px; border-radius: 4px; padding: 9px 12px; margin-bottom: 10px; font-size: 11px; }
 .s-mini { color: var(--p-ink2); font-size: 10.5px; }
 
-/* Plegar la barra ENTERA. En escritorio no la achica: la saca, y el texto pasa
-   a ocupar todo el ancho -- que es el unico motivo para esconderla. Las reglas
-   llevan dos clases, asi que le ganan por especificidad al @media de abajo sin
-   depender del orden. */
-.wrap.oculto { grid-template-columns: minmax(0, 1fr); }
-.wrap.oculto > .side { display: none; }
-.mostrar {
-  display: none; position: fixed; left: 14px; top: 14px; z-index: 20;
-  align-items: center; gap: 8px; cursor: pointer;
-  background: var(--surface); border: 1px solid var(--rule); border-radius: 7px;
-  box-shadow: var(--shadow); color: var(--ink-soft);
-  font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase;
-  padding: 8px 12px;
+/* Plegar el panel en telefono. La declaracion base va ACA, ANTES del media
+   query: puesta despues le ganaba por orden -- misma especificidad, gana la
+   ultima-- y el boton quedaba oculto TAMBIEN en telefono, que es donde es lo
+   unico que abre el indice. Sintoma: la pagina sin contenido, indice ni
+   buscador, y nada en la consola porque no habia ningun error. */
+.toggle {
+  /* Esto ES el control que despliega contenido, indice y buscador, asi que
+     tiene que gritarlo. Antes era una etiqueta gris con un cheuron de 11px al
+     final: se leia como un titulo de seccion, nadie lo tocaba, y el manual
+     parecia no tener indice. Va tintado con el acento, a ancho completo y con
+     el indicador dentro de su propia caja. */
+  display: none; align-items: center; gap: 10px; width: calc(100% - 36px);
+  margin: 4px 18px 14px;
+  appearance: none; cursor: pointer;
+  background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 8px;
+  color: var(--accent); font-family: var(--sans); font-size: 14px; font-weight: 600;
+  letter-spacing: 0; text-transform: none; padding: 12px 14px; text-align: left;
 }
-.wrap.oculto .mostrar { display: inline-flex; }
-.mostrar:hover, .ocultar:hover { color: var(--ink); border-color: var(--ink-faint); }
-.mostrar:focus-visible, .ocultar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* Con la barra plegada el texto quedaria pegado al borde y sin margen para el
-   boton flotante. */
-.wrap.oculto > .main { padding-left: max(46px, calc(50vw - 34ch)); padding-right: max(46px, calc(50vw - 34ch)); padding-top: 58px; }
-
-.ocultar {
-  appearance: none; background: none; border: 0; cursor: pointer; padding: 4px 6px;
-  color: var(--ink-faint); font-family: var(--mono); font-size: 11px;
-  letter-spacing: .06em; text-transform: uppercase; border-radius: 5px;
+.toggle:hover { filter: brightness(0.97); }
+.toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Tres barras a la izquierda: el mismo signo que el menu del panel. */
+.toggle .lineas { width: 16px; height: 11px; flex: 0 0 auto; border-top: 2px solid currentColor; border-bottom: 2px solid currentColor; position: relative; }
+.toggle .lineas::after { content: ""; position: absolute; top: 3.5px; left: 0; right: 0; height: 2px; background: currentColor; }
+.toggle .txt { flex: 1 1 auto; }
+/* El indicador, en su caja y a tamaño legible: 20px contra los 11px de antes. */
+.toggle .flecha {
+  flex: 0 0 auto; width: 26px; height: 26px; border-radius: 6px;
+  background: var(--surface); border: 1px solid var(--accent);
+  display: grid; place-items: center; font-size: 20px; line-height: 1;
 }
+.toggle .flecha::before { content: "\25BE"; display: block; margin-top: -3px; }
+.side.open .toggle .flecha::before { content: "\25B4"; margin-top: -1px; }
 
 /* ── Responsive: el panel lateral pasa arriba y colapsa ─────────────────── */
 @media (max-width: 900px) {
   .wrap { grid-template-columns: 1fr; }
   .side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--rule); }
   .brand { padding: 16px 18px 10px; }
-  .pane { max-height: 56vh; }
+  .side > .tabs, .side > .pane { display: none; }
+  .side.open > .tabs { display: flex; }
+  .side.open > .pane[data-on] { display: block; }
+  .pane { max-height: 58vh; }
+  .toggle { display: flex; }
   .main { padding: 26px 18px 90px; }
   h1 { font-size: 27px; } h2 { font-size: 20px; }
   body { font-size: 15.5px; }
 }
 @media (prefers-reduced-motion: reduce) { *, section.flash { animation: none !important; transition: none !important; } }
-@media print { .side, .mostrar { display: none; } .main { padding: 0; } }
+@media print { .side, .toggle { display: none; } .main { padding: 0; } }
 </style>
 
-<div class="wrap" id="wrap">
-<button class="mostrar" id="mostrar" type="button" title="Mostrar la barra (tecla B)">☰ Contenido</button>
-<aside class="side" id="side">
-  <div class="brand" style="display:flex;align-items:flex-start;gap:10px">
-    <div style="flex:1 1 auto;min-width:0"><b>Manual de LuchoVMs</b><span>panel de VPS · v2026.08</span></div>
-    <button class="ocultar" id="ocultar" type="button" title="Ocultar la barra (tecla B)">Ocultar</button>
-  </div>
+<div class="wrap">
+<aside class="side open" id="side">
+  <div class="brand"><b>Manual de LuchoVMs</b><span>panel de VPS · v2026.08</span></div>
+  <button class="toggle" id="toggle" type="button" aria-expanded="true" aria-controls="side"><span class="lineas" aria-hidden="true"></span><span class="txt">Contenido, índice y buscar</span><span class="flecha" aria-hidden="true"></span></button>
 
   <div class="tabs" role="tablist">
     <button role="tab" id="tab-toc" aria-controls="pane-toc" aria-selected="true">Contenido</button>
@@ -1252,6 +1259,7 @@ cd /opt/vpscp/backend &amp;&amp; node --test "test/*.test.js"</code></pre>
 
   var secciones = Array.prototype.slice.call(document.querySelectorAll('section[id]'));
   var enlacesToc = Array.prototype.slice.call(document.querySelectorAll('#pane-toc a'));
+  var side = document.getElementById('side');
 
   /* ── Pestañas ─────────────────────────────────────────────────────────── */
   var pestanas = Array.prototype.slice.call(document.querySelectorAll('.tabs button'));
@@ -1298,8 +1306,7 @@ cd /opt/vpscp/backend &amp;&amp; node --test "test/*.test.js"</code></pre>
     s.classList.remove('flash');
     void s.offsetWidth;
     s.classList.add('flash');
-    // En telefono la barra tapa el texto: elegido un destino, se pliega sola.
-    if (window.matchMedia('(max-width: 900px)').matches) plegar(true);
+    if (window.matchMedia('(max-width: 900px)').matches) cerrarPanel();
   }
   document.addEventListener('click', function (e) {
     var a = e.target.closest ? e.target.closest('a[href^="#"]') : null;
@@ -1446,36 +1453,22 @@ cd /opt/vpscp/backend &amp;&amp; node --test "test/*.test.js"</code></pre>
     temporizador = setTimeout(function () { buscar(v); }, 120);
   });
 
-  /* ── Plegar la barra entera ───────────────────────────────────────────── */
-  var wrap = document.getElementById('wrap');
-  var btnOcultar = document.getElementById('ocultar');
-  var btnMostrar = document.getElementById('mostrar');
-
-  function plegar (oculto) {
-    wrap.classList.toggle('oculto', oculto);
-    btnOcultar.setAttribute('aria-expanded', oculto ? 'false' : 'true');
-    // Se recuerda: quien la esconde para leer con todo el ancho no quiere
-    // volver a esconderla en cada seccion que abre.
-    try { localStorage.setItem('manual-barra', oculto ? 'oculta' : 'visible'); } catch (e) {}
-    (oculto ? btnMostrar : btnOcultar).focus();
-  }
-  btnOcultar.addEventListener('click', function () { plegar(true); });
-  btnMostrar.addEventListener('click', function () { plegar(false); });
-  try {
-    if (localStorage.getItem('manual-barra') === 'oculta') wrap.classList.add('oculto');
-  } catch (e) {}
+  /* ── Panel lateral en teléfono ────────────────────────────────────────── */
+  var toggle = document.getElementById('toggle');
+  function cerrarPanel () { side.classList.remove('open'); toggle.setAttribute('aria-expanded', 'false'); }
+  toggle.addEventListener('click', function () {
+    var abierto = side.classList.toggle('open');
+    toggle.setAttribute('aria-expanded', abierto ? 'true' : 'false');
+  });
 
   /* Atajo: barra o Ctrl/Cmd+K abren Buscar, como en cualquier visor. */
   document.addEventListener('keydown', function (e) {
     var enCampo = /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
     if ((e.key === '/' && !enCampo) || ((e.ctrlKey || e.metaKey) && e.key === 'k')) {
       e.preventDefault();
-      plegar(false);
+      side.classList.add('open');
+      toggle.setAttribute('aria-expanded', 'true');
       verPestana('tab-find');
-    }
-    if ((e.key === 'b' || e.key === 'B') && !enCampo && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      e.preventDefault();
-      plegar(!wrap.classList.contains('oculto'));
     }
     if (e.key === 'Escape' && enCampo) { document.activeElement.value = ''; document.activeElement.blur(); buscar(''); pintarIndice(''); }
   });
