@@ -556,6 +556,20 @@ export interface BillingSettings {
   price_per_vpn_network_hour: number
   /** Cuánta PLATA cuesta un crédito. En 0, la compra no se ofrece. */
   credit_price: number
+  /**
+   * Cómo se carga saldo: cobrando por pasarela, o no.
+   *
+   * El camino manual NO se elige acá: se **deriva**. Aparece si y sólo si la
+   * pasarela no está disponible —apagada, sin token, o sin precio—, porque es un
+   * respaldo y no una opción paralela.
+   *
+   * Apagar la pasarela ACÁ y no vaciando `MP_ACCESS_TOKEN` es lo que deja el
+   * barrido de pendientes andando: sin token, un pago hecho un minuto antes del
+   * apagado no se acredita nunca.
+   */
+  topup_mode: 'gateway' | 'manual'
+  /** Cómo pedir la recarga a mano. En `null` el panel muestra un texto genérico. */
+  manual_topup_instructions: string | null
   /** Moneda real de cobro (ARS). NO es `currency`, que es la etiqueta interna. */
   payment_currency: string
   min_topup_credits: number
@@ -591,7 +605,13 @@ export const billingApi = {
   me: () => apiRequest<BillingSummary>('/billing/me'),
   transactions: (id: number, params: { page?: number, limit?: number } = {}) =>
     apiRequestWithMeta<CreditTransaction[]>(`/billing/users/${id}/transactions`, { query: params }),
-  addCredits: (id: number, body: { amount: number, kind?: string, description?: string }) =>
+  /**
+   * `exit_trial` saca a la cuenta del trial en la MISMA transacción que el
+   * movimiento. El backend sólo lo honra si además es una recarga positiva
+   * (`debeSalirDeTrial`): un reembolso o un ajuste negativo no habilitan una IP
+   * pública aunque la casilla venga tildada.
+   */
+  addCredits: (id: number, body: { amount: number, kind?: string, description?: string, exit_trial?: boolean }) =>
     apiRequest<BillingSummary>(`/billing/users/${id}/credits`, { method: 'POST', body }),
   settings: () => apiRequest<BillingSettings>('/billing/settings'),
   updateSettings: (body: Partial<BillingSettings>) =>
@@ -973,9 +993,33 @@ export const networkApi = {
  * libre de la unidad interna del panel («$», antes «créditos») y
  * `payment_currency` es la plata de verdad que cobra Mercado Pago.
  */
+/**
+ * Por qué no se puede comprar por pasarela.
+ *
+ * `disabled` es una decisión del operador (`topup_mode`), no una falla: no hay
+ * nada que reportar ni que esperar. Los otros dos son configuración que falta.
+ */
+export type GatewayReason = 'disabled' | 'not_configured' | 'no_price'
+/** `no_channel`: no hay ni ticket ni correo por donde pedirla. */
+/** `gateway_available`: la pasarela funciona, así que el manual no se ofrece. */
+export type ManualReason = 'gateway_available' | 'no_channel'
+export type ManualChannel = 'ticket' | 'email'
+
 export interface PaymentMethods {
-  enabled: boolean
-  provider: 'mercadopago'
+  gateway: { available: boolean, reason: GatewayReason | null, provider: 'mercadopago' }
+  manual: {
+    available: boolean
+    reason: ManualReason | null
+    /** Vacío cuando el camino manual no se ofrece. */
+    channels: ManualChannel[]
+    /** Lo que escribió el operador; en `null` va un texto genérico. */
+    instructions: string | null
+    support_email: string | null
+  }
+  /**
+   * Se devuelve TAMBIÉN con la pasarela apagada: la tarjeta manual lo usa para
+   * decir «N créditos son $X» y que el pedido llegue con un número adentro.
+   */
   credit_price: number
   payment_currency: string
   currency: string
@@ -983,6 +1027,8 @@ export interface PaymentMethods {
   /** 0 = sin mínimo / sin máximo. */
   min_credits: number
   max_credits: number
+  /** @deprecated Alias de `gateway.available` para el bundle viejo. Se saca en la próxima. */
+  enabled: boolean
 }
 
 export interface Payment {

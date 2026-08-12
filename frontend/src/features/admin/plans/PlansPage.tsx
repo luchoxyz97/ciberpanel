@@ -354,14 +354,13 @@ export function PlansPage () {
               <Grid size={{ xs: 12, sm: 6, md: 4 }}>
                 <TextField fullWidth select label={t('plans.topupMode')}
                   helperText={t('plans.topupModeHint')}
-                  value={priceForm.topup_mode ?? 'both'}
+                  value={priceForm.topup_mode ?? 'gateway'}
                   onChange={(e) => setPriceForm({ ...priceForm, topup_mode: e.target.value as BillingSettings['topup_mode'] })}>
-                  <MenuItem value="both">{t('plans.topupMode.both')}</MenuItem>
                   <MenuItem value="gateway">{t('plans.topupMode.gateway')}</MenuItem>
                   <MenuItem value="manual">{t('plans.topupMode.manual')}</MenuItem>
                 </TextField>
               </Grid>
-              {(priceForm.topup_mode ?? 'both') !== 'gateway' && (
+              {(priceForm.topup_mode ?? 'gateway') === 'manual' && (
                 <Grid size={{ xs: 12, md: 8 }}>
                   <TextField fullWidth multiline minRows={2} label={t('plans.manualInstructions')}
                     helperText={t('plans.manualInstructionsHint')}
@@ -372,13 +371,13 @@ export function PlansPage () {
             </Grid>
 
             {/* Avisos del modo, en orden de qué tan caro es no verlos. */}
-            {(priceForm.topup_mode ?? 'both') === 'manual' && (
+            {(priceForm.topup_mode ?? 'gateway') === 'manual' && (
               <Alert severity="warning" sx={{ mb: 2 }}>{t('plans.topupModeManualWarning')}</Alert>
             )}
             {/* Contra `emailForm` y no contra lo que devolvió el servidor: el
                 correo de soporte se edita en ESTA misma pantalla, y el aviso
                 tiene que reaccionar a lo que hay escrito ahora. */}
-            {(priceForm.topup_mode ?? 'both') !== 'gateway' && !emailForm.trim() && (
+            {(priceForm.topup_mode ?? 'gateway') === 'manual' && !emailForm.trim() && (
               <Alert severity="warning" sx={{ mb: 2 }}>{t('plans.topupNoSupportEmail')}</Alert>
             )}
 

@@ -342,8 +342,17 @@ function resolverDisponibilidad ({ topupMode, mpConfigured, creditPrice, support
   if (puedeAbrirTicket) canales.push('ticket')
   if (supportEmail) canales.push('email')
 
-  const manualReason = topupMode === 'gateway'
-    ? 'disabled'
+  // EL CAMINO MANUAL ES UN RESPALDO, NO UNA OPCION PARALELA.
+  //
+  // Se ofrece si y solo si la pasarela NO esta disponible, por el motivo que
+  // sea: el operador la apago, falta el token, o el precio esta en cero. Con la
+  // pasarela andando, ofrecer ademas "pedila por ticket" le da al usuario una
+  // via mas lenta para lo mismo y a quien atiende, tickets que no hacian falta.
+  //
+  // Por eso se DERIVA de `gatewayReason` en vez de ser una tercera combinacion
+  // que alguien tiene que acertar.
+  const manualReason = !gatewayReason
+    ? 'gateway_available'
     : canales.length === 0 ? 'no_channel' : null
 
   return {

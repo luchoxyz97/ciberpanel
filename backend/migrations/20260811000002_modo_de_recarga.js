@@ -48,8 +48,14 @@
  * estan ahi. Agregar esta columna no la mete en ningun presupuesto. (Los dos
  * comentarios se corrigen en este mismo cambio.)
  *
+ * NOTA (2026-08-12): esta migracion nacio con TRES valores y `both` significaba
+ * "ofrecer las dos vias a la vez". Estaba mal y se corrigio en
+ * `20260812000004_la_recarga_manual_es_un_respaldo.js`: el camino manual se
+ * DERIVA de que la pasarela no este disponible. Lo de abajo se conserva porque
+ * explica por que es un enum y no un booleano, que sigue valiendo.
+ *
  * ------------------------------------------------------------------------
- * ENUM DE TRES VALORES Y NO UN BOOLEANO
+ * ENUM Y NO UN BOOLEANO
  * ------------------------------------------------------------------------
  *
  * Un booleano no alcanza por el mismo motivo por el que `GET /network/options`

@@ -173,14 +173,17 @@ const settingsSchema = z.object({
   /**
    * Cómo se carga saldo en este panel.
    *
-   * `gateway` sólo pasarela · `manual` sólo a mano (ticket o correo) · `both`.
+   * `gateway` cobrar por pasarela · `manual` no cobrar por pasarela.
    *
-   * Enum y no booleano porque con dos banderas sueltas existiría el estado «no
-   * hay ninguna forma de cargar saldo». Y apagar la pasarela ACÁ, y no vaciando
-   * `MP_ACCESS_TOKEN`, es lo que deja el barrido de pendientes andando: ver el
-   * docblock de `migrations/20260811000002_modo_de_recarga.js`.
+   * El camino manual NO se elige acá: se DERIVA. Aparece si y sólo si la
+   * pasarela no está disponible —apagada, sin token, o sin precio—, porque es un
+   * respaldo y no una opción paralela.
+   *
+   * Y apagar la pasarela ACÁ, y no vaciando `MP_ACCESS_TOKEN`, es lo que deja el
+   * barrido de pendientes andando: ver el docblock de
+   * `migrations/20260811000002_modo_de_recarga.js`.
    */
-  topup_mode: z.enum(['gateway', 'manual', 'both']).optional(),
+  topup_mode: z.enum(['gateway', 'manual']).optional(),
   // Vacío se guarda como NULL, igual que `support_email` en routes/settings.js:
   // es lo que le permite a la tarjeta manual elegir entre el texto del operador
   // y el genérico sin tener que interpretar una cadena vacía en cada lectura.

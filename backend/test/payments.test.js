@@ -15,7 +15,7 @@ const { resolverDisponibilidad } = require('../src/routes/payments')
  */
 
 const BASE = {
-  topupMode: 'both',
+  topupMode: 'gateway',
   mpConfigured: true,
   creditPrice: 1650,
   supportEmail: 'soporte@ejemplo.com',
@@ -24,20 +24,15 @@ const BASE = {
 
 const con = (extra) => resolverDisponibilidad({ ...BASE, ...extra })
 
-test('todo configurado en modo both: se ofrecen los dos caminos', () => {
+test('con la pasarela andando NO se ofrece el camino manual', () => {
+  // El manual es un RESPALDO, no una opcion paralela. Ofrecer las dos a la vez
+  // le da al usuario una via mas lenta para lo mismo, y a quien atiende,
+  // tickets que no hacian falta.
   const r = con({})
   assert.equal(r.gateway.available, true)
   assert.equal(r.gateway.reason, null)
-  assert.equal(r.manual.available, true)
-  assert.equal(r.manual.reason, null)
-  assert.deepEqual(r.manual.channels, ['ticket', 'email'])
-})
-
-test('modo gateway: la pasarela anda y el camino manual no se ofrece', () => {
-  const r = con({ topupMode: 'gateway' })
-  assert.equal(r.gateway.available, true)
   assert.equal(r.manual.available, false)
-  assert.equal(r.manual.reason, 'disabled')
+  assert.equal(r.manual.reason, 'gateway_available')
   // Vacio aunque los canales existan: no se dibujan botones que no se ofrecen.
   assert.deepEqual(r.manual.channels, [])
 })
@@ -73,8 +68,23 @@ test('la precedencia es disabled > not_configured > no_price', () => {
 })
 
 test('los canales se derivan de las precondiciones, no se configuran', () => {
-  assert.deepEqual(con({ supportEmail: null }).manual.channels, ['ticket'])
-  assert.deepEqual(con({ puedeAbrirTicket: false }).manual.channels, ['email'])
+  // Se mira con la pasarela apagada, que es cuando el manual se ofrece.
+  const sinPasarela = (extra) => con({ topupMode: 'manual', ...extra })
+  assert.deepEqual(sinPasarela({ supportEmail: null }).manual.channels, ['ticket'])
+  assert.deepEqual(sinPasarela({ puedeAbrirTicket: false }).manual.channels, ['email'])
+})
+
+test('el manual aparece por CUALQUIER motivo que deje la pasarela sin servir', () => {
+  // Los tres casos de "no hay metodo de pago o esta desactivado el cobro".
+  for (const [caso, extra] of [
+    ['apagada por el operador', { topupMode: 'manual' }],
+    ['sin token', { mpConfigured: false }],
+    ['sin precio', { creditPrice: 0 }]
+  ]) {
+    const r = con(extra)
+    assert.equal(r.gateway.available, false, caso)
+    assert.equal(r.manual.available, true, `${caso}: el manual tiene que aparecer como respaldo`)
+  }
 })
 
 test('modo manual sin ningun canal: no_channel y no disponible', () => {
@@ -87,7 +97,7 @@ test('nunca quedan los dos caminos apagados por accidente', () => {
   // El invariante que justifica el enum de tres valores en vez de dos booleanos.
   // Se recorre TODA la combinatoria: si algun dia alguien agrega un modo o un
   // motivo, este test es el que avisa.
-  const modos = ['gateway', 'manual', 'both']
+  const modos = ['gateway', 'manual']
   const bools = [true, false]
   const precios = [0, 1650]
 
@@ -102,9 +112,9 @@ test('nunca quedan los dos caminos apagados por accidente', () => {
             // Si los dos estan apagados, tiene que haber una causa nombrable y
             // ajena a la bandera: o el operador eligio solo pasarela y la
             // pasarela no esta lista, o no hay ningun canal manual disponible.
-            const causaLegitima =
-              (topupMode === 'gateway' && r.gateway.reason !== null) ||
-              r.manual.reason === 'no_channel'
+            // Con el manual derivado, la UNICA forma de quedar sin ninguna via
+            // es que la pasarela no sirva Y no haya ningun canal manual.
+            const causaLegitima = r.manual.reason === 'no_channel'
 
             assert.ok(causaLegitima,
               `modo=${topupMode} mp=${mpConfigured} precio=${creditPrice} ticket=${puedeAbrirTicket} correo=${Boolean(supportEmail)} ` +
