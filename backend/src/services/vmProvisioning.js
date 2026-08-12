@@ -19,6 +19,10 @@ const libvirtXml = require('./libvirtXml')
 const libvirtDomain = require('./libvirtDomain')
 const vmState = require('./vmState')
 const networkEngine = require('./networkEngine')
+// Sin ciclo: `vpnEligibility` depende de la base y de `billing`, y `wgEngine` de
+// la base y de la config. Ninguno de los dos vuelve a `vmProvisioning`.
+const vpnEligibility = require('./vpnEligibility')
+const wgEngine = require('./wgEngine')
 const windowsNetwork = require('./windowsNetwork')
 const windowsCredentials = require('./windowsCredentials')
 const windowsFirstBoot = require('./windowsFirstBoot')
@@ -929,6 +933,33 @@ async function deleteVm (vm) {
   })
 
   await networkEngine.syncAllRules().catch(() => {})
+
+  // Esta baja pudo dejar sin destino a una red VPN del dueño: la fila que la
+  // ataba a esta maquina se fue por CASCADE, y si era su ultima privada la red
+  // pasa a reservar un bloque del rango sin llegar a nada. El ciclo de cobro lo
+  // detecta igual, pero hasta un minuto despues -- y hasta este cambio, si la red
+  // ya estaba suspendida por deuda, no lo detectaba NUNCA.
+  //
+  // Va adentro de `deleteVm` y no en las dos rutas que la llaman, por el mismo
+  // argumento que ya esta escrito en el barrido de VMs de prueba: una funcion
+  // que borra la VM PERO deja la VPN apuntando al vacio es una trampa para el
+  // proximo que la llame desde otro lado. Es ademas el gesto simetrico del que
+  // hace `POST /vms/:id/resume`, que reconcilia al reanudar.
+  const vpn = await vpnEligibility.reconciliarSuspensiones().catch((err) => {
+    // No puede hacer fracasar un borrado ya cometido: la VM ya no existe, y
+    // dejar que esto tire haria que el barrido registre "no se pudo borrar" de
+    // algo que si borro. El proximo ciclo lo reintenta.
+    console.error(`[vpn] no se pudo reconciliar la VPN tras borrar ${vm.name}: ${err.message}`)
+    return { suspendidas: [], reetiquetadas: [], reanudadas: [] }
+  })
+
+  // Solo las que ACABAN de bajar necesitan que el kernel se entere. Una
+  // reetiquetada ya estaba suspendida: sus peers hace rato que no estan
+  // cargados, y `syncAllPeers` no tendria nada que sacar.
+  if (vpn.suspendidas.length) {
+    await wgEngine.syncAllPeers().catch((err) =>
+      console.error(`[vpn] no se pudieron reconciliar los peers tras borrar ${vm.name}: ${err.message}`))
+  }
 }
 
 /**

@@ -14,6 +14,7 @@ const libvirtDomain = require('./services/libvirtDomain')
 const networkEngine = require('./services/networkEngine')
 const wgEngine = require('./services/wgEngine')
 const vpnEligibility = require('./services/vpnEligibility')
+const vpnNetworks = require('./services/vpnNetworks')
 const mailer = require('./services/mailer')
 const mailQueue = require('./services/mailQueue')
 const authTokens = require('./services/authTokens')
@@ -184,6 +185,12 @@ async function runBillingCycle () {
     const vpn = await vpnEligibility.reconciliarSuspensiones()
     for (const red of vpn.suspendidas) {
       console.warn(`[vpn] red "${red.name}" suspendida: su dueno no tiene maquinas privadas activas`)
+    }
+    for (const red of vpn.reetiquetadas) {
+      // No es una suspension nueva -- la red ya estaba abajo-- pero si un cambio
+      // de estado que importa: a partir de aca una recarga ya no la levanta,
+      // porque lo que le falta no se arregla pagando.
+      console.warn(`[vpn] red "${red.name}": el motivo de la suspension pasa a "${billing.SUSPEND_REASON_VPN_SIN_VM}"`)
     }
     for (const red of vpn.reanudadas) {
       console.log(`[vpn] red "${red.name}" reanudada: su dueno volvio a tener una maquina privada activa`)
@@ -488,6 +495,7 @@ async function runTrialSweep () {
           details: { name: vm.name, reason: 'trial_expired' }
         })
 
+        await borrarRedesVpnSinDestino(vm)
         await avisarBorradoDePrueba(vm)
       } catch (err) {
         // Por VM y no por pasada: una que este en pleno alta devuelve 409 desde
@@ -504,6 +512,56 @@ async function runTrialSweep () {
     if (config.trial.sweepIntervalMs > 0) {
       trialSweepTimer = setTimeout(runTrialSweep, config.trial.sweepIntervalMs)
     }
+  }
+}
+
+/**
+ * Lo ultimo que le queda a la cuenta cuando el barrido se lleva su ultima VM: la
+ * red VPN.
+ *
+ * El barrido recuperaba todo lo demas -- disco, seed ISO, dominio de libvirt, la
+ * IP del pool, las reglas de nftables-- y dejaba la red, que sobrevive porque su
+ * unico lazo con la maquina es `vpn_network_vms`, y esa fila se va sola por
+ * CASCADE sin que nadie se entere. El resultado era una red sin destino que
+ * retiene su bloque del rango para siempre: ninguna regla del sistema la mira
+ * despues, porque `vpnEligibility` la SUSPENDE pero nunca la borra, y a una
+ * cuenta de prueba que vencio justamente porque nadie la paga no va a volver
+ * nadie a borrarla a mano.
+ *
+ * Las tres condiciones que habilitan el borrado -- y por que son las mas
+ * estrictas y no las mas naturales-- estan en `vpnNetworks.redesHuerfanasDeTrial`.
+ * El borrado que pide un usuario desde el panel NO pasa por aca y no borra
+ * ninguna red: alla la persona sigue teniendo su cuenta y puede crear otra
+ * maquina mañana, y llevarse su VPN --con los pares de claves de todos sus
+ * integrantes-- seria destruir algo que no pidio.
+ *
+ * Va DESPUES del borrado de la VM a proposito: la condicion "al dueño no le queda
+ * ninguna maquina" recien es cierta cuando la fila ya no esta.
+ *
+ * Y va con su propio `try`, igual que el aviso, por un motivo que no es de
+ * prolijidad: si dejara caer el error en el `catch` por VM de arriba, el log
+ * diria "no se pudo borrar la VM de prueba X" sobre una VM que si se borro, se
+ * audito y se aviso -- y mandaria a quien lo lea a buscar exactamente al lado del
+ * problema.
+ */
+async function borrarRedesVpnSinDestino (vm) {
+  try {
+    const redes = await vpnNetworks.redesHuerfanasDeTrial({ userId: vm.owner_user_id })
+    for (const red of redes) {
+      const { peers } = await vpnNetworks.eliminarRed(red)
+      // Mismo formato actor-less que la baja de la VM, y con el mismo `reason`:
+      // sin el, una red que se llevo el barrido se lee igual que una que el
+      // dueño borro desde el panel.
+      await audit.record({}, {
+        action: 'vpn.network.delete',
+        targetType: 'vpn_network',
+        targetId: red.id,
+        details: { name: red.name, peers, reason: 'trial_expired' }
+      })
+      console.log(`[trial] red VPN "${red.name}" borrada: a su dueño no le quedan maquinas`)
+    }
+  } catch (err) {
+    console.error(`[trial] no se pudieron borrar las redes VPN del dueño de ${vm.name}: ${err.message}`)
   }
 }
 

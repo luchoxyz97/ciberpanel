@@ -259,6 +259,11 @@ router.post('/run-cycle', authorize('billing.manage'), asyncHandler(async (req, 
       charges: result.charges.length,
       suspended: result.suspended.length,
       suspended_networks: redesSuspendidas.length,
+      // Las que ya estaban abajo y solo cambiaron de motivo. Van aparte de
+      // `suspended_networks` porque no son una baja nueva, y van igual porque
+      // este endpoint tiene que reportar TODO lo que hizo: sin esto, correr el
+      // ciclo a mano informa menos de lo que cambio.
+      relabeled_networks: vpn.reetiquetadas.length,
       resumed_networks: vpn.reanudadas.length
     }
   })

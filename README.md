@@ -1973,6 +1973,59 @@ Un test verifica que las dos sigan existiendo por separado, para que nadie las u
 El aviso posterior tampoco reusa `vm.deleted`, que termina en «si no pediste la baja, escribinos»:
 acá nadie la pidió, y ese texto convertiría un final anunciado en la sospecha de que algo salió mal.
 
+### La red VPN que el barrido se olvidaba
+
+El barrido recuperaba el disco, el seed ISO, el dominio de libvirt, la IP del pool y las reglas de
+nftables — y dejaba atrás la red VPN del dueño. Lo único que ataba esa red a la máquina era una fila
+de `vpn_network_vms`, que se va sola por `ON DELETE CASCADE` sin que nadie se entere: la red quedaba
+existiendo sin destino, reservando su bloque del rango **para siempre**. Y para siempre es literal,
+porque a una cuenta que ya se quedó sin VMs el barrido no la visita nunca más.
+
+Pasó de verdad: el 2026-08-11 se borró `trial001` y sobrevivió `vpntest`, con su `10.9.0.0/24`.
+
+Ahora el barrido se la lleva, con tres condiciones deliberadamente **más estrictas** que las que
+usaría el sentido común, porque esto destruye los pares de claves de todos los integrantes y no hay
+forma de regenerar un privado — está cifrado en la fila y se va con ella:
+
+- **Al dueño no le queda ninguna fila en `vms`**, y no «la red no autoriza ninguna VM». Lo segundo
+  parece lo directo y está mal: una red **puede nacer vacía** a propósito, así que por ese estado
+  pasa toda red recién creada.
+- **El dueño sigue siendo `is_trial`.** Parece redundante, y no lo es: `created_by_trial` sobrevive
+  a una transferencia, así que una VM nacida en la prueba puede terminar siendo de alguien que sí
+  paga. Sin esta condición, el barrido le destruiría la VPN a esa persona por la **procedencia** de
+  una máquina que le regalaron.
+- **La red no es `billing_exempt`**, que es la marca de «esta no juega con las reglas de la plata».
+  Una decisión explícita de un administrador no la pisa un barrido.
+
+El borrado que pide un usuario desde el panel **no borra ninguna red**: sigue teniendo su cuenta y
+puede crear otra máquina mañana. Ahí la respuesta correcta es suspender, que se deshace sola.
+
+El desarme entero — cerrar el cobro, leer los peers antes de que el CASCADE se los lleve, sacarlos
+del kernel, rehacer el firewall — vive en `services/vpnNetworks.js`, y lo usan los tres caminos: el
+panel, el barrido y `scripts/limpiar-redes-vpn-huerfanas.js`. Ese script existe porque el arreglo
+**no puede ser retroactivo**, y corre en seco salvo que se le pase `--apply`.
+
+### El motivo de la suspensión mentía, y de eso dependía quién podía levantarla
+
+`vpnEligibility` baja las redes cuyo dueño se quedó sin máquinas privadas activas, pero solo miraba
+las que estaban **vivas**. Una red que ya estaba abajo **por deuda** y que después perdió su última
+máquina conservaba el motivo viejo: decía «Sin créditos» cuando lo que le faltaba eran máquinas. Y
+como `resumeIfSolvent` levanta por motivo exacto, **una recarga la revivía y la ponía a devengar**
+para que el ciclo siguiente la bajara de nuevo.
+
+Ahora ese caso se reetiqueta, y el orden de fuerza queda **sin-VM > deuda > manual**: sin-VM le gana
+a la deuda porque pagar no le devuelve una máquina a nadie, y lo que decidió una persona no lo pisa
+ninguna regla automática — por eso el filtro es una lista blanca de un motivo exacto y no un
+«tiene algún motivo».
+
+Lo delicado está en el predicado, y es lo contrario de lo que parece: quedarse sin saldo suspende
+**todas** las VMs del usuario, así que **un deudor no tiene ninguna VM activa por definición**. Si
+el reetiquetado usara ese predicado le cambiaría el motivo a la red de todos los deudores, y con el
+motivo cambiado ninguna recarga las levantaría: el «pagué y sigue sin funcionar» de siempre, pero
+permanente. Por eso cuenta como destino una VM **recuperable** — activa **o** suspendida por deuda,
+que vuelve sola cuando el saldo se arregla. Una VM borrada no vuelve con ninguna recarga, y es la
+única situación en la que la red se quedó sin destino de verdad. Hay un test que lo fija.
+
 ### Lo que estos límites todavía no garantizan
 
 Acotan lo que puede hacer **cada** cuenta de prueba, no lo que pueden ocupar **todas juntas**. Nada

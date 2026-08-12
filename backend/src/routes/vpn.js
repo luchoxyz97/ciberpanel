@@ -13,6 +13,7 @@ const secretBox = require('../services/secretBox')
 const billing = require('../services/billing')
 const vpnAllocator = require('../services/vpnAllocator')
 const vpnEligibility = require('../services/vpnEligibility')
+const vpnNetworks = require('../services/vpnNetworks')
 const networkEngine = require('../services/networkEngine')
 const { authenticate, authorizeAny, hasPermission } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
@@ -79,15 +80,14 @@ async function loadNetwork (id) {
   return row
 }
 
-/** Las VMs que una red tiene autorizadas, con lo justo para mostrarlas. */
-async function vmsDeLaRed (vpnNetworkId) {
-  return db('vpn_network_vms')
-    .join('vms', 'vms.id', 'vpn_network_vms.vm_id')
-    .leftJoin('ip_pool', 'ip_pool.id', 'vms.ip_pool_id')
-    .where('vpn_network_vms.vpn_network_id', vpnNetworkId)
-    .select('vms.id', 'vms.name', 'vms.private_ip', 'ip_pool.ip_address')
-    .orderBy('vms.name')
-}
+/**
+ * Las VMs que una red tiene autorizadas, con lo justo para mostrarlas.
+ *
+ * La consulta vive en `services/vpnNetworks` porque el teardown de una red la
+ * necesita para cortar los flujos vivos, y dos versiones -- una con
+ * `ip_address` y otra sin-- serian un corte a medias que no avisa.
+ */
+const vmsDeLaRed = vpnNetworks.vmsDeLaRed
 
 /**
  * Reemplaza la lista de VMs autorizadas de una red.
@@ -341,25 +341,12 @@ router.delete('/networks/:id', authorizeAny(...ADMINISTRAR), asyncHandler(async 
   const network = await loadNetwork(id)
   assertAccess(req.user, network.owner_user_id, 'vpn.manage.own', 'vpn.manage.all')
 
-  // Las filas se van por CASCADE, pero el kernel no tiene FKs: hay que sacar los
-  // peers a mano. Se leen ANTES de borrar, porque despues ya no estan. Las VMs,
-  // por lo mismo: se necesitan para cortar los flujos vivos.
-  const claves = await db('vpn_peers').where({ vpn_network_id: id }).pluck('public_key')
-  const vms = await vmsDeLaRed(id)
-  await db('vpn_networks').where({ id }).del()
+  // Todo el desarme -- cerrar el cobro, leer los peers antes de que el CASCADE
+  // se los lleve, sacarlos del kernel y reconciliar el firewall-- vive en el
+  // servicio, porque el barrido de VMs de prueba hace exactamente lo mismo.
+  const { peers } = await vpnNetworks.eliminarRed(network)
 
-  for (const clave of claves) {
-    // Uno que falle no debe impedir que se quiten los demas: quedarse a mitad
-    // de camino deja peers vivos que ya no figuran en ninguna pantalla.
-    await wgEngine.removePeer(clave, network.interface).catch(() => {})
-  }
-  await networkEngine.syncAllRules()
-  // Sacar el peer del kernel ya deja al integrante sin poder mandar nada, asi
-  // que esto es redundante hoy. Va igual para que el corte no dependa de por que
-  // via se revoco: si un `removePeer` falla, arriba se lo traga un `.catch`.
-  await networkEngine.cortarAccesoVpn(network.subnet_cidr, vms.flatMap(v => [v.private_ip, v.ip_address]))
-
-  await audit.record(req, { action: 'vpn.network.delete', targetType: 'vpn_network', targetId: id, details: { name: network.name, peers: claves.length } })
+  await audit.record(req, { action: 'vpn.network.delete', targetType: 'vpn_network', targetId: id, details: { name: network.name, peers } })
   return noContent(res)
 }))
 
