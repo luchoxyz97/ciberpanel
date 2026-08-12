@@ -19,6 +19,7 @@ import PaymentsIcon from '@mui/icons-material/PaymentsOutlined'
 import SupportIcon from '@mui/icons-material/SupportAgentOutlined'
 import RedeemIcon from '@mui/icons-material/RedeemOutlined'
 import SettingsIcon from '@mui/icons-material/SettingsOutlined'
+import MenuBookIcon from '@mui/icons-material/MenuBookOutlined'
 import AccountCircleIcon from '@mui/icons-material/AccountCircleOutlined'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
@@ -43,6 +44,14 @@ interface NavItem {
   icon: ReactNode
   path: string
   perm?: string
+  /**
+   * Abre en una pestaña nueva en vez de navegar por el router.
+   *
+   * El manual es un HTML estático servido por nginx, no una ruta de la SPA:
+   * `navigate('/manual.html')` lo interceptaría React Router y nunca haría una
+   * navegación real, así que la página no cargaría nunca.
+   */
+  external?: boolean
 }
 
 interface NavSection {
@@ -93,6 +102,15 @@ const NAV_SECTIONS: NavSection[] = [
       { label: 'common.nav.bridges', icon: <HubIcon />, path: '/admin/network', perm: 'network.bridges.read' },
       { label: 'common.nav.audit', icon: <HistoryIcon />, path: '/admin/audit', perm: 'audit.read' },
       { label: 'common.nav.settings', icon: <SettingsIcon />, path: '/admin/settings', perm: 'settings.manage' }
+    ]
+  },
+  {
+    // Sin permiso: el manual explica el panel entero y cada quien lee la parte
+    // que le toca. Esconderlo a quien no administra sería esconderle cómo se usa
+    // lo que sí puede hacer.
+    title: 'common.nav.sectionHelp',
+    items: [
+      { label: 'common.nav.manual', icon: <MenuBookIcon />, path: '/manual.html', external: true }
     ]
   }
 ]
@@ -150,8 +168,14 @@ export function AppShell () {
                 {items.map((item) => (
                   <Tooltip key={item.path} title={mini ? t(item.label) : ""} placement="right">
                     <ListItemButton
-                      selected={isActive(item.path)}
-                      onClick={() => { navigate(item.path); setMobileOpen(false) }}
+                      selected={!item.external && isActive(item.path)}
+                      onClick={() => {
+                        // `noopener` siempre: sin eso, la pestaña abierta puede
+                        // tocar `window.opener` y renavegar el panel.
+                        if (item.external) window.open(item.path, '_blank', 'noopener')
+                        else navigate(item.path)
+                        setMobileOpen(false)
+                      }}
                       sx={{
                         height: 40,
                         justifyContent: mini ? 'center' : 'flex-start',

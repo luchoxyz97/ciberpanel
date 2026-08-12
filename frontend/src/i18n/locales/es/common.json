@@ -95,5 +95,7 @@
   "common.age.days": "hace {n} d",
   "common.state.applying": "Aplicando…",
   "common.actions.hide": "Ocultar",
-  "common.nav.credits": "Cargar saldo"
+  "common.nav.credits": "Cargar saldo",
+  "common.nav.sectionHelp": "Ayuda",
+  "common.nav.manual": "Manual"
 }

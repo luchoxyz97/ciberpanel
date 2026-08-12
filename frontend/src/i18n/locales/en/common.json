@@ -95,5 +95,7 @@
   "common.age.days": "{n} d ago",
   "common.state.applying": "Applying…",
   "common.actions.hide": "Hide",
-  "common.nav.credits": "Add credits"
+  "common.nav.credits": "Add credits",
+  "common.nav.sectionHelp": "Help",
+  "common.nav.manual": "Manual"
 }
