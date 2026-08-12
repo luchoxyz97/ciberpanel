@@ -37,9 +37,15 @@
  * atadas a un switch que solo habla de una.
  *
  * Tampoco en `billing_settings`, aunque ahi viven `suspend_below` y los topes de
- * recarga: `quotes.pricing_snapshot` congela esa fila ENTERA dentro de cada
- * presupuesto. Un presupuesto tiene que congelar precios, no politicas de cuentas;
- * meter esto ahi lo haria viajar en cada cotizacion sin significar nada.
+ * recarga: esa tabla es de precios y esto es politica de cuentas.
+ *
+ * CORRECCION (2026-08-11): este parrafo decia que el motivo era que
+ * `quotes.pricing_snapshot` congela esa fila ENTERA dentro de cada presupuesto.
+ * Eso no es cierto -- `routes/quotes.js` arma `snapshot.settings` campo por
+ * campo, con ocho campos enumerados a mano. Agregar una columna a
+ * `billing_settings` no la mete en ningun presupuesto, asi que ese argumento no
+ * sirve para decidir donde va un ajuste. La decision de esta migracion no
+ * cambia; el fundamento, si.
  *
  * Queda en `app_settings`, que es donde ya vive la politica de cuentas
  * (`registration_enabled`, `allowed_email_domains`) y cuya ruta esta detras de

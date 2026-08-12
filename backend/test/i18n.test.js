@@ -106,3 +106,37 @@ test('zodLocale devuelve un error map por idioma, y no toca estado global', () =
 test('LOCALES es la lista corta y conocida', () => {
   assert.deepEqual([...LOCALES].sort(), ['en', 'es'])
 })
+
+/**
+ * Ningun mensaje puede prometer un medio de pago que el panel puede tener
+ * apagado.
+ *
+ * Con `topup_mode = 'manual'` la pasarela no existe para el usuario. Un mensaje
+ * que diga "recargá por Mercado Pago" lo manda a una pantalla donde eso no esta,
+ * y el sintoma es un ticket de soporte por cada cuenta de prueba que choca con
+ * un limite. Los mensajes delegan en «Cargar saldo», que es la unica pantalla
+ * que sabe que canales hay.
+ *
+ * Se recorre el catalogo entero y no solo los tres del trial: el proximo mensaje
+ * que nombre la pasarela va a tener el mismo problema.
+ */
+test('ningun mensaje nombra la pasarela de pago', () => {
+  // Las excepciones son los mensajes que SOLO se alcanzan cuando ya se esta
+  // usando la pasarela. Ahi nombrarla no promete nada: describe donde paso lo
+  // que paso, y omitirlo dejaria un error sin sujeto.
+  const EXCEPCIONES = new Set([
+    'errors.payments.gatewayFailed', // solo ocurre si hubo una llamada a la pasarela
+    'errors.payments.noCheckout', //   habla de una fila de pago que ya existe
+    'errors.payments.checkoutGone' //  habla de un checkout que existe de verdad
+  ])
+
+  for (const locale of LOCALES) {
+    for (const [clave, texto] of Object.entries(MESSAGES[locale])) {
+      if (EXCEPCIONES.has(clave)) continue
+      assert.ok(
+        !/mercado\s*pago/i.test(String(texto)),
+        `${locale}/${clave} nombra la pasarela, que puede estar apagada por topup_mode`
+      )
+    }
+  }
+})

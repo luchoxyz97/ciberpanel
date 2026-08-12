@@ -10,6 +10,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 
 const { montoMinimoParaCrear } = require('../src/services/billing')
+const { debeSalirDeTrial } = require('../src/routes/billing')
 
 /**
  * Lo que hace falta tener para crear, la mitad pura de `assertCanAfford`.
@@ -45,4 +46,34 @@ test('tarifa cero no exige nada', () => {
   // llegar hasta aca. Que de 0 igual evita que un exento quede bloqueado si algun
   // dia se saca ese atajo.
   assert.equal(montoMinimoParaCrear(0), 0)
+})
+
+/**
+ * La regla que decide si una acreditacion a mano saca del trial.
+ *
+ * Importa mas de lo que parece: salir del trial habilita pedir una IPv4 publica
+ * del pool, que son 17 en total y no se fabrican mas. Cada caso de abajo es una
+ * forma concreta de regalar una sin querer.
+ */
+
+test('una recarga positiva con la casilla tildada saca del trial', () => {
+  assert.equal(debeSalirDeTrial({ amount: 100, kind: 'topup', exitTrial: true }), true)
+})
+
+test('sin la casilla no saca del trial, y el default es no sacar', () => {
+  assert.equal(debeSalirDeTrial({ amount: 100, kind: 'topup', exitTrial: false }), false)
+  assert.equal(debeSalirDeTrial({ amount: 100, kind: 'topup', exitTrial: undefined }), false)
+})
+
+test('un ajuste NEGATIVO con la casilla tildada no saca del trial', () => {
+  // El caso real: se tilda la casilla en una recarga, el formulario la conserva,
+  // y el siguiente movimiento es un ajuste para corregir un monto. Quitar saldo
+  // no puede habilitar una IP publica.
+  assert.equal(debeSalirDeTrial({ amount: -100, kind: 'adjustment', exitTrial: true }), false)
+})
+
+test('un reembolso positivo no saca del trial', () => {
+  // `amount > 0` no alcanza: devolverle plata a alguien no es cobrarle. Es el
+  // caso que hace que el `kind === 'topup'` no sea redundante.
+  assert.equal(debeSalirDeTrial({ amount: 100, kind: 'refund', exitTrial: true }), false)
 })

@@ -123,6 +123,19 @@ router.post('/webhook/mercadopago', asyncHandler(async (req, res) => {
  * La usan el webhook y la consulta de `GET /:id`, que es lo que hace que un
  * aviso perdido se recupere solo cuando el usuario vuelve a mirar.
  */
+/*
+ * `topup_mode` NO SE MIRA ACA, Y NO ES UN OLVIDO.
+ *
+ * Para cuando esta funcion corre, Mercado Pago YA COBRO. La bandera decide si
+ * OFRECEMOS un checkout nuevo, no si honramos uno que ya se pago: filtrar aca
+ * seria quedarse con la plata de alguien porque el superadmin toco un switch
+ * mientras esa persona estaba en el checkout.
+ *
+ * Lo mismo vale para el `salirDeTrial` de mas abajo -- pago, sale del trial-- y
+ * para `barrerPendientes()` y `GET /:id`, que siguen reconsultando en todos los
+ * modos. Si algun dia parece que "falta cerrar el flanco" del modo manual, el
+ * flanco esta cerrado en `POST /` y en ningun otro lado.
+ */
 async function conciliarPago ({ externalId = null, filaId: refId = null }) {
   // Dos caminos, y el segundo es el que salva el dia. Con `externalId` venimos
   // del webhook y sabemos exactamente que pago mirar. Sin el, el aviso NUNCA
@@ -220,8 +233,9 @@ async function conciliarPago ({ externalId = null, filaId: refId = null }) {
     //
     // Solo lo hace un pago de la pasarela y no cualquier movimiento de saldo: una
     // recarga que carga un administrador a mano no es un pago verificado. Para
-    // esos casos --cobro por transferencia, un acuerdo-- esta el interruptor de
-    // la ficha del usuario, que es una decision con una persona atras.
+    // esos casos --cobro por transferencia, un acuerdo-- esta la casilla "sacar
+    // del trial" del dialogo de creditos, que es una decision con una persona
+    // atras (ver `debeSalirDeTrial` en routes/billing.js).
     await trialAccounts.salirDeTrial(fila.user_id, trx)
 
     acreditado = Number(fila.credits)
@@ -293,31 +307,107 @@ async function barrerPendientes () {
 router.use(authenticate)
 
 /**
- * Que se puede comprar y a que precio. Con `enabled: false` el panel no muestra
- * la seccion, igual que hace con el registro cuando no hay SMTP.
+ * POR QUE no se puede comprar cuando no se puede, y QUE se ofrece en su lugar.
+ *
+ * Mismo patron que `GET /network/options`: un booleano dejo de alcanzar en
+ * cuanto hubo mas de un motivo. "Este panel no cobra por pasarela" se arregla de
+ * una forma completamente distinta de "falta el token" o "el precio esta en
+ * cero", y el usuario no puede hacer nada con ninguno de los tres si le
+ * contestamos `false` a secas.
+ *
+ * EL ORDEN DE LOS MOTIVOS NO ES CASUAL. `disabled` va PRIMERO porque es una
+ * decision que ya tomo una persona: si el superadmin apago la pasarela,
+ * contestar "falta MP_ACCESS_TOKEN" mandaria al usuario a reportar un problema
+ * de configuracion que no existe. Despues la infraestructura, y al final el
+ * precio.
+ *
+ * Los CANALES del camino manual se derivan, no se configuran. Una lista de
+ * canales guardada en la base puede quedar apuntando a un correo que ya nadie
+ * cargo; es la misma doctrina de `registration_enabled && mailer.isConfigured()`
+ * en `GET /settings/public`: la precondicion se computa.
+ *
+ * Es pura y se exporta al lado del router para poder testearla sin levantar
+ * Express ni la base, igual que `esUrlDeImagen` en `routes/settings.js`.
  */
-router.get('/methods', authorize('payments.create'), asyncHandler(async (_req, res) => {
-  const s = await billing.getSettings()
-  const precio = Number(s.credit_price)
+function resolverDisponibilidad ({ topupMode, mpConfigured, creditPrice, supportEmail, puedeAbrirTicket }) {
+  const precio = Number(creditPrice)
+
+  const gatewayReason = topupMode === 'manual'
+    ? 'disabled'
+    : !mpConfigured
+        ? 'not_configured'
+        : !(precio > 0) ? 'no_price' : null
+
+  const canales = []
+  if (puedeAbrirTicket) canales.push('ticket')
+  if (supportEmail) canales.push('email')
+
+  const manualReason = topupMode === 'gateway'
+    ? 'disabled'
+    : canales.length === 0 ? 'no_channel' : null
+
+  return {
+    gateway: { available: !gatewayReason, reason: gatewayReason, provider: 'mercadopago' },
+    // Con el manual apagado los canales se vacian: que existan da igual si no se
+    // ofrecen, y devolverlos invitaria al frontend a dibujar botones muertos.
+    manual: { available: !manualReason, reason: manualReason, channels: manualReason ? [] : canales }
+  }
+}
+
+/** Que se puede comprar, a que precio, y si no se puede, como se pide la recarga. */
+router.get('/methods', authorize('payments.create'), asyncHandler(async (req, res) => {
+  const [s, app] = await Promise.all([
+    billing.getSettings(),
+    db('app_settings').where({ id: 1 }).select('support_email').first()
+  ])
+  const supportEmail = (app && app.support_email) || null
+
+  const disp = resolverDisponibilidad({
+    topupMode: s.topup_mode,
+    mpConfigured: mercadoPago.isConfigured(),
+    creditPrice: s.credit_price,
+    supportEmail,
+    // Los dos, porque son los dos que acepta `POST /support/tickets`
+    // (`ESCRIBIR` en routes/support.js). Con solo el primero, a alguien de
+    // soporte con `support.manage` se le esconderia el canal que si puede usar.
+    puedeAbrirTicket: hasPermission(req.user, 'support.write.own') || hasPermission(req.user, 'support.manage')
+  })
 
   return ok(res, {
-    // Tres condiciones y no una. Sin token no hay pasarela; con `credit_price`
-    // en cero la conversion regalaria el saldo, asi que tampoco se ofrece.
-    enabled: mercadoPago.isConfigured() && precio > 0,
-    provider: 'mercadopago',
-    credit_price: precio,
+    ...disp,
+    manual: {
+      ...disp.manual,
+      instructions: s.manual_topup_instructions || null,
+      support_email: disp.manual.channels.includes('email') ? supportEmail : null
+    },
+    // Se sigue devolviendo con la pasarela apagada A PROPOSITO: la tarjeta manual
+    // lo necesita para poder decir "N creditos son $X" y que el ticket llegue con
+    // un numero adentro en vez de "quiero cargar saldo".
+    credit_price: Number(s.credit_price),
     payment_currency: s.payment_currency,
     currency: s.currency,
     currency_position: s.currency_position,
     min_credits: Number(s.min_topup_credits),
-    max_credits: Number(s.max_topup_credits)
+    max_credits: Number(s.max_topup_credits),
+    // ALIAS DE TRANSICION. Lo lee el bundle viejo entre `systemctl restart` y el
+    // rsync del frontend, que no son atomicos. Se saca en la version que viene.
+    enabled: disp.gateway.available
   })
 }))
 
 router.post('/', authorize('payments.create'), validate(crearSchema), asyncHandler(async (req, res) => {
+  const s = await billing.getSettings()
+
+  // ANTES de `assertConfigured()`, y el orden importa: con la pasarela apagada a
+  // proposito, "falta MP_ACCESS_TOKEN en el backend" no solo es un detalle de
+  // infraestructura que no le corresponde al usuario, ademas es falso sobre la
+  // causa. 403 y no 400 por el precedente de `POST /auth/register` con el
+  // registro cerrado: el pedido esta bien formado, lo que pasa es que este panel
+  // no ofrece eso.
+  if (s.topup_mode === 'manual') throw ApiError.forbiddenKey('errors.payments.gatewayDisabled')
+
   mercadoPago.assertConfigured()
 
-  const s = await billing.getSettings()
   const precio = Number(s.credit_price)
   if (!(precio > 0)) throw ApiError.badRequestKey('errors.payments.priceNotSet')
 
@@ -425,6 +515,13 @@ router.get('/:id', authorizeAny(...VER), asyncHandler(async (req, res) => {
  * filas que ya existen, que una columna nueva dejaria sin arreglo.
  *
  * No cambia ningun estado: es una consulta que devuelve a donde ir.
+ *
+ * NO SE BLOQUEA CON `topup_mode = 'manual'`, aunque a primera vista parezca que
+ * si. Este endpoint no CREA una preferencia: lee una que ya existe. El
+ * compromiso economico se tomo cuando se creo, y Mercado Pago le manda ese mismo
+ * checkout al usuario por su app y por correo. Bloquearlo no impide el pago:
+ * solo le saca NUESTRA forma de volver, y deja la fila `pending` sin salida
+ * desde el panel.
  */
 router.post('/:id/reintentar', authorize('payments.create'), asyncHandler(async (req, res) => {
   const fila = await db('payments').where({ id: Number(req.params.id) }).first()
@@ -458,3 +555,6 @@ router.post('/:id/reintentar', authorize('payments.create'), asyncHandler(async 
 // los tres candados del webhook, que es lo que hay que leer para entenderla.
 module.exports = router
 module.exports.barrerPendientes = barrerPendientes
+// Pura y sin dependencias: se exporta para `test/payments.test.js`, que asi
+// puede fijar la precedencia de los motivos sin base ni Express.
+module.exports.resolverDisponibilidad = resolverDisponibilidad

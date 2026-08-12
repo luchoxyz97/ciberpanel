@@ -258,7 +258,12 @@ test('el mensaje del rechazo nombra las dos salidas y que la VM sigue siendo alc
     // Un bloqueo sin salida se lee como una pared. Las tres piezas son lo que
     // convierte el rechazo en algo accionable, y son justo lo que se pierde
     // cuando alguien "acorta" el mensaje.
-    assert.match(texto, /Mercado Pago/, `${locale}: tiene que decir como se habilita`)
+    // Antes esto exigia la cadena "Mercado Pago". Ya no: la pasarela se puede
+    // apagar desde el panel (`topup_mode`), asi que prometerla por nombre vuelve
+    // el mensaje falso justo en el panel donde no existe. Lo que tiene que
+    // seguir estando es la SALIDA, y esa hoy es la pantalla de recarga, que es
+    // la unica que sabe que canales hay.
+    assert.match(texto, /Cargar saldo|Add credits/, `${locale}: tiene que decir como se habilita`)
     assert.match(texto, /soporte|support/i, `${locale}: tiene que ofrecer la via manual`)
     assert.match(texto, /VPN/, `${locale}: tiene que aclarar que la VM no queda aislada`)
   }

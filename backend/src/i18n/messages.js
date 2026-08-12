@@ -103,6 +103,10 @@ const MESSAGES = {
     'errors.payments.noCheckout': 'Este pago nunca llegó a generar un checkout en Mercado Pago',
     'errors.payments.checkoutGone': 'Mercado Pago ya no reconoce este checkout. Generá una recarga nueva.',
     'errors.payments.checkoutExpired': 'Este checkout venció. Generá una recarga nueva y vas a poder pagarla.',
+    // No nombra la pasarela ni dice "falta configurar": apagarla es una decisión
+    // deliberada del operador, y mandar al usuario a reportar un problema de
+    // configuración que no existe sólo genera un ticket inútil.
+    'errors.payments.gatewayDisabled': 'Este panel no está cobrando por pasarela de pago en este momento. Entrá a «Cargar saldo» y vas a ver cómo pedir la recarga.',
     // A diferencia del canje del registro, acá el mensaje SÍ dice qué pasó: el
     // usuario ya tiene sesión, así que no hay ninguna cuenta que enumerar.
     'errors.promo.invalid': 'Ese código no existe, ya venció o se agotó',
@@ -122,16 +126,20 @@ const MESSAGES = {
     // mientras tanto -- sin esa ultima linea el mensaje sugiere que sin IP
     // publica no se puede hacer nada, que es falso: se llega por la consola del
     // panel y por VPN, y ahi la VM esta abierta en todos sus puertos.
-    'errors.vm.trialNoPublicIp': 'Las IP públicas dedicadas se habilitan con la primera compra de créditos: hacé una recarga por Mercado Pago y la opción te queda disponible al instante. Si de verdad necesitás una antes, abrí un ticket de soporte y la reservamos a mano. Mientras tanto tu máquina no queda aislada: entrás por la consola del panel y por VPN, con todos sus puertos.',
+    // NO nombra la pasarela. `topup_mode` puede tenerla apagada, y entonces
+    // "recargá por Mercado Pago" manda a la persona a una pantalla donde eso no
+    // existe. La única que sabe qué canales hay es «Cargar saldo», así que el
+    // mensaje delega ahí en vez de prometer un medio concreto.
+    'errors.vm.trialNoPublicIp': 'Las IP públicas dedicadas se habilitan con la primera recarga de créditos acreditada en tu cuenta. Entrá a «Cargar saldo» y ahí vas a ver las formas de recarga disponibles en este panel. Si de verdad necesitás una antes, abrí un ticket de soporte y la reservamos a mano. Mientras tanto tu máquina no queda aislada: entrás por la consola del panel y por VPN, con todos sus puertos.',
     // Mismo criterio que el de arriba: el tope con su numero, y las DOS formas de
     // salir. La primera es la que nadie adivina -- que borrar la que ya tenes
     // libera el lugar-- porque el mensaje se lee justo cuando la persona esta
     // convencida de que le falta algo que comprar.
-    'errors.vm.trialMaxVms': 'Las cuentas de prueba pueden tener hasta {tope} máquina(s) al mismo tiempo, y ya llegaste a ese límite. Podés borrar una de las que tenés para hacer lugar, o hacer una recarga por Mercado Pago: con la primera compra de créditos la cuenta deja de ser de prueba y el tope desaparece.',
+    'errors.vm.trialMaxVms': 'Las cuentas de prueba pueden tener hasta {tope} máquina(s) al mismo tiempo, y ya llegaste a ese límite. Podés borrar una de las que tenés para hacer lugar, o cargar saldo: con la primera recarga acreditada la cuenta deja de ser de prueba y el tope desaparece. En «Cargar saldo» están las formas de recarga que ofrece este panel.',
     // Nombra el plan porque el usuario está mirando una lista de varios y tiene
     // que saber cuál le rebotó, y dice que los otros SÍ están disponibles: sin esa
     // frase el mensaje se lee como "no podés crear nada".
-    'errors.vm.trialPlanNotAllowed': 'El plan "{plan}" no está disponible para cuentas de prueba. Podés elegir cualquiera de los que sí lo están, o hacer una recarga por Mercado Pago: con la primera compra de créditos la cuenta deja de ser de prueba y se te habilita el catálogo completo.',
+    'errors.vm.trialPlanNotAllowed': 'El plan "{plan}" no está disponible para cuentas de prueba. Podés elegir cualquiera de los que sí lo están, o cargar saldo: con la primera recarga acreditada la cuenta deja de ser de prueba y se te habilita el catálogo completo. En «Cargar saldo» están las formas de recarga que ofrece este panel.',
 
     // --- Capacidad del host ---
     // El mensaje nombra el recurso y los dos numeros. "No hay capacidad" a
@@ -281,6 +289,7 @@ const MESSAGES = {
     'errors.payments.noCheckout': 'This payment never got as far as creating a Mercado Pago checkout',
     'errors.payments.checkoutGone': 'Mercado Pago no longer recognises this checkout. Start a new top-up.',
     'errors.payments.checkoutExpired': 'This checkout expired. Start a new top-up and you will be able to pay it.',
+    'errors.payments.gatewayDisabled': 'This panel is not charging through a payment gateway at the moment. Go to «Add credits» and you will see how to request a top-up.',
     'errors.promo.invalid': 'That code does not exist, has expired or has run out',
     'errors.promo.alreadyUsed': 'You already redeemed that code',
     'errors.promo.limitReached': 'You already used that code as many times as allowed',
@@ -291,9 +300,9 @@ const MESSAGES = {
     'errors.vm.nameTaken': 'A machine named "{nombre}" already exists',
     'errors.vm.diskShrink': 'The disk cannot be shrunk',
     'errors.vm.needsPlan': 'You have to choose a plan',
-    'errors.vm.trialNoPublicIp': 'Dedicated public IPs unlock with your first credit purchase: top up through Mercado Pago and the option becomes available right away. If you genuinely need one sooner, open a support ticket and we will reserve it by hand. In the meantime your machine is not cut off: you reach it through the panel console and over VPN, on every port.',
-    'errors.vm.trialMaxVms': 'Trial accounts can have up to {tope} machine(s) at a time, and you have reached that limit. You can delete one of the machines you already have to make room, or top up through Mercado Pago: with your first credit purchase the account stops being a trial and the limit goes away.',
-    'errors.vm.trialPlanNotAllowed': 'The "{plan}" plan is not available to trial accounts. You can pick any of the ones that are, or top up through Mercado Pago: with your first credit purchase the account stops being a trial and the full catalogue opens up.',
+    'errors.vm.trialNoPublicIp': 'Dedicated public IPs unlock with the first credit top-up credited to your account. Go to «Add credits» and you will see the top-up options this panel offers. If you genuinely need one sooner, open a support ticket and we will reserve it by hand. In the meantime your machine is not cut off: you reach it through the panel console and over VPN, on every port.',
+    'errors.vm.trialMaxVms': 'Trial accounts can have up to {tope} machine(s) at a time, and you have reached that limit. You can delete one of the machines you already have to make room, or add credits: with the first credited top-up the account stops being a trial and the limit goes away. «Add credits» lists the top-up options this panel offers.',
+    'errors.vm.trialPlanNotAllowed': 'The "{plan}" plan is not available to trial accounts. You can pick any of the ones that are, or add credits: with the first credited top-up the account stops being a trial and the full catalogue opens up. «Add credits» lists the top-up options this panel offers.',
 
     'errors.capacity.vcpus': 'The server does not have that many free vCPUs: you asked for {piden} and {disponible} are left',
     'errors.capacity.memory': 'The server does not have that much free memory: you asked for {piden} MB and {disponible} MB are left',

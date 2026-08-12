@@ -132,7 +132,14 @@ export function PlansPage () {
 
   const savePrices = useMutation({
     mutationFn: () => billingApi.updateSettings(priceForm),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: qk.billingSettings }); setToast(t('plans.toast.pricesSaved')) },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.billingSettings })
+      // Y la de la pantalla de recarga, que es OTRA clave: sin esto, el
+      // superadmin apaga la pasarela, entra a /creditos y sigue viendo el botón
+      // de comprar hasta que venza el `staleTime` global de 30 s.
+      qc.invalidateQueries({ queryKey: qk.paymentMethods })
+      setToast(t('plans.toast.pricesSaved'))
+    },
     onError
   })
 
@@ -339,6 +346,42 @@ export function PlansPage () {
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
               {t('plans.topupHelp')}
             </Typography>
+            {/* Va ARRIBA del precio a propósito: si el panel no cobra por
+                pasarela, el precio del crédito no deja de importar -el pedido
+                manual lo usa para convertir- pero deja de ser lo primero que hay
+                que decidir. */}
+            <Grid container spacing={2} sx={{ mb: 2 }}>
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                <TextField fullWidth select label={t('plans.topupMode')}
+                  helperText={t('plans.topupModeHint')}
+                  value={priceForm.topup_mode ?? 'both'}
+                  onChange={(e) => setPriceForm({ ...priceForm, topup_mode: e.target.value as BillingSettings['topup_mode'] })}>
+                  <MenuItem value="both">{t('plans.topupMode.both')}</MenuItem>
+                  <MenuItem value="gateway">{t('plans.topupMode.gateway')}</MenuItem>
+                  <MenuItem value="manual">{t('plans.topupMode.manual')}</MenuItem>
+                </TextField>
+              </Grid>
+              {(priceForm.topup_mode ?? 'both') !== 'gateway' && (
+                <Grid size={{ xs: 12, md: 8 }}>
+                  <TextField fullWidth multiline minRows={2} label={t('plans.manualInstructions')}
+                    helperText={t('plans.manualInstructionsHint')}
+                    value={priceForm.manual_topup_instructions ?? ''}
+                    onChange={(e) => setPriceForm({ ...priceForm, manual_topup_instructions: e.target.value })} />
+                </Grid>
+              )}
+            </Grid>
+
+            {/* Avisos del modo, en orden de qué tan caro es no verlos. */}
+            {(priceForm.topup_mode ?? 'both') === 'manual' && (
+              <Alert severity="warning" sx={{ mb: 2 }}>{t('plans.topupModeManualWarning')}</Alert>
+            )}
+            {/* Contra `emailForm` y no contra lo que devolvió el servidor: el
+                correo de soporte se edita en ESTA misma pantalla, y el aviso
+                tiene que reaccionar a lo que hay escrito ahora. */}
+            {(priceForm.topup_mode ?? 'both') !== 'gateway' && !emailForm.trim() && (
+              <Alert severity="warning" sx={{ mb: 2 }}>{t('plans.topupNoSupportEmail')}</Alert>
+            )}
+
             <Grid container spacing={2}>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <TextField fullWidth type="number" label={t('plans.creditPrice')}

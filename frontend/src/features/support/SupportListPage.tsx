@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Box, Button, Card, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
@@ -23,6 +23,7 @@ import { errorMessage, erroresPorCampo } from '../../shared/errorMessage'
 import { useT } from '../../i18n/t'
 import { useFormato } from '../../i18n/format'
 import { MAX_ADJUNTOS, MAX_MB, ACCEPT_ADJUNTOS, prepararAdjuntos, AdjuntosInvalidos } from './adjuntos'
+import { PARAMS } from './deepLink'
 
 const ESTADOS = ['open', 'answered', 'closed'] as const
 const PRIORIDADES = ['low', 'normal', 'high', 'urgent'] as const
@@ -73,6 +74,37 @@ export function SupportListPage () {
   const [archivos, setArchivos] = useState<File[]>([])
   const [error, setError] = useState<string | null>(null)
   const [campos, setCampos] = useState<Record<string, string>>({})
+
+  /**
+   * Alta precargada por URL: `/soporte?nuevo=1&categoria=billing&asunto=...`.
+   *
+   * Lo usa la pantalla de recarga cuando el panel no cobra por pasarela, para
+   * que pedir saldo sea un botón y no «escribinos» a secas. El enlace lo arma
+   * `deepLink.ts`.
+   */
+  const [params, setParams] = useSearchParams()
+
+  useEffect(() => {
+    if (params.get(PARAMS.nuevo) !== '1') return
+
+    const cat = params.get(PARAMS.categoria) || ''
+    setForm({
+      ...EMPTY,
+      subject: (params.get(PARAMS.asunto) || '').slice(0, 160),
+      body: (params.get(PARAMS.cuerpo) || '').slice(0, 4000),
+      // Lista blanca contra CATEGORIAS: lo que viene en la URL lo escribe
+      // cualquiera, y una categoría inventada la rechaza el zod del backend con
+      // un 400 que la persona no puede arreglar desde el formulario.
+      category: (CATEGORIAS as readonly string[]).includes(cat) ? cat : 'general'
+    })
+    setAbierto(true)
+
+    // Se consumen UNA sola vez. Sin esto, cerrar el diálogo y apretar F5 -o el
+    // botón «atrás»- reabre un formulario que la persona ya descartó, y
+    // `cerrar()` no puede hacer nada al respecto porque los parámetros siguen en
+    // la URL. No hay bucle: al volver a correr, el `return` de arriba corta.
+    setParams({}, { replace: true })
+  }, [params, setParams])
 
   // Solo para el selector de "¿es sobre una máquina?". Se pide al abrir el
   // diálogo y no al montar la pantalla: la mayoría de las visitas es para leer.

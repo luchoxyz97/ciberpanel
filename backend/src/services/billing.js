@@ -250,12 +250,30 @@ async function record (userId, { amount, kind, vmId = null, vmName = null, vpnNe
   return balance
 }
 
-async function topUp (userId, amount, { kind = 'topup', description = null, actorId = null } = {}) {
+/**
+ * `exitTrial` saca a la cuenta del trial EN LA MISMA TRANSACCION que el
+ * movimiento de saldo.
+ *
+ * Existe porque con la pasarela apagada (`topup_mode = 'manual'`) el webhook no
+ * corre nunca, y `trialAccounts.salirDeTrial()` se queda sin su unico llamador
+ * automatico: la cuenta de prueba quedaria atrapada con todos sus limites y sin
+ * ninguna forma de salir.
+ *
+ * Va adentro de la transaccion por el mismo motivo que en el webhook: separarlo
+ * dejaria el instante "el saldo entro pero la cuenta sigue siendo trial", que es
+ * justo cuando la persona va a probar si se le habilito lo que compro.
+ *
+ * QUIEN decide que corresponde no es este servicio: es `debeSalirDeTrial()` en
+ * `routes/billing.js`, que exige recarga positiva y deliberada. Aca solo se
+ * ejecuta lo ya decidido.
+ */
+async function topUp (userId, amount, { kind = 'topup', description = null, actorId = null, exitTrial = false } = {}) {
   if (!Number.isFinite(amount) || amount === 0) throw ApiError.badRequest('El monto debe ser distinto de cero')
   if (kind === 'topup' && amount < 0) throw ApiError.badRequest('Una recarga no puede ser negativa: usá kind="adjustment"')
 
   return db.transaction(async (trx) => {
     const balance = await record(userId, { amount, kind, description, actorId }, trx)
+    if (exitTrial) await trialAccounts.salirDeTrial(userId, trx)
     // Recargar puede sacar al usuario del rojo: si sus VMs estaban suspendidas
     // por falta de saldo, se reanudan solas. Que haya que pedirle a un
     // administrador que las despierte despues de pagar no tendria sentido.
@@ -526,8 +544,13 @@ async function suspendForDebt (userId, trx = db) {
  * se borra nunca.
  *
  * Vive en `app_settings` y no en `billing_settings` aunque lo lea la facturacion:
- * es politica de cuentas, y `quotes.pricing_snapshot` congela la fila entera de
- * `billing_settings` dentro de cada presupuesto.
+ * es politica de cuentas, y esta tabla es de precios.
+ *
+ * (Este comentario decia que el motivo era que `quotes.pricing_snapshot` congela
+ * la fila ENTERA de `billing_settings`. Ya no aplica: `routes/quotes.js` arma
+ * `snapshot.settings` campo por campo, con ocho campos enumerados a mano. Una
+ * columna nueva en `billing_settings` NO viaja en los presupuestos, asi que ese
+ * argumento no puede volver a usarse para decidir donde va un ajuste.)
  */
 async function horasParaBorrarVmDePrueba (trx = db) {
   const fila = await trx('app_settings').where({ id: 1 }).select('trial_delete_after_hours').first()

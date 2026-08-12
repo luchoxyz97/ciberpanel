@@ -65,8 +65,36 @@ router.get('/users/:id/transactions', asyncHandler(async (req, res) => {
 const creditSchema = z.object({
   amount: z.coerce.number().refine((n) => n !== 0, 'El monto no puede ser cero'),
   kind: z.enum(['topup', 'adjustment', 'refund']).optional(),
-  description: z.string().max(255).nullish()
+  description: z.string().max(255).nullish(),
+  // Casilla explicita del dialogo de creditos. Ver `debeSalirDeTrial`.
+  exit_trial: z.boolean().optional()
 })
+
+/**
+ * Solo una RECARGA POSITIVA Y DELIBERADA saca a una cuenta del trial.
+ *
+ * Sin pasarela, este es el unico camino que le queda a una cuenta de prueba para
+ * dejar de serlo, asi que tiene que existir -- pero no puede ser automatico. El
+ * webhook si puede permitirse serlo porque ahi hubo un pago verificado; una
+ * acreditacion a mano puede ser un credito de cortesia, un reembolso o un
+ * arreglo, y ninguno de esos deberia habilitar una IPv4 publica del pool de 17.
+ *
+ * Las tres condiciones, y por que ninguna sobra:
+ *
+ *   `exitTrial === true`  la persona lo tildo. Sin esto seria automatico.
+ *   `amount > 0`          con la casilla tildada de una recarga anterior, un
+ *                         ajuste negativo llegaria aca con la bandera puesta.
+ *   `kind === 'topup'`    NO es redundante con `amount > 0`: un `refund`
+ *                         positivo es devolverle plata a alguien, no cobrarle.
+ *
+ * El canje de un codigo promocional no pasa por aca a proposito: es saldo
+ * gratis, y con un codigo publicado cualquiera se llevaria una IP publica.
+ *
+ * Pura y exportada para `test/billing.test.js`.
+ */
+function debeSalirDeTrial ({ amount, kind, exitTrial }) {
+  return exitTrial === true && Number(amount) > 0 && kind === 'topup'
+}
 
 router.post('/users/:id/credits', authorize('credits.manage'), validate(creditSchema), asyncHandler(async (req, res) => {
   const id = Number(req.params.id)
@@ -76,10 +104,12 @@ router.post('/users/:id/credits', authorize('credits.manage'), validate(creditSc
   // Un monto negativo no es una recarga: se exige nombrarlo `adjustment` para
   // que quitar saldo sea un acto deliberado y no un signo mal tipeado.
   const kind = req.body.kind || (req.body.amount > 0 ? 'topup' : 'adjustment')
+  const salirDeTrial = debeSalirDeTrial({ amount: req.body.amount, kind, exitTrial: req.body.exit_trial })
   const { balance, resumed } = await billing.topUp(id, req.body.amount, {
     kind,
     description: req.body.description || null,
-    actorId: req.user.id
+    actorId: req.user.id,
+    exitTrial: salirDeTrial
   })
 
   // Si la recarga levantó redes VPN, hay que devolverlas al kernel AHORA.
@@ -100,7 +130,11 @@ router.post('/users/:id/credits', authorize('credits.manage'), validate(creditSc
     action: 'credits.movement',
     targetType: 'user',
     targetId: id,
-    details: { amount: req.body.amount, kind, balance }
+    // `exit_trial` va en el detalle porque este endpoint ahora hace DOS cosas:
+    // mueve saldo y puede cambiar el estado de la cuenta. Sin dejarlo asentado,
+    // el cambio de `is_trial` quedaria sin rastro en la auditoria -- el otro
+    // camino, `PATCH /users/:id`, si lo registra como `users.update`.
+    details: { amount: req.body.amount, kind, balance, exit_trial: salirDeTrial }
   })
 
   // Recargar puede haber levantado la suspension por deuda (lo hace
@@ -135,7 +169,26 @@ const settingsSchema = z.object({
   credit_price: z.coerce.number().min(0).optional(),
   payment_currency: z.string().trim().toUpperCase().length(3).optional(),
   min_topup_credits: z.coerce.number().min(0).optional(),
-  max_topup_credits: z.coerce.number().min(0).optional()
+  max_topup_credits: z.coerce.number().min(0).optional(),
+  /**
+   * Cómo se carga saldo en este panel.
+   *
+   * `gateway` sólo pasarela · `manual` sólo a mano (ticket o correo) · `both`.
+   *
+   * Enum y no booleano porque con dos banderas sueltas existiría el estado «no
+   * hay ninguna forma de cargar saldo». Y apagar la pasarela ACÁ, y no vaciando
+   * `MP_ACCESS_TOKEN`, es lo que deja el barrido de pendientes andando: ver el
+   * docblock de `migrations/20260811000002_modo_de_recarga.js`.
+   */
+  topup_mode: z.enum(['gateway', 'manual', 'both']).optional(),
+  // Vacío se guarda como NULL, igual que `support_email` en routes/settings.js:
+  // es lo que le permite a la tarjeta manual elegir entre el texto del operador
+  // y el genérico sin tener que interpretar una cadena vacía en cada lectura.
+  manual_topup_instructions: z.union([
+    z.literal('').transform(() => null),
+    z.null(),
+    z.string().trim().max(2000)
+  ]).optional()
 })
 
 function serializeSettings (row) {
@@ -216,3 +269,6 @@ router.post('/run-cycle', authorize('billing.manage'), asyncHandler(async (req, 
 }))
 
 module.exports = router
+// Pura: se exporta al lado del router para poder testear la regla sin levantar
+// Express ni la base, igual que `esUrlDeImagen` en `routes/settings.js`.
+module.exports.debeSalirDeTrial = debeSalirDeTrial

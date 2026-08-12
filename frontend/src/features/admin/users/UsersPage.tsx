@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Box, Typography, Button, Stack, Dialog, DialogTitle, DialogContent, DialogActions,
   TextField, MenuItem, Chip, useMediaQuery, useTheme, Alert, IconButton, Menu,
   ListItemIcon, Grid2 as Grid, InputAdornment, Table, TableBody, TableCell, TableRow,
-  Switch, FormControlLabel
+  Switch, FormControlLabel, Checkbox
 } from '@mui/material'
 import { DataGrid, type GridColDef } from '@mui/x-data-grid'
 import AddIcon from '@mui/icons-material/Add'
@@ -30,6 +30,13 @@ import { useT } from '../../../i18n/t'
 import { Trans } from '../../../i18n/Trans'
 
 const EMPTY_CREATE = { email: '', password: '', full_name: '', role: 'user', status: 'active', credits: '0' }
+/**
+ * `exit_trial` arranca en `false` SIEMPRE, y el default inteligente se aplica al
+ * abrir el diálogo (ver el `useEffect` de más abajo). Poner el default acá lo
+ * dejaría pegado entre dos usuarios distintos, que es justo el error que
+ * habilita una IP pública sin querer.
+ */
+const EMPTY_CREDITOS = { amount: '', description: '', exit_trial: false }
 
 /** Un cargo trae el nombre de la VM; el resto de los movimientos, no. */
 const KIND_LABEL: Record<CreditTransaction['kind'], string> = {
@@ -54,7 +61,7 @@ export function UsersPage () {
   const [editUser, setEditUser] = useState<UserRow | null>(null)
   const [editForm, setEditForm] = useState({ email: '', full_name: '', role: 'user', status: 'active', password: '', is_trial: false })
   const [creditsUser, setCreditsUser] = useState<UserRow | null>(null)
-  const [creditsForm, setCreditsForm] = useState({ amount: '', description: '' })
+  const [creditsForm, setCreditsForm] = useState({ ...EMPTY_CREDITOS })
   const [deleteUser, setDeleteUser] = useState<UserRow | null>(null)
   const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null)
   const [menuUser, setMenuUser] = useState<UserRow | null>(null)
@@ -98,6 +105,24 @@ export function UsersPage () {
     queryFn: () => usersApi.usage(creditsUser!.id),
     enabled: Boolean(creditsUser)
   })
+  /**
+   * Sólo para el default de la casilla «sacar del trial». Misma clave y mismo
+   * `staleTime` que usa PlansPage, así que en la práctica sale de caché.
+   */
+  const billingSettings = useQuery({
+    queryKey: qk.billingSettings,
+    queryFn: billingApi.settings,
+    staleTime: CATALOGO_STALE_MS
+  })
+  const sinPasarela = billingSettings.data?.topup_mode === 'manual'
+
+  // El default se decide AL ABRIR el diálogo y no en el render: si dependiera
+  // del render, tildar o destildar a mano se revertiría solo en el siguiente.
+  useEffect(() => {
+    if (!creditsUser) return
+    setCreditsForm({ ...EMPTY_CREDITOS, exit_trial: sinPasarela && creditsUser.is_trial })
+  }, [creditsUser, sinPasarela])
+
   const ledgerQuery = useQuery({
     queryKey: ['ledger', creditsUser?.id],
     queryFn: () => billingApi.transactions(creditsUser!.id, { limit: 8 }),
@@ -141,13 +166,14 @@ export function UsersPage () {
   const creditsMutation = useMutation({
     mutationFn: () => billingApi.addCredits(creditsUser!.id, {
       amount: Number(creditsForm.amount),
-      description: creditsForm.description || undefined
+      description: creditsForm.description || undefined,
+      exit_trial: creditsForm.exit_trial || undefined
     }),
     onSuccess: () => {
       invalidate()
       qc.invalidateQueries({ queryKey: ['usage', creditsUser!.id] })
       qc.invalidateQueries({ queryKey: ['ledger', creditsUser!.id] })
-      setCreditsForm({ amount: '', description: '' })
+      setCreditsForm({ ...EMPTY_CREDITOS })
       setToast(t('users.toast.movementRecorded'))
     },
     onError
@@ -173,7 +199,9 @@ export function UsersPage () {
 
   function openCredits (u: UserRow) {
     setCreditsUser(u)
-    setCreditsForm({ amount: '', description: '' })
+    // El formulario lo limpia el `useEffect` de `creditsUser`, que además aplica
+    // el default de «sacar del trial». Limpiarlo también acá dejaría dos lugares
+    // decidiendo lo mismo y uno de los dos se olvidaría del default.
     setMenuAnchor(null)
   }
 
@@ -424,6 +452,32 @@ export function UsersPage () {
                 onChange={(e) => setCreditsForm({ ...creditsForm, description: e.target.value })} />
             </Grid>
           </Grid>
+          {/* Sólo si la cuenta ES de prueba: si ya salió, no hay nada que
+              apagar y la casilla sería ruido. */}
+          {creditsUser?.is_trial && (
+            <FormControlLabel
+              sx={{ display: 'block', mb: 1 }}
+              control={
+                <Checkbox
+                  checked={creditsForm.exit_trial}
+                  // Coherente con `debeSalirDeTrial` del backend: si el monto no
+                  // es positivo, el servidor la ignora, así que la interfaz no
+                  // puede ofrecer algo que no va a pasar.
+                  disabled={Number(creditsForm.amount) <= 0}
+                  onChange={(e) => setCreditsForm({ ...creditsForm, exit_trial: e.target.checked })}
+                />
+              }
+              label={
+                <>
+                  <Typography variant="body2">{t('users.exitTrial')}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {sinPasarela ? t('users.exitTrialHintManual') : t('users.exitTrialHintGateway')}
+                  </Typography>
+                </>
+              }
+            />
+          )}
+
           <Button variant="contained" sx={{ mb: 2 }}
             disabled={!creditsForm.amount || Number(creditsForm.amount) === 0 || creditsMutation.isPending}
             onClick={() => { setError(null); creditsMutation.mutate() }}>

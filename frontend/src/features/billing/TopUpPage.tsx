@@ -7,8 +7,13 @@ import {
 } from '@mui/material'
 import PaymentsIcon from '@mui/icons-material/PaymentsOutlined'
 import RedeemIcon from '@mui/icons-material/RedeemOutlined'
+import HandshakeIcon from '@mui/icons-material/HandshakeOutlined'
+import SupportIcon from '@mui/icons-material/SupportAgentOutlined'
+import MailIcon from '@mui/icons-material/MailOutlined'
 
 import { billingApi, paymentsApi, promoCodesApi, type Payment } from '../../api/endpoints'
+// Sólo construcción de strings: no arrastra el chunk de soporte. Ver deepLink.ts.
+import { linkNuevoTicket, mailtoRecarga } from '../support/deepLink'
 import { qk } from '../../shared/queryKeys'
 import { PageHeader } from '../../shared/PageHeader'
 import { ErrorAlert } from '../../shared/ErrorAlert'
@@ -23,16 +28,25 @@ import { useT } from '../../i18n/t'
  * Cargar saldo.
  *
  * ------------------------------------------------------------------------
- * DOS CAMINOS QUE NO DEPENDEN UNO DEL OTRO
+ * TRES CAMINOS QUE NO DEPENDEN UNO DEL OTRO
  * ------------------------------------------------------------------------
  *
- * La compra con Mercado Pago **no se renderiza** si el backend contesta
- * `enabled: false` —sin pasarela configurada o sin precio del crédito—, con el
- * mismo criterio que el enlace a «Crear cuenta» cuando no hay SMTP: ofrecer un
- * botón que lleva a un formulario condenado es peor que no mostrarlo.
+ * La compra con pasarela **no se renderiza** si el backend contesta
+ * `gateway.available: false`, con el mismo criterio que el enlace a «Crear
+ * cuenta» cuando no hay SMTP: ofrecer un botón que lleva a un formulario
+ * condenado es peor que no mostrarlo.
  *
- * El canje de códigos, en cambio, **se muestra siempre**: no necesita pasarela,
- * y es justamente el camino por el que una recarga puede salir gratis.
+ * El **pedido manual** aparece cuando el operador lo ofrece (`topup_mode`
+ * `manual` o `both`), con los canales que el backend haya podido derivar: ticket
+ * precargado y/o `mailto:`. Es lo que hace que un panel sin pasarela siga siendo
+ * un panel donde se puede cargar saldo, y no un cartel que dice «escribinos» sin
+ * decir a dónde.
+ *
+ * El canje de códigos **se muestra siempre**: no necesita pasarela, y es
+ * justamente el camino por el que una recarga puede salir gratis.
+ *
+ * El cartel de «no disponible» quedó para el único caso que de verdad es un
+ * callejón: sin pasarela Y sin ningún canal manual.
  *
  * ------------------------------------------------------------------------
  * EL IMPORTE QUE SE VE ACÁ ES UNA CUENTA, NO UNA PROMESA
@@ -69,8 +83,11 @@ export function TopUpPage () {
   const historial = useQuery({
     queryKey: qk.payments({ limit: 10 }),
     queryFn: () => paymentsApi.list({ limit: 10 }),
-    // Solo tiene sentido si alguna vez hubo un pago; sin pasarela nunca lo hubo.
-    enabled: methods.data?.enabled === true
+    // Atado a que `methods` haya respondido, NO a que la pasarela esté prendida.
+    // Antes era `enabled === true`, y eso le escondía el historial a quien ya
+    // había pagado en cuanto el operador apagaba la pasarela: los pagos viejos
+    // no dejan de existir porque hoy no se pueda hacer uno nuevo.
+    enabled: methods.data != null
   })
 
   const m = methods.data
@@ -118,7 +135,7 @@ export function TopUpPage () {
       <Grid container spacing={2} sx={{ maxWidth: 980 }}>
         <Grid size={{ xs: 12, md: 7 }}>
           <Stack spacing={2}>
-            {m?.enabled && (
+            {m?.gateway.available && (
               <Card>
                 <CardContent>
                   <Stack spacing={2.5}>
@@ -209,7 +226,90 @@ export function TopUpPage () {
               </CardContent>
             </Card>
 
-            {!m?.enabled && (
+            {/* El camino manual. Sólo cuando el operador lo ofrece, y con los
+                canales que el backend haya podido derivar. */}
+            {m?.manual.available && (
+              <Card>
+                <CardContent>
+                  <Stack spacing={2.5}>
+                    <Stack direction="row" spacing={1.5} alignItems="center">
+                      <HandshakeIcon color="action" />
+                      <Typography variant="subtitle1">{t('billing.topup.manual.title')}</Typography>
+                    </Stack>
+
+                    {/* Lo que escribió el operador manda; el genérico es el
+                        respaldo para que la tarjeta nunca quede muda. */}
+                    <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
+                      {m.manual.instructions || t('billing.topup.manual.defaultHelp')}
+                    </Typography>
+
+                    {/* La conversión sólo si hay precio: en 0 no hay nada que
+                        convertir y mostrar «0 ARS» sería peor que no mostrar. */}
+                    {m.credit_price > 0 && (
+                      <Typography variant="body2" color="text.secondary">
+                        {t('billing.topup.rate', {
+                          credit: conMoneda(1, m.currency, m.currency_position),
+                          price: `${monto(m.credit_price)} ${m.payment_currency}`
+                        })}
+                      </Typography>
+                    )}
+
+                    {/* Reutiliza el mismo campo de arriba: con un número escrito,
+                        el pedido sale con la cantidad y el importe adentro en vez
+                        de «quiero cargar saldo». */}
+                    <TextField
+                      type="number" size="small" label={t('billing.topup.credits')} value={creditos}
+                      onChange={(e) => setCreditos(e.target.value)}
+                      helperText={t('billing.topup.manual.creditsHint')}
+                    />
+
+                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                      {m.manual.channels.includes('ticket') && (
+                        <Button
+                          variant="contained" startIcon={<SupportIcon />}
+                          onClick={() => navigate(linkNuevoTicket({
+                            categoria: 'billing',
+                            asunto: t('billing.topup.manual.requestSubject'),
+                            cuerpo: t('billing.topup.manual.requestBody', {
+                              credits: cantidadValida ? credito(cantidad) : '—',
+                              amount: cantidadValida && m.credit_price > 0
+                                ? `${monto(importe)} ${m.payment_currency}`
+                                : '—'
+                            })
+                          }))}
+                        >
+                          {t('billing.topup.manual.byTicket')}
+                        </Button>
+                      )}
+
+                      {m.manual.channels.includes('email') && m.manual.support_email && (
+                        <Button
+                          variant="outlined" startIcon={<MailIcon />}
+                          component="a"
+                          href={mailtoRecarga({
+                            email: m.manual.support_email,
+                            asunto: t('billing.topup.manual.requestSubject'),
+                            cuerpo: t('billing.topup.manual.requestBody', {
+                              credits: cantidadValida ? credito(cantidad) : '—',
+                              amount: cantidadValida && m.credit_price > 0
+                                ? `${monto(importe)} ${m.payment_currency}`
+                                : '—'
+                            })
+                          })}
+                        >
+                          {t('billing.topup.manual.byEmail')}
+                        </Button>
+                      )}
+                    </Stack>
+                  </Stack>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* El callejón de verdad: ni pasarela ni canal manual. Antes este
+                cartel salía CADA vez que la compra no estaba disponible, y decía
+                «escribinos» sin dar con qué. Ahora es el último recurso. */}
+            {!m?.gateway.available && !m?.manual.available && (
               <Alert severity="info">{t('billing.topup.notAvailable')}</Alert>
             )}
           </Stack>
