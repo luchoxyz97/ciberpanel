@@ -2,848 +2,1190 @@
 <title>Manual de LuchoVMs</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-/* ══════════════════════════════════════════════════════════════════════════
-   Visor de Ayuda de Windows.
-
-   Tema unico y deliberado: el visor de ayuda nunca tuvo modo oscuro, e
-   inventarle uno traicionaria la referencia. Por eso no hay media query de
-   tema — pero TODO color esta pintado explicitamente, para que la pagina no
-   herede el fondo del host.
-
-   Los biseles se arman con `border-color` de cuatro valores y no con `outset`,
-   que cada navegador dibuja distinto.
-   ══════════════════════════════════════════════════════════════════════════ */
+/* ── Tokens ────────────────────────────────────────────────────────────────
+   La paleta sale del propio panel (Google Cloud): #1A73E8 primario, #F8F9FA
+   fondo, #202124 texto. El manual se reconoce como parte del mismo producto.
+   Los neutros llevan un sesgo frío hacia el azul del acento: un gris puro
+   leería como heredado, no elegido. */
 :root {
-  --chrome:     #D4D0C8;   /* el gris de la ventana */
-  --chrome-lo:  #C0BCB4;
-  --face:       #FFFFFF;   /* panel de contenido */
-  --bevel-lt:   #FFFFFF;
-  --bevel-md:   #808080;
-  --bevel-dk:   #404040;
-  --ink:        #000000;
-  --ink-soft:   #3A3A3A;
-  --navy:       #000080;   /* titulos y seleccion */
-  --link:       #0000EE;
-  --link-vis:   #551A8B;
-  --rule:       #C0C0C0;
-  --note-bg:    #F0F0F0;
-  --danger:     #A00000;
-  --warn:       #7A5200;
-  --ok:         #006000;
-  --code-bg:    #F4F4F4;
+  --ground:      #F6F7F9;
+  --surface:     #FFFFFF;
+  --surface-alt: #EEF1F5;
+  --ink:         #1F2328;
+  --ink-soft:    #56606E;
+  --ink-faint:   #7C8797;
+  --rule:        #DEE3EA;
+  --rule-soft:   #EAEEF3;
+  --accent:      #1A73E8;
+  --accent-soft: #E8F0FE;
+  --danger:      #C5221F;
+  --danger-soft: #FCE8E6;
+  --warn:        #A05600;
+  --warn-soft:   #FEF7E0;
+  --ok:          #137333;
+  --ok-soft:     #E6F4EA;
+  --mark:        #FFE28A;
+  --mark-ink:    #3D2E00;
+  /* La terminal es terminal en los dos temas: el panel ya define
+     `terminal: '#0b0b0b'` en su catálogo de temas. */
+  --term-bg:     #0F1216;
+  --term-ink:    #D8DEE6;
+  --term-dim:    #7A8798;
+  --shadow:      0 1px 2px rgba(31,35,40,.06), 0 4px 12px rgba(31,35,40,.05);
 
   /* Paleta REAL del panel, para las capturas. Copiada de
-     frontend/src/theme/catalog.ts — si alla cambia, aca tambien. */
-  --p-bg:       #F8F9FA;
-  --p-paper:    #FFFFFF;
-  --p-ink:      #202124;
-  --p-ink2:     #5F6368;
-  --p-div:      #DADCE0;
-  --p-blue:     #1A73E8;
-  --p-ok:       #1E8E3E;
-  --p-err:      #D93025;
-  --p-warn:     #F9AB00;
-  --p-banner:   #FEF7E0;
+     frontend/src/theme/catalog.ts. Una captura muestra el tema claro siempre:
+     es lo que se ve al entrar, y una captura no cambia de color. */
+  --p-bg: #F8F9FA; --p-paper: #FFFFFF; --p-ink: #202124; --p-ink2: #5F6368;
+  --p-div: #DADCE0; --p-blue: #1A73E8; --p-ok: #1E8E3E; --p-err: #D93025;
+  --p-warn: #F9AB00; --p-banner: #FEF7E0;
 
-  --ui: Tahoma, "MS Sans Serif", Geneva, Verdana, sans-serif;
-  --doc: Verdana, Geneva, Tahoma, sans-serif;
-  --mono: "Courier New", Courier, monospace;
-  --app: Roboto, "Segoe UI", Arial, sans-serif;   /* el panel usa Roboto */
+  --measure: 70ch;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --app: Roboto, "Segoe UI", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ground: #14161A; --surface: #1B1E23; --surface-alt: #22262C;
+    --ink: #E4E7EC; --ink-soft: #A3ACB9; --ink-faint: #7C8797;
+    --rule: #2C323A; --rule-soft: #23282F;
+    --accent: #7CB0F7; --accent-soft: #16283F;
+    --danger: #F28B82; --danger-soft: #33201F;
+    --warn: #FDD663; --warn-soft: #322A14;
+    --ok: #81C995; --ok-soft: #16291C;
+    --mark: #7A5B00; --mark-ink: #FFF0C2;
+    --term-bg: #0A0C0F; --term-ink: #D8DEE6; --term-dim: #6C7889;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 14px rgba(0,0,0,.3);
+  }
+}
+:root[data-theme="dark"] {
+  --ground: #14161A; --surface: #1B1E23; --surface-alt: #22262C;
+  --ink: #E4E7EC; --ink-soft: #A3ACB9; --ink-faint: #7C8797;
+  --rule: #2C323A; --rule-soft: #23282F;
+  --accent: #7CB0F7; --accent-soft: #16283F;
+  --danger: #F28B82; --danger-soft: #33201F;
+  --warn: #FDD663; --warn-soft: #322A14;
+  --ok: #81C995; --ok-soft: #16291C;
+  --mark: #7A5B00; --mark-ink: #FFF0C2;
+  --term-bg: #0A0C0F; --term-ink: #D8DEE6; --term-dim: #6C7889;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 14px rgba(0,0,0,.3);
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; }
 body {
-  margin: 0; background: var(--chrome); color: var(--ink);
-  font-family: var(--ui); font-size: 12px;
+  margin: 0; background: var(--ground); color: var(--ink);
+  font-family: var(--sans); font-size: 16px; line-height: 1.65;
   -webkit-text-size-adjust: 100%;
 }
 
-/* ── Marco de la ventana ────────────────────────────────────────────────── */
-.hh { display: flex; flex-direction: column; height: 100vh; padding: 3px; gap: 3px; }
+/* ── Estructura ─────────────────────────────────────────────────────────── */
+.wrap { display: grid; grid-template-columns: 288px minmax(0, 1fr); max-width: 1320px; margin: 0 auto; }
 
-.toolbar { display: flex; align-items: center; gap: 3px; padding: 2px; flex: 0 0 auto; flex-wrap: wrap; }
-.tb {
-  font-family: var(--ui); font-size: 11px; color: var(--ink);
-  background: var(--chrome); padding: 3px 9px; cursor: pointer;
-  border: 1px solid; border-color: var(--bevel-lt) var(--bevel-dk) var(--bevel-dk) var(--bevel-lt);
-  display: inline-flex; align-items: center; gap: 5px;
+.side {
+  position: sticky; top: 0; align-self: start; height: 100vh;
+  display: flex; flex-direction: column; min-height: 0;
+  border-right: 1px solid var(--rule); background: var(--surface);
 }
-.tb:hover { background: #DEDBD4; }
-.tb:active { border-color: var(--bevel-dk) var(--bevel-lt) var(--bevel-lt) var(--bevel-dk); padding: 4px 8px 2px 10px; }
-.tb:focus-visible { outline: 1px dotted var(--ink); outline-offset: -3px; }
-.tb-sep { width: 1px; height: 18px; background: var(--bevel-md); border-right: 1px solid var(--bevel-lt); margin: 0 2px; }
-.tb .ic { width: 13px; height: 13px; flex: 0 0 auto; }
+.brand { padding: 26px 22px 14px; }
+.brand b { font-size: 17px; letter-spacing: -.02em; display: block; }
+.brand span { font-family: var(--mono); font-size: 11px; color: var(--ink-faint); letter-spacing: .04em; }
 
-.panes { display: flex; gap: 3px; flex: 1 1 auto; min-height: 0; }
+/* Pestañas: Contenido / Índice / Buscar ─────────────────────────────────── */
+.tabs { display: flex; padding: 0 14px; gap: 2px; border-bottom: 1px solid var(--rule); flex: 0 0 auto; }
+.tabs button {
+  flex: 1 1 0; appearance: none; background: none; border: 0; cursor: pointer;
+  font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--ink-faint); padding: 9px 4px; border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+.tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 3px; }
 
-/* Panel del arbol ────────────────────────────────────────────────────────── */
-.nav {
-  flex: 0 0 236px; display: flex; flex-direction: column; background: var(--chrome);
-  min-height: 0;
-}
-.tabs { display: flex; gap: 2px; padding: 3px 3px 0; }
-.tab {
-  font-size: 11px; padding: 3px 12px 4px; background: var(--chrome-lo); cursor: default;
-  border: 1px solid; border-color: var(--bevel-lt) var(--bevel-md) var(--chrome-lo) var(--bevel-lt);
-  border-radius: 3px 3px 0 0; color: var(--ink-soft);
-}
-.tab[aria-selected="true"] { background: var(--chrome); color: var(--ink); font-weight: bold; padding-bottom: 5px; margin-bottom: -1px; }
+.pane { display: none; flex: 1 1 auto; overflow-y: auto; min-height: 0; padding: 12px 14px 40px; }
+.pane[data-on] { display: block; }
 
-.tree {
-  flex: 1 1 auto; overflow: auto; background: var(--face); margin: 0 3px 3px;
-  border: 1px solid; border-color: var(--bevel-md) var(--bevel-lt) var(--bevel-lt) var(--bevel-md);
-  padding: 4px 0;
+/* Contenido: árbol plegable ─────────────────────────────────────────────── */
+.tree { display: flex; flex-direction: column; }
+.tree .book { border: 0; }
+.tree .book > summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: 7px;
+  font-family: var(--mono); font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase;
+  color: var(--ink-faint); padding: 9px 8px 5px;
 }
-.tree ul { list-style: none; margin: 0; padding: 0; }
-.tree .book > span {
-  display: flex; align-items: center; gap: 5px; padding: 2px 8px;
-  font-size: 11.5px; font-weight: bold; color: var(--ink); cursor: default;
+.tree .book > summary::-webkit-details-marker { display: none; }
+.tree .book > summary::before {
+  content: ""; width: 0; height: 0; flex: 0 0 auto;
+  border-left: 4px solid currentColor; border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent;
+  transform: rotate(0deg); transition: transform .12s;
 }
-.tree .book > ul { padding-left: 17px; }
+.tree .book[open] > summary::before { transform: rotate(90deg); }
+.tree .book > summary:hover { color: var(--ink); }
 .tree a {
-  display: flex; align-items: center; gap: 5px; padding: 2px 8px 2px 6px;
-  font-size: 11.5px; color: var(--ink); text-decoration: none;
+  display: block; padding: 5px 9px 5px 22px; border-radius: 5px; text-decoration: none;
+  color: var(--ink-soft); font-size: 13.5px; line-height: 1.4;
 }
-.tree a:hover { text-decoration: underline; }
-.tree a:focus-visible { outline: 1px dotted var(--ink); outline-offset: -2px; }
-.tree a.on { background: var(--navy); color: #FFFFFF; }
-/* Iconos de libro y pagina, dibujados: no hacen falta imagenes. */
-.i-book { width: 13px; height: 11px; flex: 0 0 auto; background: var(--p-warn); border: 1px solid #8A5A00; border-left-width: 3px; border-radius: 0 2px 2px 0; }
-.i-page { width: 10px; height: 12px; flex: 0 0 auto; background: #FFFFFF; border: 1px solid #7A7A7A; position: relative; }
-.i-page::after { content: ""; position: absolute; inset: 2px 2px auto 2px; height: 1px; background: #B0B0B0; box-shadow: 0 3px 0 #B0B0B0, 0 6px 0 #B0B0B0; }
+.tree a:hover { background: var(--surface-alt); color: var(--ink); }
+.tree a.on { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.tree a:focus-visible, .idx a:focus-visible, .hits a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-/* Divisor ────────────────────────────────────────────────────────────────── */
-.split { flex: 0 0 4px; background: var(--chrome); cursor: col-resize; }
-
-/* Panel de contenido ─────────────────────────────────────────────────────── */
-.doc {
-  flex: 1 1 auto; overflow: auto; background: var(--face);
-  border: 1px solid; border-color: var(--bevel-md) var(--bevel-lt) var(--bevel-lt) var(--bevel-md);
-  padding: 18px 26px 60px; min-width: 0;
-  font-family: var(--doc); font-size: 12.5px; line-height: 1.6; color: var(--ink);
+/* Índice y Buscar ───────────────────────────────────────────────────────── */
+.box {
+  width: 100%; font: inherit; font-size: 13.5px; color: var(--ink);
+  background: var(--ground); border: 1px solid var(--rule); border-radius: 6px;
+  padding: 7px 10px; margin-bottom: 10px;
 }
-.doc > :first-child { margin-top: 0; }
+.box::placeholder { color: var(--ink-faint); }
+.box:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
 
-h1 { font-size: 19px; color: var(--navy); margin: 0 0 4px; font-family: var(--ui); }
-h2 {
-  font-size: 15px; color: var(--navy); margin: 30px 0 8px; font-family: var(--ui);
-  border-bottom: 1px solid var(--rule); padding-bottom: 3px;
+.idx { display: flex; flex-direction: column; }
+.idx .letter {
+  font-family: var(--mono); font-size: 10.5px; letter-spacing: .09em; color: var(--ink-faint);
+  padding: 10px 8px 3px; border-bottom: 1px solid var(--rule-soft); margin-bottom: 3px;
 }
-h3 { font-size: 12.5px; color: var(--navy); margin: 20px 0 5px; font-family: var(--ui); }
-p, ul, ol { max-width: 76ch; }
-p { margin: 0 0 11px; }
-ul, ol { margin: 0 0 11px; padding-left: 22px; }
-li { margin-bottom: 4px; }
-a { color: var(--link); }
-a:visited { color: var(--link-vis); }
-.sub { color: var(--ink-soft); font-size: 11.5px; margin: -2px 0 14px; }
-hr { border: 0; border-top: 1px solid var(--rule); margin: 22px 0; }
+.idx a {
+  display: flex; justify-content: space-between; gap: 8px; align-items: baseline;
+  padding: 4px 9px; border-radius: 5px; text-decoration: none; color: var(--ink-soft); font-size: 13.5px;
+}
+.idx a:hover { background: var(--surface-alt); color: var(--ink); }
+.idx a em { font-style: normal; font-size: 11px; color: var(--ink-faint); text-align: right; flex: 0 0 auto; max-width: 45%; }
 
-code { font-family: var(--mono); font-size: 12px; background: var(--code-bg); padding: 0 3px; border: 1px solid #E0E0E0; }
+.hits { display: flex; flex-direction: column; gap: 2px; }
+.hits a { display: block; padding: 8px 9px; border-radius: 6px; text-decoration: none; color: var(--ink-soft); }
+.hits a:hover { background: var(--surface-alt); }
+.hits b { display: block; color: var(--ink); font-size: 13.5px; font-weight: 600; margin-bottom: 2px; }
+.hits span { font-size: 12px; line-height: 1.45; display: block; }
+.msg { color: var(--ink-faint); font-size: 12.5px; padding: 6px 9px; }
+mark { background: var(--mark); color: var(--mark-ink); border-radius: 2px; padding: 0 1px; }
+
+.main { padding: 44px 46px 120px; min-width: 0; }
+
+/* ── Tipografía ─────────────────────────────────────────────────────────── */
+h1 { font-size: 34px; line-height: 1.15; letter-spacing: -.028em; margin: 0 0 10px; text-wrap: balance; }
+h2 { font-size: 23px; line-height: 1.25; letter-spacing: -.02em; margin: 0 0 14px; padding-top: 8px; text-wrap: balance; }
+h3 { font-size: 16.5px; line-height: 1.35; letter-spacing: -.01em; margin: 26px 0 8px; text-wrap: balance; }
+p, ul, ol { max-width: var(--measure); }
+p { margin: 0 0 14px; }
+ul, ol { margin: 0 0 14px; padding-left: 20px; }
+li { margin-bottom: 6px; }
+li > ul, li > ol { margin-top: 6px; }
+a { color: var(--accent); text-underline-offset: 2px; }
+strong { font-weight: 650; }
+.lede { font-size: 17.5px; color: var(--ink-soft); max-width: 64ch; }
+
+/* La mono hace el trabajo estructural: en este mundo todo —interfaces, IPs,
+   puertos, comandos— es monoespaciado. */
+code { font-family: var(--mono); font-size: .875em; background: var(--surface-alt); padding: 1.5px 5px; border-radius: 4px; }
+.eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-faint); display: block; margin-bottom: 7px; }
+
+section { padding: 34px 0; border-top: 1px solid var(--rule-soft); scroll-margin-top: 16px; }
+section:first-of-type { border-top: 0; padding-top: 8px; }
+section.flash { animation: flash 1.1s ease-out; }
+@keyframes flash { from { background: var(--accent-soft); } to { background: transparent; } }
+
 pre {
-  font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
-  background: var(--code-bg); border: 1px solid var(--rule);
-  padding: 8px 11px; overflow-x: auto; margin: 0 0 13px; color: var(--ink);
+  background: var(--term-bg); color: var(--term-ink); font-family: var(--mono);
+  font-size: 13px; line-height: 1.6; padding: 14px 16px; border-radius: 8px;
+  overflow-x: auto; margin: 0 0 16px; border: 1px solid rgba(255,255,255,.06);
 }
-pre code { background: none; border: 0; padding: 0; font-size: inherit; }
-pre .c { color: #007000; }
+pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
+pre .c { color: var(--term-dim); }
 
-/* Avisos: la caja gris clasica, con la etiqueta llevando la severidad ─────── */
-.note {
-  background: var(--note-bg); border: 1px solid var(--rule);
-  padding: 8px 11px; margin: 0 0 13px; max-width: 76ch;
-}
+.note { border-left: 3px solid; padding: 12px 15px; border-radius: 0 7px 7px 0; margin: 0 0 16px; max-width: var(--measure); }
 .note :last-child { margin-bottom: 0; }
-.note b.t { font-family: var(--ui); font-size: 11.5px; }
-.note.danger b.t { color: var(--danger); }
-.note.warn b.t { color: var(--warn); }
-.note.info b.t { color: var(--navy); }
-.note.ok b.t { color: var(--ok); }
+.note .t { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; display: block; margin-bottom: 5px; }
+.note.danger { border-color: var(--danger); background: var(--danger-soft); }
+.note.danger .t { color: var(--danger); }
+.note.warn { border-color: var(--warn); background: var(--warn-soft); }
+.note.warn .t { color: var(--warn); }
+.note.info { border-color: var(--accent); background: var(--accent-soft); }
+.note.info .t { color: var(--accent); }
+.note.ok { border-color: var(--ok); background: var(--ok-soft); }
+.note.ok .t { color: var(--ok); }
 
-/* Tablas ─────────────────────────────────────────────────────────────────── */
-.tw { overflow-x: auto; margin: 0 0 14px; }
-table { border-collapse: collapse; font-size: 11.5px; font-family: var(--ui); background: #FFFFFF; }
-th, td { border: 1px solid var(--rule); padding: 4px 8px; text-align: left; vertical-align: top; }
-th { background: var(--chrome); font-weight: bold; white-space: nowrap; }
-td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tw { overflow-x: auto; margin: 0 0 18px; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 9px 13px; border-bottom: 1px solid var(--rule-soft); vertical-align: top; }
+th { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-faint); font-weight: 500; background: var(--surface-alt); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 
-ol.steps { counter-reset: s; list-style: none; padding-left: 0; }
-ol.steps > li { counter-increment: s; position: relative; padding-left: 26px; margin-bottom: 9px; }
+ol.steps { list-style: none; padding: 0; counter-reset: s; }
+ol.steps > li { counter-increment: s; position: relative; padding-left: 34px; margin-bottom: 12px; }
 ol.steps > li::before {
-  content: counter(s) "."; position: absolute; left: 4px; top: 0;
-  font-family: var(--ui); font-weight: bold; color: var(--navy);
+  content: counter(s); position: absolute; left: 0; top: 1px;
+  font-family: var(--mono); font-size: 11px; width: 22px; height: 22px;
+  display: grid; place-items: center; border-radius: 50%;
+  background: var(--accent-soft); color: var(--accent); font-weight: 600;
 }
 
-/* ══════════════════════════════════════════════════════════════════════════
-   CAPTURAS SIMULADAS
-   Reproducen el panel real: AppBar #1A73E8, fondo #F8F9FA, tarjetas blancas
-   con borde #DADCE0, y la pildora azul del menu al 12% del primario.
-   ══════════════════════════════════════════════════════════════════════════ */
-figure { margin: 0 0 18px; max-width: 720px; }
-figcaption { font-size: 11px; color: var(--ink-soft); margin-top: 5px; font-family: var(--ui); }
+.pill { font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 20px; border: 1px solid var(--rule); color: var(--ink-soft); white-space: nowrap; display: inline-block; }
+.pill.on { border-color: var(--ok); color: var(--ok); background: var(--ok-soft); }
+.pill.off { border-color: var(--ink-faint); }
+.pill.hot { border-color: var(--danger); color: var(--danger); background: var(--danger-soft); }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 12px; margin: 0 0 18px; }
+.card { border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; background: var(--surface); }
+.card b { display: block; font-size: 14.5px; margin-bottom: 3px; }
+.card span { font-size: 13.5px; color: var(--ink-soft); }
+
+.foot { margin-top: 46px; padding-top: 18px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--ink-faint); }
+
+/* ══ Capturas ═════════════════════════════════════════════════════════════
+   Reproducen el panel real. Siempre en su tema claro: es lo que se ve al
+   entrar, y una captura no cambia de color con el visor. */
+figure { margin: 0 0 20px; max-width: 760px; }
+figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-height: 1.5; }
 .shot {
-  border: 1px solid var(--bevel-md); background: var(--p-bg);
-  font-family: var(--app); font-size: 11px; color: var(--p-ink);
-  overflow: hidden; line-height: 1.45;
+  border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; box-shadow: var(--shadow);
+  background: var(--p-bg); font-family: var(--app); font-size: 11.5px; color: var(--p-ink); line-height: 1.45;
 }
-.s-bar {
-  background: var(--p-blue); color: #FFFFFF; padding: 7px 11px;
-  display: flex; align-items: center; gap: 9px; font-size: 12px;
-}
-.s-bar .burger { width: 13px; height: 9px; border-top: 2px solid #fff; border-bottom: 2px solid #fff; position: relative; flex: 0 0 auto; }
+.s-bar { background: var(--p-blue); color: #FFFFFF; padding: 8px 12px; display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+.s-bar .burger { width: 14px; height: 10px; border-top: 2px solid #fff; border-bottom: 2px solid #fff; position: relative; flex: 0 0 auto; }
 .s-bar .burger::after { content: ""; position: absolute; top: 3px; left: 0; right: 0; height: 2px; background: #fff; }
 .s-bar .grow { flex: 1 1 auto; }
-.s-chip { background: rgba(255,255,255,.22); border-radius: 11px; padding: 2px 9px; font-size: 10.5px; }
-.s-avatar { width: 20px; height: 20px; border-radius: 50%; background: #FFFFFF; color: var(--p-blue); display: grid; place-items: center; font-size: 10px; font-weight: 600; flex: 0 0 auto; }
-
-.s-body { display: flex; min-height: 190px; }
-.s-nav { flex: 0 0 132px; background: var(--p-paper); border-right: 1px solid var(--p-div); padding: 7px 0; }
-.s-nav .grp { font-size: 9.5px; color: var(--p-ink2); padding: 6px 12px 3px; }
-.s-nav i {
-  display: block; font-style: normal; padding: 5px 12px; color: var(--p-ink2);
-  border-radius: 0 14px 14px 0; margin-right: 7px;
-}
+.s-chip { background: rgba(255,255,255,.22); border-radius: 11px; padding: 2px 10px; font-size: 11px; }
+.s-avatar { width: 21px; height: 21px; border-radius: 50%; background: #FFFFFF; color: var(--p-blue); display: grid; place-items: center; font-size: 10.5px; font-weight: 600; flex: 0 0 auto; }
+.s-body { display: flex; min-height: 200px; }
+.s-nav { flex: 0 0 138px; background: var(--p-paper); border-right: 1px solid var(--p-div); padding: 8px 0; }
+.s-nav .grp { font-size: 10px; color: var(--p-ink2); padding: 7px 13px 3px; letter-spacing: .04em; }
+.s-nav i { display: block; font-style: normal; padding: 5px 13px; color: var(--p-ink2); border-radius: 0 14px 14px 0; margin-right: 8px; }
 .s-nav i.on { background: rgba(26,115,232,.12); color: var(--p-blue); font-weight: 500; }
-.s-main { flex: 1 1 auto; padding: 12px; min-width: 0; }
-.s-h { font-size: 14px; margin: 0 0 9px; color: var(--p-ink); }
-
-.s-card { background: var(--p-paper); border: 1px solid var(--p-div); border-radius: 7px; padding: 10px 12px; margin-bottom: 9px; }
-.s-card .t { font-size: 11.5px; margin-bottom: 5px; }
-.s-row { display: flex; gap: 9px; }
+.s-main { flex: 1 1 auto; padding: 13px; min-width: 0; }
+.s-h { font-size: 14.5px; margin: 0 0 10px; color: var(--p-ink); }
+.s-card { background: var(--p-paper); border: 1px solid var(--p-div); border-radius: 8px; padding: 11px 13px; margin-bottom: 10px; }
+.s-card .t { font-size: 12px; margin-bottom: 5px; }
+.s-row { display: flex; gap: 10px; }
 .s-row > * { flex: 1 1 0; min-width: 0; }
-
-.s-tbl { width: 100%; border-collapse: collapse; font-size: 10.5px; background: var(--p-paper); font-family: var(--app); }
-.s-tbl th { background: var(--p-paper); color: var(--p-ink2); font-weight: 500; border: 0; border-bottom: 1px solid var(--p-div); padding: 6px 8px; text-align: left; }
-.s-tbl td { border: 0; border-bottom: 1px solid #EEF0F2; padding: 6px 8px; color: var(--p-ink); }
-.s-pill { display: inline-block; border-radius: 10px; padding: 1px 8px; font-size: 9.5px; border: 1px solid; }
-.s-pill.ok  { color: var(--p-ok);   border-color: #A8D5B5; background: #E6F4EA; }
-.s-pill.err { color: var(--p-err);  border-color: #F2B8B4; background: #FCE8E6; }
-.s-pill.wrn { color: #7A5200;       border-color: #F5D588; background: var(--p-banner); }
-.s-pill.nu  { color: var(--p-ink2); border-color: var(--p-div); background: #FFFFFF; }
-.s-btn { display: inline-block; background: var(--p-blue); color: #FFFFFF; border-radius: 4px; padding: 5px 12px; font-size: 10.5px; }
+.s-tbl { width: 100%; border-collapse: collapse; font-size: 11px; background: var(--p-paper); }
+.s-tbl th { background: var(--p-paper); color: var(--p-ink2); font-weight: 500; border: 0; border-bottom: 1px solid var(--p-div); padding: 7px 9px; text-align: left; font-family: var(--app); letter-spacing: 0; text-transform: none; font-size: 11px; white-space: nowrap; }
+.s-tbl td { border: 0; border-bottom: 1px solid #EEF0F2; padding: 7px 9px; color: var(--p-ink); }
+.s-pill { display: inline-block; border-radius: 10px; padding: 1px 9px; font-size: 10px; border: 1px solid; font-family: var(--app); }
+.s-pill.ok { color: var(--p-ok); border-color: #A8D5B5; background: #E6F4EA; }
+.s-pill.wrn { color: #7A5200; border-color: #F5D588; background: var(--p-banner); }
+.s-pill.nu { color: var(--p-ink2); border-color: var(--p-div); background: #FFFFFF; }
+.s-btn { display: inline-block; background: var(--p-blue); color: #FFFFFF; border-radius: 4px; padding: 5px 13px; font-size: 11px; }
 .s-btn.gh { background: transparent; color: var(--p-blue); border: 1px solid var(--p-div); }
-.s-field { border: 1px solid var(--p-div); border-radius: 4px; padding: 6px 9px; background: #FFFFFF; color: var(--p-ink2); font-size: 10.5px; }
-.s-banner { background: var(--p-banner); border: 1px solid var(--p-warn); border-left-width: 4px; border-radius: 4px; padding: 8px 11px; margin-bottom: 9px; font-size: 10.5px; }
-.s-mini { color: var(--p-ink2); font-size: 10px; }
+.s-field { border: 1px solid var(--p-div); border-radius: 4px; padding: 6px 10px; background: #FFFFFF; color: var(--p-ink2); font-size: 11px; }
+.s-banner { background: var(--p-banner); border: 1px solid var(--p-warn); border-left-width: 4px; border-radius: 4px; padding: 9px 12px; margin-bottom: 10px; font-size: 11px; }
+.s-mini { color: var(--p-ink2); font-size: 10.5px; }
 
-/* ── Responsive: el arbol se oculta, como el boton «Ocultar» del visor ───── */
-.hh.hidden-nav .nav, .hh.hidden-nav .split { display: none; }
-@media (max-width: 860px) {
-  .panes { flex-direction: column; }
-  .nav { flex: 0 0 auto; max-height: 44vh; }
-  .split { display: none; }
-  .doc { padding: 14px 15px 50px; }
-  .toolbar { gap: 2px; }
-  .tb { padding: 4px 8px; }
+/* ── Responsive: el panel lateral pasa arriba y colapsa ─────────────────── */
+@media (max-width: 900px) {
+  .wrap { grid-template-columns: 1fr; }
+  .side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--rule); }
+  .brand { padding: 16px 18px 10px; }
+  .side > .tabs, .side > .pane { display: none; }
+  .side.open > .tabs { display: flex; }
+  .side.open > .pane[data-on] { display: block; }
+  .pane { max-height: 58vh; }
+  .toggle { display: flex; }
+  .main { padding: 26px 18px 90px; }
+  h1 { font-size: 27px; } h2 { font-size: 20px; }
+  body { font-size: 15.5px; }
 }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
-@media print {
-  .toolbar, .nav, .split { display: none; }
-  .hh { height: auto; padding: 0; }
-  .doc { border: 0; overflow: visible; padding: 0; }
+.toggle {
+  display: none; align-items: center; gap: 8px; margin: 10px 18px 14px;
+  appearance: none; background: var(--ground); border: 1px solid var(--rule); border-radius: 6px;
+  color: var(--ink-soft); font-family: var(--mono); font-size: 11px; letter-spacing: .06em;
+  text-transform: uppercase; padding: 8px 12px; cursor: pointer;
 }
+@media (prefers-reduced-motion: reduce) { *, section.flash { animation: none !important; transition: none !important; } }
+@media print { .side, .toggle { display: none; } .main { padding: 0; } }
 </style>
 
-<div class="hh" id="hh">
-  <div class="toolbar">
-    <button class="tb" id="btn-hide" type="button">
-      <svg class="ic" viewBox="0 0 13 13" aria-hidden="true"><rect x="0.5" y="0.5" width="12" height="12" fill="#fff" stroke="#606060"/><rect x="0.5" y="0.5" width="4" height="12" fill="#B0C4DE" stroke="#606060"/></svg>
-      <span id="btn-hide-txt">Ocultar</span>
-    </button>
-    <span class="tb-sep"></span>
-    <button class="tb" type="button" onclick="history.back()">
-      <svg class="ic" viewBox="0 0 13 13" aria-hidden="true"><path d="M8 2 L4 6.5 L8 11" fill="none" stroke="#004080" stroke-width="2"/></svg>
-      Atrás
-    </button>
-    <button class="tb" type="button" onclick="history.forward()">
-      <svg class="ic" viewBox="0 0 13 13" aria-hidden="true"><path d="M5 2 L9 6.5 L5 11" fill="none" stroke="#004080" stroke-width="2"/></svg>
-      Adelante
-    </button>
-    <span class="tb-sep"></span>
-    <button class="tb" type="button" onclick="window.print()">
-      <svg class="ic" viewBox="0 0 13 13" aria-hidden="true"><rect x="1.5" y="4.5" width="10" height="5" fill="#D4D0C8" stroke="#606060"/><rect x="3.5" y="1.5" width="6" height="3" fill="#fff" stroke="#606060"/><rect x="3.5" y="8.5" width="6" height="3.5" fill="#fff" stroke="#606060"/></svg>
-      Imprimir
-    </button>
+<div class="wrap">
+<aside class="side" id="side">
+  <div class="brand"><b>Manual de LuchoVMs</b><span>panel de VPS · v2026.08</span></div>
+  <button class="toggle" id="toggle" type="button" aria-expanded="false" aria-controls="side">Contenido, índice y buscar</button>
+
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tab-toc" aria-controls="pane-toc" aria-selected="true">Contenido</button>
+    <button role="tab" id="tab-idx" aria-controls="pane-idx" aria-selected="false">Índice</button>
+    <button role="tab" id="tab-find" aria-controls="pane-find" aria-selected="false">Buscar</button>
   </div>
 
-  <div class="panes">
-    <div class="nav">
-      <div class="tabs" role="tablist">
-        <span class="tab" role="tab" aria-selected="true">Contenido</span>
-        <span class="tab" role="tab" aria-selected="false">Índice</span>
-      </div>
-      <div class="tree">
-        <ul>
-          <li class="book"><span><i class="i-book"></i>Empezar</span>
-            <ul>
-              <li><a href="#que-es"><i class="i-page"></i>Qué es y cómo está armado</a></li>
-              <li><a href="#entrar"><i class="i-page"></i>Entrar al panel</a></li>
-              <li><a href="#roles"><i class="i-page"></i>Roles y permisos</a></li>
-            </ul>
-          </li>
-          <li class="book"><span><i class="i-book"></i>Uso diario</span>
-            <ul>
-              <li><a href="#vms"><i class="i-page"></i>Máquinas virtuales</a></li>
-              <li><a href="#consola"><i class="i-page"></i>Consola y acceso</a></li>
-              <li><a href="#puertos"><i class="i-page"></i>Puertos publicados</a></li>
-              <li><a href="#vpn"><i class="i-page"></i>VPN de acceso</a></li>
-              <li><a href="#soporte"><i class="i-page"></i>Soporte y presupuestos</a></li>
-            </ul>
-          </li>
-          <li class="book"><span><i class="i-book"></i>Créditos</span>
-            <ul>
-              <li><a href="#creditos"><i class="i-page"></i>Créditos y planes</a></li>
-              <li><a href="#recarga"><i class="i-page"></i>Cargar saldo</a></li>
-              <li><a href="#trial"><i class="i-page"></i>Cuentas de prueba</a></li>
-            </ul>
-          </li>
-          <li class="book"><span><i class="i-book"></i>Red del host</span>
-            <ul>
-              <li><a href="#modelo"><i class="i-page"></i>Modelo de red</a></li>
-              <li><a href="#salida"><i class="i-page"></i>Salida a internet</a></li>
-              <li><a href="#ruteo"><i class="i-page"></i>Ruteo</a></li>
-              <li><a href="#exposicion"><i class="i-page"></i>Exposición del host</a></li>
-              <li><a href="#ssh"><i class="i-page"></i>Acceso SSH</a></li>
-              <li><a href="#ips"><i class="i-page"></i>IPs públicas</a></li>
-            </ul>
-          </li>
-          <li class="book"><span><i class="i-book"></i>Operación</span>
-            <ul>
-              <li><a href="#capacidad"><i class="i-page"></i>Capacidad y plantillas</a></li>
-              <li><a href="#ajustes"><i class="i-page"></i>Ajustes y auditoría</a></li>
-              <li><a href="#certificado"><i class="i-page"></i>Certificado TLS</a></li>
-              <li><a href="#emergencias"><i class="i-page"></i>Si me quedé afuera</a></li>
-            </ul>
-          </li>
-          <li class="book"><span><i class="i-book"></i>Referencia</span>
-            <ul>
-              <li><a href="#instalar"><i class="i-page"></i>Instalar en otro servidor</a></li>
-              <li><a href="#archivos"><i class="i-page"></i>Archivos y comandos</a></li>
-            </ul>
-          </li>
-        </ul>
-      </div>
-    </div>
+  <!-- CONTENIDO ─────────────────────────────────────────────────────────── -->
+  <div class="pane tree" id="pane-toc" role="tabpanel" aria-labelledby="tab-toc" data-on>
+    <details class="book" open><summary>Empezar</summary>
+      <a href="#que-es">Qué es y cómo está armado</a>
+      <a href="#entrar">Entrar al panel</a>
+      <a href="#roles">Roles y permisos</a>
+    </details>
+    <details class="book" open><summary>Uso diario</summary>
+      <a href="#vms">Máquinas virtuales</a>
+      <a href="#consola">Consola y acceso</a>
+      <a href="#puertos">Puertos publicados</a>
+      <a href="#vpn">VPN de acceso</a>
+      <a href="#soporte">Soporte y presupuestos</a>
+    </details>
+    <details class="book" open><summary>Créditos</summary>
+      <a href="#creditos">Créditos y planes</a>
+      <a href="#recarga">Cargar saldo</a>
+      <a href="#trial">Cuentas de prueba</a>
+    </details>
+    <details class="book" open><summary>Red del host</summary>
+      <a href="#modelo">Modelo de red</a>
+      <a href="#salida">Salida a internet</a>
+      <a href="#ruteo">Ruteo</a>
+      <a href="#exposicion">Exposición del host</a>
+      <a href="#ssh">Acceso SSH</a>
+      <a href="#ips">IPs públicas</a>
+    </details>
+    <details class="book" open><summary>Operación</summary>
+      <a href="#capacidad">Capacidad y plantillas</a>
+      <a href="#ajustes">Ajustes y auditoría</a>
+      <a href="#certificado">Certificado TLS</a>
+      <a href="#emergencias">Si me quedé afuera</a>
+    </details>
+    <details class="book" open><summary>Referencia</summary>
+      <a href="#instalar">Instalar en otro servidor</a>
+      <a href="#archivos">Archivos y comandos</a>
+    </details>
+  </div>
 
-    <div class="split" aria-hidden="true"></div>
+  <!-- ÍNDICE ────────────────────────────────────────────────────────────── -->
+  <div class="pane" id="pane-idx" role="tabpanel" aria-labelledby="tab-idx">
+    <input class="box" id="idx-box" type="search" placeholder="Escribí la palabra clave" autocomplete="off">
+    <div class="idx" id="idx-list"></div>
+    <p class="msg" id="idx-msg" hidden>Ninguna entrada coincide.</p>
+  </div>
 
-    <div class="doc" id="doc">
+  <!-- BUSCAR ────────────────────────────────────────────────────────────── -->
+  <div class="pane" id="pane-find" role="tabpanel" aria-labelledby="tab-find">
+    <input class="box" id="find-box" type="search" placeholder="Buscar en todo el manual" autocomplete="off">
+    <div class="hits" id="find-hits"></div>
+    <p class="msg" id="find-msg">Buscá en el texto completo. Se ignoran los acentos y las mayúsculas.</p>
+  </div>
+</aside>
 
-<h1 id="que-es">Manual de LuchoVMs</h1>
-<p class="sub">Todo lo que hace el panel, cómo se opera y qué hacer cuando algo se rompe. Escrito para quien lo administra, no para quien lo programó.</p>
+<main class="main">
 
-<h2>Qué es y cómo está armado</h2>
-<p>LuchoVMs es un panel de VPS autohospedado: crea y administra máquinas virtuales sobre <b>libvirt/KVM</b>, les cobra por hora, y les da red — con IP pública dedicada o detrás de NAT compartida.</p>
+<section id="que-es">
+  <span class="eyebrow">Empezar</span>
+  <h1>Manual de LuchoVMs</h1>
+  <p class="lede">Todo lo que hace el panel, cómo se opera y qué hacer cuando algo se rompe. Escrito para quien lo administra, no para quien lo programó.</p>
 
-<figure>
-  <div class="shot">
-    <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-chip">$ 1.284,50</span><span class="s-avatar">L</span></div>
-    <div class="s-body">
-      <div class="s-nav">
-        <div class="grp">RECURSOS</div>
-        <i class="on">Panel</i><i>Máquinas</i><i>VPN</i><i>Cargar saldo</i><i>Presupuestos</i><i>Soporte</i>
-        <div class="grp">ADMINISTRACIÓN</div>
-        <i>Usuarios</i><i>Planes</i><i>Red del host</i>
-        <div class="grp">AYUDA</div>
-        <i>Manual</i>
-      </div>
-      <div class="s-main">
-        <div class="s-h">Panel</div>
-        <div class="s-row">
-          <div class="s-card"><div class="t">Máquinas</div><div style="font-size:19px">3</div><div class="s-mini">2 encendidas</div></div>
-          <div class="s-card"><div class="t">Saldo</div><div style="font-size:19px">1.284,50</div><div class="s-mini">≈ 41 días</div></div>
-          <div class="s-card"><div class="t">Redes VPN</div><div style="font-size:19px">1</div><div class="s-mini">2 integrantes</div></div>
+  <h2>Qué es y cómo está armado</h2>
+  <p>LuchoVMs es un panel de VPS autohospedado: crea y administra máquinas virtuales sobre <strong>libvirt/KVM</strong>, les cobra por hora, y les da red — con IP pública dedicada o detrás de NAT compartida.</p>
+
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-chip">$ 1.284,50</span><span class="s-avatar">L</span></div>
+      <div class="s-body">
+        <div class="s-nav">
+          <div class="grp">RECURSOS</div>
+          <i class="on">Panel</i><i>Máquinas</i><i>VPN</i><i>Cargar saldo</i><i>Presupuestos</i><i>Soporte</i>
+          <div class="grp">ADMINISTRACIÓN</div>
+          <i>Usuarios</i><i>Planes</i><i>Red del host</i>
+          <div class="grp">AYUDA</div><i>Manual</i>
         </div>
-        <div class="s-card"><div class="t">Consumo del día</div><div class="s-mini">vCPU · memoria · disco · IP pública</div></div>
-      </div>
-    </div>
-  </div>
-  <figcaption>Figura 1. La pantalla de inicio. El menú de la izquierda cambia según los permisos: un usuario común no ve la sección Administración.</figcaption>
-</figure>
-
-<div class="tw"><table>
-  <tr><th>Pieza</th><th>Qué es</th></tr>
-  <tr><td><code>enp1s0f0</code></td><td>Red interna, <code>192.168.15.2/24</code>. El host no tiene IP pública propia.</td></tr>
-  <tr><td><code>wg0</code></td><td>Túnel al proveedor. Por acá bajan las 17 IPs públicas.</td></tr>
-  <tr><td><code>wanip</code></td><td>Sostiene las IPs públicas y sus rutas <code>/32</code>.</td></tr>
-  <tr><td><code>vmlan</code></td><td>Bridge de las VMs con IP privada (NAT compartida).</td></tr>
-  <tr><td><code>wg2</code></td><td>VPN de acceso, <code>10.9.0.1/16</code>, UDP 29000.</td></tr>
-</table></div>
-
-<div class="note info"><b class="t">Importante.</b>
-  <p>Ninguno de esos nombres está escrito en el código. El panel conoce <b>adaptadores con un rol</b>, y la topología concreta es dato — ver <a href="#modelo">Modelo de red</a>. Por eso este mismo panel se instala en otro servidor sin tocar una línea.</p>
-</div>
-
-<h2 id="entrar">Entrar al panel</h2>
-<div class="tw"><table>
-  <tr><th>Desde</th><th>Dirección</th><th>Cuándo sirve</th></tr>
-  <tr><td>Internet</td><td><code>https://vms.luchoxyz97.com</code></td><td>Siempre, mientras la IP pública exista</td></tr>
-  <tr><td>Red interna</td><td><code>https://192.168.15.2</code></td><td>Camino de recuperación</td></tr>
-  <tr><td>VPN</td><td><code>https://vms-vpn.luchoxyz97.com</code></td><td>Camino de recuperación, estando en la VPN</td></tr>
-</table></div>
-<p>La API vive aparte, en <code>https://api-vms.luchoxyz97.com</code>. El panel es un build estático: consume esa URL por dirección absoluta.</p>
-<div class="note warn"><b class="t">Advertencia esperada.</b>
-  <p><code>vms-vpn</code> apunta a <code>10.9.0.1</code>, una IP privada. Let's Encrypt no puede llegar ahí, así que <b>ese nombre no tiene certificado</b> y el navegador avisa. Es normal y está asumido: es un camino que se usa cuando lo demás se rompió.</p>
-</div>
-
-<h2 id="roles">Roles y permisos</h2>
-<p>Tres roles. No se acumulan por herencia automática: cada uno tiene una lista explícita.</p>
-<div class="tw"><table>
-  <tr><th>Rol</th><th>Puede</th></tr>
-  <tr><td><code>user</code></td><td>Sus VMs, sus redes VPN, sus tickets, cargar saldo, canjear códigos.</td></tr>
-  <tr><td><code>admin</code></td><td>Todo lo anterior sobre <i>cualquier</i> usuario. <b>Diagnostica la red, no la cambia.</b></td></tr>
-  <tr><td><code>superadmin</code></td><td>Infraestructura: adaptadores, ruteo, exposición, precios base e identidad del panel.</td></tr>
-</table></div>
-<p>La regla de fondo: un administrador administra planes y acredita saldo, pero <b>no fija cuánto vale una vCPU, no decide por dónde sale el tráfico ni quién puede llegar al panel</b>.</p>
-<div class="note warn"><b class="t">Al agregar un permiso.</b>
-  <p>Los seeds <b>no corren solos</b> en un host instalado. Un permiso declarado pero no sembrado hace que el panel devuelva <b>403 mudo</b> a todos, superadmin incluido.</p>
-  <pre><code>npx knex seed:run --specific=01_roles_permissions.js</code></pre>
-</div>
-
-<h2 id="vms">Máquinas virtuales</h2>
-<figure>
-  <div class="shot">
-    <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-chip">$ 1.284,50</span><span class="s-avatar">L</span></div>
-    <div class="s-body">
-      <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i class="on">Máquinas</i><i>VPN</i><i>Cargar saldo</i></div>
-      <div class="s-main">
-        <div style="display:flex;align-items:center;gap:9px;margin-bottom:9px">
-          <div class="s-h" style="margin:0">Máquinas</div><span style="flex:1"></span><span class="s-btn">Crear máquina</span>
+        <div class="s-main">
+          <div class="s-h">Panel</div>
+          <div class="s-row">
+            <div class="s-card"><div class="t">Máquinas</div><div style="font-size:20px">3</div><div class="s-mini">2 encendidas</div></div>
+            <div class="s-card"><div class="t">Saldo</div><div style="font-size:20px">1.284,50</div><div class="s-mini">≈ 41 días</div></div>
+            <div class="s-card"><div class="t">Redes VPN</div><div style="font-size:20px">1</div><div class="s-mini">2 integrantes</div></div>
+          </div>
+          <div class="s-card"><div class="t">Consumo del día</div><div class="s-mini">vCPU · memoria · disco · IP pública</div></div>
         </div>
-        <table class="s-tbl">
-          <tr><th>Nombre</th><th>Plan</th><th>Estado</th><th>Dirección</th></tr>
-          <tr><td>web-1</td><td>Estándar</td><td><span class="s-pill ok">encendida</span></td><td>38.180.185.99</td></tr>
-          <tr><td>correo</td><td>Avanzado</td><td><span class="s-pill ok">encendida</span></td><td>38.180.186.12</td></tr>
-          <tr><td>respaldo</td><td>Básico</td><td><span class="s-pill nu">apagada</span></td><td>172.20.0.7 <span class="s-mini">(privada)</span></td></tr>
-        </table>
       </div>
     </div>
+    <figcaption>La pantalla de inicio. El menú de la izquierda cambia según los permisos: un usuario común no ve la sección Administración.</figcaption>
+  </figure>
+
+  <h3>La topología de este host</h3>
+  <div class="tw"><table>
+    <tr><th>Pieza</th><th>Qué es</th></tr>
+    <tr><td><code>enp1s0f0</code></td><td>Red interna, <code>192.168.15.2/24</code>. El host no tiene IP pública propia.</td></tr>
+    <tr><td><code>wg0</code></td><td>Túnel al proveedor. Por acá bajan las 17 IPs públicas.</td></tr>
+    <tr><td><code>wanip</code></td><td>Sostiene las IPs públicas y sus rutas <code>/32</code>.</td></tr>
+    <tr><td><code>vmlan</code></td><td>Bridge de las VMs con IP privada (NAT compartida).</td></tr>
+    <tr><td><code>wg2</code></td><td>VPN de acceso, <code>10.9.0.1/16</code>, UDP 29000.</td></tr>
+  </table></div>
+
+  <div class="note info"><span class="t">Importante</span>
+    <p>Ninguno de esos nombres está escrito en el código. El panel conoce <strong>adaptadores con un rol</strong>, y la topología concreta es dato — ver <a href="#modelo">Modelo de red</a>. Por eso este mismo panel se instala en otro servidor sin tocar una línea.</p>
   </div>
-  <figcaption>Figura 2. Listado de máquinas. Una VM sin IP pública muestra su dirección privada: sigue siendo alcanzable por consola y por VPN.</figcaption>
-</figure>
+</section>
 
-<h3>Crear una</h3>
-<ol class="steps">
-  <li><b>Máquinas → Crear.</b> Elegís plan o recursos a medida.</li>
-  <li><b>Sistema operativo</b> del catálogo de plantillas.</li>
-  <li><b>Red</b>: privada siempre, y opcionalmente IP pública dedicada, que se cobra aparte.</li>
-  <li>El alta muestra el <b>progreso y las credenciales en una sola vista</b>. La contraseña se ve una vez.</li>
-</ol>
+<section id="entrar">
+  <span class="eyebrow">Empezar</span>
+  <h2>Entrar al panel</h2>
+  <div class="tw"><table>
+    <tr><th>Desde</th><th>Dirección</th><th>Cuándo sirve</th></tr>
+    <tr><td>Internet</td><td><code>https://vms.luchoxyz97.com</code></td><td>Siempre, mientras la IP pública exista</td></tr>
+    <tr><td>Red interna</td><td><code>https://192.168.15.2</code></td><td>Camino de recuperación</td></tr>
+    <tr><td>VPN</td><td><code>https://vms-vpn.luchoxyz97.com</code></td><td>Camino de recuperación, estando en la VPN</td></tr>
+  </table></div>
+  <p>La API vive aparte, en <code>https://api-vms.luchoxyz97.com</code>. El panel es un build estático: consume esa URL por dirección absoluta.</p>
+  <div class="note warn"><span class="t">Advertencia esperada</span>
+    <p><code>vms-vpn</code> apunta a <code>10.9.0.1</code>, una IP privada. Let's Encrypt no puede llegar ahí, así que <strong>ese nombre no tiene certificado</strong> y el navegador avisa. Es normal y está asumido: es un camino que se usa cuando lo demás se rompió.</p>
+  </div>
+</section>
 
-<figure>
-  <div class="shot">
-    <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
-    <div class="s-body">
-      <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i class="on">Máquinas</i></div>
-      <div class="s-main">
-        <div class="s-h">Crear máquina</div>
-        <div class="s-banner"><b>Credenciales</b> — se muestran una sola vez.<br>
-          <span class="s-mini">usuario <b>debian</b> · contraseña <b>••••••••••••</b></span></div>
-        <div class="s-card"><div class="t">Red</div>
-          <div class="s-mini" style="margin-bottom:6px">☑ IP privada (siempre) &nbsp;·&nbsp; ☐ IP pública dedicada — 8 créditos/mes</div>
-          <div class="s-mini">Quedan 15 direcciones libres en el pool.</div>
+<section id="roles">
+  <span class="eyebrow">Empezar</span>
+  <h2>Roles y permisos</h2>
+  <p>Tres roles. No se acumulan por herencia automática: cada uno tiene una lista explícita.</p>
+  <div class="tw"><table>
+    <tr><th>Rol</th><th>Puede</th></tr>
+    <tr><td><code>user</code></td><td>Sus VMs, sus redes VPN, sus tickets, cargar saldo, canjear códigos.</td></tr>
+    <tr><td><code>admin</code></td><td>Todo lo anterior sobre <em>cualquier</em> usuario: alta de VMs, créditos, planes, plantillas, auditoría. <strong>Diagnostica la red, no la cambia.</strong></td></tr>
+    <tr><td><code>superadmin</code></td><td>Infraestructura: bridges, adaptadores, ruteo, exposición, precios base e identidad del panel.</td></tr>
+  </table></div>
+  <p>La regla de fondo: un administrador administra planes y acredita saldo, pero <strong>no fija cuánto vale una vCPU, no decide por dónde sale el tráfico ni quién puede llegar al panel</strong>. Eso es de superadmin porque cada una puede dejar al host sin servicio.</p>
+  <div class="note warn"><span class="t">Al agregar un permiso</span>
+    <p>Los seeds <strong>no corren solos</strong> en un host ya instalado. Un permiso declarado en el código pero no sembrado hace que el panel devuelva <strong>403 mudo</strong> a todos, superadmin incluido.</p>
+    <pre><code>npx knex seed:run --specific=01_roles_permissions.js</code></pre>
+  </div>
+</section>
+
+<section id="vms">
+  <span class="eyebrow">Uso diario</span>
+  <h2>Máquinas virtuales</h2>
+
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-chip">$ 1.284,50</span><span class="s-avatar">L</span></div>
+      <div class="s-body">
+        <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i class="on">Máquinas</i><i>VPN</i><i>Cargar saldo</i><i>Soporte</i></div>
+        <div class="s-main">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+            <div class="s-h" style="margin:0">Máquinas</div><span style="flex:1"></span><span class="s-btn">Crear máquina</span>
+          </div>
+          <table class="s-tbl">
+            <tr><th>Nombre</th><th>Plan</th><th>Estado</th><th>Dirección</th></tr>
+            <tr><td>web-1</td><td>Estándar</td><td><span class="s-pill ok">encendida</span></td><td>38.180.185.99</td></tr>
+            <tr><td>correo</td><td>Avanzado</td><td><span class="s-pill ok">encendida</span></td><td>38.180.186.12</td></tr>
+            <tr><td>respaldo</td><td>Básico</td><td><span class="s-pill nu">apagada</span></td><td>172.20.0.7 <span class="s-mini">(privada)</span></td></tr>
+          </table>
         </div>
-        <div class="s-row"><div class="s-field">Plan: Estándar — 2 vCPU / 4 GB / 40 GB</div><div class="s-field">Sistema: Debian 13</div></div>
       </div>
     </div>
-  </div>
-  <figcaption>Figura 3. Alta de máquina. La franja ámbar es el único momento en que se ve la contraseña.</figcaption>
-</figure>
+    <figcaption>Listado de máquinas. Una VM sin IP pública muestra su dirección privada: sigue siendo alcanzable por consola y por VPN.</figcaption>
+  </figure>
 
-<h3>Operaciones</h3>
-<div class="tw"><table>
-  <tr><th>Acción</th><th>Qué hace</th><th>Ojo</th></tr>
-  <tr><td>Encender / apagar</td><td>Apagado ordenado, forzado si no responde</td><td>Apagada sigue cobrando el disco</td></tr>
-  <tr><td>Editar</td><td>Cambia vCPU, memoria y disco</td><td>El disco <b>no se puede achicar</b></td></tr>
-  <tr><td>Reinstalar</td><td>Recrea el disco desde la plantilla</td><td>Destruye todo lo que había adentro</td></tr>
-  <tr><td>Restablecer contraseña</td><td>Cambia la del usuario administrativo</td><td>Requiere la VM encendida</td></tr>
-  <tr><td>Borrar</td><td>Destruye el dominio y el disco</td><td>Devuelve la IP pública al pool</td></tr>
-</table></div>
-<p>Cada VM tiene un interruptor de <b>salida a internet</b>. Apagarlo la deja sin llegar a internet, pero <b>no la aísla de sus pares</b> ni de la VPN: el vecino de al lado no es internet.</p>
+  <h3>Crear una</h3>
+  <ol class="steps">
+    <li><strong>Máquinas → Crear.</strong> Elegís plan o recursos a medida.</li>
+    <li><strong>Sistema operativo</strong> del catálogo de plantillas.</li>
+    <li><strong>Red</strong>: privada (NAT compartida) siempre, y opcionalmente IP pública dedicada, que se cobra aparte.</li>
+    <li>El alta muestra el <strong>progreso y las credenciales en una sola vista</strong>. La contraseña se ve una vez.</li>
+  </ol>
+  <p>Para crear hace falta saldo para <strong>un ciclo de cobro</strong> (un minuto), no para una hora. El panel además comprueba que el servidor tenga lugar — ver <a href="#capacidad">Capacidad</a>.</p>
 
-<h2 id="consola">Consola y acceso</h2>
-<div class="tw"><table>
-  <tr><th>Método</th><th>Para qué</th></tr>
-  <tr><td>Consola VNC</td><td>En el navegador. Funciona aunque la VM no tenga red, con teclado en pantalla.</td></tr>
-  <tr><td>Consola serie</td><td>Para cuando el gráfico no sirve.</td></tr>
-  <tr><td>SSH / RDP</td><td>Sobre la IP pública, en puertos ofuscados entre 30000 y 35565.</td></tr>
-</table></div>
-<div class="note info"><b class="t">Diagnóstico.</b>
-  <p>Un <code>ping</code> desde el host a una VM <b>siempre falla</b>, y no indica un problema: la regla <code>-i wanip -j DROP</code> descarta la respuesta. Verificá con el guest agent:</p>
-  <pre><code>virsh qemu-agent-command --timeout 5 &lt;vm&gt; '{"execute":"guest-get-osinfo"}'</code></pre>
-</div>
-
-<h2 id="puertos">Puertos publicados</h2>
-<p>Los puertos existen <b>únicamente para publicar hacia internet</b>. Una VM sin IP pública no tiene ni puede tener forwards: hacia adentro no hay lista de puertos, quien está autorizado llega a la máquina entera.</p>
-<div class="tw"><table>
-  <tr><th>Concepto</th><th>Valor</th></tr>
-  <tr><td>Rango publicable</td><td class="num">1 – 35565</td></tr>
-  <tr><td>Puertos ofuscados (SSH/RDP)</td><td class="num">30000 – 35565</td></tr>
-  <tr><td>Máximo por VM</td><td class="num">20</td></tr>
-</table></div>
-<div class="note warn"><b class="t">Por qué el techo es 35565.</b>
-  <p>Es un límite <b>de la red</b>, no una preferencia. Nada por encima llegaba al host, así que un forward más alto se publicaba y nunca recibía conexiones.</p>
-</div>
-<p>Sacarle la IP pública a una VM <b>borra sus forwards</b>: conservarlos dejaría filas apuntando a una IP que ya es de otro cliente.</p>
-
-<h2 id="vpn">VPN de acceso</h2>
-<p>Una <b>red VPN</b> es un grupo cerrado de integrantes que alcanza un conjunto elegido de máquinas. Se cobra por red, no por integrante.</p>
-
-<figure>
-  <div class="shot">
-    <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
-    <div class="s-body">
-      <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i>Máquinas</i><i class="on">VPN</i></div>
-      <div class="s-main">
-        <div class="s-h">Oficina — 10.9.2.0/24</div>
-        <div class="s-card"><div class="t">Máquinas que alcanza</div>
-          <div class="s-mini">☑ web-1 &nbsp; ☑ respaldo &nbsp; ☐ correo</div></div>
-        <table class="s-tbl">
-          <tr><th>Integrante</th><th>Dirección</th><th>Último enlace</th><th></th></tr>
-          <tr><td>notebook</td><td>10.9.2.1</td><td>hace 40 s</td><td><span class="s-btn gh">Configuración</span></td></tr>
-          <tr><td>celular</td><td>10.9.2.2</td><td><span class="s-mini">nunca</span></td><td><span class="s-btn gh">Código QR</span></td></tr>
-        </table>
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
+      <div class="s-body">
+        <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i class="on">Máquinas</i><i>VPN</i></div>
+        <div class="s-main">
+          <div class="s-h">Crear máquina</div>
+          <div class="s-banner"><b>Credenciales</b> — se muestran una sola vez.<br>
+            <span class="s-mini">usuario <b>debian</b> · contraseña <b>••••••••••••</b></span></div>
+          <div class="s-card"><div class="t">Red</div>
+            <div class="s-mini" style="margin-bottom:6px">☑ IP privada (siempre) &nbsp;·&nbsp; ☐ IP pública dedicada — 8 créditos/mes</div>
+            <div class="s-mini">Quedan 15 direcciones libres en el pool.</div></div>
+          <div class="s-row"><div class="s-field">Plan: Estándar — 2 vCPU / 4 GB / 40 GB</div><div class="s-field">Sistema: Debian 13</div></div>
+        </div>
       </div>
     </div>
-  </div>
-  <figcaption>Figura 4. Una red VPN con dos integrantes. Una red sin máquinas elegidas no abre nada.</figcaption>
-</figure>
+    <figcaption>Alta de máquina. La franja ámbar es el único momento en que se ve la contraseña.</figcaption>
+  </figure>
 
-<div class="note info"><b class="t">Tres garantías.</b>
+  <h3>Operaciones</h3>
+  <div class="tw"><table>
+    <tr><th>Acción</th><th>Qué hace</th><th>Ojo</th></tr>
+    <tr><td>Encender / apagar</td><td>Apagado ordenado con espera; forzado si no responde</td><td>Apagada sigue cobrando el disco</td></tr>
+    <tr><td>Editar</td><td>Cambia vCPU, memoria y disco</td><td>El disco <strong>no se puede achicar</strong></td></tr>
+    <tr><td>Reinstalar</td><td>Recrea el disco desde la plantilla</td><td>Destruye todo lo que había adentro</td></tr>
+    <tr><td>Restablecer contraseña</td><td>Cambia la del usuario administrativo</td><td>Requiere la VM encendida y el guest agent</td></tr>
+    <tr><td>Borrar</td><td>Destruye el dominio y el disco</td><td>Devuelve la IP pública al pool</td></tr>
+  </table></div>
+
+  <h3>Salida a internet</h3>
+  <p>Cada VM tiene un interruptor de <strong>salida a internet</strong>. Apagarlo la deja sin llegar a internet, pero <strong>no la aísla de sus pares</strong> ni de la VPN: el vecino de al lado no es internet, y el interruptor dice «internet».</p>
+</section>
+
+<section id="consola">
+  <span class="eyebrow">Uso diario</span>
+  <h2>Consola y acceso</h2>
+  <div class="cards">
+    <div class="card"><b>Consola VNC</b><span>En el navegador. Funciona aunque la VM no tenga red, y tiene teclado en pantalla configurable.</span></div>
+    <div class="card"><b>Consola serie</b><span>Para cuando el gráfico no sirve. Usa un pty propio del panel.</span></div>
+    <div class="card"><b>SSH / RDP</b><span>Sobre la IP pública, en puertos ofuscados sorteados entre 30000 y 35565.</span></div>
+  </div>
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>web-1 · Consola</b><span class="grow"></span><span class="s-chip">conectada</span><span class="s-avatar">L</span></div>
+      <div style="background:#0b0b0b;color:#D8DEE6;font-family:var(--mono);font-size:11px;padding:14px 16px;line-height:1.55;min-height:150px">
+        Debian GNU/Linux 13 web-1 ttyS0<br><br>
+        web-1 login: <span style="background:#D8DEE6;color:#0b0b0b">&nbsp;</span><br><br>
+        <span style="color:#7A8798"># La consola funciona aunque la VM no tenga red:<br>
+        # no pasa por la IP de la máquina, pasa por el hipervisor.</span>
+      </div>
+      <div style="background:var(--p-paper);border-top:1px solid var(--p-div);padding:8px 12px;display:flex;gap:7px;align-items:center">
+        <span class="s-btn gh">Ctrl+Alt+Supr</span><span class="s-btn gh">Teclado en pantalla</span>
+        <span style="flex:1"></span><span class="s-mini">VNC · serie</span>
+      </div>
+    </div>
+    <figcaption>La consola, en el navegador. Es el camino que queda cuando la VM perdió la red o el firewall de adentro se cerró sobre sí mismo.</figcaption>
+  </figure>
+
+  <div class="note info"><span class="t">Diagnóstico</span>
+    <p>Un <code>ping</code> desde el host a una VM <strong>siempre falla</strong>, y no indica un problema: la regla <code>-i wanip -j DROP</code> descarta la respuesta. Para verificar conectividad, usá el guest agent:</p>
+    <pre><code>virsh qemu-agent-command --timeout 5 &lt;vm&gt; '{"execute":"guest-get-osinfo"}'</code></pre>
+  </div>
+</section>
+
+<section id="puertos">
+  <span class="eyebrow">Uso diario</span>
+  <h2>Puertos publicados</h2>
+  <p>Los puertos existen <strong>únicamente para publicar hacia internet</strong>. Una VM sin IP pública no tiene ni puede tener forwards: hacia adentro no hay lista de puertos, quien está autorizado llega a la máquina entera.</p>
+  <div class="tw"><table>
+    <tr><th>Concepto</th><th>Valor</th></tr>
+    <tr><td>Rango publicable</td><td class="num">1 – 35565</td></tr>
+    <tr><td>Puertos ofuscados (SSH/RDP)</td><td class="num">30000 – 35565</td></tr>
+    <tr><td>Máximo por VM</td><td class="num">20</td></tr>
+  </table></div>
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
+      <div class="s-body">
+        <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i class="on">Máquinas</i><i>VPN</i><i>Cargar saldo</i></div>
+        <div class="s-main"><div class="s-h">web-1 · Puertos publicados</div>
+          <div class="s-mini" style="margin-bottom:9px">Se publican sobre 38.180.185.99. Quedan 17 de 20.</div>
+          <table class="s-tbl">
+            <tr><th>Puerto público</th><th>Va al puerto</th><th>Protocolo</th><th>Nota</th><th></th></tr>
+            <tr><td>443</td><td>443</td><td>tcp</td><td>sitio</td><td><span class="s-btn gh">Quitar</span></td></tr>
+            <tr><td>80</td><td>80</td><td>tcp</td><td>redirección</td><td><span class="s-btn gh">Quitar</span></td></tr>
+            <tr><td>34122</td><td>22</td><td>tcp</td><td><span class="s-pill nu">SSH, sorteado</span></td><td></td></tr>
+          </table>
+          <div style="margin-top:9px"><span class="s-btn">Publicar un puerto</span></div></div>
+      </div>
+    </div>
+    <figcaption>Puertos de una VM con IP pública. El de SSH lo sorteó el panel al crearla, en el rango alto, y no se puede quitar desde acá.</figcaption>
+  </figure>
+
+  <div class="note warn"><span class="t">Por qué el techo es 35565</span>
+    <p>Es un límite <strong>de la red</strong>, no una preferencia. Nada por encima llegaba al host, así que un forward más alto se publicaba y nunca recibía conexiones. Verificá el techo real antes de subirlo.</p>
+  </div>
+  <p>Sacarle la IP pública a una VM <strong>borra sus forwards</strong>, no los guarda: conservarlos dejaría filas apuntando a una IP que ya es de otro cliente.</p>
+</section>
+
+<section id="vpn">
+  <span class="eyebrow">Uso diario</span>
+  <h2>VPN de acceso</h2>
+  <p>Una <strong>red VPN</strong> es un grupo cerrado de integrantes que alcanza un conjunto elegido de máquinas. Se cobra por red, no por integrante.</p>
+
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
+      <div class="s-body">
+        <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i>Máquinas</i><i class="on">VPN</i><i>Cargar saldo</i></div>
+        <div class="s-main">
+          <div class="s-h">Oficina — 10.9.2.0/24</div>
+          <div class="s-card"><div class="t">Máquinas que alcanza</div>
+            <div class="s-mini">☑ web-1 &nbsp; ☑ respaldo &nbsp; ☐ correo</div></div>
+          <table class="s-tbl">
+            <tr><th>Integrante</th><th>Dirección</th><th>Último enlace</th><th></th></tr>
+            <tr><td>notebook</td><td>10.9.2.1</td><td>hace 40 s</td><td><span class="s-btn gh">Configuración</span></td></tr>
+            <tr><td>celular</td><td>10.9.2.2</td><td><span class="s-mini">nunca</span></td><td><span class="s-btn gh">Código QR</span></td></tr>
+          </table>
+        </div>
+      </div>
+    </div>
+    <figcaption>Una red VPN con dos integrantes. Una red sin máquinas elegidas no abre nada.</figcaption>
+  </figure>
+
+  <ol class="steps">
+    <li><strong>VPN → Nueva red.</strong> El panel le asigna una subred del pool.</li>
+    <li><strong>Elegí las máquinas</strong> que la red alcanza.</li>
+    <li><strong>Agregá integrantes.</strong> Cada uno baja su <code>.conf</code> o escanea el QR.</li>
+  </ol>
+  <div class="note info"><span class="t">Tres garantías</span>
+    <ul>
+      <li>Los integrantes <strong>no se ven entre sí</strong>, ni dentro de la misma red.</li>
+      <li>La VPN <strong>no da salida a internet</strong>: es un túnel partido, sólo para llegar a las VMs.</li>
+      <li>Una red sólo alcanza las VMs que tiene autorizadas, y sólo de su dueño.</li>
+    </ul>
+  </div>
+  <p>Los archivos de configuración <strong>se regeneran a pedido y nunca se guardan</strong>. Cambiar el alcance de una red obliga a volver a bajarlos — y por eso mismo se pueden volver a bajar.</p>
+  <p>Suspender una cuenta, o quedarse sin saldo, corta el túnel en el próximo reconcile.</p>
+</section>
+
+<section id="soporte">
+  <span class="eyebrow">Uso diario</span>
+  <h2>Soporte y presupuestos</h2>
+  <p><strong>Tickets</strong> con categorías (general, facturación, red, VM, abuso, otros), prioridad, adjuntos e hilo de mensajes. Quien tiene permiso de lectura global ve los de todos en la misma pantalla.</p>
+  <p>Cuando entra un ticket, el panel avisa por correo a la dirección de <strong>Ajustes → correo de soporte</strong>. Si esa dirección está vacía, no manda nada — no adivina destinatario.</p>
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">A</span></div>
+      <div class="s-body">
+        <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i>Máquinas</i><i class="on">Soporte</i></div>
+        <div class="s-main">
+          <div class="s-h">#412 · No me entra el disco</div>
+          <div class="s-mini" style="margin-bottom:9px"><span class="s-pill wrn">abierto</span> <span class="s-pill nu">VM</span> <span class="s-pill nu">prioridad alta</span> · cliente@ejemplo.com</div>
+          <div class="s-card"><div class="t">cliente@ejemplo.com <span class="s-mini">· hace 2 h</span></div>
+            <div class="s-mini">Amplié el plan a Avanzado pero adentro sigo viendo 40 GB.</div></div>
+          <div class="s-card" style="border-left:3px solid var(--p-blue)"><div class="t">Soporte <span class="s-mini">· hace 40 min</span></div>
+            <div class="s-mini">El disco creció, falta agrandar la partición dentro del sistema. Te paso los comandos.</div></div>
+          <div class="s-row"><div class="s-field">Escribir una respuesta…</div><div style="flex:0 0 auto"><span class="s-btn">Responder</span></div></div>
+        </div>
+      </div>
+    </div>
+    <figcaption>Un ticket. La categoría y la prioridad son del cliente; quien atiende ve los de todos en la misma bandeja.</figcaption>
+  </figure>
+
+  <h3>Presupuestos</h3>
+  <p>Armás una canasta de recursos y el panel calcula el total. <strong>No crea ni reserva nada</strong>: es una cuenta, no un pedido.</p>
+
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-chip">$ 1.284,50</span><span class="s-avatar">L</span></div>
+      <div class="s-body">
+        <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i>Máquinas</i><i>VPN</i><i class="on">Presupuestos</i></div>
+        <div class="s-main">
+          <div class="s-h">Armar un presupuesto</div>
+          <div class="s-mini" style="margin-bottom:10px">Agregá lo que pensás contratar y mirá el total. No se crea ni se reserva nada.</div>
+          <div style="display:flex;gap:10px;align-items:flex-start">
+            <div style="flex:1 1 0;min-width:0">
+              <div class="s-card"><div class="t">¿Por cuánto tiempo?</div>
+                <div class="s-row"><div class="s-field">6</div><div class="s-field">meses</div></div></div>
+              <div class="s-card"><div class="t">¿Qué necesitás?</div>
+                <table class="s-tbl">
+                  <tr><th>Nombre</th><th>Concepto</th><th>Cant.</th></tr>
+                  <tr><td>web</td><td>VM Estándar + IP pública</td><td>2</td></tr>
+                  <tr><td>base de datos</td><td>VM Avanzado</td><td>1</td></tr>
+                  <tr><td>oficina</td><td>Red VPN</td><td>1</td></tr>
+                </table>
+                <div style="margin-top:9px"><span class="s-btn gh">Agregar</span></div></div>
+            </div>
+            <div style="flex:0 0 172px">
+              <div class="s-card" style="margin:0">
+                <div class="t"><b>Informe</b></div>
+                <div class="s-mini" style="display:flex;justify-content:space-between"><span>Total por hora</span><b>0,0740</b></div>
+                <div class="s-mini" style="display:flex;justify-content:space-between;margin-bottom:6px"><span>Total por 6 meses</span><b>324,00</b></div>
+                <div style="border-top:1px solid var(--p-div);padding-top:6px" class="s-mini">
+                  <div style="display:flex;justify-content:space-between"><span>Saldo actual</span><span>1.284,50</span></div>
+                  <div style="display:flex;justify-content:space-between;color:var(--p-ok)"><span>Créditos a cargar</span><b>0</b></div>
+                </div>
+                <div class="s-pill ok" style="margin-top:7px">Te alcanza con el saldo que tenés</div>
+                <div class="s-mini" style="margin-top:8px">El mismo pedido, en otros períodos:<br>1 mes 54,00 · 1 año 648,00</div>
+                <div class="s-mini" style="margin-top:7px;font-style:italic">La red VPN se cobra una sola vez, llegue a las máquinas que llegue.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <figcaption>El armador de presupuestos. El informe de la derecha se recalcula con cada cambio y dice lo que importa de verdad: cuántos créditos hay que cargar contando el saldo que ya hay.</figcaption>
+  </figure>
+
+  <p>Un presupuesto se guarda con número, se duplica y se baja en PDF. Y <strong>congela los precios</strong> usados: reabrirlo dentro de un año muestra lo que se cotizó, no lo que vale hoy — si no, un presupuesto que mandaste por correo cambiaría de total a tus espaldas.</p>
+  <div class="note info"><span class="t">Lo que un presupuesto no hace</span>
+    <p>No reserva recursos ni compromete disponibilidad. Que el presupuesto diga «2 IPs públicas» no aparta dos IPs del pool.</p>
+  </div>
+</section>
+
+<section id="creditos">
+  <span class="eyebrow">Créditos</span>
+  <h2>Créditos y planes</h2>
+  <p>Todo se cobra en <strong>créditos</strong>, prorrateados por segundo. El ciclo corre cada minuto: cambiar esa cadencia no cambia el total, sólo cada cuánto se entera el usuario.</p>
+  <div class="tw"><table>
+    <tr><th>Plan</th><th>vCPU</th><th>Memoria</th><th>Disco</th><th>Por mes</th></tr>
+    <tr><td>Básico</td><td class="num">1</td><td class="num">2 GB</td><td class="num">20 GB</td><td class="num">5</td></tr>
+    <tr><td>Estándar</td><td class="num">2</td><td class="num">4 GB</td><td class="num">40 GB</td><td class="num">10</td></tr>
+    <tr><td>Avanzado</td><td class="num">4</td><td class="num">8 GB</td><td class="num">80 GB</td><td class="num">20</td></tr>
+    <tr><td>Alto rendimiento</td><td class="num">8</td><td class="num">16 GB</td><td class="num">160 GB</td><td class="num">40</td></tr>
+    <tr><td>IP pública dedicada</td><td colspan="3">agregado opcional</td><td class="num">8</td></tr>
+    <tr><td>Red VPN</td><td colspan="3">por red</td><td class="num">3</td></tr>
+  </table></div>
+  <p>Un plan puede <strong>pisar</strong> el precio de la IP pública: vacío significa «seguí el precio global» y <code>0</code> significa «en este plan va incluida». No son lo mismo.</p>
+  <h3>Quedarse sin saldo</h3>
+  <p>Cuando el saldo cae por debajo del umbral, el panel <strong>suspende</strong> los recursos y avisa por correo. No borra nada — salvo VMs de prueba, ver <a href="#trial">Cuentas de prueba</a>. Recargar los reanuda solos, pero <strong>no los enciende</strong>: el panel no decide por el usuario qué estaba prendido.</p>
+</section>
+
+<section id="recarga">
+  <span class="eyebrow">Créditos</span>
+  <h2>Cargar saldo</h2>
+  <p>Tres caminos, y sólo uno se ofrece a la vez.</p>
+  <div class="tw"><table>
+    <tr><th>Camino</th><th>Cuándo aparece</th></tr>
+    <tr><td>Pasarela (Mercado Pago)</td><td>Con el cobro por pasarela activo, token cargado y precio del crédito &gt; 0</td></tr>
+    <tr><td>Pedido manual (ticket o correo)</td><td><strong>Sólo si la pasarela no está disponible</strong>, por el motivo que sea</td></tr>
+    <tr><td>Código promocional</td><td>Siempre</td></tr>
+  </table></div>
+
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-chip">$ 12,40</span><span class="s-avatar">M</span></div>
+      <div class="s-body">
+        <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i>Máquinas</i><i class="on">Cargar saldo</i><i>Soporte</i></div>
+        <div class="s-main">
+          <div class="s-h">Cargar saldo</div>
+          <div class="s-card"><div class="t">Cómo cargar saldo</div>
+            <div class="s-mini" style="margin-bottom:8px">Las recargas de este panel se hacen a mano. Pedila por ticket o escribinos y te pasamos los datos para pagar.</div>
+            <div class="s-row" style="margin-bottom:8px"><div class="s-field">Créditos: 50</div><div class="s-field">≈ 82.500,00 ARS</div></div>
+            <span class="s-btn">Pedir la recarga por ticket</span> &nbsp; <span class="s-btn gh">Escribirnos por correo</span></div>
+          <div class="s-card"><div class="t">Código promocional</div>
+            <div class="s-row"><div class="s-field">CÓDIGO</div><div style="flex:0 0 auto"><span class="s-btn gh">Canjear</span></div></div></div>
+        </div>
+      </div>
+    </div>
+    <figcaption>La pantalla de recarga con la pasarela apagada. Con la pasarela andando esta tarjeta no aparece: el pedido manual es un respaldo, no una opción paralela.</figcaption>
+  </figure>
+
+  <p>El pedido manual es un <strong>respaldo, no una opción paralela</strong>. Con la pasarela andando, ofrecer además «pedila por ticket» le daría al usuario una vía más lenta para lo mismo, y a quien atiende, tickets que no hacían falta.</p>
+  <p>Se configura en <strong>Planes → Compra de créditos</strong>, junto con el precio del crédito y el texto que ve el usuario cuando la recarga es manual.</p>
+
+  <div class="note danger"><span class="t">Nunca apagues la pasarela vaciando el token</span>
+    <p>Sin <code>MP_ACCESS_TOKEN</code> se apaga también la <strong>conciliación</strong>: el barrido de pendientes y la reconsulta dejan de correr. Un pago hecho un minuto antes del apagado <strong>no se acredita nunca</strong>, el aviso llega a un panel que ya no lo mira, y nadie se entera.</p>
+    <p>Apagala con el modo de recarga. El token queda puesto y todo lo ya cobrado se sigue acreditando.</p>
+  </div>
+  <p class="lede" style="font-size:16px">La regla que ordena todo esto: <strong>la bandera gobierna si <em>ofrecemos</em> cobrar, nunca si <em>honramos</em> un cobro.</strong></p>
+
+  <h3>Acreditar a mano</h3>
+  <p><strong>Usuarios → Créditos.</strong> Un monto negativo obliga a nombrarlo «ajuste», para que quitar saldo sea deliberado y no un signo mal tipeado. Todo movimiento queda en el libro mayor y en la auditoría.</p>
+</section>
+
+<section id="trial">
+  <span class="eyebrow">Créditos</span>
+  <h2>Cuentas de prueba</h2>
+  <p>Una cuenta nueva nace en modo prueba. El saldo acota el gasto; estos cuatro límites acotan el resto:</p>
+  <div class="tw"><table>
+    <tr><th>Límite</th><th>Valor</th></tr>
+    <tr><td>Máquinas al mismo tiempo</td><td class="num">1</td></tr>
+    <tr><td>IP pública dedicada</td><td>No disponible</td></tr>
+    <tr><td>Planes</td><td>Sólo los marcados como disponibles para prueba</td></tr>
+    <tr><td>Borrado tras suspensión</td><td class="num">8 h</td></tr>
+  </table></div>
+
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">A</span></div>
+      <div class="s-body">
+        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i class="on">Usuarios</i><i>Planes</i><i>Red del host</i></div>
+        <div class="s-main">
+          <div class="s-h">Créditos de cliente@ejemplo.com</div>
+          <div class="s-card">
+            <div style="font-size:18px;margin-bottom:3px">12,40 <span class="s-mini">créditos</span></div>
+            <div class="s-mini" style="margin-bottom:9px">consumo diario 0,33 · quedan ~37 días</div>
+            <div class="s-row" style="margin-bottom:8px"><div class="s-field">Monto: 100</div><div class="s-field">Motivo: transferencia recibida</div></div>
+            <div class="s-mini" style="margin-bottom:9px">☑ <b>Sacar la cuenta del trial con esta recarga</b><br>
+              <span style="padding-left:15px">Este panel no cobra por pasarela, así que ésta es la recarga que saca a la cuenta del trial.</span></div>
+            <span class="s-btn">Registrar movimiento</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <figcaption>Diálogo de créditos. La casilla viene tildada sola cuando no hay pasarela, porque ahí no hay salida automática del trial.</figcaption>
+  </figure>
+
+  <p>Se sale del trial de dos formas: <strong>automáticamente</strong>, con el primer pago aprobado por la pasarela; o <strong>a mano</strong>, con esa casilla.</p>
+  <div class="note warn"><span class="t">Sin pasarela</span>
+    <p>No hay salida automática: el webhook nunca corre. Sólo la honra una recarga <em>positiva y deliberada</em> — un reembolso positivo o un ajuste negativo no habilitan una IP pública. El canje de un código promocional tampoco: es saldo gratis.</p>
+  </div>
+</section>
+
+<section id="modelo">
+  <span class="eyebrow">Red del host</span>
+  <h2>Modelo de red</h2>
+  <p>El panel no conoce ninguna interfaz, IP, tabla ni marca. Conoce <strong>adaptadores con un rol</strong>, y le pregunta al <strong>driver</strong> de cada tipo qué sabe hacer. Está en <strong>Red del host</strong>.</p>
+
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
+      <div class="s-body">
+        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i class="on">Red del host</i><i>Auditoría</i></div>
+        <div class="s-main">
+          <div class="s-mini" style="margin-bottom:9px">Adaptadores &nbsp;|&nbsp; Salida &nbsp;|&nbsp; Ruteo &nbsp;|&nbsp; Exposición</div>
+          <div style="margin-bottom:9px"><span class="s-btn gh">Descubrir el host</span> <span class="s-btn gh">Exportar topología</span></div>
+          <table class="s-tbl">
+            <tr><th>Interfaz</th><th>Papel</th><th>Administra</th><th>Estado</th></tr>
+            <tr><td>enp1s0f0</td><td><span class="s-pill nu">Red interna</span></td><td>El operador</td><td><span class="s-pill ok">Coincide</span></td></tr>
+            <tr><td>wg0</td><td><span class="s-pill nu">Salida a internet</span></td><td>El operador</td><td><span class="s-pill ok">Coincide</span></td></tr>
+            <tr><td>wanip</td><td><span class="s-pill nu">Portadora de IP públicas</span></td><td>El operador</td><td><span class="s-pill ok">Coincide</span></td></tr>
+            <tr><td>wg2</td><td><span class="s-pill nu">VPN de acceso</span></td><td>El operador</td><td><span class="s-pill wrn">1 diferencia</span></td></tr>
+          </table>
+        </div>
+      </div>
+    </div>
+    <figcaption>Adaptadores. La columna de estado compara lo que dice el panel contra lo que dice el kernel: una diferencia significa que se está decidiendo sobre datos que no reflejan la realidad.</figcaption>
+  </figure>
+
+  <div class="tw"><table>
+    <tr><th>Rol</th><th>Contesta</th><th>Acá</th></tr>
+    <tr><td>Red interna</td><td>¿cuál es la red interna?</td><td><code>enp1s0f0</code></td></tr>
+    <tr><td>Salida a internet</td><td>¿por dónde se sale?</td><td><code>wg0</code></td></tr>
+    <tr><td>Portadora</td><td>¿cuál sostiene las IPs públicas?</td><td><code>wanip</code></td></tr>
+    <tr><td>VPN de acceso</td><td>¿qué VPN de acceso hay?</td><td><code>wg2</code></td></tr>
+    <tr><td>Bridge de VMs</td><td>¿de dónde cuelgan las VMs?</td><td><code>vmlan</code></td></tr>
+  </table></div>
+
+  <h3>Descubrir el host</h3>
+  <p><strong>Red del host → Descubrir.</strong> Lee las interfaces reales y propone un rol para cada una. <strong>Propone, no adopta</strong>: las heurísticas aciertan en la topología habitual y pueden equivocarse en cualquier otra, y una salida mal elegida manda el tráfico de todas las VMs por la interfaz que no es.</p>
+
+  <h3>Quién administra qué</h3>
+  <p>Un adaptador puede estar <span class="pill off">administrado a mano</span> — el panel sólo lo observa y muestra si el modelo y el kernel coinciden — o <span class="pill on">administrado por el panel</span>, que además le escribe la configuración y lo levanta.</p>
+  <div class="note info"><span class="t">La clave privada nunca está en el archivo</span>
+    <p>El <code>.conf</code> lleva una línea que le dice a WireGuard dónde leerla, y el backend materializa ese archivo desde el <code>.env</code> justo antes de levantar. En la base va el <strong>nombre</strong> de la variable, nunca el secreto.</p>
+  </div>
+  <div class="note warn"><span class="t">La salida a internet no se administra desde el panel</span>
+    <p>Una interfaz administrada la levanta el panel al arrancar, así que hay unos segundos de caída tras un reboot. Para una VPN de acceso es aceptable; <strong>para el uplink no</strong>, porque si el túnel que trae las IPs públicas dependiera de que el panel arranque, un fallo del panel se llevaría puesto el servicio entero.</p>
+  </div>
+</section>
+
+<section id="salida">
+  <span class="eyebrow">Red del host</span>
+  <h2>Salida a internet</h2>
+  <p>Una tabla de políticas, una fila por origen. <strong>Red del host → Salida.</strong></p>
+  <div class="tw"><table>
+    <tr><th>Modo</th><th>Cuándo</th></tr>
+    <tr><td>Con una IP propia fija</td><td>El proveedor te rutea un <strong>bloque propio</strong>. La IP es tuya, no cambia, y podés construir reputación sobre ella (SPF, rDNS de un servidor de correo).</td></tr>
+    <tr><td>Con la IP que tenga la interfaz</td><td><strong>VPN comercial de salida</strong> o NAT del proveedor. Ahí no hay IP propia que fijar.</td></tr>
+    <tr><td>Sin NAT</td><td>Las VMs no salen.</td></tr>
+  </table></div>
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
+      <div class="s-body">
+        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i class="on">Red del host</i><i>Auditoría</i></div>
+        <div class="s-main"><div class="s-mini" style="margin-bottom:9px">Adaptadores &nbsp;|&nbsp; <b>Salida</b> &nbsp;|&nbsp; Ruteo &nbsp;|&nbsp; Exposición</div>
+          <table class="s-tbl">
+            <tr><th>Prio</th><th>Origen</th><th>Sale por</th><th>Cómo</th><th>Con qué IP</th></tr>
+            <tr><td>10</td><td>172.20.0.0/24 <span class="s-mini">(bridge de VMs)</span></td><td>wg0</td><td><span class="s-pill nu">IP fija</span></td><td>38.180.185.97</td></tr>
+            <tr><td>20</td><td>10.9.0.0/16 <span class="s-mini">(VPN)</span></td><td>—</td><td><span class="s-pill nu">sin NAT</span></td><td>—</td></tr>
+          </table>
+          <div class="s-card" style="margin-top:10px"><div class="t">Editar política</div>
+            <div class="s-row" style="margin-bottom:7px"><div class="s-field">Sale por: wg0</div><div class="s-field">Cómo: IP fija</div></div>
+            <div class="s-field" style="margin-bottom:7px">IP: 38.180.185.97 — reservada, sirve el panel</div>
+            <div class="s-mini">Al guardar se cortan los flujos viejos, o el cambio tarda horas en notarse.</div></div></div>
+      </div>
+    </div>
+    <figcaption>Políticas de salida. Cada fila dice quién sale, por dónde y con qué dirección; la primera que coincide manda.</figcaption>
+  </figure>
+
+  <div class="note danger"><span class="t">Con VPN comercial, nunca fijes una IP</span>
+    <p>Clavarla rompe la salida el día que el proveedor te mueva de servidor, y el síntoma es que las VMs se quedan sin internet <strong>sin un solo error en ningún log</strong>.</p>
+  </div>
+  <h3>Guardas automáticas</h3>
   <ul>
-    <li>Los integrantes <b>no se ven entre sí</b>, ni dentro de la misma red.</li>
-    <li>La VPN <b>no da salida a internet</b>: es un túnel partido, sólo para llegar a las VMs.</li>
-    <li>Una red sólo alcanza las VMs que tiene autorizadas, y sólo de su dueño.</li>
+    <li>Una IP <strong>asignada a una VM</strong> no se acepta como salida compartida.</li>
+    <li>Elegir una IP libre la marca <strong>reservada</strong> en el pool.</li>
+    <li>Una IP que es salida de una política activa <strong>no se puede liberar</strong> desde el pool.</li>
+    <li>Cambiar la IP corta los flujos viejos: el NAT se decide en el primer paquete, así que sin eso el cambio «no hace nada» durante horas y después se corta solo.</li>
   </ul>
-</div>
-<p>Los archivos de configuración <b>se regeneran a pedido y nunca se guardan</b>. Cambiar el alcance de una red obliga a volver a bajarlos — y por eso mismo se pueden volver a bajar.</p>
+  <div class="note warn"><span class="t">Compartir la IP del panel</span>
+    <p>Hoy la salida compartida usa <code>38.180.185.97</code>, la misma que sirve el panel y el endpoint de la VPN. Si una VM spamea y el proveedor null-routea esa IP, se pierden <strong>panel y VPN a la vez</strong> — y sin panel no se puede apagar la VM culpable.</p>
+  </div>
+</section>
 
-<h2 id="soporte">Soporte y presupuestos</h2>
-<p><b>Tickets</b> con categorías, prioridad, adjuntos e hilo de mensajes. Cuando entra uno, el panel avisa por correo a la dirección de Ajustes. Si está vacía, no manda nada — no adivina destinatario.</p>
-<p><b>Presupuestos</b>: armás una canasta de recursos y el panel calcula el total. Cada presupuesto <b>congela los precios</b> usados, así que reabrirlo dentro de un año muestra lo que se cotizó, no lo que vale hoy.</p>
-
-<h2 id="creditos">Créditos y planes</h2>
-<p>Todo se cobra en <b>créditos</b>, prorrateados por segundo. El ciclo corre cada minuto: cambiar esa cadencia no cambia el total, sólo cada cuánto se entera el usuario.</p>
-<div class="tw"><table>
-  <tr><th>Plan</th><th>vCPU</th><th>Memoria</th><th>Disco</th><th>Por mes</th></tr>
-  <tr><td>Básico</td><td class="num">1</td><td class="num">2 GB</td><td class="num">20 GB</td><td class="num">5</td></tr>
-  <tr><td>Estándar</td><td class="num">2</td><td class="num">4 GB</td><td class="num">40 GB</td><td class="num">10</td></tr>
-  <tr><td>Avanzado</td><td class="num">4</td><td class="num">8 GB</td><td class="num">80 GB</td><td class="num">20</td></tr>
-  <tr><td>Alto rendimiento</td><td class="num">8</td><td class="num">16 GB</td><td class="num">160 GB</td><td class="num">40</td></tr>
-  <tr><td>IP pública dedicada</td><td colspan="3">agregado opcional</td><td class="num">8</td></tr>
-  <tr><td>Red VPN</td><td colspan="3">por red</td><td class="num">3</td></tr>
-</table></div>
-<p>Un plan puede <b>pisar</b> el precio de la IP pública: vacío significa «seguí el precio global» y <code>0</code> significa «en este plan va incluida». No son lo mismo.</p>
-<p>Cuando el saldo cae por debajo del umbral, el panel <b>suspende</b> y avisa por correo. No borra nada — salvo VMs de prueba. Recargar reanuda solo, pero <b>no enciende</b>: el panel no decide qué estaba prendido.</p>
-
-<h2 id="recarga">Cargar saldo</h2>
-<p>Tres caminos, y sólo uno se ofrece a la vez.</p>
-<div class="tw"><table>
-  <tr><th>Camino</th><th>Cuándo aparece</th></tr>
-  <tr><td>Pasarela (Mercado Pago)</td><td>Con el cobro por pasarela activo, token cargado y precio del crédito &gt; 0</td></tr>
-  <tr><td>Pedido manual (ticket o correo)</td><td><b>Sólo si la pasarela no está disponible</b>, por el motivo que sea</td></tr>
-  <tr><td>Código promocional</td><td>Siempre</td></tr>
-</table></div>
-
-<figure>
-  <div class="shot">
-    <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-chip">$ 12,40</span><span class="s-avatar">M</span></div>
-    <div class="s-body">
-      <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i>Máquinas</i><i class="on">Cargar saldo</i></div>
-      <div class="s-main">
-        <div class="s-h">Cargar saldo</div>
-        <div class="s-card"><div class="t">Cómo cargar saldo</div>
-          <div class="s-mini" style="margin-bottom:7px">Las recargas de este panel se hacen a mano. Pedila por ticket o escribinos y te pasamos los datos para pagar.</div>
-          <div class="s-row" style="margin-bottom:7px"><div class="s-field">Créditos: 50</div><div class="s-field">≈ 82.500,00 ARS</div></div>
-          <span class="s-btn">Pedir la recarga por ticket</span> &nbsp; <span class="s-btn gh">Escribirnos por correo</span>
-        </div>
-        <div class="s-card"><div class="t">Código promocional</div>
-          <div class="s-row"><div class="s-field">CÓDIGO</div><div style="flex:0 0 auto"><span class="s-btn gh">Canjear</span></div></div></div>
+<section id="ruteo">
+  <span class="eyebrow">Red del host</span>
+  <h2>Ruteo</h2>
+  <p>Un administrador de <code>ip route</code> e <code>ip rule</code>: alta, edición y baja, más adopción de lo que ya existe y reconciliación al arrancar y cada 15 minutos.</p>
+  <div class="note info"><span class="t">Sólo agrega y reemplaza</span>
+    <p><strong>Nunca borra lo que no puso.</strong> La tabla principal tiene el default de la red interna y las conectadas de cada bridge, ninguna puesta por el panel: un reconciliador que «limpia lo que sobra» borraría el default la primera vez que corriera, y ahí no se cae el panel — <strong>se cae el servidor</strong>. Por eso la pantalla muestra dos listas: lo que el panel mantiene y lo que es ajeno.</p>
+  </div>
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
+      <div class="s-body">
+        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i class="on">Red del host</i><i>Auditoría</i></div>
+        <div class="s-main"><div class="s-mini" style="margin-bottom:9px">Adaptadores &nbsp;|&nbsp; Salida &nbsp;|&nbsp; <b>Ruteo</b> &nbsp;|&nbsp; Exposición</div>
+          <div class="s-card"><div class="t">Rutas que mantiene el panel <span class="s-pill ok">19 al día</span></div>
+            <table class="s-tbl">
+              <tr><th>Destino</th><th>Tabla</th><th>Por</th><th></th></tr>
+              <tr><td>default</td><td>100</td><td>wg0</td><td><span class="s-btn gh">Editar</span></td></tr>
+              <tr><td>10.9.0.0/16</td><td>101</td><td>wg2</td><td><span class="s-btn gh">Editar</span></td></tr>
+            </table></div>
+          <div class="s-card"><div class="t">Rutas ajenas <span class="s-pill nu">no se tocan</span></div>
+            <div class="s-mini">default vía 192.168.15.1 (main) · 172.20.0.0/24 conectada · 192.168.15.0/24 conectada
+              <br><span style="color:var(--p-ok)">Se listan para que sepas que están, no para administrarlas.</span></div>
+            <div style="margin-top:8px"><span class="s-btn gh">Adoptar al modelo</span></div></div>
+          <div><span class="s-btn">Agregar ruta</span> <span class="s-btn gh">Reglas (ip rule)</span></div></div>
       </div>
     </div>
+    <figcaption>El administrador de ruteo, con las dos listas separadas: lo que el panel mantiene y lo que encontró puesto. Nunca borra lo segundo.</figcaption>
+  </figure>
+
+  <div class="note danger"><span class="t">Rechazado siempre</span>
+    <p>Una ruta <code>default</code> en la <strong>tabla principal</strong>. Reemplaza la salida del servidor entero, y el error no aparece al guardar sino cuando el host se queda sin red — justo cuando ya no hay panel para arreglarlo. Las tablas de policy routing sí pueden tener su default.</p>
   </div>
-  <figcaption>Figura 5. La pantalla de recarga con la pasarela apagada. Con la pasarela andando, esta tarjeta no aparece: el pedido manual es un respaldo, no una opción paralela.</figcaption>
-</figure>
+  <p>Borrar una ruta la saca del <strong>modelo</strong>; con la opción explícita, además la quita del kernel. El default es el conservador porque muchas se adoptaron del host y sostienen cosas.</p>
+  <p>Las <code>/32</code> del pool de IPs no aparecen en la lista editable: se derivan del pool y se administran desde <strong>Ajustes → IPs</strong>.</p>
+</section>
 
-<div class="note danger"><b class="t">Nunca apagues la pasarela vaciando el token.</b>
-  <p>Sin él se apaga también la <b>conciliación</b>: el barrido de pendientes y la reconsulta dejan de correr. Un pago hecho un minuto antes del apagado <b>no se acredita nunca</b>, el aviso llega a un panel que ya no lo mira, y nadie se entera.</p>
-  <p>Apagala desde <b>Planes → Compra de créditos</b>. El token queda puesto y todo lo ya cobrado se sigue acreditando.</p>
-</div>
-<p>La regla que ordena todo esto: <b>la bandera gobierna si <i>ofrecemos</i> cobrar, nunca si <i>honramos</i> un cobro.</b></p>
+<section id="exposicion">
+  <span class="eyebrow">Red del host</span>
+  <h2>Exposición del host</h2>
+  <p>Cuatro modos, de más abierto a más cerrado. <strong>Red del host → Exposición.</strong></p>
+  <div class="tw"><table>
+    <tr><th>Modo</th><th>Quién llega</th><th>Riesgo</th></tr>
+    <tr><td>Abierto</td><td>Todos. Sólo se cierra que las VMs le hablen al host.</td><td><span class="pill on">bajo</span></td></tr>
+    <tr><td>Panel privado</td><td>Los servicios del host, sólo desde orígenes de confianza.</td><td><span class="pill">medio</span></td></tr>
+    <tr><td>Sólo confianza</td><td>Además, internet no inicia conexiones a las VMs.</td><td><span class="pill hot">alto</span></td></tr>
+    <tr><td>Interno</td><td>Sólo red interna, VPN y lista blanca.</td><td><span class="pill hot">máximo</span></td></tr>
+  </table></div>
 
-<h3>Acreditar a mano</h3>
-<p><b>Usuarios → Créditos.</b> Un monto negativo obliga a nombrarlo «ajuste», para que quitar saldo sea deliberado y no un signo mal tipeado. Todo movimiento queda en el libro mayor y en la auditoría.</p>
-
-<h2 id="trial">Cuentas de prueba</h2>
-<p>Una cuenta nueva nace en modo prueba. El saldo acota el gasto; estos cuatro límites acotan el resto:</p>
-<div class="tw"><table>
-  <tr><th>Límite</th><th>Valor</th></tr>
-  <tr><td>Máquinas al mismo tiempo</td><td class="num">1</td></tr>
-  <tr><td>IP pública dedicada</td><td>No disponible</td></tr>
-  <tr><td>Planes</td><td>Sólo los marcados para prueba</td></tr>
-  <tr><td>Borrado tras suspensión</td><td class="num">8 h</td></tr>
-</table></div>
-
-<figure>
-  <div class="shot">
-    <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">A</span></div>
-    <div class="s-body">
-      <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i class="on">Usuarios</i><i>Planes</i></div>
-      <div class="s-main">
-        <div class="s-h">Créditos de cliente@ejemplo.com</div>
-        <div class="s-card">
-          <div style="font-size:17px;margin-bottom:3px">12,40 <span class="s-mini">créditos</span></div>
-          <div class="s-mini" style="margin-bottom:8px">consumo diario 0,33 · quedan ~37 días</div>
-          <div class="s-row" style="margin-bottom:7px"><div class="s-field">Monto: 100</div><div class="s-field">Motivo: transferencia recibida</div></div>
-          <div class="s-mini" style="margin-bottom:7px">☑ <b>Sacar la cuenta del trial con esta recarga</b><br>
-            <span style="padding-left:14px">Este panel no cobra por pasarela, así que ésta es la recarga que saca a la cuenta del trial.</span></div>
-          <span class="s-btn">Registrar movimiento</span>
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
+      <div class="s-body">
+        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i class="on">Red del host</i><i>Auditoría</i></div>
+        <div class="s-main">
+          <div class="s-banner" style="border-left-color:var(--p-err)"><b>Cambio aplicado a prueba: se revierte solo en 87 s</b><br>
+            <span class="s-mini">Si no confirmás, vuelve solo a como estaba. Confirmar desde la red interna o la VPN prueba que vos entrás, no que el panel se alcance desde internet.</span><br>
+            <span style="display:inline-block;margin-top:7px"><span class="s-btn" style="background:var(--p-ok)">Confirmo que sigo entrando</span> <span class="s-btn gh">Revertir ya</span></span></div>
+          <div class="s-row">
+            <div class="s-card"><div class="t">Quién llega al host</div>
+              <div class="s-field" style="margin-bottom:7px">Modo: Panel privado</div>
+              <div class="s-mini">Puertos del host: 22, 80, 443, 8080</div></div>
+            <div class="s-card"><div class="t">Lo que queda abierto pase lo que pase</div>
+              <div class="s-mini">Red interna 192.168.15.0/24<br>VPN 10.9.0.0/16 · udp/29000<br>Transporte del túnel</div></div>
+          </div>
         </div>
       </div>
     </div>
+    <figcaption>Exposición, con un cambio esperando confirmación. El aviso no se puede cerrar: mientras hay algo pendiente, es lo único que importa en la pantalla.</figcaption>
+  </figure>
+
+  <h3>Lo que queda abierto pase lo que pase</h3>
+  <p>Estos invariantes los emite el código y <strong>no hay forma de borrarlos desde el panel</strong>: loopback, red interna, los pools de las VPN, su puerto UDP, ICMP (ping y PMTUD) y el transporte del uplink. La lista blanca sólo puede <strong>sumar</strong>.</p>
+  <div class="note info"><span class="t">El panel sólo puede endurecer</span>
+    <p>Las reglas del sistema corren antes en el mismo hook y su bloqueo es final. Lo que el panel agregue sólo puede cerrar, nunca abrir. Por eso esto se despliega sin ventana de corte, y borrar la tabla del panel revierte todo.</p>
   </div>
-  <figcaption>Figura 6. Diálogo de créditos. La casilla viene tildada sola cuando no hay pasarela, porque ahí no hay salida automática del trial.</figcaption>
-</figure>
 
-<div class="note warn"><b class="t">Sin pasarela.</b>
-  <p>Sólo la honra una recarga <i>positiva y deliberada</i> — un reembolso positivo o un ajuste negativo no habilitan una IP pública. El canje de un código promocional tampoco: es saldo gratis.</p>
-</div>
+  <h3>Aplicar y confirmar</h3>
+  <p>Todo cambio se aplica <strong>con un plazo</strong> y se revierte solo si nadie confirma. La confirmación no lleva token: <strong>la prueba es que la petición haya llegado</strong>.</p>
+  <div class="note danger"><span class="t">Lo que confirmar NO prueba</span>
+    <p>Confirmar desde la red interna o la VPN prueba que <em>vos</em> entrás, <strong>no</strong> que el panel siga siendo alcanzable desde internet. La única prueba real es un segundo dispositivo por datos móviles.</p>
+  </div>
 
-<h2 id="modelo">Modelo de red</h2>
-<p>El panel no conoce ninguna interfaz, IP, tabla ni marca. Conoce <b>adaptadores con un rol</b>, y le pregunta al <b>driver</b> de cada tipo qué sabe hacer.</p>
+  <h3>Lista blanca y DDNS</h3>
+  <p>Acepta IPs y rangos fijos, y <strong>nombres</strong> que el panel resuelve cada dos minutos — para administrar desde una conexión con IP dinámica.</p>
+  <div class="note info"><span class="t">La última IP no se borra nunca</span>
+    <p>Si el DNS falla, se conserva la última IP conocida. Una entrada rancia cuesta que una IP quizá reasignada siga permitida; una entrada borrada cuesta <strong>el acceso al panel</strong>, desde una casa cuya IP acaba de cambiar. No es un empate.</p>
+  </div>
+</section>
 
-<figure>
-  <div class="shot">
-    <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
-    <div class="s-body">
-      <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i class="on">Red del host</i></div>
-      <div class="s-main">
-        <div class="s-mini" style="margin-bottom:7px">Adaptadores &nbsp;|&nbsp; Salida &nbsp;|&nbsp; Ruteo &nbsp;|&nbsp; Exposición</div>
-        <div style="margin-bottom:8px"><span class="s-btn gh">Descubrir el host</span> <span class="s-btn gh">Exportar topología</span></div>
-        <table class="s-tbl">
-          <tr><th>Interfaz</th><th>Papel</th><th>Quién la administra</th><th>Estado</th></tr>
-          <tr><td>enp1s0f0</td><td><span class="s-pill nu">Red interna</span></td><td>El operador</td><td><span class="s-pill ok">Coincide</span></td></tr>
-          <tr><td>wg0</td><td><span class="s-pill nu">Salida a internet</span></td><td>El operador</td><td><span class="s-pill ok">Coincide</span></td></tr>
-          <tr><td>wanip</td><td><span class="s-pill nu">Portadora de IP públicas</span></td><td>El operador</td><td><span class="s-pill ok">Coincide</span></td></tr>
-          <tr><td>wg2</td><td><span class="s-pill nu">VPN de acceso</span></td><td>El operador</td><td><span class="s-pill wrn">1 diferencia</span></td></tr>
-        </table>
+<section id="ssh">
+  <span class="eyebrow">Red del host</span>
+  <h2>Acceso SSH</h2>
+  <p>SSH tiene <strong>política propia</strong>, aparte del modo de exposición. El modo es una postura de servicio que se relaja cuando hay clientes que atender; SSH es la puerta de servicio del host. Con un solo interruptor, abrir el panel abriría de paso el SSH del servidor.</p>
+  <div class="tw"><table>
+    <tr><th>Alcance</th><th>Quién llega</th><th>Cuándo</th></tr>
+    <tr><td>Sólo red interna y VPN</td><td>Red interna y VPN</td><td><strong>Default.</strong> El único valor seguro mientras SSH acepte contraseñas</td></tr>
+    <tr><td>También confianza</td><td>Además, orígenes de confianza</td><td>Para administrar desde casa sin VPN</td></tr>
+    <tr><td>Sin restricción</td><td>Cualquiera</td><td>Sólo para describir una instalación que ya es así</td></tr>
+  </table></div>
+  <p><strong>El orden de las reglas <em>es</em> la política.</strong> Con «sólo red interna», el bloqueo se emite <em>antes</em> del permiso de la lista blanca, así que un origen de confianza llega al panel pero <strong>no</strong> al SSH.</p>
+  <div class="cards">
+    <div class="card"><b>Con una IP del pool</b><span>Se pone en «IP donde se publica». El panel agrega el permiso — hace falta, o el bloqueo de esa IP lo tapa.</span></div>
+    <div class="card"><b>Detrás de NAT residencial</b><span>Se deja vacío. El reenvío lo hace el router y SSH entra por la red interna, donde no hay nada que abrir.</span></div>
+  </div>
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
+      <div class="s-body">
+        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i class="on">Red del host</i><i>Auditoría</i></div>
+        <div class="s-main"><div class="s-mini" style="margin-bottom:9px">Adaptadores &nbsp;|&nbsp; Salida &nbsp;|&nbsp; Ruteo &nbsp;|&nbsp; Exposición</div>
+          <div class="s-card"><div class="t">Acceso SSH al host</div>
+            <div class="s-row" style="margin-bottom:7px"><div class="s-field">Puerto: 22</div><div class="s-field">Alcance: sólo red interna y VPN</div></div>
+            <div class="s-field" style="margin-bottom:7px">IP donde se publica: <span class="s-mini">(vacío — entra por la red interna)</span></div>
+            <div class="s-mini">Con este alcance, un origen de confianza llega al panel pero <b>no</b> al SSH: el bloqueo se emite antes que el permiso.</div></div>
+          <div class="s-banner">SSH acepta hoy <b>root con contraseña</b>. Pasá a claves antes de ampliar el alcance.</div></div>
       </div>
     </div>
+    <figcaption>SSH tiene su propia política, separada del modo de exposición: abrir el panel no puede abrir de paso la puerta de servicio del host.</figcaption>
+  </figure>
+
+  <div class="note danger"><span class="t">Antes de abrir SSH más allá de la red interna</span>
+    <pre><code>sshd -T | grep -E "permitrootlogin|passwordauthentication"</code></pre>
+    <p>Hoy las dos dicen <code>yes</code>: SSH acepta <strong>root con contraseña</strong>. Exponerlo sin pasar a claves primero es la peor combinación posible.</p>
   </div>
-  <figcaption>Figura 7. Adaptadores. La columna de estado compara lo que dice el panel contra lo que dice el kernel: una diferencia significa que se está decidiendo sobre datos que no reflejan la realidad.</figcaption>
-</figure>
+</section>
 
-<div class="tw"><table>
-  <tr><th>Rol</th><th>Contesta</th><th>Acá</th></tr>
-  <tr><td>Red interna</td><td>¿cuál es la red interna?</td><td><code>enp1s0f0</code></td></tr>
-  <tr><td>Salida a internet</td><td>¿por dónde se sale?</td><td><code>wg0</code></td></tr>
-  <tr><td>Portadora</td><td>¿cuál sostiene las IPs públicas?</td><td><code>wanip</code></td></tr>
-  <tr><td>VPN de acceso</td><td>¿qué VPN hay?</td><td><code>wg2</code></td></tr>
-  <tr><td>Bridge de VMs</td><td>¿de dónde cuelgan las VMs?</td><td><code>vmlan</code></td></tr>
-</table></div>
-<p><b>Descubrir el host</b> lee las interfaces reales y propone un rol para cada una. <b>Propone, no adopta</b>: las heurísticas aciertan en la topología habitual y pueden equivocarse en cualquier otra, y una salida mal elegida manda el tráfico de todas las VMs por la interfaz que no es.</p>
-<div class="note info"><b class="t">La clave privada nunca está en el archivo de configuración.</b>
-  <p>El <code>.conf</code> lleva una línea que le dice a WireGuard dónde leerla, y el panel la materializa desde el <code>.env</code> justo antes de levantar. En la base va el <b>nombre</b> de la variable, nunca el secreto.</p>
-</div>
-<div class="note warn"><b class="t">La salida a internet no se administra desde el panel.</b>
-  <p>Una interfaz administrada la levanta el panel al arrancar, así que hay unos segundos de caída tras un reboot. Para una VPN de acceso es aceptable; <b>para el uplink no</b>, porque si el túnel que trae las IPs públicas dependiera de que el panel arranque, un fallo del panel se llevaría puesto el servicio entero.</p>
-</div>
-
-<h2 id="salida">Salida a internet</h2>
-<div class="tw"><table>
-  <tr><th>Modo</th><th>Cuándo</th></tr>
-  <tr><td>Con una IP propia fija</td><td>El proveedor te rutea un <b>bloque propio</b>. La IP es tuya, no cambia, y podés construir reputación sobre ella (SPF, rDNS de un servidor de correo).</td></tr>
-  <tr><td>Con la IP que tenga la interfaz</td><td><b>VPN comercial de salida</b> o NAT del proveedor. Ahí no hay IP propia que fijar.</td></tr>
-  <tr><td>Sin NAT</td><td>Las VMs no salen.</td></tr>
-</table></div>
-<div class="note danger"><b class="t">Con VPN comercial, nunca fijes una IP.</b>
-  <p>Clavarla rompe la salida el día que el proveedor te mueva de servidor, y el síntoma es que las VMs se quedan sin internet <b>sin un solo error en ningún log</b>.</p>
-</div>
-<h3>Guardas automáticas</h3>
-<ul>
-  <li>Una IP <b>asignada a una VM</b> no se acepta como salida compartida.</li>
-  <li>Elegir una IP libre la marca <b>reservada</b> en el pool.</li>
-  <li>Una IP que es salida de una política activa <b>no se puede liberar</b>.</li>
-  <li>Cambiar la IP corta los flujos viejos: el NAT se decide en el primer paquete, así que sin eso el cambio «no hace nada» durante horas y después se corta solo.</li>
-</ul>
-<div class="note warn"><b class="t">Compartir la IP del panel.</b>
-  <p>Hoy la salida compartida usa <code>38.180.185.97</code>, la misma que sirve el panel y el endpoint de la VPN. Si una VM spamea y el proveedor null-routea esa IP, se pierden <b>panel y VPN a la vez</b> — y sin panel no se puede apagar la VM culpable.</p>
-</div>
-
-<h2 id="ruteo">Ruteo</h2>
-<p>Un administrador de <code>ip route</code> e <code>ip rule</code>: alta, edición y baja, más adopción de lo que ya existe y reconciliación al arrancar y cada 15 minutos.</p>
-<div class="note info"><b class="t">Sólo agrega y reemplaza.</b>
-  <p><b>Nunca borra lo que no puso.</b> La tabla principal tiene el default de la red interna y las conectadas de cada bridge, ninguna puesta por el panel: un reconciliador que «limpia lo que sobra» borraría el default la primera vez que corriera, y ahí no se cae el panel — <b>se cae el servidor</b>. Por eso la pantalla muestra dos listas: lo que el panel mantiene y lo que es ajeno.</p>
-</div>
-<div class="note danger"><b class="t">Rechazado siempre.</b>
-  <p>Una ruta <code>default</code> en la <b>tabla principal</b>. Reemplaza la salida del servidor entero, y el error no aparece al guardar sino cuando el host se queda sin red — justo cuando ya no hay panel para arreglarlo.</p>
-</div>
-<p>Borrar una ruta la saca del <b>modelo</b>; con la opción explícita, además la quita del kernel. El default es el conservador porque muchas se adoptaron del host y sostienen cosas.</p>
-
-<h2 id="exposicion">Exposición del host</h2>
-<div class="tw"><table>
-  <tr><th>Modo</th><th>Quién llega</th></tr>
-  <tr><td>Abierto</td><td>Todos. Sólo se cierra que las VMs le hablen al host.</td></tr>
-  <tr><td>Panel privado</td><td>Los servicios del host, sólo desde orígenes de confianza.</td></tr>
-  <tr><td>Sólo confianza</td><td>Además, internet no inicia conexiones a las VMs.</td></tr>
-  <tr><td>Interno</td><td>Sólo red interna, VPN y lista blanca.</td></tr>
-</table></div>
-
-<figure>
-  <div class="shot">
-    <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
-    <div class="s-body">
-      <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i class="on">Red del host</i></div>
-      <div class="s-main">
-        <div class="s-banner" style="border-left-color:var(--p-err)"><b>Cambio aplicado a prueba: se revierte solo en 87 s</b><br>
-          <span class="s-mini">Si no confirmás, vuelve solo a como estaba. Confirmar desde la red interna o la VPN prueba que vos entrás, no que el panel se alcance desde internet.</span><br>
-          <span style="display:inline-block;margin-top:6px"><span class="s-btn" style="background:var(--p-ok)">Confirmo que sigo entrando</span> <span class="s-btn gh">Revertir ya</span></span>
-        </div>
-        <div class="s-row">
-          <div class="s-card"><div class="t">Quién llega al host</div>
-            <div class="s-field" style="margin-bottom:6px">Modo: Panel privado</div>
-            <div class="s-mini">Puertos del host: 22, 80, 443, 8080</div></div>
-          <div class="s-card"><div class="t">🔒 Lo que queda abierto pase lo que pase</div>
-            <div class="s-mini">Red interna 192.168.15.0/24<br>VPN 10.9.0.0/16 · udp/29000<br>Transporte 38.180.185.94:21937</div></div>
-        </div>
+<section id="ips">
+  <span class="eyebrow">Red del host</span>
+  <h2>IPs públicas</h2>
+  <p><strong>Ajustes → IPs.</strong> 17 direcciones. Cada una está <span class="pill">libre</span>, <span class="pill on">asignada</span> a una VM, o <span class="pill off">reservada</span> — apartada a propósito.</p>
+  <div class="tw"><table>
+    <tr><th>Dirección</th><th>Estado</th><th>Por qué</th></tr>
+    <tr><td><code>38.180.185.97</code></td><td>reservada</td><td>Panel, API, endpoint de la VPN y salida NAT compartida</td></tr>
+    <tr><td>15 más</td><td>libres</td><td>Asignables a VMs</td></tr>
+    <tr><td>1</td><td>asignada</td><td>En uso por una VM</td></tr>
+  </table></div>
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
+      <div class="s-body">
+        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i>Red del host</i><i class="on">Ajustes</i></div>
+        <div class="s-main"><div class="s-h">Pool de IPs públicas</div>
+          <div class="s-mini" style="margin-bottom:9px">17 direcciones · 15 libres · 1 asignada · 1 reservada</div>
+          <table class="s-tbl">
+            <tr><th>Dirección</th><th>Estado</th><th>Usa</th><th></th></tr>
+            <tr><td>38.180.185.97</td><td><span class="s-pill nu">reservada</span></td><td>panel, API, VPN y salida NAT</td><td><span class="s-mini">no se puede liberar</span></td></tr>
+            <tr><td>38.180.185.99</td><td><span class="s-pill ok">asignada</span></td><td>web-1</td><td></td></tr>
+            <tr><td>38.180.186.12</td><td><span class="s-pill nu">libre</span></td><td>—</td><td><span class="s-btn gh">Reservar</span></td></tr>
+          </table>
+          <div style="margin-top:9px"><span class="s-btn gh">Importar un bloque</span></div></div>
       </div>
     </div>
+    <figcaption>El pool. La .97 no ofrece «liberar»: es la salida de una política activa, y soltarla se llevaría puesto el panel.</figcaption>
+  </figure>
+
+  <div class="note warn"><span class="t">Las rutas del túnel</span>
+    <p>Dar de alta una IP la rutea <strong>en caliente</strong>, pero esa ruta no sobrevive a reiniciar el túnel salvo que el panel administre el ruteo. El panel <strong>nunca</strong> lee ni escribe la configuración del túnel del proveedor.</p>
   </div>
-  <figcaption>Figura 8. Exposición, con un cambio esperando confirmación. El aviso no se puede cerrar: mientras hay algo pendiente, es lo único que importa en la pantalla.</figcaption>
-</figure>
+</section>
 
-<p>Los invariantes —loopback, red interna, los pools de las VPN, su puerto UDP, ICMP y el transporte de la salida— los emite el código y <b>no hay forma de borrarlos desde el panel</b>. La lista blanca sólo puede <b>sumar</b>.</p>
-<div class="note info"><b class="t">El panel sólo puede endurecer.</b>
-  <p>Las reglas del sistema corren antes y su bloqueo es final. Lo que el panel agregue sólo puede cerrar, nunca abrir. Por eso esto se despliega sin ventana de corte.</p>
-</div>
-<div class="note danger"><b class="t">Lo que confirmar NO prueba.</b>
-  <p>Confirmar desde la red interna o la VPN prueba que <i>vos</i> entrás, <b>no</b> que el panel siga siendo alcanzable desde internet. La única prueba real es un segundo dispositivo por datos móviles.</p>
-</div>
-<h3>Lista blanca y DDNS</h3>
-<p>Acepta IPs y rangos fijos, y <b>nombres</b> que el panel resuelve cada dos minutos — para administrar desde una conexión con IP dinámica.</p>
-<div class="note info"><b class="t">La última IP no se borra nunca.</b>
-  <p>Si el DNS falla, se conserva la última conocida. Una entrada rancia cuesta que una IP quizá reasignada siga permitida; una entrada borrada cuesta <b>el acceso al panel</b>, desde una casa cuya IP acaba de cambiar. No es un empate.</p>
-</div>
+<section id="capacidad">
+  <span class="eyebrow">Operación</span>
+  <h2>Capacidad y plantillas</h2>
+  <p><strong>Ajustes → Capacidad.</strong> Topes que el panel comprueba antes de crear una VM, con el valor real del servidor al lado.</p>
+  <div class="tw"><table>
+    <tr><th>Recurso</th><th>Real</th><th>Tope</th></tr>
+    <tr><td>vCPU</td><td class="num">32 hilos</td><td class="num">48</td></tr>
+    <tr><td>Memoria</td><td class="num">186 GiB</td><td class="num">152 GiB</td></tr>
+    <tr><td>Disco prometido</td><td class="num">3665 GiB</td><td class="num">3000 GiB</td></tr>
+    <tr><td>Espacio libre mínimo</td><td>—</td><td class="num">300 GiB</td></tr>
+  </table></div>
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
+      <div class="s-body">
+        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i>Red del host</i><i class="on">Ajustes</i></div>
+        <div class="s-main"><div class="s-h">Capacidad del servidor</div>
+          <div class="s-card"><div class="t">vCPU <span class="s-mini">· 6 de 48 comprometidas</span></div>
+            <div style="height:6px;background:#E8EAED;border-radius:3px;overflow:hidden"><div style="width:13%;height:100%;background:var(--p-ok)"></div></div>
+            <div class="s-mini" style="margin-top:4px">El servidor tiene 32 hilos. El tope permite sobreventa.</div></div>
+          <div class="s-card"><div class="t">Memoria <span class="s-mini">· 12 GiB de 152 GiB</span></div>
+            <div style="height:6px;background:#E8EAED;border-radius:3px;overflow:hidden"><div style="width:8%;height:100%;background:var(--p-ok)"></div></div>
+            <div class="s-mini" style="margin-top:4px;color:var(--p-err)">Sin swap: el tope NO debe superar los 186 GiB reales.</div></div>
+          <div class="s-card"><div class="t">Disco prometido <span class="s-mini">· 140 GiB de 3000 GiB · libres 3520 GiB</span></div>
+            <div style="height:6px;background:#E8EAED;border-radius:3px;overflow:hidden"><div style="width:5%;height:100%;background:var(--p-ok)"></div></div></div></div>
+      </div>
+    </div>
+    <figcaption>Capacidad. Dos controles distintos para el disco —lo prometido y lo libre— porque los discos se crean vacíos y crecen después.</figcaption>
+  </figure>
 
-<h2 id="ssh">Acceso SSH</h2>
-<p>SSH tiene <b>política propia</b>, aparte del modo de exposición. El modo es una postura de servicio que se relaja cuando hay clientes que atender; SSH es la puerta de servicio del host. Con un solo interruptor, abrir el panel abriría de paso el SSH del servidor.</p>
-<div class="tw"><table>
-  <tr><th>Alcance</th><th>Quién llega</th><th>Cuándo</th></tr>
-  <tr><td>Sólo red interna y VPN</td><td>Red interna y VPN</td><td><b>Default.</b> El único valor seguro mientras SSH acepte contraseñas</td></tr>
-  <tr><td>También confianza</td><td>Además, orígenes de confianza</td><td>Para administrar desde casa sin VPN</td></tr>
-  <tr><td>Sin restricción</td><td>Cualquiera</td><td>Sólo para describir una instalación que ya es así</td></tr>
-</table></div>
-<p><b>El orden de las reglas <i>es</i> la política.</b> Con «sólo red interna», el bloqueo se emite <i>antes</i> del permiso de la lista blanca, así que un origen de confianza llega al panel pero <b>no</b> al SSH.</p>
-<div class="tw"><table>
-  <tr><th>Escenario</th><th>Qué configurás</th></tr>
-  <tr><td>Con una IP del pool</td><td>Se pone en «IP donde se publica». El panel agrega el permiso — hace falta, o el bloqueo de esa IP lo tapa.</td></tr>
-  <tr><td>Detrás de NAT residencial</td><td>Se deja vacío. El reenvío lo hace el router y SSH entra por la red interna, donde no hay nada que abrir.</td></tr>
-</table></div>
-<div class="note danger"><b class="t">Antes de abrir SSH más allá de la red interna.</b>
-  <pre><code>sshd -T | grep -E "permitrootlogin|passwordauthentication"</code></pre>
-  <p>Hoy las dos dicen <code>yes</code>: SSH acepta <b>root con contraseña</b>. Exponerlo sin pasar a claves primero es la peor combinación posible.</p>
-</div>
+  <div class="note danger"><span class="t">No subas el tope de memoria</span>
+    <p>Este servidor <strong>no tiene swap</strong>. Vender memoria que no existe no pone las cosas lentas: hace que el sistema <strong>mate la VM de un cliente</strong>, de golpe y sin aviso. Si alguna vez hace falta, agregá swap primero.</p>
+  </div>
+  <p>«Disco prometido» y «espacio libre» no son lo mismo: los discos se crean vacíos y crecen a medida que el cliente escribe. Por eso hay dos controles y los dos hacen falta.</p>
+  <p><strong>Plantillas</strong> son las imágenes base. Cada una define familia, usuario administrativo por defecto y cómo se siembra la contraseña en el primer arranque.</p>
+</section>
 
-<h2 id="ips">IPs públicas</h2>
-<p><b>Ajustes → IPs.</b> 17 direcciones: cada una está libre, asignada a una VM, o reservada — apartada a propósito.</p>
-<div class="tw"><table>
-  <tr><th>Dirección</th><th>Estado</th><th>Por qué</th></tr>
-  <tr><td><code>38.180.185.97</code></td><td>reservada</td><td>Panel, API, endpoint de la VPN y salida NAT compartida</td></tr>
-  <tr><td>15 más</td><td>libres</td><td>Asignables a VMs</td></tr>
-  <tr><td>1</td><td>asignada</td><td>En uso por una VM</td></tr>
-</table></div>
-<div class="note warn"><b class="t">Las rutas del túnel.</b>
-  <p>Dar de alta una IP la rutea <b>en caliente</b>, pero esa ruta no sobrevive a reiniciar el túnel salvo que el panel administre el ruteo. El panel <b>nunca</b> lee ni escribe la configuración del túnel del proveedor.</p>
-</div>
+<section id="ajustes">
+  <span class="eyebrow">Operación</span>
+  <h2>Ajustes y auditoría</h2>
+  <div class="cards">
+    <div class="card"><b>Identidad</b><span>Nombre del panel, isotipo y correo de soporte.</span></div>
+    <div class="card"><b>Registro</b><span>Alta pública on/off y dominios de correo permitidos.</span></div>
+    <div class="card"><b>Anti-bots</b><span>reCAPTCHA v3 en entrar, crear cuenta y recuperar contraseña.</span></div>
+    <div class="card"><b>Plantillas de correo</b><span>Editables, con vista previa, en español e inglés.</span></div>
+  </div>
+  <p>La <strong>auditoría</strong> registra toda acción administrativa con actor, objetivo y detalle, filtrable por acción y por objetivo. Las contraseñas y tokens se enmascaran antes de guardarse.</p>
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
+      <div class="s-body">
+        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i>Red del host</i><i class="on">Auditoría</i></div>
+        <div class="s-main"><div class="s-h">Auditoría</div>
+          <div class="s-row" style="margin-bottom:9px"><div class="s-field">Acción: todas</div><div class="s-field">Objetivo…</div></div>
+          <table class="s-tbl">
+            <tr><th>Cuándo</th><th>Quién</th><th>Acción</th><th>Sobre</th></tr>
+            <tr><td>10:42</td><td>lucho@…</td><td><span class="s-pill wrn">network.exposure.update</span></td><td>modo: abierto → panel privado</td></tr>
+            <tr><td>10:20</td><td>lucho@…</td><td><span class="s-pill nu">ippool.reserve</span></td><td>38.180.185.97</td></tr>
+            <tr><td>09:58</td><td>admin@…</td><td><span class="s-pill nu">credits.adjust</span></td><td>cliente@… +100</td></tr>
+            <tr><td>09:31</td><td>sistema</td><td><span class="s-pill nu">vm.suspend</span></td><td>respaldo · sin saldo</td></tr>
+          </table></div>
+      </div>
+    </div>
+    <figcaption>Auditoría. Las contraseñas y los tokens se enmascaran antes de guardarse, así que el registro se puede leer sin exponer nada.</figcaption>
+  </figure>
 
-<h2 id="capacidad">Capacidad y plantillas</h2>
-<div class="tw"><table>
-  <tr><th>Recurso</th><th>Real</th><th>Tope</th></tr>
-  <tr><td>vCPU</td><td class="num">32 hilos</td><td class="num">48</td></tr>
-  <tr><td>Memoria</td><td class="num">186 GiB</td><td class="num">152 GiB</td></tr>
-  <tr><td>Disco prometido</td><td class="num">3665 GiB</td><td class="num">3000 GiB</td></tr>
-  <tr><td>Espacio libre mínimo</td><td>—</td><td class="num">300 GiB</td></tr>
-</table></div>
-<div class="note danger"><b class="t">No subas el tope de memoria.</b>
-  <p>Este servidor <b>no tiene swap</b>. Vender memoria que no existe no pone las cosas lentas: hace que el sistema <b>mate la VM de un cliente</b>, de golpe y sin aviso. Si alguna vez hace falta, agregá swap primero.</p>
-</div>
-<p>«Disco prometido» y «espacio libre» no son lo mismo: los discos se crean vacíos y crecen a medida que el cliente escribe. Por eso hay dos controles y los dos hacen falta.</p>
-<p><b>Plantillas</b> son las imágenes base. Cada una define familia, usuario administrativo y cómo se siembra la contraseña en el primer arranque.</p>
+  <div class="note info"><span class="t">Correo</span>
+    <p>Sin SMTP el panel arranca igual, pero <strong>el registro público no funciona</strong>: depende del correo para verificar. Los envíos van por una cola con reintentos y tope por usuario y hora.</p>
+  </div>
+</section>
 
-<h2 id="ajustes">Ajustes y auditoría</h2>
-<div class="tw"><table>
-  <tr><th>Sección</th><th>Qué se configura</th></tr>
-  <tr><td>Identidad</td><td>Nombre del panel, isotipo y correo de soporte</td></tr>
-  <tr><td>Registro</td><td>Alta pública y dominios de correo permitidos</td></tr>
-  <tr><td>Anti-bots</td><td>reCAPTCHA en entrar, crear cuenta y recuperar contraseña</td></tr>
-  <tr><td>Plantillas de correo</td><td>Editables, con vista previa, en español e inglés</td></tr>
-</table></div>
-<p>La <b>auditoría</b> registra toda acción administrativa con actor, objetivo y detalle. Las contraseñas y tokens se enmascaran antes de guardarse.</p>
-<div class="note info"><b class="t">Correo.</b>
-  <p>Sin SMTP el panel arranca igual, pero <b>el registro público no funciona</b>: depende del correo para verificar.</p>
-</div>
-
-<h2 id="certificado">Certificado TLS</h2>
-<p>Renueva solo, dos veces al día, validando por el puerto 80.</p>
-<div class="note info"><b class="t">La ventana automática.</b>
-  <p>Con la exposición endurecida ese puerto está cerrado, y la renovación fallaría <b>en silencio</b>: uno se enteraría al vencer el certificado, con el panel dando advertencia de seguridad para todos los clientes.</p>
-  <p>Lo resuelven dos ganchos que abren y cierran la ventana solos, sólo cuando de verdad toca renovar. No tocan el resto del firewall y <b>no bajan el servidor web</b>.</p>
-  <pre><code>node backend/scripts/certbot-ventana.js estado
+<section id="certificado">
+  <span class="eyebrow">Operación</span>
+  <h2>Certificado TLS</h2>
+  <p>Renueva solo, dos veces al día, validando por el puerto 80.</p>
+  <div class="note info"><span class="t">La ventana automática</span>
+    <p>Con la exposición endurecida ese puerto está cerrado, y la renovación fallaría <strong>en silencio</strong>: uno se enteraría al vencer el certificado, con el panel dando advertencia de seguridad para todos los clientes.</p>
+    <p>Lo resuelven dos ganchos que abren y cierran la ventana solos, sólo cuando de verdad toca renovar. No tocan el resto del firewall y <strong>no bajan el servidor web</strong>.</p>
+    <pre><code>node backend/scripts/certbot-ventana.js estado
 certbot renew --dry-run   <span class="c"># ejercita los ganchos de verdad</span></code></pre>
-</div>
-<p>El gancho de cierre corre <b>siempre</b> que haya corrido el de apertura, incluso si la renovación falló: la ventana no puede quedar abierta porque algo salió mal.</p>
+  </div>
+  <p>El gancho de cierre corre <strong>siempre</strong> que haya corrido el de apertura, incluso si la renovación falló: la ventana no puede quedar abierta porque algo salió mal.</p>
+</section>
 
-<h2 id="emergencias">Si me quedé afuera</h2>
-<p>Por orden de daño. Entrás por la consola serie o por SSH desde la red interna.</p>
-<ol class="steps">
-  <li><b>Devolver la exposición a abierta desde la base.</b> Lo más limpio.
-    <pre><code>node /opt/vpscp/backend/scripts/exposicion-abrir.js          <span class="c"># muestra qué haría</span>
+<section id="emergencias">
+  <span class="eyebrow">Operación</span>
+  <h2>Si me quedé afuera</h2>
+  <p>Por orden de daño. Entrás por la consola serie o por SSH desde la red interna.</p>
+  <ol class="steps">
+    <li><strong>Devolver la exposición a abierta desde la base.</strong> Lo más limpio.
+      <pre><code>node /opt/vpscp/backend/scripts/exposicion-abrir.js          <span class="c"># muestra qué haría</span>
 node /opt/vpscp/backend/scripts/exposicion-abrir.js --apply <span class="c"># lo hace</span></code></pre>
-  </li>
-  <li><b>Si la base no responde o el backend no arranca.</b> Sobrevive al reboot y no necesita la base.
-    <pre><code>systemctl edit vpscp-backend   <span class="c"># Environment=VPSCP_NET_SAFE=1</span>
+    </li>
+    <li><strong>Si la base no responde o el backend no arranca.</strong> Sobrevive al reboot y no necesita la base.
+      <pre><code>systemctl edit vpscp-backend   <span class="c"># Environment=VPSCP_NET_SAFE=1</span>
 systemctl restart vpscp-backend</code></pre>
-  </li>
-  <li><b>El martillo.</b> Borra todas las reglas del panel. Contrapartida: también se van el NAT y los puertos publicados de las VMs hasta que el backend vuelva.
-    <pre><code>systemctl stop vpscp-backend &amp;&amp; nft delete table inet vpscp</code></pre>
-  </li>
-</ol>
-<div class="note ok"><b class="t">Antes de entrar en pánico.</b>
-  <p>Todo cambio de exposición se aplica con plazo y <b>se revierte solo</b> si nadie confirma — incluso si el backend se murió en el medio, porque el plazo vive en la base y se revisa al arrancar.</p>
-</div>
-<h3>Diagnóstico rápido</h3>
-<pre><code>systemctl status vpscp-backend nginx
+    </li>
+    <li><strong>El martillo.</strong> Borra todas las reglas del panel; las del sistema siguen protegiendo el host. Contrapartida: también se van el NAT y los puertos publicados de las VMs hasta que el backend vuelva.
+      <pre><code>systemctl stop vpscp-backend &amp;&amp; nft delete table inet vpscp</code></pre>
+    </li>
+  </ol>
+  <div class="note ok"><span class="t">Antes de entrar en pánico</span>
+    <p>Todo cambio de exposición se aplica con plazo y <strong>se revierte solo</strong> si nadie confirma — incluso si el backend se murió en el medio, porque el plazo vive en la base y se revisa al arrancar.</p>
+  </div>
+  <h3>Diagnóstico rápido</h3>
+  <pre><code>systemctl status vpscp-backend nginx
 journalctl -u vpscp-backend -f | grep -iE "net|vpn|ddns"
 nft list table inet vpscp            <span class="c"># reglas del panel</span>
 iptables -S INPUT                    <span class="c"># exposición real del host</span>
 ip rule show; ip route show table all
 wg show                              <span class="c"># túneles y enlaces</span></code></pre>
+</section>
 
-<h2 id="instalar">Instalar en otro servidor</h2>
-<ol class="steps">
-  <li><code>deploy/install.sh</code> — paquetes, base, <code>.env</code>, migraciones, seeds, build del panel y servicio.</li>
-  <li>Levantar a mano lo que el instalador <b>no</b> hace a propósito: túneles, bridges y las reglas de firewall del host.</li>
-  <li>Entrar al panel y <b>Descubrir el host</b>. Confirmar el rol de cada interfaz.</li>
-  <li><b>Adoptar el ruteo</b> para que el modelo describa el policy routing que ya existe.</li>
-  <li>Cargar el pool de IPs, los planes y las plantillas.</li>
-</ol>
-<div class="note info"><b class="t">El <code>.env</code> es semilla, no configuración vigente.</b>
-  <p>Las variables de red sólo se leen para <b>sembrar</b> una instalación nueva. Después manda la base y se edita desde el panel. Cambiarlas con el modelo ya poblado no tiene efecto.</p>
-</div>
+<section id="instalar">
+  <span class="eyebrow">Referencia</span>
+  <h2>Instalar en otro servidor</h2>
+  <ol class="steps">
+    <li><code>deploy/install.sh</code> — paquetes, base, <code>.env</code>, migraciones, seeds, build del panel y servicio.</li>
+    <li>Levantar a mano lo que el instalador <strong>no</strong> hace a propósito: túneles, bridges y las reglas de firewall del host.</li>
+    <li>Entrar al panel y <strong>Descubrir el host</strong>. Confirmar el rol de cada interfaz.</li>
+    <li><strong>Adoptar el ruteo</strong> para que el modelo describa el policy routing que ya existe.</li>
+    <li>Cargar el pool de IPs, los planes y las plantillas.</li>
+  </ol>
+  <div class="note info"><span class="t">El .env es semilla, no configuración vigente</span>
+    <p>Las variables de red sólo se leen para <strong>sembrar</strong> una instalación nueva. Después manda la base y se edita desde el panel. Cambiarlas con el modelo ya poblado no tiene efecto.</p>
+  </div>
+</section>
 
-<h2 id="archivos">Archivos y comandos</h2>
-<div class="tw"><table>
-  <tr><th>Ruta</th><th>Qué es</th></tr>
-  <tr><td><code>/opt/vpscp</code></td><td>El proyecto</td></tr>
-  <tr><td><code>backend/.env</code></td><td>Credenciales y semillas. <b>No se versiona</b></td></tr>
-  <tr><td><code>/etc/vpscp/rules.nft</code></td><td>Último ruleset generado</td></tr>
-  <tr><td><code>/etc/vpscp/rollback/</code></td><td>Snapshots de reversión pendientes</td></tr>
-  <tr><td><code>/etc/wireguard/</code></td><td>Túneles. El panel sólo escribe los que administra</td></tr>
-  <tr><td><code>/var/www/vpscp-frontend</code></td><td>Panel compilado que sirve nginx</td></tr>
-</table></div>
-<h3>Operaciones frecuentes</h3>
-<pre><code><span class="c"># Después de tocar el .env — se lee al arrancar</span>
+<section id="archivos">
+  <span class="eyebrow">Referencia</span>
+  <h2>Archivos y comandos</h2>
+  <div class="tw"><table>
+    <tr><th>Ruta</th><th>Qué es</th></tr>
+    <tr><td><code>/opt/vpscp</code></td><td>El proyecto</td></tr>
+    <tr><td><code>backend/.env</code></td><td>Credenciales y semillas. <strong>No se versiona</strong></td></tr>
+    <tr><td><code>/etc/vpscp/rules.nft</code></td><td>Último ruleset generado</td></tr>
+    <tr><td><code>/etc/vpscp/rollback/</code></td><td>Snapshots de reversión pendientes</td></tr>
+    <tr><td><code>/etc/wireguard/</code></td><td>Túneles. El panel sólo escribe los que administra</td></tr>
+    <tr><td><code>/var/www/vpscp-frontend</code></td><td>Panel compilado que sirve nginx</td></tr>
+  </table></div>
+
+  <h3>Operaciones frecuentes</h3>
+  <pre><code><span class="c"># Después de tocar el .env — se lee al arrancar</span>
 systemctl restart vpscp-backend
 
 <span class="c"># Compilar NO despliega: hay que copiar</span>
@@ -855,73 +1197,255 @@ npx knex seed:run --specific=01_roles_permissions.js
 
 <span class="c"># Tests</span>
 cd /opt/vpscp/backend &amp;&amp; node --test "test/*.test.js"</code></pre>
-<div class="note warn"><b class="t">Compilar no es desplegar.</b>
-  <p>Si tocaste el panel y no ves el cambio, casi siempre es esto: el build quedó en <code>dist/</code> y nunca se copió.</p>
-</div>
-<h3>Documentación técnica</h3>
-<div class="tw"><table>
-  <tr><th>Archivo</th><th>Para qué</th></tr>
-  <tr><td><code>README.md</code></td><td>Por qué cada decisión es como es</td></tr>
-  <tr><td><code>docs/api.md</code></td><td>Contrato de la API, endpoint por endpoint</td></tr>
-  <tr><td><code>docs/runbook-network.md</code></td><td>Procedimientos de red, paso a paso</td></tr>
-  <tr><td><code>docs/instalacion.md</code></td><td>Puesta en marcha del host</td></tr>
-  <tr><td><code>docs/plantillas.md</code></td><td>Cómo se arma una imagen base</td></tr>
-</table></div>
-
-<hr>
-<p class="sub">Manual de LuchoVMs · generado desde el estado real del panel en agosto de 2026. Las capturas son reproducciones fieles de la interfaz, no fotos. Cuando este documento y el panel no coincidan, el que tiene razón es el panel — y este archivo hay que corregirlo.</p>
-
-    </div>
+  <div class="note warn"><span class="t">Compilar no es desplegar</span>
+    <p>Si tocaste el panel y no ves el cambio, casi siempre es esto: el build quedó en <code>dist/</code> y nunca se copió a <code>/var/www</code>.</p>
   </div>
+
+  <h3>Documentación técnica</h3>
+  <div class="tw"><table>
+    <tr><th>Archivo</th><th>Para qué</th></tr>
+    <tr><td><code>README.md</code></td><td>Por qué cada decisión es como es</td></tr>
+    <tr><td><code>docs/api.md</code></td><td>Contrato de la API, endpoint por endpoint</td></tr>
+    <tr><td><code>docs/runbook-network.md</code></td><td>Procedimientos de red, paso a paso</td></tr>
+    <tr><td><code>docs/instalacion.md</code></td><td>Puesta en marcha del host</td></tr>
+    <tr><td><code>docs/plantillas.md</code></td><td>Cómo se arma una imagen base</td></tr>
+  </table></div>
+
+  <p class="foot">Manual de LuchoVMs · generado desde el estado real del panel en agosto de 2026. Las capturas son reproducciones fieles de la interfaz, no fotos. Cuando este documento y el panel no coincidan, el que tiene razón es el panel — y este archivo hay que corregirlo.</p>
+</section>
+
+</main>
 </div>
 
 <script>
 (function () {
   'use strict';
-  var doc = document.getElementById('doc');
-  var enlaces = Array.prototype.slice.call(document.querySelectorAll('.tree a'));
 
-  // Marca la pagina actual en el arbol, como hace el visor.
-  function marcar (id) {
-    enlaces.forEach(function (a) {
-      a.classList.toggle('on', a.getAttribute('href') === '#' + id);
+  /* Sin acentos, sin mayúsculas: buscar "exposicion" tiene que encontrar
+     "Exposición", que es como lo va a tipear cualquiera con apuro. */
+  function plano (s) {
+    return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+  function escapar (s) { return s.replace(/[&<>"]/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+  }); }
+
+  var secciones = Array.prototype.slice.call(document.querySelectorAll('section[id]'));
+  var enlacesToc = Array.prototype.slice.call(document.querySelectorAll('#pane-toc a'));
+  var side = document.getElementById('side');
+
+  /* ── Pestañas ─────────────────────────────────────────────────────────── */
+  var pestanas = Array.prototype.slice.call(document.querySelectorAll('.tabs button'));
+  function verPestana (id) {
+    pestanas.forEach(function (b) {
+      var activa = b.id === id;
+      b.setAttribute('aria-selected', activa ? 'true' : 'false');
+      var panel = document.getElementById(b.getAttribute('aria-controls'));
+      if (activa) panel.setAttribute('data-on', ''); else panel.removeAttribute('data-on');
     });
+    // El foco va al campo: quien abre Buscar quiere escribir, no hacer un clic más.
+    var caja = { 'tab-idx': 'idx-box', 'tab-find': 'find-box' }[id];
+    if (caja) document.getElementById(caja).focus();
+  }
+  pestanas.forEach(function (b) { b.addEventListener('click', function () { verPestana(b.id); }); });
+
+  /* ── Contenido: marcar la sección visible ─────────────────────────────── */
+  function marcar (id) {
+    enlacesToc.forEach(function (a) { a.classList.toggle('on', a.getAttribute('href') === '#' + id); });
+  }
+  if ('IntersectionObserver' in window) {
+    var vistas = new Set();
+    var obs = new IntersectionObserver(function (entradas) {
+      entradas.forEach(function (e) {
+        if (e.isIntersecting) vistas.add(e.target.id); else vistas.delete(e.target.id);
+      });
+      // La primera en orden de documento, no la ultima que entro: al scrollear
+      // rapido llegan varias entradas juntas y sin esto el marcado salta.
+      for (var i = 0; i < secciones.length; i++) {
+        if (vistas.has(secciones[i].id)) { marcar(secciones[i].id); return; }
+      }
+    }, { rootMargin: '-8% 0px -70% 0px' });
+    secciones.forEach(function (s) { obs.observe(s); });
   }
 
-  enlaces.forEach(function (a) {
-    a.addEventListener('click', function (e) {
-      e.preventDefault();
-      var id = a.getAttribute('href').slice(1);
-      var destino = document.getElementById(id);
-      if (!destino) return;
-      // El contenido scrollea en SU panel, no en la ventana.
-      doc.scrollTop = destino.offsetTop - 12;
-      history.replaceState(null, '', '#' + id);
-      marcar(id);
+  /* Ir a una sección: destello para que se vea DÓNDE cayó, que es lo que un
+     salto sin aviso no dice. */
+  function ir (id) {
+    var s = document.getElementById(id);
+    if (!s) return;
+    s.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    history.replaceState(null, '', '#' + id);
+    marcar(id);
+    s.classList.remove('flash');
+    void s.offsetWidth;
+    s.classList.add('flash');
+    if (window.matchMedia('(max-width: 900px)').matches) cerrarPanel();
+  }
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest ? e.target.closest('a[href^="#"]') : null;
+    if (!a) return;
+    e.preventDefault();
+    ir(a.getAttribute('href').slice(1));
+  });
+
+  /* ── ÍNDICE ───────────────────────────────────────────────────────────────
+     Escrito a mano, no generado: un índice sirve porque alguien decidió que
+     "masquerade", "mojibake" y "sin saldo" son cosas que la gente busca. Una
+     lista de titulos automatica no es un indice, es la tabla de contenidos
+     otra vez. */
+  var INDICE = [
+    ['adaptadores', 'modelo'], ['adoptar ruteo', 'ruteo'], ['ajustes', 'ajustes'],
+    ['alta de máquina', 'vms'], ['API', 'entrar'], ['auditoría', 'ajustes'],
+    ['borrar una VM', 'vms'], ['bridge de VMs', 'modelo'],
+    ['capacidad', 'capacidad'], ['certificado', 'certificado'], ['ciclo de cobro', 'creditos'],
+    ['códigos promocionales', 'recarga'], ['confirmar un cambio', 'exposicion'],
+    ['consola serie', 'consola'], ['consola VNC', 'consola'], ['contraseña de una VM', 'vms'],
+    ['correo (SMTP)', 'ajustes'], ['créditos', 'creditos'],
+    ['DDNS', 'exposicion'], ['descubrir el host', 'modelo'], ['disco', 'capacidad'],
+    ['drivers', 'modelo'],
+    ['exposición', 'exposicion'],
+    ['guest agent', 'consola'],
+    ['instalar en otro servidor', 'instalar'], ['invariantes de red', 'exposicion'],
+    ['IP pública', 'ips'], ['IPs libres', 'ips'],
+    ['libvirt / KVM', 'que-es'], ['lista blanca', 'exposicion'],
+    ['masquerade', 'salida'], ['memoria', 'capacidad'], ['Mercado Pago', 'recarga'],
+    ['modo de recarga', 'recarga'],
+    ['NAT compartida', 'salida'], ['nftables', 'exposicion'],
+    ['pánico (botones de)', 'emergencias'], ['pasarela apagada', 'recarga'],
+    ['permisos', 'roles'], ['ping a una VM', 'consola'], ['plan', 'creditos'],
+    ['plantillas', 'capacidad'], ['policy routing', 'ruteo'],
+    ['precio del crédito', 'recarga'], ['presupuestos', 'soporte'],
+    ['puertos publicados', 'puertos'], ['puertos ofuscados', 'puertos'],
+    ['quedarse afuera', 'emergencias'], ['QR de VPN', 'vpn'],
+    ['recarga manual', 'recarga'], ['recuperación (accesos de)', 'entrar'],
+    ['red interna', 'modelo'], ['reinstalar', 'vms'], ['reservar una IP', 'ips'],
+    ['revertir un cambio', 'exposicion'], ['roles', 'roles'], ['ruteo', 'ruteo'],
+    ['salida a internet', 'salida'], ['saldo agotado', 'creditos'],
+    ['seeds de permisos', 'roles'], ['SNAT', 'salida'], ['soporte', 'soporte'],
+    ['SSH', 'ssh'], ['suspensión', 'creditos'], ['swap', 'capacidad'],
+    ['tickets', 'soporte'], ['topología', 'modelo'], ['trial', 'trial'],
+    ['uplink', 'modelo'], ['usuarios', 'roles'],
+    ['vCPU', 'capacidad'], ['VPN de acceso', 'vpn'],
+    ['WireGuard', 'modelo']
+  ];
+  var TITULOS = {};
+  secciones.forEach(function (s) {
+    var h = s.querySelector('h1, h2');
+    TITULOS[s.id] = h ? h.textContent.trim() : s.id;
+  });
+
+  var idxList = document.getElementById('idx-list');
+  var idxMsg = document.getElementById('idx-msg');
+  function pintarIndice (filtro) {
+    var f = plano(filtro || '');
+    var visibles = INDICE.filter(function (e) { return !f || plano(e[0]).indexOf(f) !== -1; });
+    idxMsg.hidden = visibles.length > 0;
+    var html = '', letra = '';
+    visibles.forEach(function (e) {
+      var l = plano(e[0])[0].toUpperCase();
+      if (l !== letra) { letra = l; html += '<div class="letter">' + l + '</div>'; }
+      html += '<a href="#' + e[1] + '">' + escapar(e[0]) + '<em>' + escapar(TITULOS[e[1]] || '') + '</em></a>';
     });
+    idxList.innerHTML = html;
+  }
+  pintarIndice('');
+  document.getElementById('idx-box').addEventListener('input', function (e) { pintarIndice(e.target.value); });
+
+  /* ── BUSCAR ───────────────────────────────────────────────────────────────
+     Índice construido del DOM al cargar: el texto del manual es la única
+     fuente, así que no puede quedar desfasado de lo que se lee. */
+  var CORPUS = secciones.map(function (s) {
+    var clon = s.cloneNode(true);
+    // Las capturas son interfaz dibujada, no prosa: incluirlas llenaría los
+    // resultados de coincidencias con la palabra "Panel" o "Máquinas".
+    Array.prototype.slice.call(clon.querySelectorAll('.shot')).forEach(function (n) { n.remove(); });
+    var texto = clon.textContent.replace(/\s+/g, ' ').trim();
+    return { id: s.id, titulo: TITULOS[s.id], texto: texto, plano: plano(texto) };
   });
 
-  // Y al revés: al scrollear, se sigue el titulo visible.
-  var titulos = Array.prototype.slice.call(doc.querySelectorAll('h1[id], h2[id]'));
-  doc.addEventListener('scroll', function () {
-    var y = doc.scrollTop + 40, actual = titulos[0];
-    for (var i = 0; i < titulos.length; i++) if (titulos[i].offsetTop <= y) actual = titulos[i];
-    if (actual) marcar(actual.id);
-  }, { passive: true });
+  var hits = document.getElementById('find-hits');
+  var findMsg = document.getElementById('find-msg');
 
-  // «Ocultar» plega el panel del arbol, igual que en el visor — y de paso es lo
-  // que hace la pagina usable en un telefono.
-  var hh = document.getElementById('hh');
-  var btn = document.getElementById('btn-hide');
-  var txt = document.getElementById('btn-hide-txt');
-  btn.addEventListener('click', function () {
-    var oculto = hh.classList.toggle('hidden-nav');
-    txt.textContent = oculto ? 'Mostrar' : 'Ocultar';
+  function buscar (consulta) {
+    var terminos = plano(consulta).split(/\s+/).filter(Boolean);
+    if (!terminos.length) {
+      hits.innerHTML = '';
+      findMsg.textContent = 'Buscá en el texto completo. Se ignoran los acentos y las mayúsculas.';
+      findMsg.hidden = false;
+      return;
+    }
+    var res = [];
+    CORPUS.forEach(function (d) {
+      var puntos = 0, primera = -1;
+      for (var i = 0; i < terminos.length; i++) {
+        var t = terminos[i], desde = 0, veces = 0, p;
+        while ((p = d.plano.indexOf(t, desde)) !== -1) {
+          veces++; desde = p + t.length;
+          if (primera === -1 || p < primera) primera = p;
+        }
+        if (!veces) return;                       // faltó un término: fuera
+        puntos += veces;
+        // Que el término esté en el título pesa: es de lo que trata la sección.
+        if (plano(d.titulo).indexOf(t) !== -1) puntos += 25;
+      }
+      res.push({ d: d, puntos: puntos, en: primera });
+    });
+    res.sort(function (a, b) { return b.puntos - a.puntos; });
+
+    if (!res.length) {
+      hits.innerHTML = '';
+      findMsg.textContent = 'Sin resultados para «' + consulta + '».';
+      findMsg.hidden = false;
+      return;
+    }
+    findMsg.hidden = true;
+    hits.innerHTML = res.slice(0, 12).map(function (r) {
+      var ini = Math.max(0, r.en - 45);
+      var frag = r.d.texto.slice(ini, ini + 160);
+      var html = escapar((ini ? '…' : '') + frag + '…');
+      terminos.forEach(function (t) {
+        // Se resalta sobre el texto YA escapado, comparando sin acentos: por eso
+        // el reemplazo va por posiciones y no con una expresión regular sobre el
+        // término, que no matchearía "exposición" al buscar "exposicion".
+        var llano = plano(html), fuera = '', desde = 0, p;
+        while ((p = llano.indexOf(t, desde)) !== -1) {
+          fuera += html.slice(desde, p) + '<mark>' + html.slice(p, p + t.length) + '</mark>';
+          desde = p + t.length;
+        }
+        html = fuera + html.slice(desde);
+        llano = plano(html);
+      });
+      return '<a href="#' + r.d.id + '"><b>' + escapar(r.d.titulo) + '</b><span>' + html + '</span></a>';
+    }).join('');
+  }
+
+  var temporizador;
+  document.getElementById('find-box').addEventListener('input', function (e) {
+    clearTimeout(temporizador);
+    var v = e.target.value;
+    temporizador = setTimeout(function () { buscar(v); }, 120);
   });
 
-  if (location.hash) {
-    var inicial = document.getElementById(location.hash.slice(1));
-    if (inicial) { doc.scrollTop = inicial.offsetTop - 12; marcar(location.hash.slice(1)); }
-  } else { marcar('que-es'); }
+  /* ── Panel lateral en teléfono ────────────────────────────────────────── */
+  var toggle = document.getElementById('toggle');
+  function cerrarPanel () { side.classList.remove('open'); toggle.setAttribute('aria-expanded', 'false'); }
+  toggle.addEventListener('click', function () {
+    var abierto = side.classList.toggle('open');
+    toggle.setAttribute('aria-expanded', abierto ? 'true' : 'false');
+  });
+
+  /* Atajo: barra o Ctrl/Cmd+K abren Buscar, como en cualquier visor. */
+  document.addEventListener('keydown', function (e) {
+    var enCampo = /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
+    if ((e.key === '/' && !enCampo) || ((e.ctrlKey || e.metaKey) && e.key === 'k')) {
+      e.preventDefault();
+      side.classList.add('open');
+      toggle.setAttribute('aria-expanded', 'true');
+      verPestana('tab-find');
+    }
+    if (e.key === 'Escape' && enCampo) { document.activeElement.value = ''; document.activeElement.blur(); buscar(''); pintarIndice(''); }
+  });
+
+  if (location.hash) ir(location.hash.slice(1)); else marcar('que-es');
 })();
 </script>
