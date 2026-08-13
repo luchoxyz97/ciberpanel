@@ -160,7 +160,7 @@
   "plans.order": "Order",
   "plans.orderHint": "Lowest first, to sort the catalog",
   "plans.trialAllowed": "Available to trial accounts",
-  "plans.trialAllowedHint": "When off, the plan is still visible but an account that has not paid yet cannot pick it. Different from \u00abAvailable to pick\u00bb, which removes it from the catalogue for everyone.",
+  "plans.trialAllowedHint": "When off, the plan is still visible but an account that has not paid yet cannot pick it. Different from «Available to pick», which removes it from the catalogue for everyone.",
   "plans.available": "Available to pick",
   "plans.deleteTitle": "Delete plan",
   "users.title": "Users",
@@ -381,5 +381,6 @@
   "plans.maxTopup": "Maximum top-up",
   "plans.zeroMeansNoLimit": "0 = no limit",
   "plans.creditPriceExample": "At this price, the «{plan}» plan ({credits} per month) costs the customer {money} per month.",
-  "plans.creditPriceZero": "With the credit price at zero, buying credits is not offered to anyone: it would give the balance away."
+  "plans.creditPriceZero": "With the credit price at zero, buying credits is not offered to anyone: it would give the balance away.",
+  "plans.creditPriceZeroWithGateway": "You chose to charge with Mercado Pago, but the credit price is zero: the purchase is NOT offered anyway (it would be giving balance away), and the user sees the manual request as a fallback. Set a price above zero for the gateway to work."
 }

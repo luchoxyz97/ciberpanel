@@ -381,5 +381,6 @@
   "plans.maxTopup": "Recarga máxima",
   "plans.zeroMeansNoLimit": "0 = sin límite",
   "plans.creditPriceExample": "Con este precio, el plan «{plan}» ({credits} por mes) le sale al cliente {money} por mes.",
-  "plans.creditPriceZero": "Con el precio del crédito en cero, la compra de créditos no se le ofrece a nadie: regalaría el saldo."
+  "plans.creditPriceZero": "Con el precio del crédito en cero, la compra de créditos no se le ofrece a nadie: regalaría el saldo.",
+  "plans.creditPriceZeroWithGateway": "Elegiste cobrar con Mercado Pago, pero el precio del crédito está en cero: así la compra NO se ofrece igual (sería regalar el saldo), y al usuario le aparece el pedido manual como respaldo. Poné un precio mayor a cero para que la pasarela funcione."
 }

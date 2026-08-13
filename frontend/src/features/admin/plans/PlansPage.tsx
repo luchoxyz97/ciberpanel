@@ -421,8 +421,17 @@ export function PlansPage () {
               </Alert>
             )}
 
+            {/* Dos textos distintos para la misma condición, porque el problema
+                NO es el mismo. Con el cobro por pasarela apagado, el precio en
+                cero es coherente. Con la pasarela encendida es una contradicción
+                silenciosa: elegiste cobrar, el panel no cobra igual, y el
+                usuario ve el pedido manual sin entender por qué. */}
             {(priceForm.credit_price ?? 0) <= 0 && (
-              <Alert severity="warning" sx={{ mt: 2 }}>{t('plans.creditPriceZero')}</Alert>
+              <Alert severity="warning" sx={{ mt: 2 }}>
+                {(priceForm.topup_mode ?? 'gateway') === 'gateway'
+                  ? t('plans.creditPriceZeroWithGateway')
+                  : t('plans.creditPriceZero')}
+              </Alert>
             )}
 
             <Button variant="contained" sx={{ mt: 2 }} disabled={savePrices.isPending}
