@@ -298,6 +298,10 @@ Una cuenta creada por un administrador nace con `is_trial: false`, al revés que
 | ✅ | `PATCH /vms/:id` | `vms.update.own` / `.all` |
 | ✅ | `DELETE /vms/:id` | `vms.delete.own` / `.all` |
 | ✅ | `POST /vms/:id/reinstall` | `vms.reinstall.own` / `.all` |
+| ✅ | `POST /vms/:id/iso` | `vms.media.manage.own` / `.all` |
+| ✅ | `DELETE /vms/:id/iso` | `vms.media.manage.own` / `.all` |
+| ✅ | `GET /vms/:id/migrate-to-nat/preview` | `network.public_ip.manage` |
+| ✅ | `POST /vms/:id/migrate-to-nat` | `network.public_ip.manage` |
 | ✅ | `POST /vms/:id/password/reset` | `vms.password.reset.own` / `.all` |
 | ✅ | `POST /vms/:id/start` | `vms.power.own` / `.all` |
 | ✅ | `POST /vms/:id/shutdown` | `vms.power.own` / `.all` |
@@ -357,6 +361,56 @@ Devuelve la misma forma que `POST /vms` (`initial_password`, `initial_user`, `ac
 Códigos: **409** si hay otra operación en curso, si la VM está suspendida o no la gestiona el
 panel; **400** si `confirm` no coincide, si la plantilla ya no existe o si el disco actual no
 alcanza para la imagen.
+
+En una VM **sin plantilla** (creada con `blank`), este mismo endpoint **formatea**: no hay imagen a
+la cual volver, así que borra y recrea el disco vacío del mismo tamaño. Devuelve `formatted: true` y
+`booted_from_iso`, sin `initial_password` ni `initial_user` — no hay sistema que los cree. **El ISO
+montado se conserva** y la VM arranca del instalador si había uno; si no, queda apagada. Sigue
+exigiendo `confirm` con el nombre exacto.
+
+#### Montar y expulsar un ISO — `POST` / `DELETE /vms/:id/iso`
+
+`POST` recibe `{ iso_filename, restart_now? }` y `DELETE` recibe `{ restart_now? }`. El nombre se
+resuelve contra el **listado real** del directorio (`GET /host/isos`), no concatenando rutas: pedir
+uno que no existe —o un `../../etc/passwd`— da **404**.
+
+Montar pone el CD como primer dispositivo de arranque y el disco como segundo; expulsar lo devuelve
+al disco. Con la VM encendida el medio se cambia **en caliente** y la respuesta trae
+`hot_applied: true|false` — si da `false`, el cambio quedó en la configuración persistente pero la
+máquina que está corriendo sigue con el medio anterior, y hay que decírselo al usuario en vez de
+mostrarle un nombre que su VM no tiene puesto.
+
+`restart_now` hace un ciclo de apagado **real** (`shutdown`, `destroy` si no para, `start`). Un
+`reboot` no sirve: es un reset dentro del mismo proceso QEMU y no relee la configuración.
+
+Códigos: **409** si el XML de la VM no lo escribió el panel (`xml_gestionado_por_panel = false`, o
+sea una máquina adoptada del host: regenerarlo le borraría lo configurado a mano), si está suspendida
+o si se pide expulsar sin nada montado.
+
+#### Detectar el sistema operativo — `POST /vms/:id/detect-os`
+
+Devuelve `{ family, name, variant, windowsBranch, remotePort, source, accessPort? }`. `source` dice
+por dónde se supo, y son tres canales en orden: `guest-agent` (lo dice el sistema corriendo),
+**`disk`** (se leyó el disco con `virt-inspector`, sin que el huésped colabore) y `template` (se
+dedujo de la plantilla). Si no hay ninguno, `family: 'unknown'` y **no se escribe nada** —pisar una
+detección buena con `unknown` sería perder información.
+
+Cuando la familia pasa de `unknown` a un sistema real, además **publica el puerto de acceso**
+(`accessPort`), que es lo que quedaba prometido y sin hacer. En VMs sin IP pública devuelve `null`
+porque no hay nada que publicar.
+
+Nunca responde error por no poder detectar: es un `200` con `source: 'none'`.
+
+#### Migrar una VM del modelo anterior a NAT — `/vms/:id/migrate-to-nat`
+
+Sólo para las VMs cuyo bridge es `dedicated_ip`, donde la IP pública está configurada **adentro del
+huésped**. `GET .../preview` devuelve `{ aplicable, problemas, avisos, destino }` sin escribir nada;
+`POST` aplica y devuelve la VM más `migration` y `next_steps` con la IP privada y el gateway
+concretos.
+
+Exige la VM **apagada**: cambia la interfaz que ve el sistema operativo. Después de aplicar, el
+huésped arranca **sin red** hasta que alguien entre por consola a reconfigurarla — el procedimiento
+está en `docs/runbook-network.md`.
 
 #### Restablecer la contraseña — `POST /vms/:id/password/reset`
 
@@ -803,6 +857,7 @@ El idioma sale del `Accept-Language` del pedido.
 |---|---|---|
 | `GET` | `/host/capacity` | `vms.create` |
 | `PUT` | `/host/capacity` | `settings.manage` |
+| `GET` | `/host/isos` | `vms.create` |
 
 Un solo endpoint con dos respuestas. Todos reciben `enabled`, `can_create` y
 `disponible {vcpus, memory_mb, disk_gb}`, que es lo que el asistente necesita

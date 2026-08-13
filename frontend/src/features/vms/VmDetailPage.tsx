@@ -568,15 +568,33 @@ export function VmDetailPage () {
             <Button variant="text" color="inherit" startIcon={<PlayIcon />}
               disabled={!canPower || running || vm.admin_suspended || powerAction.isPending}
               onClick={() => powerAction.mutate('start')}>{t('vms.actions.start')}</Button>
-            <Button variant="text" color="inherit" startIcon={<StopIcon />}
-              disabled={!canPower || !running || powerAction.isPending}
-              onClick={() => powerAction.mutate('shutdown')}>{t('vms.actions.stop')}</Button>
-            <Button variant="text" color="inherit" startIcon={<RestartIcon />}
-              disabled={!canPower || !running || powerAction.isPending}
-              onClick={() => powerAction.mutate('reboot')}>{t('vms.actions.reboot')}</Button>
-            <Button variant="text" color="inherit" startIcon={<PowerIcon />}
-              disabled={!canPower || !running || powerAction.isPending}
-              onClick={() => powerAction.mutate('poweroff')}>{t('vms.actions.forceStop')}</Button>
+            {/* Sin sistema operativo, apagar y reiniciar son FORZADOS —lo decide
+                el servidor— porque el apagado ordenado lo atiende el sistema y
+                acá no hay ninguno: un ACPI se quedaría esperando el timeout
+                completo para no apagar nada. El tooltip lo dice; el botón no
+                cambia de nombre porque hace lo mismo que promete. */}
+            <Tooltip title={sinSistema ? t('vms.actions.stopForcedHint') : ''}>
+              <span>
+                <Button variant="text" color="inherit" startIcon={<StopIcon />}
+                  disabled={!canPower || !running || powerAction.isPending}
+                  onClick={() => powerAction.mutate('shutdown')}>{t('vms.actions.stop')}</Button>
+              </span>
+            </Tooltip>
+            <Tooltip title={sinSistema ? t('vms.actions.rebootForcedHint') : ''}>
+              <span>
+                <Button variant="text" color="inherit" startIcon={<RestartIcon />}
+                  disabled={!canPower || !running || powerAction.isPending}
+                  onClick={() => powerAction.mutate('reboot')}>{t('vms.actions.reboot')}</Button>
+              </span>
+            </Tooltip>
+            {/* Redundante en una VM vacía: «Apagar» ya es forzado. Dos botones
+                que hacen exactamente lo mismo sólo invitan a preguntarse cuál
+                es el bueno. Vuelve solo en cuanto se detecte un sistema. */}
+            {!sinSistema && (
+              <Button variant="text" color="inherit" startIcon={<PowerIcon />}
+                disabled={!canPower || !running || powerAction.isPending}
+                onClick={() => powerAction.mutate('poweroff')}>{t('vms.actions.forceStop')}</Button>
+            )}
 
             <Button variant="text" color="inherit" startIcon={<TerminalIcon />}
               disabled={!running} onClick={() => openConsoleWindow(vm.id, 'vnc')}>{t('vms.actions.console')}</Button>

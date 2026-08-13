@@ -305,8 +305,8 @@
   "vms.iso.ejectTitle": "Eject the ISO",
   "vms.iso.ejectBody": "«{name}» will be ejected and the machine goes back to booting from its internal disk.",
   "vms.iso.selectLabel": "ISO",
-  "vms.iso.selectHint": "These come from the server ISO directory. To add one, copy it there and it will show up in this list.",
-  "vms.iso.emptyLibrary": "There are no ISOs on the server. Copy one into the ISO directory and reopen this window.",
+  "vms.iso.selectHint": "These come from {path} on the server. To add one, copy it there and it will show up in this list.",
+  "vms.iso.emptyLibrary": "There are no ISOs on the server. Copy one into {path} and reopen this window.",
   "vms.iso.whenTitle": "When should it apply?",
   "vms.iso.restartNow": "Restart now (powers the machine off and on)",
   "vms.iso.restartLater": "Later, the next time it is powered on",
@@ -338,5 +338,9 @@
   "vms.blank.step1": "Mount an ISO with «Mount ISO» and power the machine on to boot the installer. The VNC console is the only way in until there is a system.",
   "vms.blank.step2": "Install the operating system and create the user and password there. The panel does not set them and does not know them, so write them down: there is no way to recover them from here.",
   "vms.blank.step3": "Install qemu-guest-agent inside. Without it the panel cannot configure its network or reset the password while the machine is running.",
-  "vms.blank.step4": "Hit «Detect operating system». Only then does the panel know what you installed and enable SSH or RDP access, the matching port and the rest of the actions."
+  "vms.blank.step4": "Hit «Detect operating system». Only then does the panel know what you installed and enable SSH or RDP access, the matching port and the rest of the actions.",
+  "vms.iso.driversMounted": "The virtio drivers are already mounted as a second drive ({name}). Windows needs them to see the disk: during setup, on the screen where no drive shows up, pick «Load driver» and point it there.",
+  "vms.iso.driversMissing": "There is no virtio-win on the server. A Windows installer will NOT see this machine disk and will stop at «no drives were found». Download the virtio-win ISO and copy it into {path}.",
+  "vms.actions.stopForcedHint": "This machine has no operating system, so the shutdown is forced: there is nobody inside to handle a graceful one. It is harmless — nothing is mounted that could be corrupted.",
+  "vms.actions.rebootForcedHint": "With no operating system the restart is forced (a real power off and on). It is also what a freshly mounted ISO needs: a normal restart does not reload the configuration."
 }

@@ -384,6 +384,23 @@ function assertSinOperacionEnCurso (vm) {
   }
 }
 
+/**
+ * Una VM que el panel creo VACIA y a la que todavia no se le detecto nada: no
+ * hay sistema operativo adentro.
+ *
+ * Se distingue de `os_family = 'unknown'` a secas, que es otra cosa: una VM
+ * ADOPTADA del host antes de que corriera la deteccion SI tiene un sistema. Lo
+ * que las separa es `xml_gestionado_por_panel` -- "la creo el panel"-- mas la
+ * ausencia de plantilla.
+ *
+ * Cambia mas cosas de las que parece: que vias de consola se ofrecen, si se
+ * puede restablecer una contrasena que no existe, y sobre todo como se apaga
+ * (ver las rutas de encendido).
+ */
+function sinSistemaOperativo (vm) {
+  return Boolean(vm.xml_gestionado_por_panel) && !vm.template_id && vm.os_family === 'unknown'
+}
+
 /** Exige `allPerm`, o `ownPerm` + ser el dueno. */
 function assertVmAccess (user, vm, ownPerm, allPerm) {
   if (hasPermission(user, allPerm)) return
@@ -1128,7 +1145,18 @@ router.post('/:id/shutdown', authorizeAny('vms.power.own', 'vms.power.all'), asy
   const state = await libvirtDomain.domainState(vm.name)
   if (state !== 'running') throw ApiError.conflict('La VM no esta encendida')
 
-  const { stopped } = await libvirtDomain.shutdownDomain(vm.name)
+  // Sin sistema operativo NO hay a quien pedirle un apagado ordenado: el ACPI lo
+  // atiende el sistema, y aca no hay ninguno. Un `shutdown` normal se queda
+  // esperando los 30 s completos del timeout para no apagar nada, y despues
+  // apaga a la fuerza igual. Se va directo al forzado, que es lo unico que puede
+  // pasar, y ademas es inofensivo: no hay filesystem montado que corromper.
+  //
+  // En cuanto `detect-os` encuentre algo, esta rama deja de aplicar sola y el
+  // apagado vuelve a ser ordenado.
+  const forzado = sinSistemaOperativo(vm)
+  const { stopped } = forzado
+    ? await libvirtDomain.destroyDomain(vm.name).then(() => ({ stopped: true }))
+    : await libvirtDomain.shutdownDomain(vm.name)
   // Si el apagado se paso del timeout se escribe **lo que libvirt dice ahora**,
   // no el estado que habia antes.
   //
@@ -1145,8 +1173,8 @@ router.post('/:id/shutdown', authorizeAny('vms.power.own', 'vms.power.all'), asy
     state_synced_at: db.fn.now(), updated_at: db.fn.now()
   })
 
-  await audit.record(req, { action: 'vm.shutdown', targetType: 'vm', targetId: vm.id, details: { stopped } })
-  return ok(res, { ...shape(await loadVm(vm.id)), pending: !stopped })
+  await audit.record(req, { action: 'vm.shutdown', targetType: 'vm', targetId: vm.id, details: { stopped, forzado } })
+  return ok(res, { ...shape(await loadVm(vm.id)), pending: !stopped, forced: forzado })
 }))
 
 router.post('/:id/poweroff', authorizeAny('vms.power.own', 'vms.power.all'), asyncHandler(async (req, res) => {
@@ -1172,11 +1200,26 @@ router.post('/:id/reboot', authorizeAny('vms.power.own', 'vms.power.all'), async
   const state = await libvirtDomain.domainState(vm.name)
   if (state !== 'running') throw ApiError.conflict('La VM no esta encendida')
 
-  await libvirtDomain.rebootDomain(vm.name)
+  // Mismo motivo que el apagado: `reboot` es una peticion ACPI que atiende el
+  // sistema operativo, y sin sistema no la atiende nadie -- la VM se queda
+  // exactamente como estaba y el boton no hace nada.
+  //
+  // Y hay una segunda razon, especifica de las VMs vacias: un reset ACPI ocurre
+  // dentro del MISMO proceso QEMU, que no relee la configuracion. Justo en estas
+  // maquinas lo que se quiere reiniciar es casi siempre para tomar un ISO recien
+  // montado, y eso exige un proceso nuevo. El ciclo destroy+start hace las dos
+  // cosas a la vez.
+  const forzado = sinSistemaOperativo(vm)
+  if (forzado) {
+    await libvirtDomain.destroyDomain(vm.name)
+    await libvirtDomain.startDomain(vm.name)
+  } else {
+    await libvirtDomain.rebootDomain(vm.name)
+  }
   await db('vms').where({ id: vm.id }).update({ state_synced_at: db.fn.now(), updated_at: db.fn.now() })
 
-  await audit.record(req, { action: 'vm.reboot', targetType: 'vm', targetId: vm.id })
-  return ok(res, shape(await loadVm(vm.id)))
+  await audit.record(req, { action: 'vm.reboot', targetType: 'vm', targetId: vm.id, details: { forzado } })
+  return ok(res, { ...shape(await loadVm(vm.id)), forced: forzado })
 }))
 
 router.post('/:id/suspend', authorize('vms.suspend'), validate(suspendSchema), asyncHandler(async (req, res) => {
@@ -1500,7 +1543,7 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
   //
   // `xml_gestionado_por_panel` es lo que separa "la creo el panel" de "estaba en
   // el host": sin eso, una VM adoptada recien inventariada caeria aca tambien.
-  const sinSistema = Boolean(vm.xml_gestionado_por_panel) && !vm.template_id && vm.os_family === 'unknown'
+  const sinSistema = sinSistemaOperativo(vm)
 
   const methods = []
 

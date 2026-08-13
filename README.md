@@ -829,6 +829,144 @@ Dos detalles que no son adorno:
 
 Medido de punta a punta sobre una Ubuntu: **0,8 s**.
 
+## VM vacía: instalar un sistema a mano desde un ISO
+
+El catálogo de plantillas cubre lo que el panel sabe aprovisionar solo. Para todo lo demás —una
+distribución que no está, una versión vieja de Windows, un sistema que hay que particionar de una
+forma particular— hay **VM vacía**: disco en blanco, sin sistema operativo, y un ISO para instalarlo
+a mano.
+
+Es una atribución de **administrador** (`plans.manage`, el mismo permiso que salirse del catálogo).
+El criterio es el mismo: no es un producto que un usuario pueda usar solo. Se entrega **apagada**,
+sin usuario, sin contraseña y sin puerto de acceso publicado, y hasta que alguien instale algo la
+única vía de entrada es la consola VNC.
+
+### La biblioteca de ISOs
+
+Los ISOs viven en `ISOS_PATH` (por defecto `/var/lib/libvirt/isos`) y el panel **solo lee** de ahí.
+Se dejan por `scp` y aparecen en el selector; se borran y desaparecen. No hay alta por HTTP —son
+varios GB por request— ni catálogo en base, que sería una segunda fuente de verdad que miente el día
+que alguien borra un archivo a mano.
+
+Los archivos tienen que ser legibles por el usuario de QEMU (`libvirt-qemu`).
+
+### El ISO de virtio-win no es opcional si vas a instalar Windows
+
+El disco de las VMs es **virtio**, que es el rápido. Un instalador de Windows **no ve un disco
+virtio**: llega a la pantalla de particionado y dice *«no se encontraron unidades»*, sin más
+explicación. Los drivers vienen en un ISO aparte que publica Red Hat, `virtio-win-<version>.iso`.
+
+Por eso, a una VM vacía el panel le monta **dos** unidades ópticas:
+
+| target | contenido |
+|---|---|
+| `sdc` | el ISO de instalación, el que se monta y se expulsa desde el panel |
+| `sdd` | los drivers virtio, fijos |
+
+Durante la instalación de Windows, en esa pantalla sin unidades, se elige **«Cargar controlador»** y
+se apunta a la segunda unidad. Con las dos montadas a la vez no hay que expulsar el instalador para
+cargar los drivers, que es exactamente el problema que tendría una sola bandeja.
+
+Cuál archivo se usa lo resuelve el servidor: **el `virtio-win*` de nombre más alto** que haya en el
+directorio. El nombre lleva la versión adentro, así que clavarla en la configuración obligaría a
+editarla cada vez que se baja una nueva, y el síntoma de olvidarse sería una VM de Windows que no ve
+su disco. `GET /host/isos` devuelve cuál quedó elegido y su ruta, y la pantalla lo muestra —o avisa
+en amarillo si **no hay ninguno**, antes de que alguien arranque el instalador y se plante.
+
+A las VMs con plantilla no se les monta: no hay nadie instalando Windows a mano ahí.
+
+### El arranque es por dispositivo, no global
+
+El generador de XML emitía `<os><boot dev='hd'/></os>`: un solo orden para todo el dominio, que hay
+que reescribir entero para cambiarlo. Ahora el orden vive **en cada disco**:
+
+```xml
+<disk device='disk'>  <target dev='vda' bus='virtio'/>  <boot order='1'/>  <!-- 2 con ISO montado -->
+<disk device='cdrom'> <target dev='sdc' bus='sata'/>   <boot order='1'/>  <!-- solo si hay medio -->
+<disk device='cdrom'> <target dev='sdd' bus='sata'/>                      <!-- drivers, nunca arranca -->
+```
+
+Montar un ISO pasa a ser mover un número. Es además el modelo que ya usaban las VMs adoptadas del
+host, así que dejó de haber dos formas de decir lo mismo.
+
+**La bandeja `sdc` se agrega siempre, aunque esté vacía.** Es lo que permite cambiar el medio en
+caliente después: `virsh change-media` reemplaza el contenido de una bandeja que ya existe, y eso sí
+funciona con la VM encendida. Sin la bandeja habría que agregarle un dispositivo a un dominio vivo.
+
+> **`virsh reboot` NO aplica el cambio.** Es un reset ACPI dentro del **mismo proceso QEMU**, y ese
+> proceso ya tiene su configuración en memoria: no relee el XML redefinido. Sólo un proceso nuevo
+> —`destroy`/`shutdown` y después `start`— arranca con la configuración nueva. Es la trampa de todo
+> esto: con `reboot` la operación *parece* funcionar y no cambia nada. Por eso el panel hace un ciclo
+> de apagado real y el diálogo lo dice con todas las letras.
+
+### Formatear no es reinstalar
+
+En una VM con plantilla, «Reinstalar» vuelve a la imagen de origen. En una vacía no hay origen al
+cual volver, así que la operación equivalente es **formatear**: el disco se borra y se vuelve a crear
+vacío, del mismo tamaño. Se borra y recrea el qcow2 en vez de escribirle ceros —es instantáneo y le
+devuelve el espacio al host— y **el ISO montado se conserva**, porque quien formatea casi siempre lo
+hace para volver a instalar.
+
+El botón cambia de nombre solo: dice «Formatear» si la VM no tiene plantilla, y «Reinstalar» si la
+tiene.
+
+## Reconocer qué sistema quedó instalado
+
+Una VM instalada a mano no trae `qemu-guest-agent`. Las imágenes cloud sí —por eso alcanzaba antes—,
+pero un ISO de instalación no instala nada que el panel pueda usar para preguntar. El resultado era
+que la máquina se quedaba en `os_family = 'unknown'` para siempre, y con eso a mitad de camino: sin
+puerto de acceso publicado, con el reseteo de contraseña asumiendo Linux y sin forma de
+reconfigurarle la red.
+
+**`POST /vms/:id/detect-os`** ahora tiene **tres canales**, de más a menos confiable:
+
+1. **`qemu-guest-agent`** — lo dice el sistema que está *corriendo*. Es la verdad, y además no toca el
+   disco, así que sirve con la VM encendida.
+2. **El disco, con `virt-inspector`** — lo que está *instalado*. No es lo mismo (un disco puede tener
+   dos sistemas y arrancar uno) pero es una respuesta real y **no necesita que el huésped colabore**.
+3. **La plantilla de origen** — el fallback de siempre. Una VM vacía no tiene.
+
+El canal del disco no agrega una dependencia: **libguestfs ya era dependencia de producción** de este
+panel. `windowsFirstBoot.js` y `linuxCredentials.js` usan `guestfish -i`, y ese `-i` corre
+exactamente esta misma inspección — sólo que para saber dónde montar, y el resultado se tiraba.
+Medido sobre una VM real: **3 segundos**.
+
+Se guarda en la VM lo detectado (`os_variant`, `windows_branch`) y **de qué canal salió**
+(`os_detected_source`). Eso último no es adorno: permite que la pantalla diga «esto lo leí del disco»
+en vez de afirmar de más, porque leer el disco de una VM encendida puede dar una foto a medio
+escribir.
+
+De regalo, la rama de Windows —cliente o servidor— la reporta `virt-inspector` sola
+(`<product_variant>`), así que no hay que mantenerla a mano en ningún catálogo.
+
+### Lo que se destraba al detectar
+
+Detectar no es cosmético: es lo que habilita el resto.
+
+- **Se publica el puerto de acceso.** El alta saltea `provisionDefaultPorts` en las VMs vacías con el
+  comentario de que «se abre después, cuando `detect-os` confirme que hay algo instalado». Ese
+  *después* no existía: se instalaba Windows, se detectaba, y el 3389 no se publicaba nunca. Ahora se
+  llama, y **sólo en la transición** de `unknown` a un sistema real (llamarlo en cada clic dispararía
+  un `syncAllRules` por gusto). Devuelve `null` solo si la VM no tiene IP pública.
+- **La consola deja de ofrecer sólo VNC** y pasa a ofrecer SSH o RDP, el que corresponda.
+- **El reseteo de contraseña** toma el camino correcto en vez de asumir Linux.
+
+### Sin guest agent no hay red automática
+
+Conviene decirlo claro: **la red del huésped se configura por el `qemu-guest-agent` y por ningún otro
+lado**, ni en Linux ni en Windows. Es el único canal que entra sin depender de la red de la VM —que
+es justamente lo que hay que reparar—, y por eso `linuxNetwork` y `windowsNetwork` lo usan los dos.
+
+En una VM instalada a mano eso significa un problema de huevo y gallina: sin red no se puede
+`apt install qemu-guest-agent`, y sin el agente el panel no puede darle red. **Se rompe a mano, una
+vez**, entrando por la consola VNC y configurando la red con el esquema del panel (`/32` + gateway
+`on-link` + MTU 1400; ver *Modelo de red vigente*). Con eso se instala el agente, y a partir de ahí
+todo lo demás funciona solo, incluido «Reparar red» en cada arranque.
+
+La ficha avisa cuando el agente falta y muestra **el comando exacto para el sistema detectado**:
+`apt` en Debian/Ubuntu, `dnf` en la familia Red Hat, y en Windows el `.msi` que viene en el ISO de
+virtio-win —que en una VM vacía ya está montado en la segunda unidad.
+
 ## Restablecer la contraseña de una VM
 
 **`POST /vms/:id/password/reset`** genera una contraseña nueva y la aplica adentro. Cuál de los dos

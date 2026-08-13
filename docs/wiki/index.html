@@ -341,6 +341,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
     </details>
     <details class="book" open><summary>Uso diario</summary>
       <a href="#vms">Máquinas virtuales</a>
+      <a href="#vacias">Máquina vacía e ISOs</a>
       <a href="#consola">Consola y acceso</a>
       <a href="#puertos">Puertos publicados</a>
       <a href="#vpn">VPN de acceso</a>
@@ -533,6 +534,46 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
 
   <h3>Salida a internet</h3>
   <p>Cada VM tiene un interruptor de <strong>salida a internet</strong>. Apagarlo la deja sin llegar a internet, pero <strong>no la aísla de sus pares</strong> ni de la VPN: el vecino de al lado no es internet, y el interruptor dice «internet».</p>
+</section>
+
+<section id="vacias">
+  <span class="eyebrow">Uso diario</span>
+  <h2>Máquina vacía e ISOs</h2>
+
+  <p>El catálogo de plantillas cubre lo que el panel sabe instalar solo. Para todo lo demás —una distribución que no está en la lista, una versión vieja de Windows, un particionado especial— existe la <strong>máquina vacía</strong>: disco en blanco, sin sistema operativo, y un ISO para instalarlo a mano.</p>
+
+  <p>La crea un <strong>administrador</strong>, desde el asistente de alta: al lado de las plantillas hay una opción «Máquina vacía». No es un producto que se entregue funcionando — nace <strong>apagada</strong>, sin usuario y sin contraseña.</p>
+
+  <h3>Los pasos, en orden</h3>
+  <div class="tw"><table>
+    <tr><th>#</th><th>Qué hacés</th><th>Por qué</th></tr>
+    <tr><td>1</td><td>«Montar ISO» y encender</td><td>Hasta que haya un sistema, la <strong>consola VNC es la única forma de entrar</strong>: no hay SSH ni RDP porque no hay nada escuchando.</td></tr>
+    <tr><td>2</td><td>Instalar el sistema y crear ahí el usuario y la contraseña</td><td>El panel <strong>no las pone ni las conoce</strong>. No hay forma de recuperarlas desde acá: anotalas.</td></tr>
+    <tr><td>3</td><td>Instalar el <code>qemu-guest-agent</code> adentro</td><td>Es el único canal por el que el panel puede configurarle la red o cambiar la contraseña con la máquina encendida.</td></tr>
+    <tr><td>4</td><td>«Detectar sistema operativo»</td><td>Recién ahí el panel sabe qué instalaste y habilita el acceso correcto, el puerto y el resto de las acciones.</td></tr>
+  </table></div>
+
+  <p>Mientras falte algo de eso, la ficha muestra un cartel amarillo con la lista. Se va solo cuando la detección encuentra un sistema.</p>
+
+  <h3>Montar y expulsar</h3>
+  <p>Un solo botón que alterna: dice <strong>«Montar ISO»</strong> si la bandeja está vacía y <strong>«Expulsar»</strong> si hay algo puesto. Al montar, la máquina pasa a arrancar del CD; al expulsar, vuelve a arrancar de su disco.</p>
+  <p>El medio se cambia <strong>en caliente</strong>, sin apagar la VM. Pero <strong>arrancar</strong> de un ISO recién montado sí exige reiniciar: un sistema ya arrancado no puede cambiar de dónde arrancó. Por eso el diálogo pregunta cada vez si reiniciar ahora o más tarde.</p>
+
+  <div class="note"><p><strong>El botón «Reiniciar» de la barra no alcanza</strong> para tomar un ISO nuevo en una VM que ya tiene sistema: reinicia el sistema operativo, no la máquina virtual. Hay que apagarla y encenderla, que es lo que hace «Reiniciar ahora» del diálogo.</p></div>
+
+  <h3>Apagar y reiniciar una máquina vacía</h3>
+  <p>Mientras no haya sistema operativo, <strong>apagar y reiniciar son forzados</strong>, y el botón «Forzar apagado» no aparece porque sería el mismo. El motivo: el apagado ordenado lo atiende el sistema operativo, y acá no hay ninguno — pedirlo sería esperar el tiempo de espera completo para no apagar nada. Es inofensivo: no hay ningún sistema de archivos montado que se pueda corromper. En cuanto se detecte un sistema, todo vuelve a la normalidad.</p>
+
+  <h3>Windows necesita los drivers virtio</h3>
+  <p>El disco de las VMs es <strong>virtio</strong>, que es el rápido, y el instalador de Windows <strong>no lo ve</strong>: llega a la pantalla de particionado y dice «no se encontraron unidades».</p>
+  <p>Por eso, a una máquina vacía el panel le monta <strong>dos</strong> unidades: el instalador que elegiste, y otra fija con los drivers (<code>virtio-win</code>). En esa pantalla sin unidades, elegí <strong>«Cargar controlador»</strong> y apuntá a la segunda unidad. No hace falta expulsar el instalador.</p>
+  <p>El diálogo de montaje te dice qué archivo de drivers se está usando, y <strong>avisa en amarillo si no hay ninguno</strong> en el servidor — conviene mirarlo antes de empezar una instalación de Windows.</p>
+
+  <h3>Formatear</h3>
+  <p>En una máquina vacía el botón no dice «Reinstalar» sino <strong>«Formatear»</strong>: no hay plantilla de origen a la cual volver, así que la operación es dejar el disco en blanco otra vez. El ISO montado <strong>se conserva</strong>, porque quien formatea casi siempre lo hace para volver a instalar.</p>
+
+  <h3>De dónde salen los ISOs</h3>
+  <p>De una carpeta del servidor. Se copian ahí y aparecen solos en el selector; se borran y desaparecen. No se suben desde el panel: son archivos de varios GB. Si el ISO que necesitás no está en la lista, pedíselo a quien administra el servidor.</p>
 </section>
 
 <section id="consola">
@@ -1322,7 +1363,8 @@ cd /opt/vpscp/backend &amp;&amp; node --test "test/*.test.js"</code></pre>
      otra vez. */
   var INDICE = [
     ['adaptadores', 'modelo'], ['adoptar ruteo', 'ruteo'], ['ajustes', 'ajustes'],
-    ['alta de máquina', 'vms'], ['API', 'entrar'], ['auditoría', 'ajustes'],
+    ['alta de máquina', 'vms'], ['API', 'entrar'],
+    ['bandeja de CD', 'vacias'], ['drivers virtio', 'vacias'], ['auditoría', 'ajustes'],
     ['borrar una VM', 'vms'], ['bridge de VMs', 'modelo'],
     ['capacidad', 'capacidad'], ['certificado', 'certificado'], ['ciclo de cobro', 'creditos'],
     ['códigos promocionales', 'recarga'], ['confirmar un cambio', 'exposicion'],
@@ -1345,7 +1387,8 @@ cd /opt/vpscp/backend &amp;&amp; node --test "test/*.test.js"</code></pre>
     ['puertos publicados', 'puertos'], ['puertos ofuscados', 'puertos'],
     ['quedarse afuera', 'emergencias'], ['QR de VPN', 'vpn'],
     ['recarga manual', 'recarga'], ['recuperación (accesos de)', 'entrar'],
-    ['red interna', 'modelo'], ['reinstalar', 'vms'], ['reservar una IP', 'ips'],
+    ['red interna', 'modelo'], ['formatear', 'vacias'], ['ISO', 'vacias'], ['maquina vacia', 'vacias'],
+    ['montar ISO', 'vacias'], ['reinstalar', 'vms'], ['sin sistema operativo', 'vacias'], ['reservar una IP', 'ips'],
     ['revertir un cambio', 'exposicion'], ['roles', 'roles'], ['ruteo', 'ruteo'],
     ['salida a internet', 'salida'], ['saldo agotado', 'creditos'],
     ['seeds de permisos', 'roles'], ['SNAT', 'salida'], ['soporte', 'soporte'],

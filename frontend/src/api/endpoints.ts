@@ -1179,12 +1179,27 @@ export interface HostIso {
   modified_at: string
 }
 
+export interface HostIsoLibrary {
+  isos: HostIso[]
+  /**
+   * El ISO de drivers virtio que el panel le monta como segunda unidad a las VMs
+   * vacías. En `null` no hay ninguno en el servidor, y entonces un instalador de
+   * Windows no va a ver el disco (que es virtio).
+   *
+   * Lo resuelve el servidor —«el `virtio-win*` de nombre más alto»— para que la
+   * regla no viva en dos lados.
+   */
+  drivers_iso: { filename: string, path: string } | null
+  /** Dónde hay que dejar los archivos para que aparezcan acá. */
+  isos_path: string
+}
+
 export const hostApi = {
   capacity: () => apiRequest<HostCapacity>('/host/capacity'),
   setLimits: (body: Partial<CapacityLimits>) =>
     apiRequest<Required<HostCapacity>>('/host/capacity', { method: 'PUT', body }),
   /** Lo que haya en el directorio de ISOs del host. Se deja por scp y aparece solo. */
-  isos: () => apiRequest<HostIso[]>('/host/isos')
+  isos: () => apiRequest<HostIsoLibrary>('/host/isos')
 }
 
 // --- VPN WireGuard ----------------------------------------------------------

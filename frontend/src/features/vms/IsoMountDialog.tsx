@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Alert, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
+  Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
   FormControl, FormControlLabel, MenuItem, Radio, RadioGroup, Stack, TextField, Typography
 } from '@mui/material'
 import { hostApi, vmsApi, type Vm } from '../../api/endpoints'
@@ -27,6 +27,8 @@ export function IsoMountDialog ({ vm, open, onClose, onDone }: {
 
   const montado = vm.mounted_iso
   const corriendo = (vm.live_state || vm.last_known_state) === 'running'
+  // Sin plantilla de origen: es la que lleva la segunda unidad con los drivers.
+  const esVacia = !vm.template
 
   const [seleccion, setSeleccion] = useState('')
   const [reiniciar, setReiniciar] = useState(false)
@@ -73,23 +75,41 @@ export function IsoMountDialog ({ vm, open, onClose, onDone }: {
             : (
               <>
                 {isos.isFetching && <CircularProgress size={20} />}
-                {isos.data && isos.data.length === 0 && (
-                  <Alert severity="info">{t('vms.iso.emptyLibrary')}</Alert>
+                {isos.data && isos.data.isos.length === 0 && (
+                  <Alert severity="info">{t('vms.iso.emptyLibrary', { path: isos.data.isos_path })}</Alert>
                 )}
-                {isos.data && isos.data.length > 0 && (
+                {isos.data && isos.data.isos.length > 0 && (
                   <TextField
                     select fullWidth size="small"
                     label={t('vms.iso.selectLabel')}
-                    helperText={t('vms.iso.selectHint')}
+                    helperText={t('vms.iso.selectHint', { path: isos.data.isos_path })}
                     value={seleccion}
                     onChange={(e) => setSeleccion(e.target.value)}
                   >
-                    {isos.data.map((i) => (
+                    {isos.data.isos.map((i) => (
                       <MenuItem key={i.filename} value={i.filename}>
                         {i.filename} · {(i.size_bytes / 1024 ** 3).toFixed(1)} GB
                       </MenuItem>
                     ))}
                   </TextField>
+                )}
+
+                {/* Qué archivo de drivers se le montó, con nombre y ruta. En una
+                    VM vacía el disco es virtio y un instalador de Windows no lo
+                    ve sin estos drivers, así que si NO hay ninguno hay que
+                    decirlo antes de que la persona arranque el instalador y se
+                    encuentre con «no se encontraron unidades». */}
+                {esVacia && isos.data && (
+                  isos.data.drivers_iso
+                    ? (
+                      <Alert severity="info">
+                        {t('vms.iso.driversMounted', { name: isos.data.drivers_iso.filename })}
+                        <Box component="code" sx={{ display: 'block', mt: 0.5, fontSize: 12, wordBreak: 'break-all' }}>
+                          {isos.data.drivers_iso.path}
+                        </Box>
+                      </Alert>
+                      )
+                    : <Alert severity="warning">{t('vms.iso.driversMissing', { path: isos.data.isos_path })}</Alert>
                 )}
               </>
               )}

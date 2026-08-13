@@ -305,8 +305,8 @@
   "vms.iso.ejectTitle": "Expulsar el ISO",
   "vms.iso.ejectBody": "Se va a expulsar «{name}» y la máquina vuelve a arrancar de su disco interno.",
   "vms.iso.selectLabel": "ISO",
-  "vms.iso.selectHint": "Salen del directorio de ISOs del servidor. Para agregar uno, copialo ahí y va a aparecer en esta lista.",
-  "vms.iso.emptyLibrary": "No hay ningún ISO en el servidor. Copiá uno al directorio de ISOs y volvé a abrir esta ventana.",
+  "vms.iso.selectHint": "Salen de {path} en el servidor. Para agregar uno, copialo ahí y va a aparecer en esta lista.",
+  "vms.iso.emptyLibrary": "No hay ningún ISO en el servidor. Copiá uno a {path} y volvé a abrir esta ventana.",
   "vms.iso.whenTitle": "¿Cuándo se aplica?",
   "vms.iso.restartNow": "Reiniciar ahora (apaga y enciende la máquina)",
   "vms.iso.restartLater": "Más tarde, la próxima vez que se encienda",
@@ -338,5 +338,9 @@
   "vms.blank.step1": "Montá un ISO con «Montar ISO» y encendé la máquina para arrancar el instalador. La consola VNC es la única vía de acceso hasta que haya un sistema.",
   "vms.blank.step2": "Instalá el sistema operativo y creá ahí el usuario y la contraseña. El panel no los pone ni los conoce, así que anotalos: no hay forma de recuperarlos desde acá.",
   "vms.blank.step3": "Instalá el qemu-guest-agent adentro. Sin él el panel no puede configurarle la red ni restablecer la contraseña con la máquina encendida.",
-  "vms.blank.step4": "Tocá «Detectar sistema operativo». Recién ahí el panel sabe qué instalaste y habilita el acceso por SSH o RDP, el puerto correspondiente y el resto de las acciones."
+  "vms.blank.step4": "Tocá «Detectar sistema operativo». Recién ahí el panel sabe qué instalaste y habilita el acceso por SSH o RDP, el puerto correspondiente y el resto de las acciones.",
+  "vms.iso.driversMounted": "Los drivers virtio ya están montados como segunda unidad ({name}). Windows los necesita para ver el disco: durante la instalación, en la pantalla donde no aparece ninguna unidad, elegí «Cargar controlador» y buscalos ahí.",
+  "vms.iso.driversMissing": "No hay ningún virtio-win en el servidor. Un instalador de Windows NO va a ver el disco de esta máquina y se va a plantar en «no se encontraron unidades». Bajá el ISO de virtio-win y copialo a {path}.",
+  "vms.actions.stopForcedHint": "Esta máquina no tiene sistema operativo, así que el apagado es forzado: no hay nadie adentro que atienda un apagado ordenado. Es inofensivo, no hay nada montado que se pueda corromper.",
+  "vms.actions.rebootForcedHint": "Sin sistema operativo el reinicio es forzado (se apaga y se enciende de verdad). Además es lo que hace falta para que tome un ISO recién montado: un reinicio normal no relee la configuración."
 }

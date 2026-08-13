@@ -5,6 +5,7 @@ const { z } = require('zod')
 const db = require('../db/knex')
 const audit = require('../middleware/audit')
 const hostCapacity = require('../services/hostCapacity')
+const config = require('../config')
 const isoLibrary = require('../services/isoLibrary')
 const { authenticate, authorize, hasPermission } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
@@ -79,7 +80,19 @@ router.put('/capacity', authorize('settings.manage'), validate(topesSchema), asy
  * un secreto y no dicen nada del host mas alla de que sistemas ofrece.
  */
 router.get('/isos', authorize('vms.create'), asyncHandler(async (req, res) => {
-  return ok(res, await isoLibrary.list())
+  const [isos, drivers] = await Promise.all([isoLibrary.list(), isoLibrary.driversIso()])
+  return ok(res, {
+    isos,
+    // Cual es el ISO de drivers virtio y donde esta. Se devuelve resuelto por el
+    // servidor y no se deduce en el frontend: la regla es "el `virtio-win*` de
+    // nombre mas alto", y tenerla en dos lados garantiza que un dia difieran.
+    //
+    // La pantalla lo necesita para poder decir QUE archivo se le monto a la VM
+    // vacia como segunda unidad, y para avisar cuando NO hay ninguno -- que es
+    // el caso en el que un instalador de Windows no va a ver el disco.
+    drivers_iso: drivers ? { filename: drivers.split('/').pop(), path: drivers } : null,
+    isos_path: config.infra.isosPath
+  })
 }))
 
 module.exports = router

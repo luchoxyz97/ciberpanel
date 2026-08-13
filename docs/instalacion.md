@@ -277,6 +277,40 @@ mv noble-server-cloudimg-amd64.img ubuntu-24.04.qcow2
 
 Y darla de alta desde el panel (Plantillas → Crear) o por `POST /api/templates`.
 
+### 7.b Biblioteca de ISOs (para las VMs vacías)
+
+Aparte de las plantillas, un administrador puede crear una **VM vacía** e instalarle un sistema a
+mano desde un ISO. Esos ISOs viven en `ISOS_PATH` —por defecto `/var/lib/libvirt/isos`— y el panel
+**solo lee** de ahí: se copian por `scp` y aparecen solos en el selector.
+
+```bash
+install -d -o libvirt-qemu -g libvirt-qemu /var/lib/libvirt/isos
+# y copiar ahí los .iso que quieras ofrecer
+```
+
+Los archivos tienen que ser **legibles por el usuario de QEMU** (`libvirt-qemu`). No hace falta
+registrar nada en la base ni reiniciar el panel.
+
+> **Si vas a instalar Windows, el ISO de virtio-win no es opcional.**
+>
+> El disco de las VMs es **virtio**, que es el rápido, y el instalador de Windows **no lo ve**: llega
+> a la pantalla de particionado y dice *«no se encontraron unidades»*. Los drivers vienen en un ISO
+> aparte:
+>
+> ```bash
+> cd /var/lib/libvirt/isos
+> curl -LO https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso
+> # renombralo con la version, p.ej. virtio-win-0.1.285.iso
+> ```
+>
+> El panel se lo monta **solo** a las VMs vacías, como segunda unidad (`sdd`), además del instalador
+> (`sdc`). Con las dos a la vez no hay que expulsar una para cargar la otra: en la pantalla sin
+> unidades se elige «Cargar controlador» y se apunta a la segunda.
+>
+> Cuál archivo usa lo decide el servidor: **el `virtio-win*` de nombre más alto** del directorio, así
+> que al bajar una versión nueva no hay que tocar ninguna configuración. `GET /api/host/isos`
+> devuelve cuál quedó elegido, y la pantalla de montaje **avisa en amarillo si no hay ninguno**.
+
 ---
 
 ## 8. Publicar cambios del frontend
