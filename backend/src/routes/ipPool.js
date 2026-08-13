@@ -9,6 +9,7 @@ const config = require('../config')
 const hostRoute = require('../services/hostRoute')
 const networkSettings = require('../services/networkSettings')
 const networkEngine = require('../services/networkEngine')
+const hostInventory = require('../services/hostInventory')
 const audit = require('../middleware/audit')
 const { authenticate, authorize } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
@@ -81,23 +82,107 @@ router.get('/', authorize('ippool.read'), validate(listQuerySchema, 'query'), as
   )
 }))
 
-router.post('/', authorize('ippool.write'), validate(createSchema), asyncHandler(async (req, res) => {
-  // En modo laboratorio el pool no se administra, y el freno va en las tres
-  // escrituras y no solo en el alta: no es que "no haga falta", es que cada una
-  // tiene un efecto sobre el HOST que ahi no existe. Esta escribe una ruta /32
-  // hacia el bridge `wanip`, que en un hipervisor de casa no esta; el DELETE
-  // borra esa misma ruta; y el PATCH cambia el gateway y el MTU de direcciones
-  // que ningun ruleset va a emitir. Dejarlas pasar produciria filas y rutas que
-  // el panel muestra y que no gobiernan nada.
-  //
-  // La LECTURA queda abierta a proposito: quien alterno de modo tiene que poder
-  // ver que sus direcciones siguen guardadas.
-  await networkSettings.assertPoolAdministrable()
+/**
+ * PROVEEDOR: la direccion llega por el tunel y se rutea al bridge `wanip`.
+ *
+ * El aviso nombra las dos lineas de `wg0.conf` porque ese archivo se administra
+ * a mano: repone al levantar el tunel la IP publica del panel, la tabla de
+ * ruteo 100 y la salida a internet de todas las VMs, y que el backend lo
+ * reescriba es un riesgo que no paga lo que ahorra.
+ */
+async function aplicarEnProveedor (ip) {
+  const bridge = config.infra.bridge
+  const lineas = [
+    `PostUp = ip route add ${ip}/32 dev ${bridge} || true`,
+    `PreDown = ip route del ${ip}/32 dev ${bridge} || true`
+  ].join('\n')
 
+  try {
+    await hostRoute.addRoute(ip, bridge)
+    return {
+      warning: 'La ruta quedo aplicada en caliente, pero NO sobrevive a un reinicio del tunel. ' +
+        `Agrega estas dos lineas en /etc/wireguard/wg0.conf:\n${lineas}`
+    }
+  } catch (err) {
+    return {
+      warning: `No se pudo aplicar la ruta en caliente (${err.message}): la IP todavia no es alcanzable. ` +
+        `Aplicala con "ip route add ${ip}/32 dev ${bridge}" y agrega estas dos lineas ` +
+        `en /etc/wireguard/wg0.conf para que persista:\n${lineas}`
+    }
+  }
+}
+
+/**
+ * LABORATORIO: la direccion es de la red de casa y el host tiene que TOMARLA.
+ *
+ * No una ruta: en una LAN no hay nadie aguas arriba que anuncie esa direccion,
+ * asi que si el host no la tiene puesta nadie contesta su ARP y el paquete no
+ * llega nunca. Ver el encabezado de `services/hostRoute.js`.
+ *
+ * El aviso dice las dos cosas que el panel no puede hacer por su cuenta y que,
+ * sin hacerlas, rompen en distinto momento: persistirla (se pierde en el proximo
+ * reboot) y sacar el rango del DHCP del router (el dia que se la de a otro
+ * aparato, chocan).
+ */
+async function aplicarEnLaboratorio (ip, iface) {
+  const persistir = `Para que sobreviva a un reinicio, agregala a la configuracion de red del servidor ` +
+    `(por ejemplo "up ip addr add ${ip}/32 dev ${iface} || true" en /etc/network/interfaces.d/).`
+  const dhcp = 'Y acordate de dejar esta direccion FUERA del rango que reparte por DHCP el router de tu ' +
+    'red: si se la da a otro aparato, los dos dejan de andar bien.'
+
+  try {
+    await hostRoute.addLocalAddress(ip, iface)
+    return { warning: `${ip} ya esta puesta en ${iface} y el servidor responde por ella. ${persistir} ${dhcp}` }
+  } catch (err) {
+    return {
+      warning: `No se pudo poner ${ip} en ${iface} (${err.message}): todavia no se llega a ella. ` +
+        `Aplicala con "ip addr add ${ip}/32 dev ${iface}". ${persistir} ${dhcp}`
+    }
+  }
+}
+
+router.post('/', authorize('ippool.write'), validate(createSchema), asyncHandler(async (req, res) => {
   const body = req.body
+  const perfil = await networkSettings.getPerfilDeRed()
 
   if (await db('ip_pool').where({ ip_address: body.ip_address }).first()) {
     throw ApiError.conflict(`La IP ${body.ip_address} ya esta en el pool`)
+  }
+
+  // --- Laboratorio: que no se la estemos robando a nadie ----------------------
+  //
+  // La direccion sale de la red de CASA, donde hay un router repartiendo por
+  // DHCP y aparatos que el panel no conoce. Si el router ya se la dio a un
+  // celular y el panel la entrega igual, se rompe el celular -- y el sintoma,
+  // internet que va y viene en un aparato, no se parece en nada a su causa. Es
+  // la clase de error que se ataja en el alta o no se ataja nunca.
+  //
+  // El chequeo es un ARP, no un ping: lo que importa no es si el aparato
+  // contesta ICMP -- puede tenerlo apagado-- sino si contesta que la direccion
+  // es suya. Ver `hostInventory.arpProbe`.
+  if (perfil.laboratorio) {
+    if (!perfil.uplinkInterface) {
+      throw ApiError.badRequest(
+        'Este panel está en modo laboratorio pero todavía no tiene cargada la interfaz por la que sale ' +
+        'a internet. Sin eso no se puede saber en qué red vive esta dirección ni ponerla en el servidor. ' +
+        'Cargala en Administración → Ajustes → Modo de operación.'
+      )
+    }
+    const propias = (await hostInventory.ipv4Interfaces()).flatMap((i) => i.addresses.map((a) => a.address))
+    if (propias.includes(body.ip_address)) {
+      throw ApiError.conflict(
+        `La dirección ${body.ip_address} ya es del propio servidor. Entregársela a una VM dejaría al ` +
+        'panel sin la suya: elegí otra.'
+      )
+    }
+    const sonda = await hostInventory.arpProbe(body.ip_address, perfil.uplinkInterface)
+    if (sonda.ocupada) {
+      throw ApiError.conflict(
+        `Ya hay un equipo usando ${body.ip_address} en tu red (MAC ${sonda.lladdr}). Entregársela a una ` +
+        'VM le rompería la conexión a ese equipo, con un síntoma que no se parece en nada a su causa. ' +
+        'Elegí una dirección libre, y reservá el rango que le des al panel FUERA del DHCP de tu router.'
+      )
+    }
   }
 
   const [id] = await db('ip_pool').insert({
@@ -108,41 +193,25 @@ router.post('/', authorize('ippool.write'), validate(createSchema), asyncHandler
 
   await audit.record(req, { action: 'ippool.create', targetType: 'ip', targetId: id, details: body })
 
-  // La ruta /32 es propia del POOL (vale para toda IP del pool, este o no
-  // asignada a una VM), no de una VM en particular -por eso se aplica aca y no
-  // en el alta/baja de una VM (ver services/vmProvisioning.js).
+  // --- El efecto sobre el host, que es distinto en cada modo ------------------
   //
-  // Se aplica SOLO en caliente, y el panel NO persiste nada: `wg0.conf` se
-  // administra a mano (mismo criterio que scripts/import-ips.js). Ese archivo
-  // repone al levantar el tunel la IP publica del panel, la tabla de ruteo 100
-  // y la salida a internet de todas las VMs; que el backend lo reescriba es un
-  // riesgo que no paga lo que ahorra.
+  // Vale para toda IP del pool, este o no asignada a una VM -- por eso se aplica
+  // aca y no en el alta/baja de una VM (ver services/vmProvisioning.js).
   //
-  // Por eso el alta AVISA SIEMPRE, no solo cuando falla: sin las dos lineas en
-  // `wg0.conf` la IP anda hasta el proximo reboot y despues desaparece sin que
-  // nada lo registre, que es el peor final posible.
-  const bridge = config.infra.bridge
-  const lineas = [
-    `PostUp = ip route add ${body.ip_address}/32 dev ${bridge} || true`,
-    `PreDown = ip route del ${body.ip_address}/32 dev ${bridge} || true`
-  ].join('\n')
-
-  let warning
-  try {
-    await hostRoute.addRoute(body.ip_address, bridge)
-    warning = `La ruta quedo aplicada en caliente, pero NO sobrevive a un reinicio del tunel. ` +
-      `Agrega estas dos lineas en /etc/wireguard/wg0.conf:\n${lineas}`
-  } catch (err) {
-    warning = `No se pudo aplicar la ruta en caliente (${err.message}): la IP todavia no es alcanzable. ` +
-      `Aplicala con "ip route add ${body.ip_address}/32 dev ${bridge}" y agrega estas dos lineas ` +
-      `en /etc/wireguard/wg0.conf para que persista:\n${lineas}`
-  }
+  // Se aplica SOLO en caliente y el panel NO persiste nada, en los dos modos:
+  // ni `wg0.conf` ni `/etc/network/interfaces` se tocan desde el backend (mismo
+  // criterio que scripts/import-ips.js). Por eso el alta AVISA SIEMPRE, no solo
+  // cuando falla: sin la linea equivalente en el archivo que corresponda, la
+  // direccion anda hasta el proximo reboot y despues desaparece sin que nada lo
+  // registre, que es el peor final posible.
+  const { warning } = perfil.laboratorio
+    ? await aplicarEnLaboratorio(body.ip_address, perfil.uplinkInterface)
+    : await aplicarEnProveedor(body.ip_address)
 
   return created(res, { ...(await db('ip_pool').where({ id }).first()), warning })
 }))
 
 router.patch('/:id', authorize('ippool.write'), validate(updateSchema), asyncHandler(async (req, res) => {
-  await networkSettings.assertPoolAdministrable()
   const id = Number(req.params.id)
   const current = await db('ip_pool').where({ id }).first()
   if (!current) throw ApiError.notFound(`No existe la IP ${id} en el pool`)
@@ -246,7 +315,6 @@ router.patch('/:id', authorize('ippool.write'), validate(updateSchema), asyncHan
 }))
 
 router.delete('/:id', authorize('ippool.write'), asyncHandler(async (req, res) => {
-  await networkSettings.assertPoolAdministrable()
   const id = Number(req.params.id)
   const current = await db('ip_pool').where({ id }).first()
   if (!current) throw ApiError.notFound(`No existe la IP ${id} en el pool`)
@@ -255,12 +323,23 @@ router.delete('/:id', authorize('ippool.write'), asyncHandler(async (req, res) =
   }
 
   await db('ip_pool').where({ id }).del()
-  // Se quita en caliente. La contraparte en `wg0.conf` -si alguien la agrego al
-  // dar de alta la IP- queda a mano: esta respuesta es 204 y cambiarla a 200 con
-  // cuerpo seria un cambio de contrato por un aviso menor. Una linea sobrante
-  // solo repone una ruta hacia una IP que ya no se le asigna a nadie, y lleva
-  // `|| true`, asi que no rompe el levantado del tunel.
-  await hostRoute.delRoute(current.ip_address, config.infra.bridge).catch(() => {})
+  // Se quita en caliente, con la operacion inversa a la del alta segun el modo:
+  // una ruta en proveedor, la direccion de la interfaz en laboratorio.
+  //
+  // La contraparte persistida -- si alguien la agrego a `wg0.conf` o a la
+  // configuracion de red -- queda a mano: esta respuesta es 204 y cambiarla a
+  // 200 con cuerpo seria un cambio de contrato por un aviso menor. Lo que quede
+  // sobrando repone algo hacia una direccion que ya no se le asigna a nadie.
+  //
+  // Los dos van con `.catch(() => {})`: la fila YA se borro, y fallar aca
+  // dejaria el pool y el host discrepando con un 500 que no dice cual de los dos
+  // quedo bien.
+  const perfil = await networkSettings.getPerfilDeRed()
+  if (perfil.laboratorio && perfil.uplinkInterface) {
+    await hostRoute.delLocalAddress(current.ip_address, perfil.uplinkInterface).catch(() => {})
+  } else if (!perfil.laboratorio) {
+    await hostRoute.delRoute(current.ip_address, config.infra.bridge).catch(() => {})
+  }
   await audit.record(req, { action: 'ippool.delete', targetType: 'ip', targetId: id, details: { ip_address: current.ip_address } })
   return noContent(res)
 }))

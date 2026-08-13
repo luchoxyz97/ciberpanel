@@ -12,6 +12,8 @@
 
 const { execFile } = require('node:child_process')
 const { promisify } = require('node:util')
+const dns = require('node:dns/promises')
+const net = require('node:net')
 const config = require('../config')
 
 const exec = promisify(execFile)
@@ -252,6 +254,86 @@ async function linkExists (name) {
   }
 }
 
+/**
+ * A que IPv4 resuelve un nombre HOY, o `[]` si no resuelve.
+ *
+ * Es para DECIRLE al operador a donde apunta el nombre que acaba de cargar, no
+ * para decidir nada: un DDNS recien creado no resuelve todavia, y rechazarlo
+ * obligaria a configurar el panel en un orden que no siempre se puede. Por eso
+ * devuelve lista vacia en vez de tirar -- el llamador arma un aviso, nunca un
+ * error.
+ *
+ * El timeout es corto y propio: `dns.resolve4` sin el se queda esperando al
+ * resolver del sistema, y esto corre adentro del PUT que guarda el modo de
+ * operacion. Que guardar la configuracion de red tarde diez segundos porque un
+ * DNS no contesta seria peor que no dar el dato.
+ */
+const TIMEOUT_DNS_MS = 3000
+
+async function resolveIpv4 (nombre) {
+  if (!nombre) return []
+  // Una IP literal no se consulta: `resolve4` sobre "192.168.1.50" falla con
+  // ENOTFOUND y el aviso diria que no resuelve, sobre algo que no necesita
+  // resolverse.
+  if (net.isIPv4(nombre)) return [nombre]
+
+  try {
+    return await Promise.race([
+      dns.resolve4(nombre),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), TIMEOUT_DNS_MS))
+    ])
+  } catch {
+    return []
+  }
+}
+
+/**
+ * ¿Hay alguien usando esta direccion en la LAN?
+ *
+ * Se usa antes de cargar una direccion de la red de casa al pool. Si el router
+ * ya se la dio a un celular y el panel la entrega igual, se rompe el celular --
+ * y el sintoma, internet que va y viene en un aparato, no se parece en nada a su
+ * causa. Es la clase de error que hay que atajar en el alta o no se ataja nunca.
+ *
+ * COMO: un ping que casi seguro no va a ser contestado, y despues la tabla de
+ * vecinos. Lo que importa no es la respuesta ICMP -- un aparato puede tenerla
+ * apagada-- sino que el ping FUERZA una consulta ARP, y a esa contesta todo lo
+ * que este en la red. Si quedo un `lladdr`, hay alguien.
+ *
+ * Va con `ping` + `ip neigh` y no con `arping`, que seria la herramienta obvia:
+ * `arping` no viene instalado y agregar un paquete al instalador por una sola
+ * comprobacion no lo paga. Los dos que se usan aca ya son dependencias.
+ *
+ * Las direcciones que el host YA TIENE no aparecen: nadie hace ARP por si mismo.
+ * Por eso el llamador cruza ademas contra `ipv4Interfaces()`.
+ *
+ * Si no se puede probar -- sin interfaz, `ip` que no soporta `-j`-- devuelve
+ * `{ ocupada: false, indeterminado: true }`. El llamador decide: hoy deja pasar
+ * con un aviso, porque negar el alta por no haber podido preguntar dejaria el
+ * pool inadministrable en un host donde la sonda no funciona.
+ */
+async function arpProbe (ip, iface) {
+  if (!net.isIPv4(ip) || !iface) return { ocupada: false, indeterminado: true }
+
+  // El ping falla casi siempre y no se mira: solo esta para que salga el ARP.
+  await run('ping', ['-c', '1', '-W', '1', '-I', iface, ip]).catch(() => null)
+
+  let vecinos
+  try {
+    vecinos = JSON.parse(await run('ip', ['-j', 'neigh', 'show', ip, 'dev', iface]))
+  } catch {
+    return { ocupada: false, indeterminado: true }
+  }
+  if (!Array.isArray(vecinos)) return { ocupada: false, indeterminado: true }
+
+  // `INCOMPLETE` sin `lladdr` es exactamente "pregunte y no contesto nadie", o
+  // sea libre. La presencia de `lladdr` es la unica senal de que hay alguien.
+  const conMac = vecinos.find((v) => v && v.lladdr)
+  return conMac
+    ? { ocupada: true, lladdr: conMac.lladdr, indeterminado: false }
+    : { ocupada: false, indeterminado: false }
+}
+
 module.exports = {
   domainState,
   parseDomainList,
@@ -262,5 +344,7 @@ module.exports = {
   inventory,
   nodeInfo,
   ipv4Interfaces,
-  linkExists
+  linkExists,
+  resolveIpv4,
+  arpProbe
 }

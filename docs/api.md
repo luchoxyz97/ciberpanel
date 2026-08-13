@@ -725,16 +725,23 @@ de internet o de la red de casa, si el menú tiene «IPs públicas»—, así qu
 saberlo. Lo que se publica es cómo está armado el panel, no cómo está armada la red:
 
 ```json
-{ "data": { "operation_mode": "homelab", "publish_address": "192.168.1.50", "offers_public_ip": false } }
+{ "data": { "operation_mode": "homelab", "publish_address": "192.168.1.50",
+            "public_hostname": "casa.duckdns.org", "offers_public_ip": true } }
 ```
 
-`publish_address` sí sale para cualquiera, y es deliberado: es literalmente lo que el usuario
-escribe en su cliente de SSH para entrar a su propia máquina. Esconderlo dejaría al panel publicando
-un puerto sin decir dónde. En modo proveedor va `null` —ahí la dirección es la de cada VM, y esa ya
-la trae el detalle de la VM.
+Las dos direcciones salen para cualquier sesión, y es deliberado: son literalmente lo que el usuario
+escribe en su cliente de SSH para entrar a su propia máquina. Esconderlas dejaría al panel
+publicando un puerto sin decir dónde. En modo proveedor van `null` —ahí la dirección es la de cada
+VM, y esa ya la trae el detalle de la VM.
+
+**Son dos cosas distintas.** `publish_address` es donde el **firewall recibe** y tiene que ser una
+IPv4: se interpola cruda en `ip daddr … dnat to …`, y nftables no sabe re-resolver un nombre —uno
+que no resuelva invalida el ruleset *entero*. `public_hostname` es lo que el panel **le dice a una
+persona**, acepta un dominio o un DDNS, y **nunca entra al ruleset**; el generador ni lo recibe.
+Hacen falta las dos porque el router hogareño típico no hace NAT loopback.
 
 Con `network.mode.manage` se agregan los valores **crudos** de la fila (`uplink_interface`,
-`publish_address_raw`, `trusted_cidrs`, `public_port_max`, `reserved_host_ports`,
+`publish_address_raw`, `public_hostname_raw`, `trusted_cidrs`, `public_port_max`, `reserved_host_ports`,
 `vpn_endpoint_host`, `vpn_mtu`) y un objeto `effective` con los **resueltos**. Hacen falta los dos:
 vacío significa «usá el default del modo», y si el formulario recibiera solo los resueltos, abrirlo
 y guardar sin tocar nada convertiría cada default en un valor fijo para siempre.
@@ -748,6 +755,7 @@ internet, y sin la dirección de publicación las deja sin puertos.
 | `operation_mode` | `"provider"` \| `"homelab"` | — (obligatorio) |
 | `uplink_interface` | nombre de interfaz | `wg0` · **obligatorio en `homelab`** |
 | `publish_address` | IPv4 | — · **obligatorio en `homelab`** |
+| `public_hostname` | IP o nombre de dominio | el panel anuncia la de la LAN · solo en `homelab` |
 | `trusted_cidrs` | CIDR separados por coma | nadie |
 | `public_port_max` | 1–65535 | 35565 / 65535 según el modo |
 | `reserved_host_ports` | puertos separados por coma | solo los del panel |
@@ -759,9 +767,14 @@ Rechaza con 400 los `trusted_cidrs` que se superponen con una subred NAT o con e
 set inválido invalida el ruleset *entero* al validar —`nftApply` deja la tabla vigente intacta y el
 panel cree que aplicó.
 
+`public_hostname` **no se valida contra el DNS**, por el mismo motivo que `vpn_endpoint_host`: un
+DDNS recién creado todavía no resuelve, y rechazarlo obligaría a configurar el panel en un orden que
+no siempre se puede.
+
 La respuesta trae `warnings`: cosas que el panel no puede arreglar solo y que **no** bloquean el
-cambio (la interfaz no existe todavía, la dirección no está puesta en ninguna interfaz, quedan VMs
-con IP pública o en el bridge legacy). Si el `nft -f` falla, los ajustes quedan guardados igual y el
+cambio (la interfaz no existe todavía, la dirección no está puesta en ninguna interfaz, a qué
+resuelve hoy el nombre público —o que todavía no resuelve—, quedan VMs con una dirección de un modo
+anterior). Si el `nft -f` falla, los ajustes quedan guardados igual y el
 aviso lo dice —revertir dejaría el caso peor: ajustes viejos con reglas nuevas.
 
 Queda en `audit_log` como `network.mode.update`.
@@ -781,13 +794,19 @@ perder la ayuda no puede impedir configurar el panel.
 
 | Endpoint | En `homelab` |
 |---|---|
-| `POST /ip-pool` · `PATCH` · `DELETE` | **400** `errors.network.poolNotInHomelab`. La lectura sigue abierta: lo cargado no se borra |
-| `POST /vms` con `public_ip: true` | **400** `errors.vm.publicIpNotInHomelab` |
-| `PATCH /vms/:id` con `public_ip: true` | ídem |
-| `POST /vms/:id/ports` | **permitido sin IP pública**: publica en `publish_address`. El puerto es único en todo el panel y no puede ser uno del host |
-| `GET /vms/:id/connection` | `host` es `publish_address`, y un método sin forward publicado no se anuncia |
-| `GET /vms/:id/rdp` | usa `publish_address`; sin forward publicado devuelve 400 en vez de caer al 3389 |
-| Correo de alta | plantilla `vm.created.homelab` en vez de `vm.created.public`/`.private` |
+| `POST /ip-pool` | **permitido**, con direcciones de la propia LAN. Sondea por ARP antes de aceptar y devuelve **409** con la MAC si ya hay alguien usándola; **409** si la dirección es del propio servidor; **400** si todavía no hay `uplink_interface`. Al aceptarla, el host la **toma** (`ip addr add <ip>/32 dev <uplink>`) en vez de rutearla a `wanip` |
+| `DELETE /ip-pool/:id` | quita esa dirección de la interfaz, en vez de la ruta |
+| `POST /vms` con `public_ip: true` | **permitido**, si `dedicated_ip_enabled`. La VM publica sobre su dirección de la LAN y sale 1:1 por ella |
+| `POST /vms/:id/ports` | **permitido sin dirección propia**: publica en `publish_address`. Ahí el puerto es único en todo el panel y no puede ser uno del host |
+| `GET /vms/:id/connection` | `host` es el `public_hostname` si hay uno, y `lan_host` trae la de la red cuando difiere. Un método sin forward publicado no se anuncia |
+| `GET /vms/:id/rdp` | usa la anunciada; sin forward publicado devuelve 400 en vez de caer al 3389 |
+| Correo de alta | plantilla `vm.created.homelab`, con la dirección anunciada |
+
+Una dirección del pool solo se usa si **este host la tiene puesta en alguna interfaz**. Es lo que
+impide que una VM que conservó su pública de cuando el panel era proveedor emita un `snat` hacia una
+dirección que ya no existe acá: el kernel aceptaría la regla sin chistar y las conexiones saldrían
+con un origen inválido. Si no se pudo averiguar (`ip -j` falló), se confía en la base — un problema
+de lectura no puede convertirse en una caída.
 
 ### 3.8 Auditoría — `/audit`
 

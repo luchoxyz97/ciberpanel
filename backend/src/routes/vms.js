@@ -38,6 +38,37 @@ const { paginationSchema, nonEmptyPatch } = require('../utils/schemas')
 const router = express.Router()
 
 /**
+ * Las DOS direcciones con las que se llega a una VM, ya resueltas.
+ *
+ * Existen dos porque son dos preguntas distintas y hasta el 2026-08-13 el panel
+ * contestaba una sola:
+ *
+ *   - `desdeLaRed`: donde atiende de verdad. En proveedor, la publica de la VM;
+ *     en laboratorio, su direccion de la LAN si tiene una del pool, y si no la
+ *     del servidor, que comparte con las demas.
+ *   - `desdeInternet`: lo que se le dice a alguien que NO esta en la casa. Es
+ *     `public_hostname` -- un dominio o un DDNS-- y solo existe en laboratorio.
+ *
+ * Cuando hay una sola, `desdeInternet` la repite y `desdeLaRed` vuelve `null`:
+ * asi la pantalla muestra un dato sin etiquetas en vez de dos iguales.
+ *
+ * Por que hacen falta las dos: desde la casa el nombre publico puede no
+ * funcionar -- el router tipico no hace NAT loopback-- y desde afuera la
+ * direccion de la LAN no funciona nunca. Mostrar una sola obliga a la mitad de
+ * la gente a adivinar.
+ */
+function direccionesDeAcceso (perfil, ipPropia) {
+  const desdeLaRed = perfil.laboratorio ? (ipPropia || perfil.publishAddress) : ipPropia
+  const nombre = perfil.laboratorio ? perfil.publicHostname : null
+  return {
+    desdeInternet: nombre || desdeLaRed || null,
+    // `null` cuando no aporta nada nuevo: sin nombre publico las dos serian la
+    // misma cadena, y repetirla se lee como si fueran dos caminos distintos.
+    desdeLaRed: nombre ? (desdeLaRed || null) : null
+  }
+}
+
+/**
  * Arma el aviso de alta: elige la plantilla segun el modo de red y le pasa los
  * accesos que de verdad quedaron habilitados.
  *
@@ -82,10 +113,13 @@ function mailAltaDeVm (vm, { initialUser, initialPassword, accessPort, sshPort, 
   // tercera dice lo que de verdad pasa -- se entra por la direccion del
   // servidor, en el puerto sorteado de esta maquina.
   if (perfil && perfil.laboratorio) {
-    if (!perfil.publishAddress || !(sshPort || accessPort)) return ['vm.created.private', comunes]
+    // La que se anuncia, que con un nombre publico cargado es ese nombre: el
+    // correo lo lee alguien que casi seguro no esta en la casa.
+    const { desdeInternet } = direccionesDeAcceso(perfil, net.ip_address)
+    if (!desdeInternet || !(sshPort || accessPort)) return ['vm.created.private', comunes]
     return ['vm.created.homelab', (dueño) => ({
       ...comunes(dueño),
-      vm_host_ip: perfil.publishAddress,
+      vm_host_ip: desdeInternet,
       vm_host_port: String(sshPort || accessPort)
     })]
   }
@@ -1539,7 +1573,8 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
   // laboratorio "esta VM no es alcanzable" sobre maquinas que se alcanzan
   // perfectamente, y la unica via ofrecida era la consola.
   const perfil = await networkSettings.getPerfilDeRed()
-  const publicIp = perfil.laboratorio ? perfil.publishAddress : shaped.network.ip_address
+  const { desdeInternet, desdeLaRed } = direccionesDeAcceso(perfil, shaped.network.ip_address)
+  const publicIp = desdeInternet
   // Sin filtrar por `kind`: el forward de acceso se crea como 'user' (ver
   // networkEngine.provisionDefaultPorts) y filtrar por 'system' hacia que este
   // endpoint anunciara siempre el 3389/22 en vez del puerto real.
@@ -1620,6 +1655,11 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
       label: 'Escritorio remoto (RDP)',
       available: alcanzable(rdpForward) && !cerrado,
       host: alcanzable(rdpForward) ? publicIp : null,
+      // La de la red local, solo cuando es OTRA que la anunciada (o sea, cuando
+      // hay nombre publico). Desde la casa el nombre suele no resolver hacia
+      // adentro -- el router tipico no hace NAT loopback --, asi que quien esta
+      // ahi necesita esta.
+      lan_host: alcanzable(rdpForward) ? desdeLaRed : null,
       port: puertoDe(rdpForward, 3389),
       username: defaultUser,
       note: !alcanzable(rdpForward)
@@ -1644,6 +1684,7 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
       label: porSsh ? 'SSH' : 'Terminal del panel',
       available: running,
       host: porSsh ? publicIp : null,
+      lan_host: porSsh ? desdeLaRed : null,
       port: porSsh ? puertoDe(sshForward, 22) : null,
       username: defaultUser,
       in_browser: true,
@@ -1715,7 +1756,9 @@ router.get('/:id/rdp', authorizeAny('console.own', 'console.all'), asyncHandler(
   // laboratorio es la del servidor en la red de casa, y el `.rdp` es
   // exactamente igual de util ahi -- lo unico que no llega es desde internet.
   const perfil = await networkSettings.getPerfilDeRed()
-  const direccion = perfil.laboratorio ? perfil.publishAddress : vm.ip_address
+  // La anunciada: un `.rdp` se baja del panel y se abre desde donde sea, no
+  // necesariamente desde la misma red que el servidor.
+  const { desdeInternet: direccion } = direccionesDeAcceso(perfil, vm.ip_address)
   if (!direccion) {
     throw ApiError.badRequest(perfil.laboratorio
       ? 'Este panel todavia no tiene cargada la direccion del servidor en tu red: sin eso no se puede armar un .rdp'

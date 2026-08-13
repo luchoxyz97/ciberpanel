@@ -47,7 +47,8 @@ const VM_SIN_PUBLICA = {
 
 const FORWARDS = [
   { vm_id: 7, public_port: 31022, private_port: 22, protocol: 'tcp', enabled: 1 },
-  { vm_id: 8, public_port: 31080, private_port: 80, protocol: 'tcp', enabled: 1 }
+  { vm_id: 8, public_port: 31080, private_port: 80, protocol: 'tcp', enabled: 1 },
+  { vm_id: 9, public_port: 31090, private_port: 90, protocol: 'tcp', enabled: 1 }
 ]
 
 /**
@@ -58,7 +59,7 @@ const FORWARDS = [
  * poblado tienen que pedirlo, y eso es una mejora -- antes el set aparecia solo,
  * por un default del generador, y era facil creer que lo probado era otra cosa.
  */
-function ruleset (perfil, { bridges, vms, vpcMembersByNetwork } = {}) {
+function ruleset (perfil, { bridges, vms, vpcMembersByNetwork, direccionesDelHost } = {}) {
   return nftGenerator.buildRulesetText({
     tableName: 'vpscp',
     bridges: bridges || [BRIDGE_NAT],
@@ -68,9 +69,24 @@ function ruleset (perfil, { bridges, vms, vpcMembersByNetwork } = {}) {
     vpnCidr: config.network.vpn.cidr,
     vpnSubnetsByVm: {},
     vpcMembersByNetwork: vpcMembersByNetwork || {},
+    // `undefined` -> el generador cae en `null`, que significa "no se pudo
+    // preguntar" y desactiva el filtro. Los tests del laboratorio lo pasan
+    // SIEMPRE explicito: ahi la pregunta "¿el host tiene esta direccion?" es
+    // justamente lo que decide si la VM tiene direccion propia o no.
+    direccionesDelHost,
     cutoverActive: false,
     perfil
   })
+}
+
+/** El host de la casa: su direccion de la LAN y una del pool ya tomada. */
+const HOST_CASA = new Set(['192.168.1.50', '192.168.1.60'])
+
+/** Una VM con una direccion del pool que el host SI tiene puesta. */
+const VM_CON_LAN = {
+  id: 9, name: 'nas', owner_user_id: 3, internet_egress: 1,
+  private_ip: '172.20.0.12', ip_address: '192.168.1.60',
+  bridge_name: 'vmlan', bridge_mode: 'nat_shared'
 }
 
 const PROVEEDOR = networkSettings.perfilDesde({ operation_mode: 'provider', dedicated_ip_enabled: 1 })
@@ -78,6 +94,7 @@ const LABORATORIO = networkSettings.perfilDesde({
   operation_mode: 'homelab',
   uplink_interface: 'eno1',
   publish_address: '192.168.1.50',
+  public_hostname: 'casa.duckdns.org',
   trusted_cidrs: '192.168.1.0/24'
 })
 
@@ -157,9 +174,15 @@ test('las redes de confianza NO se aplican en modo proveedor, aunque la columna 
   assert.equal(networkSettings.perfilDesde({ operation_mode: 'provider', publish_address: '192.168.1.50' }).publishAddress, null)
 })
 
-test('el modo laboratorio le gana al interruptor de la oferta de IP publica', () => {
-  const p = networkSettings.perfilDesde({ operation_mode: 'homelab', dedicated_ip_enabled: 1 })
-  assert.equal(p.ofrecePublicas, false)
+test('la oferta de direccion propia la decide el interruptor, no el modo', () => {
+  // Hasta el 2026-08-13 el modo le ganaba al interruptor: en laboratorio no se
+  // ofrecia ninguna direccion, punto. Hoy en una casa SI hay direcciones que
+  // repartir -- las de la propia LAN --, asi que la unica pregunta que queda es
+  // la del interruptor, y vale igual en los dos modos.
+  for (const modo of ['provider', 'homelab']) {
+    assert.equal(networkSettings.perfilDesde({ operation_mode: modo, dedicated_ip_enabled: 1 }).ofrecePublicas, true)
+    assert.equal(networkSettings.perfilDesde({ operation_mode: modo, dedicated_ip_enabled: 0 }).ofrecePublicas, false)
+  }
 })
 
 // --- Los dos rechazos, que tienen que decir cosas distintas -------------------
@@ -171,36 +194,49 @@ function trxConAjustes (fila) {
   return trx
 }
 
-test('en laboratorio el rechazo de la IP publica NO es el de "oferta apagada"', async () => {
-  // Son dos situaciones que mandan a cosas distintas: con la oferta apagada la
-  // direccion puede volver, y en un panel sobre red privada no hay ninguna que
-  // esperar. Decir "por el momento" ahi seria prometer algo que no va a pasar.
-  await assert.rejects(
-    () => networkSettings.assertPuedeOfrecerIpPublica(trxConAjustes({ id: 1, operation_mode: 'homelab', dedicated_ip_enabled: 1 })),
-    (err) => {
-      assert.equal(err.status, 400)
-      assert.equal(err.messageKey, 'errors.vm.publicIpNotInHomelab')
-      return true
-    }
-  )
+test('con la oferta encendida se puede pedir direccion propia en los dos modos', async () => {
+  for (const modo of ['provider', 'homelab']) {
+    assert.equal(
+      await networkSettings.assertPuedeOfrecerIpPublica(trxConAjustes({ id: 1, operation_mode: modo, dedicated_ip_enabled: 1 })),
+      true, `fallo en ${modo}`
+    )
+  }
 })
 
-test('los dos motivos estan traducidos y no dicen lo mismo', () => {
+test('con la oferta apagada el rechazo es el mismo en los dos modos', async () => {
+  // Antes habia dos rechazos con mensajes distintos, y el del laboratorio decia
+  // que ese panel no administra direcciones en absoluto. Dejo de ser cierto: hoy
+  // reparte las de la LAN, y el unico motivo posible es que el operador haya
+  // apagado la oferta -- que es reversible y el texto lo dice.
+  for (const modo of ['provider', 'homelab']) {
+    await assert.rejects(
+      () => networkSettings.assertPuedeOfrecerIpPublica(trxConAjustes({ id: 1, operation_mode: modo, dedicated_ip_enabled: 0 })),
+      (err) => {
+        assert.equal(err.status, 400)
+        assert.equal(err.messageKey, 'errors.vm.publicIpOfferingDisabled')
+        return true
+      }
+    )
+  }
+})
+
+test('el motivo de la oferta apagada sigue traducido en los dos idiomas', () => {
+  for (const locale of ['es', 'en']) {
+    const texto = MESSAGES[locale]['errors.vm.publicIpOfferingDisabled']
+    assert.equal(typeof texto, 'string', `falta la clave en ${locale}`)
+    assert.ok(texto.length > 0)
+  }
+})
+
+test('las claves de los rechazos que ya no existen se dieron de baja', () => {
+  // Un mensaje que no lo emite nadie es peor que uno que falta: el dia que
+  // alguien busque por que el panel "no administra el pool en laboratorio" lo va
+  // a encontrar en el catalogo y va a creer que sigue pasando.
   for (const locale of ['es', 'en']) {
     for (const clave of ['errors.vm.publicIpNotInHomelab', 'errors.network.poolNotInHomelab']) {
-      assert.equal(typeof MESSAGES[locale][clave], 'string', `falta ${clave} en ${locale}`)
-      assert.ok(MESSAGES[locale][clave].length > 0)
+      assert.equal(MESSAGES[locale][clave], undefined, `${clave} sigue en ${locale}`)
     }
   }
-  assert.notEqual(MESSAGES.es['errors.vm.publicIpNotInHomelab'], MESSAGES.es['errors.vm.publicIpOfferingDisabled'])
-})
-
-test('el pool no se administra en laboratorio, y si en proveedor', async () => {
-  assert.equal(await networkSettings.assertPoolAdministrable(trxConAjustes({ id: 1, operation_mode: 'provider' })), true)
-  await assert.rejects(
-    () => networkSettings.assertPoolAdministrable(trxConAjustes({ id: 1, operation_mode: 'homelab' })),
-    (err) => err.messageKey === 'errors.network.poolNotInHomelab'
-  )
 })
 
 // --- El ruleset ---------------------------------------------------------------
@@ -219,14 +255,43 @@ test('PROVEEDOR: sigue saliendo por wg0, con SNAT fijo y marca de ruteo', () => 
   assert.doesNotMatch(texto, /masquerade/)
 })
 
-test('LABORATORIO: masquerade por la NIC de la casa, y ni un solo snat a una publica', () => {
-  const texto = ruleset(LABORATORIO, { bridges: [BRIDGE_NAT_CASA] })
+test('LABORATORIO: masquerade por la NIC de la casa, y ni un snat a una publica heredada', () => {
+  const texto = ruleset(LABORATORIO, { bridges: [BRIDGE_NAT_CASA], direccionesDelHost: HOST_CASA })
   assert.match(texto, /ip saddr 192\.168\.100\.0\/24 oifname "eno1" masquerade/)
   // El que importa: la VM conserva su `ip_address` de cuando el panel era un
-  // proveedor, y emitir su SNAT 1:1 pondria un origen que este host no tiene.
+  // proveedor, ese host NO la tiene puesta, y emitir su SNAT 1:1 pondria un
+  // origen invalido -- las conexiones se van y no vuelve nada.
   assert.doesNotMatch(texto, /snat to/)
   assert.doesNotMatch(texto, /38\.180\.185\.90/)
   assert.doesNotMatch(texto, /38\.244\.199\.186/)
+})
+
+test('LABORATORIO: una VM con direccion de la LAN si emite su NAT 1:1', () => {
+  const texto = ruleset(LABORATORIO, {
+    bridges: [BRIDGE_NAT_CASA],
+    vms: [VM_CON_LAN, VM_SIN_PUBLICA],
+    direccionesDelHost: HOST_CASA
+  })
+  // Entra por la suya y sale por la suya, igual que una IP dedicada de proveedor.
+  assert.match(texto, /ip daddr 192\.168\.1\.60 tcp dport 31090 dnat to 172\.20\.0\.12:90/)
+  assert.match(texto, /ip saddr 172\.20\.0\.12 oifname "eno1" snat to 192\.168\.1\.60/)
+  // Y NO se publica ademas en la del host: dos caminos a la misma maquina
+  // anularian la mitad de para que sirve tener direccion propia.
+  assert.doesNotMatch(texto, /ip daddr 192\.168\.1\.50 tcp dport 31090/)
+  // Tener direccion propia no la abre: su default-deny sigue puesto.
+  assert.match(texto, /ip daddr 172\.20\.0\.12 ct state new counter drop/)
+})
+
+test('LABORATORIO: sin poder preguntarle al host, se confia en la base', () => {
+  // `null` es "no se pudo averiguar" y NO "no hay ninguna": sacarle las reglas a
+  // maquinas que andaban porque un `ip -j` fallo seria convertir un problema de
+  // lectura en una caida.
+  const texto = ruleset(LABORATORIO, {
+    bridges: [BRIDGE_NAT_CASA],
+    vms: [VM_CON_LAN],
+    direccionesDelHost: null
+  })
+  assert.match(texto, /snat to 192\.168\.1\.60/)
 })
 
 test('LABORATORIO: no se marca nada, porque no hay tabla de ruteo alternativa', () => {
@@ -244,8 +309,10 @@ test('LABORATORIO: un bridge sin nat_gateway_ip igual emite su salida a internet
   assert.match(ruleset(LABORATORIO, { bridges: [BRIDGE_NAT_CASA] }), /oifname "eno1" masquerade/)
 })
 
-test('LABORATORIO: TODA VM publica sobre la direccion del host, tenga o no ip_address', () => {
-  const texto = ruleset(LABORATORIO, { bridges: [BRIDGE_NAT_CASA] })
+test('LABORATORIO: las VMs sin direccion propia publican sobre la del host', () => {
+  const texto = ruleset(LABORATORIO, { bridges: [BRIDGE_NAT_CASA], direccionesDelHost: HOST_CASA })
+  // La 7 tiene una publica heredada que este host no tiene: cuenta como sin
+  // direccion propia y publica sobre la del host, como la 8.
   assert.match(texto, /ip daddr 192\.168\.1\.50 tcp dport 31022 dnat to 172\.20\.0\.10:22/)
   assert.match(texto, /ip daddr 192\.168\.1\.50 tcp dport 31080 dnat to 172\.20\.0\.11:80/)
 })
@@ -267,11 +334,41 @@ test('LABORATORIO: la red de confianza entra en los origenes de cada VM', () => 
 
 test('sin direccion de publicacion no se emite ningun DNAT, en vez de emitirlo mal', () => {
   const sinDireccion = networkSettings.perfilDesde({ operation_mode: 'homelab', uplink_interface: 'eno1' })
-  const texto = ruleset(sinDireccion, { bridges: [BRIDGE_NAT_CASA] })
+  const texto = ruleset(sinDireccion, { bridges: [BRIDGE_NAT_CASA], direccionesDelHost: HOST_CASA })
   assert.doesNotMatch(texto, /dnat to/)
   // Y la salida a internet sigue estando: la falta de una direccion de
   // publicacion no puede dejar a las VMs sin red.
   assert.match(texto, /masquerade/)
+})
+
+// --- El nombre publico NO puede entrar al ruleset ----------------------------
+
+test('el nombre publico no aparece en NINGUNA regla', () => {
+  // El invariante de seguridad de esta funcion. `publish_address` se interpola
+  // cruda en un `ip daddr`, y nftables no sabe re-resolver un nombre: uno que no
+  // resuelva no rompe una regla, invalida el ruleset COMPLETO al validar --
+  // `nftApply` deja la tabla vigente intacta y el panel cree que aplico.
+  //
+  // Por eso `public_hostname` es de EXHIBICION y el generador ni lo recibe. Este
+  // test es lo que impide que un refactor futuro lo meta en una regla.
+  const texto = ruleset(LABORATORIO, { bridges: [BRIDGE_NAT_CASA], direccionesDelHost: HOST_CASA })
+  assert.doesNotMatch(texto, /duckdns/)
+  assert.doesNotMatch(texto, /casa\./)
+  // Y la que SI va, sigue yendo: el test no puede pasar simplemente porque no se
+  // emitio ningun DNAT.
+  assert.match(texto, /ip daddr 192\.168\.1\.50 tcp dport 31022/)
+})
+
+test('el perfil recorta las dos direcciones en modo proveedor', () => {
+  // Una fila con valores de laboratorio no puede filtrarse al ruleset ni a la
+  // pantalla de un panel que corre como proveedor.
+  const p = networkSettings.perfilDesde({
+    operation_mode: 'provider',
+    publish_address: '192.168.1.50',
+    public_hostname: 'casa.duckdns.org'
+  })
+  assert.equal(p.publishAddress, null)
+  assert.equal(p.publicHostname, null)
 })
 
 // --- El set que puede tumbar el ruleset entero -------------------------------

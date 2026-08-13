@@ -265,7 +265,8 @@ Con el backend arriba y el primer superadmin creado (paso 6), entrá a
 |---|---|
 | Modo | **Laboratorio (red privada)** |
 | Interfaz por la que sale el servidor | La NIC de la LAN, ej. `eno1`. El desplegable la ofrece con sus IPs. |
-| Dirección del servidor en tu red | La IP fija del host, ej. `192.168.1.50` |
+| Dirección del servidor en tu red | La IP fija del host, ej. `192.168.1.50`. **Tiene que ser una IP**: va literal adentro de una regla de nftables, que no sabe resolver nombres. |
+| Dirección desde internet | *(opcional)* un dominio o un DDNS, ej. `casa.duckdns.org`. Es lo que el panel le muestra a quien **no** está en tu red. |
 | Redes de confianza | *(opcional)* tu LAN, ej. `192.168.1.0/24` |
 | Puertos del servidor a no entregar | *(opcional)* los de tus otros servicios, ej. `8096, 32400` |
 | Dirección a la que se conectan los clientes VPN | Tu DDNS, ej. `casa.duckdns.org` |
@@ -273,6 +274,15 @@ Con el backend arriba y el primer superadmin creado (paso 6), entrá a
 Los dos primeros son **obligatorios**: sin la interfaz de salida las máquinas se
 quedan sin internet, y sin la dirección de publicación no hay dónde publicarles
 un puerto. El panel no acepta el cambio sin ellos.
+
+**«Dirección del servidor» y «desde internet» son dos cosas y hacen falta las
+dos.** La primera es donde el firewall recibe de verdad; la segunda es lo que se
+le dice a una persona. Desde tu propia casa el nombre público suele **no**
+funcionar —el router típico no hace NAT loopback— y desde afuera la dirección de
+la LAN no funciona nunca, así que el panel muestra las dos etiquetadas. Cargar la
+segunda no publica nada por su cuenta: los puertos igual hay que reenviarlos en
+tu router, y **el panel no mantiene el registro DDNS** —lo actualiza tu router o
+el cliente que ya tengas—.
 
 Al guardar, el firewall se regenera entero y la respuesta trae los avisos de lo
 que el panel no puede arreglar solo (una interfaz que no existe, una dirección
@@ -283,12 +293,12 @@ Lo mismo por API, si preferís:
 ```bash
 curl -X PUT https://<api>/api/network/mode \
   -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' \
-  -d '{"operation_mode":"homelab","uplink_interface":"eno1","publish_address":"192.168.1.50","trusted_cidrs":"192.168.1.0/24"}'
+  -d '{"operation_mode":"homelab","uplink_interface":"eno1","publish_address":"192.168.1.50","public_hostname":"casa.duckdns.org","trusted_cidrs":"192.168.1.0/24"}'
 ```
 
 ### 3L.4 Cómo se llega a las VMs
 
-Tres caminos, y ninguno necesita una IP pública:
+Cuatro caminos, y ninguno necesita una IP pública:
 
 1. **La consola del panel** —VNC y terminal serie—, que anda aunque la VM no
    tenga red. Es la que siempre funciona.
@@ -296,11 +306,43 @@ Tres caminos, y ninguno necesita una IP pública:
    El de acceso (22/3389) se crea solo al dar de alta la VM, en un puerto alto
    sorteado: como todas las máquinas publican sobre la misma dirección, el 22 le
    puede tocar a una sola, y el sorteo es lo que le da a cada una el suyo.
-3. **La VPN**, o una red de confianza, que llegan a la máquina entera.
+3. **Una dirección de tu red para esa VM sola** (§3L.4b). Ahí deja de compartir
+   la del servidor: publica sobre la suya, y dos máquinas pueden tener las dos el
+   443.
+4. **La VPN**, o una red de confianza, que llegan a la máquina entera.
 
 **Para llegar desde internet** —si querés— el paso es tuyo y está en tu router:
-reenviá ese mismo puerto hacia la IP del servidor. El panel deliberadamente no
-administra el router de nadie.
+reenviá ese mismo puerto hacia la dirección del servidor. El panel
+deliberadamente no administra el router de nadie. Cargá en «Dirección desde
+internet» tu dominio o tu DDNS y el panel se lo va a mostrar a tus usuarios en
+vez de la IP privada, que desde afuera no le sirve a nadie.
+
+### 3L.4b Opcional: una dirección de tu red por VM
+
+Con el pool cargado con direcciones de tu propia LAN, una VM puede tener la suya
+en vez de compartir la del servidor. Se pide igual que una IP dedicada en modo
+proveedor, y se cobra con el mismo precio por IP pública.
+
+Cargalas en **Administración → Direcciones de tu red**. Antes de aceptar cada
+una, el panel **pregunta por ARP si ya hay alguien usándola** y se niega si
+contesta alguien, diciendo qué MAC respondió: una dirección duplicada en una red
+doméstica rompe el aparato que ya la tenía, y el síntoma —internet que va y viene
+en un teléfono— no se parece en nada a su causa.
+
+> **Reservá el rango en tu router.** El chequeo de arriba es una foto del
+> momento: si el rango que le diste al panel sigue dentro del DHCP de tu router,
+> algún día se lo va a dar a otro aparato y van a chocar igual. Sacá ese rango
+> del que reparte tu router.
+
+Al cargar una, el servidor la **toma en su placa de la LAN** (`ip addr add
+<ip>/32 dev <NIC>`) para responder su ARP; sin eso nadie la encontraría. Se
+aplica en caliente y **no se persiste sola**: agregala a la configuración de red
+del servidor si querés que sobreviva a un reinicio. El panel te lo recuerda al
+guardar.
+
+Tener dirección propia **no abre la VM**: sigue con su `default-deny` y se
+alcanzan los puertos que le publiques, igual que con una IP dedicada de
+proveedor. Su tráfico sigue pasando entero por el firewall del panel.
 
 **Para que una red de confianza funcione** hace falta algo más, y es lo que casi
 siempre falta: tu router necesita una **ruta hacia la subred de las VMs**.
@@ -320,7 +362,7 @@ o directamente no usar redes de confianza y entrar por puertos publicados y VPN.
 > router hogareño. Entre máquinas propias se usa la IP privada directamente, que
 > el firewall ya permite.
 
-### 3L.4b Opcional: aislar el host de las VMs
+### 3L.4c Opcional: aislar el host de las VMs
 
 En modo proveedor, el paso 3.4 pone `iptables -A INPUT -i wanip -j DROP` para que
 una VM no pueda hablarle al host. En laboratorio **esa regla no existe**, así que

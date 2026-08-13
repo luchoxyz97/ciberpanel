@@ -428,8 +428,8 @@
   "modo.confirmToHomelab": "El panel va a dejar de repartir IP públicas y a publicar todos los puertos en la dirección de este servidor. El firewall se regenera entero. Las máquinas que ya tengan una IP pública la conservan en la base, pero deja de usarse: no se le quita nada a nadie y volver atrás la reactiva.",
   "modo.confirmToProvider": "El panel vuelve a repartir IP públicas del pool y las máquinas vuelven a salir por el túnel. El firewall se regenera entero. Los puertos que publicaste en la dirección del servidor pasan a publicarse en la IP pública de cada máquina, así que las que no tengan una dejan de ser alcanzables desde afuera.",
   "modo.confirmAction": "Cambiar el modo",
-  "ippool.homelabTitle": "Este panel no usa direcciones públicas",
-  "ippool.homelabBody": "Está en modo laboratorio: funciona sobre tu red privada, con NAT puro. Lo que ya esté cargado acá queda guardado y vuelve a usarse si cambiás el modo a proveedor, en Ajustes → Modo de operación.",
+  "ippool.homelabTitle": "Reservá estas direcciones en tu router",
+  "ippool.homelabBody": "El panel toma cada dirección que cargues acá en la placa del servidor, para responder por ella en tu red. Antes de aceptarla comprueba que no la esté usando nadie, pero eso es una foto del momento: si el rango sigue dentro del DHCP de tu router, algún día se la va a dar a otro aparato y los dos van a dejar de andar bien. Dejá el rango que le des al panel FUERA del que reparte tu router.",
   "plans.priceIn": "Precio {unit}",
   "plans.publicIpIn": "IP pública ({unit})",
   "plans.followsGlobal": "global ({price})",
@@ -442,5 +442,10 @@
   "plans.vpnPerNetworkHint": "Por red, sin importar a cuántas máquinas llegue",
   "plans.priceUnit": "Unidad de precio",
   "plans.priceUnitHint": "Cómo se escribe un precio en todo el panel. Cambiarla no cambia ningún precio: el cobro sigue siendo prorrateado al segundo.",
-  "users.burn": "{amount} {unit}"
+  "users.burn": "{amount} {unit}",
+  "ippool.titleLan": "Direcciones de tu red",
+  "ippool.subtitleLan": "Direcciones de la red de tu casa que el panel le entrega a una VM para que tenga la suya.",
+  "modo.field.publicHostname": "Dirección desde internet (opcional)",
+  "modo.help.publicHostname": "Un dominio o un DDNS, por ejemplo casa.duckdns.org. Es lo que el panel le muestra a quien no está en tu red; los puertos igual hay que reenviarlos en tu router. El panel no mantiene ese registro: lo actualiza tu router o tu cliente de DNS dinámico.",
+  "modo.eff.publicHostname": "Desde internet"
 }

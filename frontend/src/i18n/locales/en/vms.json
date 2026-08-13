@@ -342,5 +342,8 @@
   "vms.detail.priceIn": "{price} {unit}",
   "vms.detail.rateFixed": "{equivalence} · rate frozen when the VM was created",
   "vms.wizard.costs": " · this VM costs <b>{price} {unit}</b> ({equivalence})",
-  "vms.wizard.priceWithCurrency": "{price} {unit}"
+  "vms.wizard.priceWithCurrency": "{price} {unit}",
+  "vms.detail.fromLanPrefix": "From your network:",
+  "vms.ports.fromLan": "From your network: {direccion}",
+  "vms.ports.homelabPublicHelp": "From outside your network you reach it at {nombre}, on the same port, if you forwarded it on your router."
 }

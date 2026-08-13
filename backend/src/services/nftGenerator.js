@@ -131,6 +131,16 @@ function buildRulesetText ({
   // llamador se olvidara de pasarlo, el efecto es que se cierra de mas, no que
   // se abre de mas.
   vpcMembersByNetwork = {},
+  /**
+   * Las IPv4 que este host tiene puestas, o `null` si no se pudo averiguar.
+   *
+   * Solo se usa en laboratorio, para no emitir el NAT 1:1 sobre una direccion
+   * que el host no puede contestar. El default es `null` -- "no se pregunto" --
+   * y no un `Set` vacio, porque un llamador que se olvide de pasarlo (un test,
+   * una ruta vieja) tiene que obtener el comportamiento de antes y no quedarse
+   * sin reglas.
+   */
+  direccionesDelHost = null,
   cutoverActive, perfil = {}
 }) {
   const laboratorio = Boolean(perfil.laboratorio)
@@ -162,21 +172,33 @@ function buildRulesetText ({
   // La combinacion `nat_shared` + `ip_address` no existia antes de este modelo,
   // asi que sirve de discriminador sin agregar una columna.
   //
-  // En LABORATORIO los dos conjuntos que dependen de una direccion publica se
-  // vacian, y eso NO es una simplificacion: es lo unico correcto. Una VM puede
-  // conservar su `ip_pool_id` de cuando el panel corria como proveedor --
-  // alternar de modo deliberadamente no le saca la IP a nadie, ver
-  // `assertPuedeOfrecerIpPublica`-- y emitir sus reglas igual generaria un
-  // `snat to <publica>` hacia una direccion que este host NO TIENE. El kernel
-  // acepta la regla sin chistar y las conexiones salen con un origen invalido:
-  // se van y no vuelve nada, con un sintoma que no apunta a ningun lado.
+  // En LABORATORIO una VM tambien puede tener direccion propia -- una de la LAN
+  // de la casa, que el host toma en su NIC para responder el ARP--, pero SOLO
+  // vale si este host la tiene puesta de verdad.
   //
-  // Esas VMs no quedan incomunicadas: sus puertos publicados pasan a salir por
-  // la direccion del host en la LAN, como los de cualquier otra (ver el bloque
-  // de `prerouting` mas abajo).
+  // El filtro no es paranoia: una VM conserva su `ip_pool_id` al alternar de
+  // modo -- deliberadamente, ver `assertPuedeOfrecerIpPublica`--, asi que
+  // despues de pasar de proveedor a laboratorio quedan maquinas apuntando a una
+  // publica que llegaba por el tunel y que este host ya no tiene. Emitir su
+  // `snat to <esa direccion>` no falla: el kernel la acepta sin chistar y las
+  // conexiones salen con un origen invalido -- se van y no vuelve nada, con un
+  // sintoma que no apunta a ningun lado.
+  //
+  // Esas VMs no quedan incomunicadas: sus puertos publicados salen por la
+  // direccion del host en la LAN, como los de cualquier otra.
+  //
+  // `direccionesDelHost === null` significa "no se pudo preguntar" y NO "no hay
+  // ninguna" (ver `networkEngine.direccionesLocales`). Ahi se confia en la base:
+  // sacarle las reglas a maquinas que andaban porque un `ip -j` fallo seria
+  // convertir un problema de lectura en una caida.
+  const tieneElHost = (ip) => direccionesDelHost === null || direccionesDelHost.has(ip)
+
+  // En proveedor no se filtra: ahi la direccion no la TIENE el host sino que se
+  // RUTEA hacia el bridge `wanip`, asi que no aparece en ninguna interfaz.
   const legacyVms = laboratorio ? [] : vms.filter(v => v.bridge_mode === 'dedicated_ip' && v.ip_address)
   const natVms = vms.filter(v => v.bridge_mode === 'nat_shared' && v.private_ip)
-  const natVmsConPublica = laboratorio ? [] : natVms.filter(v => v.ip_address)
+  const natVmsConPublica = natVms.filter(v => v.ip_address && (!laboratorio || tieneElHost(v.ip_address)))
+  const conDireccionPropia = new Set(natVmsConPublica.map(v => v.id))
 
   // El `Set` no es cosmetico: `flags interval` rechaza elementos solapados, y un
   // duplicado no tumba una regla sino el ruleset ENTERO al validar -- nftApply
@@ -353,10 +375,16 @@ function buildRulesetText ({
     }
   }
 
-  // LABORATORIO: no hay una direccion por VM, hay UNA sola para todas -- la del
-  // host en la LAN de la casa. Lo que distingue a que VM va cada conexion es
-  // entonces el PUERTO y nada mas, y por eso `networkEngine.openPort` exige que
-  // el puerto publicado sea unico en todo el panel y que no sea uno del host.
+  // LABORATORIO: la direccion COMPARTIDA, para las VMs que no tienen una propia.
+  // Es la del host en la LAN de la casa, y lo que distingue a que VM va cada
+  // conexion es entonces el PUERTO y nada mas -- por eso `networkEngine.openPort`
+  // exige que el puerto publicado sea unico en todo el panel y que no sea uno del
+  // host.
+  //
+  // Se saltean las que SI tienen direccion propia, que ya publicaron arriba sobre
+  // ella. Emitir las dos las dejaria alcanzables por dos caminos, y la mitad de
+  // para que sirve tener direccion propia es que haya UNO solo: dos maquinas
+  // pueden tener las dos el 443 justamente porque cada una atiende en la suya.
   //
   // Se acota con `ip daddr` a la direccion de publicacion y no se deja abierto a
   // cualquier destino: sin eso, un paquete dirigido a OTRA direccion del host --
@@ -368,7 +396,7 @@ function buildRulesetText ({
   // no se puede activar sin cargarla (ver `PUT /network/mode`). Un panel que
   // llegue aca sin ella tiene VMs igual de alcanzables por consola y por VPN.
   if (laboratorio && publishAddress) {
-    for (const v of natVms) {
+    for (const v of natVms.filter((x) => !conDireccionPropia.has(x.id))) {
       for (const pf of (forwardsByVm.get(v.id) || [])) {
         lines.push(`        ip daddr ${publishAddress} ${pf.protocol} dport ${pf.public_port} dnat to ${v.private_ip}:${pf.private_port} comment "vm:${v.id} publicado en la LAN"`)
       }
@@ -592,14 +620,18 @@ function buildRulesetText ({
     // distingue una conexion que entro por el puerto publicado de una que llego
     // al puerto real por otro camino.
     //
-    // El gate es "¿hay algo publicado?" y no "¿tiene IP publica?". En proveedor
-    // las dos preguntas dan lo mismo -- sin direccion propia no hay a que
-    // aplicarle un forward, y `resolvePortMode` no deja crear ninguno-- pero en
-    // laboratorio no hay ni una sola VM con IP publica y TODAS publican, sobre
-    // la direccion del host en la LAN. Con el gate viejo, el DNAT de prerouting
-    // mandaba la conexion a la privada y esta cadena la descartaba con el
-    // default-deny de mas abajo: puertos publicados que no responden nunca.
-    const publicaPuertos = laboratorio ? Boolean(publishAddress) : Boolean(v.ip_address)
+    // El gate es "¿hay alguna direccion sobre la que esta VM publique?", y en
+    // laboratorio hay DOS caminos posibles: su propia direccion de la LAN, si
+    // tiene una del pool que el host haya tomado, o la del host, que sirve para
+    // todas las demas. Cualquiera de las dos alcanza.
+    //
+    // En proveedor la unica es la suya: sin direccion propia no hay a que
+    // aplicarle un forward, y `resolvePortMode` no deja crear ninguno.
+    //
+    // Sin este accept, el DNAT de `prerouting` manda la conexion a la privada y
+    // esta cadena la descarta con el default-deny de mas abajo: puertos
+    // publicados que no responden nunca.
+    const publicaPuertos = conDireccionPropia.has(v.id) || (laboratorio && Boolean(publishAddress))
     const byProtocol = new Map()
     for (const pf of (publicaPuertos ? forwardsByVm.get(v.id) || [] : [])) {
       if (!byProtocol.has(pf.protocol)) byProtocol.set(pf.protocol, new Set())

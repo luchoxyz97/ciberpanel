@@ -416,7 +416,7 @@ export function VmDetailPage () {
   // Arriba de los `return` de carga a propósito: es un hook, y llamarlo después
   // de un return condicional lo saltearía en el primer render y React tiraría
   // "rendered fewer hooks than expected".
-  const { esLaboratorio, publishAddress } = useOperationMode()
+  const { esLaboratorio, publishAddress, publicHostname } = useOperationMode()
 
   if (vmQuery.isLoading) return <CircularProgress />
   if (vmQuery.isError || !vmQuery.data) return <Alert severity="error">{t('vms.detail.loadError')}</Alert>
@@ -494,11 +494,27 @@ export function VmDetailPage () {
    * ninguna IP pública, así que atarla a `tienePublica` la escondería en el
    * único modo donde publicar un puerto es la forma normal de llegar.
    *
-   * `direccionPublicada` es lo que se le muestra al usuario junto a cada puerto,
-   * y es la misma para todas las máquinas del panel: la del servidor en la red.
+   * En laboratorio hay hasta DOS direcciones y son dos cosas distintas:
+   *
+   *   `direccionEnLaRed`  donde atiende de verdad. La propia de la VM si tiene
+   *                       una del pool, y si no la del servidor, compartida.
+   *   `direccionPublicada` lo que se anuncia: el nombre público si hay uno, que
+   *                       es lo único que le sirve a alguien fuera de la casa.
+   *
+   * Se muestran las dos etiquetadas cuando son distintas, y una sola sin
+   * etiquetas cuando no. Hacen falta las dos porque el router típico no hace NAT
+   * loopback: desde la casa el nombre puede no resolver hacia adentro, y desde
+   * afuera la de la LAN no funciona nunca. Mostrar una sola obliga a la mitad de
+   * la gente a adivinar cuál es la suya.
    */
-  const direccionPublicada = esLaboratorio ? publishAddress : vm.network.ip_address
-  const puedePublicar = esLaboratorio ? Boolean(publishAddress) : tienePublica
+  const direccionEnLaRed = esLaboratorio
+    ? (vm.network.ip_address || publishAddress)
+    : vm.network.ip_address
+  const direccionPublicada = (esLaboratorio && publicHostname) || direccionEnLaRed
+  // La segunda línea solo cuando aporta algo: sin nombre público las dos serían
+  // la misma cadena, y repetirla se lee como si fueran dos caminos distintos.
+  const direccionAlternativa = direccionPublicada === direccionEnLaRed ? null : direccionEnLaRed
+  const puedePublicar = esLaboratorio ? Boolean(direccionEnLaRed) : tienePublica
   // Si le quitan la IP pública mientras se mira la solapa de Puertos, esa solapa
   // deja de existir: sin esto la pantalla quedaría en blanco.
   const solapa = tab === 'ports' && !puedePublicar ? 'overview' : tab
@@ -917,6 +933,22 @@ export function VmDetailPage () {
                             </IconButton>
                           </Typography>
                         )}
+                        {/* El segundo comando, para quien está en la MISMA red
+                            que el servidor. Sólo aparece cuando el de arriba es
+                            un nombre público: desde la casa ese nombre suele no
+                            resolver hacia adentro —el router típico no hace NAT
+                            loopback— y quien esté ahí necesita éste. */}
+                        {m.host && m.lan_host && (
+                          <Typography variant="body2" color="text.secondary">
+                            {t('vms.detail.fromLanPrefix')}{' '}
+                            {m.type === 'ssh'
+                              ? <code>ssh {m.username}@{m.lan_host} -p {m.port}</code>
+                              : <code>{m.lan_host}:{m.port}</code>}
+                            <IconButton size="small" onClick={() => copy(m.type === 'ssh' ? `ssh ${m.username}@${m.lan_host} -p ${m.port}` : `${m.lan_host}:${m.port}`)}>
+                              <ContentCopyIcon sx={{ fontSize: 13 }} />
+                            </IconButton>
+                          </Typography>
+                        )}
                         {m.type === 'vnc' && (
                           <Typography variant="body2" color="text.secondary">
                             {t('vms.detail.vncOutOfBand')}
@@ -1124,7 +1156,8 @@ export function VmDetailPage () {
             </Alert>
             {esLaboratorio && (
               <Alert severity="info" sx={{ mb: 2 }}>
-                {t('vms.ports.homelabHelp', { direccion: publishAddress || '—' })}
+                {t('vms.ports.homelabHelp', { direccion: direccionEnLaRed || '—' })}
+                {publicHostname && ` ${t('vms.ports.homelabPublicHelp', { nombre: publicHostname })}`}
               </Alert>
             )}
             {canPorts && (
@@ -1165,6 +1198,11 @@ export function VmDetailPage () {
                             puerto sorteado y hacia parecer que no se habia
                             publicado nada. */}
                         <code>{`${direccionPublicada}:${p.public_port}`}</code>
+                        {direccionAlternativa && (
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {t('vms.ports.fromLan', { direccion: `${direccionAlternativa}:${p.public_port}` })}
+                          </Typography>
+                        )}
                       </TableCell>
                       <TableCell>{p.private_port}</TableCell>
                       <TableCell>{p.protocol.toUpperCase()}</TableCell>

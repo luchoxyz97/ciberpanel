@@ -428,8 +428,8 @@
   "modo.confirmToHomelab": "The panel will stop handing out public IPs and will publish every port on this server's address. The firewall is regenerated from scratch. Machines that already have a public IP keep it in the database but it stops being used: nothing is taken away from anyone, and switching back re-enables it.",
   "modo.confirmToProvider": "The panel goes back to handing out public IPs from the pool and machines go out through the tunnel again. The firewall is regenerated from scratch. Ports you published on the server address move to each machine's public IP, so machines without one stop being reachable from outside.",
   "modo.confirmAction": "Change the mode",
-  "ippool.homelabTitle": "This panel does not use public addresses",
-  "ippool.homelabBody": "It is in lab mode: it runs on your private network with plain NAT. Anything already loaded here stays saved and is used again if you switch the mode back to provider, under Settings → Operation mode.",
+  "ippool.homelabTitle": "Reserve these addresses on your router",
+  "ippool.homelabBody": "The panel puts every address you add here on the server's network card, so it answers for it on your network. It checks nobody is using it before accepting, but that is a snapshot: if the range is still inside your router's DHCP pool, one day it will hand it to another device and both will stop working properly. Keep the range you give the panel OUTSIDE the one your router hands out.",
   "plans.priceIn": "Price {unit}",
   "plans.publicIpIn": "Public IP ({unit})",
   "plans.followsGlobal": "global ({price})",
@@ -442,5 +442,10 @@
   "plans.vpnPerNetworkHint": "Per network, no matter how many machines it reaches",
   "plans.priceUnit": "Price unit",
   "plans.priceUnitHint": "How a price is written across the panel. Changing it does not change any price: charging is still prorated per second.",
-  "users.burn": "{amount} {unit}"
+  "users.burn": "{amount} {unit}",
+  "ippool.titleLan": "Addresses on your network",
+  "ippool.subtitleLan": "Addresses from your home network that the panel hands to a VM so it gets one of its own.",
+  "modo.field.publicHostname": "Address from the internet (optional)",
+  "modo.help.publicHostname": "A domain or a DDNS, for example casa.duckdns.org. It is what the panel shows to anyone outside your network; you still have to forward the ports on your router. The panel does not maintain that record: your router or your dynamic DNS client does.",
+  "modo.eff.publicHostname": "From the internet"
 }

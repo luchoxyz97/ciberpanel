@@ -37,12 +37,13 @@ export function IpPoolPage () {
   const canManagePublicIp = hasPermission('network.public_ip.manage')
   // En modo laboratorio no hay direcciones públicas que administrar. La pantalla
   // NO se esconde ni se vacía: lo que ya estaba cargado sigue guardado y vuelve
-  // a usarse al volver a proveedor, así que hacerla desaparecer haría creer que
-  // alternar de modo borró el pool. Se explica arriba y se apagan las escrituras
-  // —el backend las rechaza igual, y un botón que siempre falla es peor que uno
-  // que no está.
+  // En laboratorio el pool SÍ se administra: las direcciones salen de la red de
+  // casa y el servidor las toma en su placa para responder por ellas. Lo único
+  // que cambia es cómo se llaman —«de la LAN», no «públicas»— y el aviso de
+  // arriba, que explica lo que el panel no puede hacer solo: sacar el rango del
+  // DHCP del router.
   const { esLaboratorio } = useOperationMode()
-  const puedeEscribir = canWrite && !esLaboratorio
+  const puedeEscribir = canWrite
 
   const [filter, setFilter] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
@@ -175,7 +176,10 @@ export function IpPoolPage () {
 
   return (
     <Box>
-      <PageHeader title={t('ippool.title')} subtitle={t('ippool.subtitle')}>
+      <PageHeader
+        title={esLaboratorio ? t('ippool.titleLan') : t('ippool.title')}
+        subtitle={esLaboratorio ? t('ippool.subtitleLan') : t('ippool.subtitle')}
+      >
         <Stack direction="row" spacing={1}>
           <TextField select size="small" label={t('ippool.status')} value={filter} sx={{ minWidth: 140 }}
             onChange={(e) => setFilter(e.target.value)}>
@@ -192,14 +196,13 @@ export function IpPoolPage () {
 
       {/* Arriba de la grilla a propósito: decide si estas direcciones se
           entregan o no, así que leerlo después de la tabla sería leerlo tarde. */}
-      {esLaboratorio
-        ? (
-          <Alert severity="info" sx={{ mb: 2 }}>
-            <AlertTitle>{t('ippool.homelabTitle')}</AlertTitle>
-            {t('ippool.homelabBody')}
-          </Alert>
-          )
-        : canManagePublicIp && <DedicatedIpCard />}
+      {esLaboratorio && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          <AlertTitle>{t('ippool.homelabTitle')}</AlertTitle>
+          {t('ippool.homelabBody')}
+        </Alert>
+      )}
+      {canManagePublicIp && <DedicatedIpCard />}
 
       {aviso && (
         <Alert severity="warning" onClose={() => setAviso(null)} sx={{ mb: 2 }}>

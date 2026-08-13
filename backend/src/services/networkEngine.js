@@ -9,6 +9,7 @@ const nftGenerator = require('./nftGenerator')
 const nftApply = require('./nftApply')
 const networkSettings = require('./networkSettings')
 const vpcMembership = require('./vpcMembership')
+const hostInventory = require('./hostInventory')
 const libvirtDomain = require('./libvirtDomain')
 const { ApiError } = require('../utils/errors')
 
@@ -21,6 +22,25 @@ const exec = promisify(execFile)
  * `syncAllRules()` con un motivo distinto para el log de auditoria -no
  * regenera solo lo de esa VM- para no confundir a quien lea el nombre.
  */
+
+/**
+ * Las IPv4 que el host tiene puestas en sus interfaces, o `null` si no se pudo
+ * averiguar.
+ *
+ * La distincion entre "no hay ninguna" y "no se pudo preguntar" es el punto
+ * entero de esta funcion, y por eso devuelve `null` y no un `Set` vacio. El
+ * generador la usa en modo laboratorio para emitir el NAT 1:1 SOLO sobre
+ * direcciones que este host puede contestar; con un `Set` vacio confundiria un
+ * `ip -j` que fallo con un host sin direcciones, y le sacaria las reglas a
+ * maquinas que estaban andando.
+ */
+async function direccionesLocales () {
+  const interfaces = await hostInventory.ipv4Interfaces()
+  // `ipv4Interfaces` devuelve [] tanto si fallo como si no hay nada; un host sin
+  // NINGUNA IPv4 no existe en la practica, asi que [] se lee como fallo.
+  if (!interfaces.length) return null
+  return new Set(interfaces.flatMap((i) => i.addresses.map((a) => a.address)))
+}
 
 async function loadState () {
   const bridges = await db('network_bridges').select('*')
@@ -98,6 +118,7 @@ async function loadState () {
     vpnCidr,
     vpnSubnetsByVm,
     vpcMembersByNetwork,
+    direccionesDelHost: await direccionesLocales(),
     cutoverActive: Boolean(settings && settings.cutover_active),
     // El perfil sale de la MISMA fila que `cutover_active`, y se resuelve una
     // sola vez por sync: el generador no debe volver a consultar la base -- es

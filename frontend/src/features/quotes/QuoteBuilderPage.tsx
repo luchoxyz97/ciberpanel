@@ -17,6 +17,7 @@ import { PageHeader } from '../../shared/PageHeader'
 import { useToast } from '../../shared/useToast'
 import { useDebounced } from '../../shared/useDebounced'
 import { PERIODOS, type Periodo } from '../../shared/constants'
+import { useUnidadDePrecio } from '../../shared/useUnidadDePrecio'
 import { useT } from '../../i18n/t'
 import { COTIZABLES, iconoDe } from './cotizables'
 import { Informe } from './Informe'
@@ -58,7 +59,24 @@ export function QuoteBuilderPage () {
 
   const [titulo, setTitulo] = useState(precarga?.title || '')
   const [notas, setNotas] = useState(precarga?.notes || '')
-  const [unidad, setUnidad] = useState<QuotePeriodo>(precarga?.period_unit || 'month')
+  /**
+   * El período arranca en la unidad de venta del panel, no en meses.
+   *
+   * `null` significa «seguí la unidad del panel» y deja de serlo en cuanto el
+   * usuario elige una. Es un tercer estado explícito y no un `useEffect`
+   * correctivo por dos motivos opuestos que se anulan de otra forma: `useState`
+   * lee su valor inicial UNA sola vez, y ahí `useUnidadDePrecio` puede no tener
+   * todavía la respuesta —caería en su fallback `month`, justo lo que se quiere
+   * arreglar—; y un efecto que lo corrigiera después pisaría la elección del
+   * usuario en cada refetch.
+   *
+   * Duplicar un presupuesto tiene prioridad y entra como elección explícita: hay
+   * que reproducir el documento, no reinterpretarlo. Si no, duplicar uno de 2
+   * horas armaría uno de 2 meses.
+   */
+  const [unidadElegida, setUnidadElegida] = useState<QuotePeriodo | null>(precarga?.period_unit ?? null)
+  const { unidad: unidadDelPanel } = useUnidadDePrecio()
+  const unidad = unidadElegida ?? unidadDelPanel
   const [cantidad, setCantidad] = useState(precarga?.period_count || 1)
   const [items, setItems] = useState<QuoteItemInput[]>(precarga?.items || [])
   const [links, setLinks] = useState<QuoteLinkInput[]>(precarga?.links || [])
@@ -180,7 +198,7 @@ export function QuoteBuilderPage () {
                 />
                 <TextField
                   select size="small" label={t('quotes.period.unit')} sx={{ width: 200 }}
-                  value={unidad} onChange={(e) => setUnidad(e.target.value as QuotePeriodo)}
+                  value={unidad} onChange={(e) => setUnidadElegida(e.target.value as QuotePeriodo)}
                 >
                   {PERIODOS.map((u: Periodo) => (
                     <MenuItem key={u} value={u}>{t(`common.period.${u}`, { count: cantidad })}</MenuItem>

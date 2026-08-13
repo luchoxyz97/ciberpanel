@@ -48,6 +48,7 @@ type Form = {
   operation_mode: 'provider' | 'homelab'
   uplink_interface: string
   publish_address: string
+  public_hostname: string
   trusted_cidrs: string
   public_port_max: string
   reserved_host_ports: string
@@ -59,6 +60,7 @@ const VACIO: Form = {
   operation_mode: 'provider',
   uplink_interface: '',
   publish_address: '',
+  public_hostname: '',
   trusted_cidrs: '',
   public_port_max: '',
   reserved_host_ports: '',
@@ -103,6 +105,7 @@ export function ModoDeOperacionCard () {
       operation_mode: cargado.operation_mode,
       uplink_interface: cargado.uplink_interface || '',
       publish_address: cargado.publish_address_raw || '',
+      public_hostname: cargado.public_hostname_raw || '',
       trusted_cidrs: cargado.trusted_cidrs || '',
       public_port_max: cargado.public_port_max ? String(cargado.public_port_max) : '',
       reserved_host_ports: cargado.reserved_host_ports || '',
@@ -116,6 +119,7 @@ export function ModoDeOperacionCard () {
       operation_mode: form.operation_mode,
       uplink_interface: form.uplink_interface.trim(),
       publish_address: form.publish_address.trim(),
+      public_hostname: form.public_hostname.trim(),
       trusted_cidrs: form.trusted_cidrs.trim(),
       public_port_max: form.public_port_max ? Number(form.public_port_max) : null,
       reserved_host_ports: form.reserved_host_ports.trim(),
@@ -282,6 +286,21 @@ export function ModoDeOperacionCard () {
                 </TextField>
               </Grid>
 
+              {/* La OTRA direccion, y por eso va pegada a la de arriba: aquella
+                  es donde el firewall recibe -- una IP, porque va cruda adentro
+                  de una regla de nftables -- y esta es lo que se le dice a una
+                  persona que no esta en la casa. Sin este campo, el panel le
+                  mostraba a un cliente remoto la IP privada del servidor. */}
+              <Grid size={{ xs: 12, md: 6 }}>
+                <TextField
+                  fullWidth label={t('modo.field.publicHostname')}
+                  value={form.public_hostname}
+                  placeholder={efectivo.vpn_endpoint_host}
+                  onChange={(e) => setForm({ ...form, public_hostname: e.target.value })}
+                  helperText={t('modo.help.publicHostname')}
+                />
+              </Grid>
+
               <Grid size={{ xs: 12, md: 6 }}>
                 <TextField
                   fullWidth label={t('modo.field.trusted')} value={form.trusted_cidrs}
@@ -349,6 +368,10 @@ export function ModoDeOperacionCard () {
               <TableRow>
                 <TableCell>{t('modo.eff.publish')}</TableCell>
                 <TableCell><code>{efectivo.publish_address || t('modo.eff.perVm')}</code></TableCell>
+              </TableRow>
+              <TableRow>
+                <TableCell>{t('modo.eff.publicHostname')}</TableCell>
+                <TableCell><code>{efectivo.public_hostname || '—'}</code></TableCell>
               </TableRow>
               <TableRow>
                 <TableCell>{t('modo.eff.trusted')}</TableCell>

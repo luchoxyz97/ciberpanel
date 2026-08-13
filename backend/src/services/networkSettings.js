@@ -137,6 +137,21 @@ function perfilDesde (s) {
     // publicara todo sobre una direccion que no le corresponde a nadie.
     publishAddress: laboratorio ? (s.publish_address || null) : null,
 
+    /**
+     * Con que direccion se llega DESDE INTERNET. Opcional, y puede ser un
+     * nombre.
+     *
+     * Es el par de `publishAddress` y no su reemplazo: aquella es donde el
+     * FIREWALL recibe -- una IPv4 literal, porque va cruda adentro de un
+     * `ip daddr` -- y esta es lo que el panel le DICE a una persona. En una casa
+     * las dos son distintas: se recibe en `192.168.15.2` y se llega desde afuera
+     * por `casa.duckdns.org`, si el operador reenvio el puerto en su router.
+     *
+     * `null` -- el default -- deja al panel anunciando la de la LAN, que es lo
+     * que hacia antes de que esta columna existiera.
+     */
+    publicHostname: laboratorio ? (s.public_hostname || null) : null,
+
     // Idem: en proveedor la lista no se aplica. Confiar en una subred entera
     // significa "todo el que este ahi llega a TODAS las VMs de TODOS los
     // clientes", que es exactamente lo que el modelo por dueño (`origenes_vm<N>`
@@ -162,10 +177,21 @@ function perfilDesde (s) {
     // wg0 debajo el tunel del cliente viaja sobre una Ethernet de 1500.
     vpnMtu: Number(s.vpn_mtu) || (laboratorio ? 1420 : config.network.vpn.mtu),
 
-    // El modo le gana al interruptor: en laboratorio no hay pool que ofrecer,
-    // punto. `dedicated_ip_enabled` queda como estaba para que volver a
-    // proveedor devuelva la oferta tal cual estaba antes de alternar.
-    ofrecePublicas: !laboratorio && Boolean(s.dedicated_ip_enabled),
+    /**
+     * Si el panel ofrece direcciones propias por VM.
+     *
+     * Ya NO depende del modo. Antes decia `!laboratorio && ...`, porque se
+     * daba por sentado que en una casa no hay direcciones que repartir. Si las
+     * hay: las de la propia LAN. El operador reserva un rango fuera del DHCP de
+     * su router, lo carga al pool y cada VM puede tener su `192.168.15.50`.
+     *
+     * Lo que cambia entre modos no es SI hay direcciones sino de donde salen y
+     * como las publica el host -- ruta /32 hacia `wanip` en proveedor,
+     * direccion local en la NIC de la LAN en laboratorio (ver `hostRoute`) --,
+     * y eso lo resuelve `routes/ipPool.js`. Aca la respuesta es la misma: la da
+     * el interruptor `dedicated_ip_enabled`, en los dos modos.
+     */
+    ofrecePublicas: Boolean(s.dedicated_ip_enabled),
 
     // Ruteo por marca (`fwmark 1` -> tabla 100 -> wg0). Es la mitad del modelo
     // del proveedor y no existe en un host con una sola ruta por defecto: marcar
@@ -185,40 +211,36 @@ async function getPerfilDeRed (trx = db) {
 /**
  * Frena la ENTREGA de direcciones nuevas cuando el panel no esta ofreciendo.
  *
- * Dos motivos distintos y dos mensajes distintos, porque mandan al usuario a
- * cosas distintas: con la oferta apagada la direccion PODRIA volver (el operador
- * la vuelve a encender), y en modo laboratorio no hay ninguna que esperar --
- * este panel no administra direcciones publicas en absoluto. Decir "por el
- * momento" ahi seria prometer algo que no va a pasar.
+ * Vale en los DOS modos. Hasta el 2026-08-13 rechazaba el laboratorio de plano,
+ * con un mensaje que decia que ese panel no administra direcciones en absoluto;
+ * hoy si lo hace -- con las de la propia LAN -- y el unico interruptor que
+ * queda es `dedicated_ip_enabled`.
  *
  * No mira las VMs que ya tienen una: apagar el interruptor -- o alternar de
  * modo-- no le saca la IP a nadie. Tampoco lo llama `reassignIp`: mover una VM
- * que ya tiene publica a otra direccion del pool no es ganar una nueva, y
+ * que ya tiene direccion propia a otra del pool no es ganar una nueva, y
  * bloquearlo dejaria al operador sin poder reacomodar el pool justo cuando mas
  * lo necesita.
  */
 async function assertPuedeOfrecerIpPublica (trx = db) {
   const perfil = perfilDesde(await getSettings(trx))
-  if (perfil.laboratorio) throw ApiError.badRequestKey('errors.vm.publicIpNotInHomelab')
   if (perfil.ofrecePublicas) return true
   throw ApiError.badRequestKey('errors.vm.publicIpOfferingDisabled')
 }
 
-/**
- * Frena las operaciones sobre el pool de IPs publicas en modo laboratorio.
+/*
+ * Aca vivia `assertPoolAdministrable`, que frenaba el pool entero en modo
+ * laboratorio. Su motivo era que el efecto secundario del alta -- una ruta /32
+ * hacia el bridge `wanip`-- no tiene sentido en una casa. El motivo era cierto y
+ * la conclusion no: lo que no aplica es esa OPERACION, no la idea de que una VM
+ * tenga direccion propia. En laboratorio el host TOMA la direccion en su NIC de
+ * la LAN para responder el ARP (`hostRoute.addLocalAddress`), y `routes/ipPool`
+ * elige cual de las dos hacer segun el modo.
  *
- * Es una puerta aparte de la de arriba y no un caso suyo: aquella contesta
- * "¿puede ESTA VM recibir una publica?" y esta "¿tiene sentido administrar el
- * pool en este panel?". La segunda vale tambien para el alta de una IP suelta,
- * que no involucra ninguna VM, y su efecto secundario -- `hostRoute` escribiendo
- * una ruta /32 hacia el bridge `wanip`-- es una operacion sobre el host que en
- * un laboratorio no existe.
+ * Se borro en vez de dejarla devolviendo `true`: una funcion que se llama
+ * "assert" y no comprueba nada es peor que no tenerla -- se lee como una puerta
+ * cerrada en cada sitio que la llama.
  */
-async function assertPoolAdministrable (trx = db) {
-  const perfil = perfilDesde(await getSettings(trx))
-  if (perfil.laboratorio) throw ApiError.badRequestKey('errors.network.poolNotInHomelab')
-  return true
-}
 
 module.exports = {
   MODO_PROVEEDOR,
@@ -231,6 +253,5 @@ module.exports = {
   perfilDesde,
   listaDeTexto,
   invalidateSettings,
-  assertPuedeOfrecerIpPublica,
-  assertPoolAdministrable
+  assertPuedeOfrecerIpPublica
 }

@@ -136,13 +136,6 @@ const MESSAGES = {
     // hacer ni nada que esperar solo, así que lo único útil es decirle que
     // pregunte, y que su máquina sigue siendo alcanzable igual.
     'errors.vm.publicIpOfferingDisabled': 'Este panel no está entregando IP públicas dedicadas por el momento. No es un problema de tu cuenta ni de saldo: es una decisión del operador, así que esperar no lo destraba. Si necesitás una, abrí un ticket de soporte y te contamos cuándo vuelven a estar disponibles. Tu máquina no queda aislada: entrás por la consola del panel y por VPN, con todos sus puertos.',
-    // Hermano del de arriba y DELIBERADAMENTE distinto. Aquel dice «por el
-    // momento», porque el operador puede volver a encender la oferta; este no
-    // puede decir eso sin mentir: en un panel que corre sobre una red privada no
-    // hay direcciones públicas que administrar, así que no hay nada que esperar
-    // ni ticket que abrir. Lo que sí hay es la forma de llegar igual, y eso es
-    // lo único accionable que se le puede dar a quien lee.
-    'errors.vm.publicIpNotInHomelab': 'Este panel funciona sobre una red privada, así que no reparte IP públicas: no hay ninguna que pedir ni que esperar. Se llega a tus máquinas por la consola del panel, por VPN, y por los puertos que publiques —que salen en la dirección del servidor dentro de la red, no en internet.',
     // Mismo criterio que el de arriba: el tope con su numero, y las DOS formas de
     // salir. La primera es la que nadie adivina -- que borrar la que ya tenes
     // libera el lugar-- porque el mensaje se lee justo cuando la persona esta
@@ -160,12 +153,6 @@ const MESSAGES = {
     'errors.capacity.memory': 'El servidor no tiene tanta memoria libre: pedís {piden} MB y quedan {disponible} MB',
     'errors.capacity.disk': 'El servidor no tiene tanto disco libre: pedís {piden} GB y quedan {disponible} GB',
     'errors.capacity.diskFree': 'No queda espacio real suficiente en el disco del servidor: pedís {piden} GB y hay {disponible} GB por encima del mínimo reservado',
-
-    // Lo lee un administrador, no un cliente, así que dice dónde está la perilla
-    // en vez de mandarlo a soporte: el que ve este error es el que puede
-    // cambiarlo. Nombra el efecto de volver a proveedor —el pool sigue ahí— para
-    // que nadie crea que alternar de modo le borró las direcciones cargadas.
-    'errors.network.poolNotInHomelab': 'Este panel está en modo laboratorio: no administra direcciones IP públicas, así que el pool no se usa. Lo que ya estaba cargado sigue guardado y vuelve a estar disponible si cambiás el modo a proveedor, en Administración → Ajustes → Modo de operación.',
 
     // --- VPN ---
     'errors.vpn.needsKeySecret': 'Falta configurar VPN_KEY_SECRET en el backend: sin esa clave no se pueden guardar las credenciales de los integrantes.',
@@ -320,7 +307,6 @@ const MESSAGES = {
     'errors.vm.needsPlan': 'You have to choose a plan',
     'errors.vm.trialNoPublicIp': 'Dedicated public IPs unlock with the first credit top-up credited to your account. Go to «Add credits» and you will see the top-up options this panel offers. If you genuinely need one sooner, open a support ticket and we will reserve it by hand. In the meantime your machine is not cut off: you reach it through the panel console and over VPN, on every port.',
     'errors.vm.publicIpOfferingDisabled': 'This panel is not handing out dedicated public IPs at the moment. It is not about your account or your balance: it is an operator decision, so waiting will not unblock it. If you need one, open a support ticket and we will tell you when they are available again. Your machine is not cut off: you reach it through the panel console and over VPN, on every port.',
-    'errors.vm.publicIpNotInHomelab': 'This panel runs on a private network, so it does not hand out public IPs: there is none to request and none to wait for. You reach your machines through the panel console, over VPN, and on the ports you publish — which show up on the server address inside the network, not on the internet.',
     'errors.vm.trialMaxVms': 'Trial accounts can have up to {tope} machine(s) at a time, and you have reached that limit. You can delete one of the machines you already have to make room, or add credits: with the first credited top-up the account stops being a trial and the limit goes away. «Add credits» lists the top-up options this panel offers.',
     'errors.vm.trialPlanNotAllowed': 'The "{plan}" plan is not available to trial accounts. You can pick any of the ones that are, or add credits: with the first credited top-up the account stops being a trial and the full catalogue opens up. «Add credits» lists the top-up options this panel offers.',
 
@@ -328,8 +314,6 @@ const MESSAGES = {
     'errors.capacity.memory': 'The server does not have that much free memory: you asked for {piden} MB and {disponible} MB are left',
     'errors.capacity.disk': 'The server does not have that much free disk: you asked for {piden} GB and {disponible} GB are left',
     'errors.capacity.diskFree': 'There is not enough real free space on the server disk: you asked for {piden} GB and there are {disponible} GB above the reserved minimum',
-
-    'errors.network.poolNotInHomelab': 'This panel is in lab mode: it does not manage public IP addresses, so the pool is unused. Whatever was already loaded stays saved and becomes available again if you switch the mode back to provider, under Administration → Settings → Operation mode.',
 
     'errors.vpn.needsKeySecret': 'VPN_KEY_SECRET is not configured on the backend: without that key member credentials cannot be stored.',
     'errors.vpn.needsPrivateVm': "A VPN exists to reach your private machines and you don't have any active. Create a machine with a private address (or resume a suspended one) and try again.",

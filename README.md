@@ -296,7 +296,8 @@ solo lugar donde preguntar —`networkSettings.getPerfilDeRed()`.
 | Campo | Para qué | Vacío significa |
 |---|---|---|
 | `uplink_interface` | Por dónde sale el host a internet. Acota el `masquerade`/`snat`. | `wg0` |
-| `publish_address` | La IP del host en la LAN. Ahí se publican **todos** los puertos. | — (obligatorio en laboratorio) |
+| `publish_address` | La IP del host en la LAN. Ahí publican las VMs que no tienen una propia. **Tiene que ser una IPv4**: va literal adentro de un `ip daddr` de nftables. | — (obligatorio en laboratorio) |
+| `public_hostname` | Con qué dirección se llega **desde internet**: un dominio o un DDNS. Es de exhibición, **nunca entra al ruleset**. | el panel anuncia la de la LAN |
 | `trusted_cidrs` | Redes que llegan a las VMs sin puerto publicado, como una VPN. | nadie |
 | `public_port_max` | Techo de puerto publicable. | 35565 / 65535 según el modo |
 | `reserved_host_ports` | Puertos de **otros** servicios del host que el panel no debe entregar. | solo los del panel |
@@ -315,18 +316,43 @@ nada que lo relacione con ese formulario. Por lo mismo, guardar devuelve `warnin
 interfaz no existe en el host, cuando la dirección de publicación no está puesta en ninguna
 interfaz, y cuando quedan VMs con IP pública o en el bridge legacy.
 
-### Solo NAT puro
+### Dos direcciones, y son dos cosas distintas
 
-En laboratorio hay **un solo modelo de red**: NAT compartida con IP privada fija. No hay bridge
-`dedicated_ip`, no hay pool, no hay `/32` ruteadas. Toda VM nace en el bridge NAT, sale a internet
-por `masquerade`, y se llega a ella por tres caminos:
+`publish_address` es donde el **firewall recibe** y tiene que ser una IPv4: se interpola cruda en
+`ip daddr … dnat to …`, y nftables no sabe re-resolver un nombre. Uno que no resuelva no rompe una
+regla: **invalida el ruleset completo** al validar, `nftApply` deja la tabla vigente intacta y el
+panel cree que aplicó.
+
+`public_hostname` es lo que el panel **le dice a una persona**, y por eso sí acepta un nombre. Se
+usa en la información de conexión, el `.rdp` y el correo de alta; el generador de reglas ni lo
+recibe, y hay un test que comprueba que no aparece en el ruleset.
+
+Hacen falta las dos porque el router hogareño típico no hace NAT loopback: desde la casa el nombre
+público puede no resolver hacia adentro, y desde afuera la dirección de la LAN no funciona nunca. El
+panel muestra las dos etiquetadas cuando difieren.
+
+El panel **no mantiene el registro DDNS** —no guarda tokens ni escribe en Cloudflare o DuckDNS—. Lo
+único que hace es decir, al guardar, a qué dirección resuelve hoy, para que un nombre mal tipeado se
+vea en el acto.
+
+### NAT, con direcciones de la LAN opcionales
+
+Toda VM nace en el bridge NAT con su privada fija y sale a internet por `masquerade`. Se llega a
+ella por cuatro caminos:
 
 1. **La consola del panel** (VNC y terminal serie), que anda aunque la VM no tenga red.
 2. **Un puerto publicado**, que sale en `publish_address:<puerto>`. El puerto de acceso (22/3389) se
    sortea al crear la VM igual que en proveedor —pero ahí el sorteo esconde el puerto de los
    escaneos de internet, y acá es **la única forma de que cada máquina tenga el suyo**: todas
    publican sobre la misma dirección, así que el 22 le puede tocar a una sola.
-3. **La VPN**, o una red de confianza, que llegan a la máquina entera.
+3. **Una dirección de la propia LAN**, si el operador cargó un rango al pool. Ahí la VM deja de
+   compartir la del servidor: publica sobre la suya y dos máquinas pueden tener las dos el 443. Es
+   el mismo modelo de IP dedicada del modo proveedor —incluido su `default-deny` por máquina: se
+   abren los puertos que se publican, no todos—, con la diferencia de que el host **toma** la
+   dirección en su NIC (`ip addr add <ip>/32`) para responder su ARP, en vez de rutearla a un
+   bridge. Antes de aceptar una, el panel pregunta por ARP si ya hay alguien usándola y se niega si
+   contesta alguien.
+4. **La VPN**, o una red de confianza, que llegan a la máquina entera.
 
 Para que una red de confianza funcione hace falta algo que el panel no puede hacer: **una ruta en tu
 router** hacia la subred de las VMs (`ip route add 172.20.0.0/24 via <ip-del-host>`). Sin eso, los

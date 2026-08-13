@@ -40,6 +40,15 @@ export function useOperationMode () {
     esLaboratorio: data?.operation_mode === 'homelab',
     /** La dirección del servidor donde salen publicados los puertos. `null` en proveedor. */
     publishAddress: data?.publish_address ?? null,
+    /**
+     * Con qué nombre se llega desde internet, si el operador cargó uno.
+     *
+     * Es el par de `publishAddress`, no su reemplazo: aquella es donde el
+     * firewall recibe y ésta es lo que se le dice a alguien que no está en la
+     * misma red que el servidor. `null` cuando no hay, y ahí el panel anuncia la
+     * de la red, que es lo que hacía antes de que esto existiera.
+     */
+    publicHostname: data?.public_hostname ?? null,
     ofrecePublicas: data?.offers_public_ip ?? true,
     /**
      * ¿Alguien eligió el modo alguna vez, o el panel sigue en el valor de

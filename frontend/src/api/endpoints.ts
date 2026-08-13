@@ -193,6 +193,17 @@ export interface ConnectionMethod {
   label: string
   available: boolean
   host?: string
+  /**
+   * La dirección con la que se llega DESDE LA MISMA RED que el servidor, cuando
+   * es otra que `host`.
+   *
+   * Sólo aparece en modo laboratorio con un nombre público cargado: ahí `host`
+   * es ese nombre —que sirve desde afuera— y ésta es la del servidor en la LAN.
+   * Hacen falta las dos porque el router típico no hace NAT loopback: desde la
+   * casa el nombre puede no resolver hacia adentro, y desde afuera la dirección
+   * de la LAN no funciona nunca.
+   */
+  lan_host?: string | null
   port?: number
   username?: string
   in_browser?: boolean
@@ -813,6 +824,17 @@ export interface OperationModeInfo {
    * de cada VM, y esa la muestra el detalle de la VM.
    */
   publish_address: string | null
+  /**
+   * Con qué dirección se llega DESDE INTERNET: un dominio o un DDNS. Sólo en
+   * modo laboratorio, y opcional.
+   *
+   * Es el par de `publish_address` y no su reemplazo: aquella es donde el
+   * firewall recibe —una IPv4, porque va cruda adentro de una regla de
+   * nftables— y ésta es lo que se le dice a una persona. En una casa son
+   * distintas: se recibe en `192.168.15.2` y se llega desde afuera por
+   * `casa.duckdns.org`, si el operador reenvió el puerto en su router.
+   */
+  public_hostname: string | null
   offers_public_ip: boolean
 }
 
@@ -827,6 +849,7 @@ export interface OperationModeSettings extends OperationModeInfo {
    */
   uplink_interface?: string | null
   publish_address_raw?: string | null
+  public_hostname_raw?: string | null
   trusted_cidrs?: string | null
   public_port_max?: number | null
   reserved_host_ports?: string | null
@@ -836,6 +859,7 @@ export interface OperationModeSettings extends OperationModeInfo {
   effective?: {
     uplink_interface: string | null
     publish_address: string | null
+    public_hostname: string | null
     trusted_cidrs: string[]
     public_port_max: number
     reserved_host_ports: number[]

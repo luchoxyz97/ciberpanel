@@ -936,9 +936,9 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   <div class="tw"><table>
     <tr><th></th><th>Proveedor</th><th>Laboratorio</th></tr>
     <tr><td>Para qué</td><td>Vender máquinas con dirección propia en internet</td><td>Un hipervisor en casa o en la oficina, sobre tu red privada</td></tr>
-    <tr><td>IPs públicas</td><td>Un pool de direcciones, una por máquina</td><td><strong>Ninguna. No hay pool.</strong></td></tr>
+    <tr><td>Direcciones propias</td><td>Un pool de IPs públicas, una por máquina</td><td>Un pool de direcciones de <strong>tu propia red</strong>, si querés</td></tr>
     <tr><td>Salida a internet</td><td>Por el túnel, con la dirección de cada máquina</td><td>Por la placa de red del servidor, compartiendo la de tu casa</td></tr>
-    <tr><td>Un puerto publicado sale en</td><td>La IP pública de <em>esa</em> máquina</td><td>La dirección del servidor en tu red, <strong>la misma para todas</strong></td></tr>
+    <tr><td>Un puerto publicado sale en</td><td>La IP pública de <em>esa</em> máquina</td><td>La dirección del servidor —compartida— o la propia de la máquina, si tiene</td></tr>
     <tr><td>Llegar desde internet</td><td>Lo decide el panel</td><td>Lo decidís vos, reenviando el puerto en tu router</td></tr>
   </table></div>
 
@@ -955,6 +955,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
               <tr><th>Campo</th><th>Valor</th></tr>
               <tr><td>Interfaz por la que sale el servidor</td><td>eno1 — 192.168.1.50</td></tr>
               <tr><td>Dirección del servidor en tu red</td><td>192.168.1.50</td></tr>
+              <tr><td>Dirección desde internet</td><td>casa.duckdns.org</td></tr>
               <tr><td>Redes de confianza</td><td>192.168.1.0/24</td></tr>
               <tr><td>Puertos del servidor a no entregar</td><td>22, 80, 443, 8080, 29000</td></tr>
               <tr><td>Dirección para los clientes VPN</td><td>casa.duckdns.org</td></tr>
@@ -970,7 +971,28 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   <p>Para pasar a laboratorio hacen falta <strong>la interfaz de salida</strong> y <strong>la dirección del servidor en tu red</strong>. Sin la primera las máquinas se quedan sin internet; sin la segunda no hay dónde publicarles un puerto. El panel no acepta el cambio sin las dos, porque un panel a medio configurar se ve exactamente igual que uno que funciona.</p>
 
   <div class="note warn"><span class="t">La dirección del servidor tiene que ser fija</span>
-    <p>Ahí se publican los puertos de <strong>todas</strong> las máquinas. Si el router se la cambia, las reglas quedan apuntando a una dirección que el servidor ya no tiene y los puertos dejan de responder — sin ningún aviso del lado del panel. Reservala por DHCP en el router, o configurala estática.</p>
+    <p>Ahí se publican los puertos de todas las máquinas que no tengan una propia. Si el router se la cambia, las reglas quedan apuntando a una dirección que el servidor ya no tiene y los puertos dejan de responder — sin ningún aviso del lado del panel. Reservala por DHCP en el router, o configurala estática.</p>
+  </div>
+
+  <h3>Las dos direcciones, y cuál sirve desde dónde</h3>
+  <p>Hay <strong>dos</strong> campos de dirección y contestan preguntas distintas. Cargar sólo la primera es lo que hace que un cliente que no está en tu casa vea <code>192.168.1.50</code>, que no le sirve para nada.</p>
+  <div class="tw"><table>
+    <tr><th>Campo</th><th>Qué es</th><th>Puede ser un dominio</th></tr>
+    <tr><td><strong>Dirección del servidor en tu red</strong></td><td>Donde el firewall recibe de verdad. Obligatoria.</td><td><strong>No.</strong> Tiene que ser una IP: va literal adentro de una regla del firewall, que no sabe resolver nombres.</td></tr>
+    <tr><td><strong>Dirección desde internet</strong></td><td>Lo que el panel le muestra a quien no está en tu red. Opcional.</td><td><strong>Sí.</strong> Un dominio o un DDNS, por ejemplo <code>casa.duckdns.org</code>.</td></tr>
+  </table></div>
+  <p>Con las dos cargadas, el panel muestra las dos etiquetadas —«desde internet» y «desde tu red»— junto a cada puerto y en la pantalla de conexión. Hacen falta las dos porque el router hogareño típico no hace <em>NAT loopback</em>: desde tu propia casa el nombre puede no funcionar, y desde afuera la de la red no funciona nunca.</p>
+
+  <div class="note warn"><span class="t">El panel no mantiene tu DDNS</span>
+    <p>Acepta el nombre y lo muestra, pero <strong>no</strong> actualiza el registro: eso lo sigue haciendo lo que ya uses —tu router, o el cliente de DuckDNS o Cloudflare que tengas corriendo. Al guardar, el panel te dice a qué dirección resuelve hoy, para que un nombre mal tipeado se vea en el acto y no dentro de un mes. Y cargarlo no publica nada por su cuenta: los puertos igual hay que reenviarlos en tu router.</p>
+  </div>
+
+  <h3>Una dirección de tu red para una máquina sola</h3>
+  <p>Si cargás direcciones de tu propia red al pool, una máquina puede tener <strong>la suya</strong> en vez de compartir la del servidor. Se pide igual que una IP dedicada en modo proveedor y se cobra con el mismo precio.</p>
+  <p>La ganancia es que los puertos dejan de tener que ser únicos en todo el panel: dos máquinas pueden tener las dos el 443, y se llega a cada una por <code>192.168.1.60</code> y <code>192.168.1.61</code>. Tener dirección propia <strong>no abre la máquina</strong>: siguen alcanzándose sólo los puertos que le publiques, igual que con una IP dedicada.</p>
+
+  <div class="note danger"><span class="t">Reservá ese rango en tu router</span>
+    <p>Antes de aceptar cada dirección, el panel <strong>pregunta en tu red si ya hay alguien usándola</strong> y se niega si contesta alguien, diciéndote qué equipo respondió. Pero eso es una foto del momento: si el rango sigue dentro del que reparte tu router por DHCP, algún día se lo va a dar a un teléfono y los dos van a dejar de andar. Sacá del DHCP de tu router el rango que le des al panel.</p>
   </div>
 
   <h3>Cómo se entra a una máquina en modo laboratorio</h3>
@@ -978,6 +1000,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
     <tr><th>Camino</th><th>Cómo</th></tr>
     <tr><td><strong>La consola del panel</strong></td><td>Siempre funciona, aunque la máquina no tenga red. Es la que nunca falla.</td></tr>
     <tr><td><strong>Un puerto publicado</strong></td><td><code>&lt;dirección del servidor&gt;:&lt;puerto&gt;</code>. El de acceso (SSH o escritorio remoto) se crea solo al dar de alta la máquina.</td></tr>
+    <tr><td><strong>Su propia dirección de tu red</strong></td><td>Si le diste una del pool. Ahí publica sobre la suya y el puerto puede ser el de siempre.</td></tr>
     <tr><td><strong>VPN o red de confianza</strong></td><td>Llegan a la máquina entera, en todos sus puertos.</td></tr>
   </table></div>
 
@@ -998,11 +1021,11 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   </div>
 
   <h3>Alternar no borra nada</h3>
-  <p>Pasar a laboratorio <strong>no le saca la IP pública a nadie</strong>: las direcciones cargadas y las que ya tenía cada máquina quedan guardadas, y volver a proveedor las devuelve tal cual. Lo que se apaga es su uso — mientras el panel esté en laboratorio, esas direcciones no se usan y los puertos de esas máquinas pasan a publicarse en la dirección del servidor, como los de todas.</p>
-  <p>Mientras tanto, el panel deja de ofrecer lo que ahí no existe: el ítem <strong>IPs públicas</strong> sale del menú, el asistente de alta ya no pregunta si querés una, y el pool queda de sólo lectura con una nota que explica por qué.</p>
+  <p>Pasar a laboratorio <strong>no le saca la dirección a nadie</strong>: las cargadas y las que ya tenía cada máquina quedan guardadas, y volver a proveedor las devuelve tal cual.</p>
+  <p>Lo que sí cambia es cuáles se <em>usan</em>: una dirección sólo se usa si <strong>este servidor la tiene puesta</strong> en alguna de sus placas. Las públicas del modo proveedor llegaban por el túnel, así que en laboratorio no las tiene y esas máquinas pasan a publicar en la dirección del servidor, como las demás. Es a propósito: emitir sus reglas igual haría que salieran a internet con un origen que no existe —se van y no vuelve nada, con un síntoma que no apunta a ningún lado.</p>
 
   <div class="note warn"><span class="t">Las máquinas alcanzan al servidor</span>
-    <p>En modo laboratorio no hay ninguna regla que impida que una máquina le hable al servidor que la aloja —el panel, el SSH, lo que tengas corriendo ahí. Para un laboratorio propio suele estar bien, y por eso el panel no lo decide por vos. Si vas a darle máquinas a otra gente, cerralo con una regla del host: está en la guía de instalación, paso 3L.4b.</p>
+    <p>En modo laboratorio no hay ninguna regla que impida que una máquina le hable al servidor que la aloja —el panel, el SSH, lo que tengas corriendo ahí. Para un laboratorio propio suele estar bien, y por eso el panel no lo decide por vos. Si vas a darle máquinas a otra gente, cerralo con una regla del host: está en la guía de instalación, paso 3L.4c.</p>
   </div>
 
   <div class="note danger"><span class="t">Al guardar se reescribe el firewall entero</span>
@@ -1168,7 +1191,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   <div class="note danger"><span class="t">La consecuencia que confunde a todo el mundo</span>
     <p>Con esa regla puesta, <strong>cualquier conexión iniciada en el servidor hacia una máquina falla</strong> —ping, curl, ssh— porque la respuesta vuelve por el bridge y se descarta. Es facilísimo confundirlo con «la máquina no tiene red» y salir a corregir un problema que no existe. Para saber si una máquina está viva se usa el agente invitado o los contadores del firewall, nunca un ping desde el servidor.</p>
   </div>
-  <p>En <a href="#modo">modo laboratorio</a> esa regla no viene puesta y las máquinas alcanzan los servicios del servidor. Para un laboratorio propio suele estar bien; si vas a darle máquinas a otra gente, la guía de instalación trae la regla lista, en el paso 3L.4b.</p>
+  <p>En <a href="#modo">modo laboratorio</a> esa regla no viene puesta y las máquinas alcanzan los servicios del servidor. Para un laboratorio propio suele estar bien; si vas a darle máquinas a otra gente, la guía de instalación trae la regla lista, en el paso 3L.4c.</p>
 </section>
 <section id="ssh">
   <span class="eyebrow">Red del host</span>
@@ -1196,8 +1219,8 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
 <section id="ips">
   <span class="eyebrow">Red del host</span>
   <h2>Pool de IPs públicas</h2>
-  <div class="note info"><span class="t">Sólo existe en modo proveedor</span>
-    <p>Un panel en <a href="#modo">modo laboratorio</a> no reparte direcciones públicas: no hay pool, este ítem sale del menú y la pantalla queda de sólo lectura con una nota que lo explica. Lo cargado no se borra —vuelve a estar disponible si se cambia el modo.</p>
+  <div class="note info"><span class="t">En modo laboratorio se llama «Direcciones de tu red»</span>
+    <p>La pantalla es la misma y funciona igual, pero ahí las direcciones salen de <a href="#modo">tu propia red</a> y no de internet: llamarlas públicas en una casa sería mentira. Antes de aceptar una, el panel comprueba que no la esté usando ningún equipo tuyo. Ver <a href="#modo">Modo de operación</a>.</p>
   </div>
   <p><strong>Administración → Pool de IPs.</strong> La lista de direcciones que el panel puede repartir. Cada una está <span class="pill">libre</span>, <span class="pill on">asignada</span> a una máquina, o <span class="pill off">reservada</span> — apartada a propósito.</p>
 
@@ -1571,6 +1594,9 @@ cd /opt/vpscp/backend &amp;&amp; node --test "test/*.test.js"</code></pre>
     ['plantillas', 'capacidad'], ['policy routing', 'ruteo'], ['puerto 80 (certbot)', 'certificado'],
     ['precio del crédito', 'recarga'], ['presupuestos', 'soporte'],
     ['unidad de precio', 'creditos'], ['vender por hora', 'creditos'],
+    ['dominio', 'modo'], ['desde internet', 'modo'],
+    ['DNS dinamico', 'modo'], ['reenvio de puertos', 'modo'],
+    ['direccion de la LAN', 'modo'], ['IP duplicada', 'modo'],
     ['vender por minuto', 'creditos'], ['cobrar por hora', 'creditos'],
     ['puertos publicados', 'puertos'], ['puertos ofuscados', 'puertos'],
     ['quedarse afuera', 'emergencias'], ['QR de VPN', 'vpn'],

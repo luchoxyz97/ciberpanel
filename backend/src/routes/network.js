@@ -188,6 +188,18 @@ const modeSchema = z.object({
   operation_mode: z.enum(networkSettings.MODOS),
   uplink_interface: opcionalTexto(z.string().trim().max(32).regex(/^[A-Za-z0-9._@-]+$/, 'Nombre de interfaz invalido')),
   publish_address: opcionalTexto(ipv4),
+  /**
+   * Con que direccion se llega DESDE INTERNET. Opcional, y puede ser un nombre.
+   *
+   * Misma validacion permisiva que `vpn_endpoint_host` y por el mismo motivo: no
+   * se comprueba contra el DNS: un DDNS recien creado todavia no resuelve.
+   *
+   * Que ESTA acepte un nombre y `publish_address` no, doce lineas mas arriba, no
+   * es una inconsistencia: aquella se interpola cruda en un `ip daddr` de
+   * nftables, que no sabe re-resolver nada, y esta no toca el ruleset ni de
+   * lejos -- es lo que el panel le MUESTRA a una persona.
+   */
+  public_hostname: opcionalTexto(z.string().trim().max(190).regex(/^[A-Za-z0-9._:-]+$/, 'Tiene que ser una IP o un nombre de dominio')),
   trusted_cidrs: opcionalTexto(cidrLista),
   public_port_max: z.union([z.null(), z.coerce.number().int().min(1).max(65535)]).optional(),
   reserved_host_ports: opcionalTexto(z.string().max(255).refine(
@@ -211,6 +223,10 @@ function modoPublico (perfil) {
     // un puerto y no dijera donde. En proveedor va `null` -- ahi la direccion es
     // la de cada VM, y esa ya la muestra el detalle de la VM.
     publish_address: perfil.publishAddress,
+    // Sale para todos por el mismo motivo que la de arriba: es lo que el usuario
+    // escribe para llegar a su maquina, y esconderla dejaria al panel publicando
+    // un puerto sin decir donde.
+    public_hostname: perfil.publicHostname,
     offers_public_ip: perfil.ofrecePublicas
   }
 }
@@ -231,6 +247,7 @@ router.get('/mode', asyncHandler(async (req, res) => {
     // de seguir al `.env` para siempre sin que nadie lo haya decidido.
     uplink_interface: s.uplink_interface,
     publish_address_raw: s.publish_address,
+    public_hostname_raw: s.public_hostname,
     trusted_cidrs: s.trusted_cidrs,
     public_port_max: s.public_port_max,
     reserved_host_ports: s.reserved_host_ports,
@@ -242,6 +259,7 @@ router.get('/mode', asyncHandler(async (req, res) => {
     effective: {
       uplink_interface: perfil.uplinkInterface,
       publish_address: perfil.publishAddress,
+      public_hostname: perfil.publicHostname,
       trusted_cidrs: perfil.trustedCidrs,
       public_port_max: perfil.publicPortMax,
       reserved_host_ports: perfil.reservedHostPorts,
@@ -326,6 +344,7 @@ router.put('/mode', authorize('network.mode.manage'), validate(modeSchema), asyn
     ...(cambiaModo ? { operation_mode_changed_at: db.fn.now() } : {}),
     uplink_interface: body.uplink_interface ?? null,
     publish_address: body.publish_address ?? null,
+    public_hostname: body.public_hostname ?? null,
     trusted_cidrs: confianza.length ? confianza.join(',') : null,
     public_port_max: body.public_port_max ?? null,
     reserved_host_ports: networkSettings.listaDeTexto(body.reserved_host_ports).join(',') || null,
@@ -366,14 +385,30 @@ router.put('/mode', authorize('network.mode.manage'), validate(modeSchema), asyn
     }
   }
 
+  // A donde apunta HOY el nombre publico. Es un dato, no una validacion: se
+  // muestra para que un nombre mal tipeado se vea en el acto y no dentro de un
+  // mes, cuando alguien no pueda entrar. No se compara contra la IP publica de
+  // esta conexion -- averiguarla pediria una llamada saliente a un tercero, que
+  // es una dependencia nueva y una fuente de falsas alarmas: un servicio caido
+  // se leeria como "tu DDNS esta mal".
+  if (laboratorio && perfil.publicHostname) {
+    const resuelve = await hostInventory.resolveIpv4(perfil.publicHostname)
+    avisos.push(resuelve.length
+      ? `${perfil.publicHostname} apunta hoy a ${resuelve.join(', ')}. El panel no mantiene ese registro: ` +
+        'lo actualiza tu router o tu cliente de DNS dinámico.'
+      : `${perfil.publicHostname} todavía no resuelve a ninguna dirección. Se guardó igual —un DDNS recién ` +
+        'creado tarda en propagarse—, pero mientras tanto nadie va a poder llegar por ese nombre.')
+  }
+
   if (laboratorio) {
     const conPublica = await db('vms').whereNotNull('ip_pool_id').count({ n: 'id' }).first()
     if (Number(conPublica.n) > 0) {
       avisos.push(
-        `Hay ${conPublica.n} máquina(s) que todavía tienen una IP pública asignada de cuando el panel ` +
-        'era un proveedor. No se les quita nada, pero esa dirección deja de usarse: sus puertos pasan a ' +
-        'publicarse en la dirección del servidor, como los de las demás. Para soltar esas direcciones ' +
-        'hay que editar cada máquina y sacarle la IP pública.'
+        `Hay ${conPublica.n} máquina(s) que todavía tienen una dirección asignada de cuando el panel ` +
+        'era un proveedor. No se les quita nada, pero una dirección solo se usa si este servidor la ' +
+        'tiene puesta en alguna interfaz, y las del proveedor llegaban por el túnel: esas máquinas ' +
+        'pasan a publicar en la dirección del servidor, como las demás. Para soltar esas direcciones ' +
+        'hay que editar cada máquina y sacarle la dirección dedicada.'
       )
     }
     const legacy = await db('vms')
@@ -410,6 +445,7 @@ router.put('/mode', authorize('network.mode.manage'), validate(modeSchema), asyn
       to: body.operation_mode,
       uplink_interface: perfil.uplinkInterface,
       publish_address: perfil.publishAddress,
+      public_hostname: perfil.publicHostname,
       rules_applied: !syncError
     }
   })

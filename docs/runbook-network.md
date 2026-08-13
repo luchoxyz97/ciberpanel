@@ -540,22 +540,36 @@ tabla vacía. La cadena **se declara igual, vacía**: que aparezca y desaparezca
 que dos instalaciones del mismo panel se vieran estructuralmente distintas, que es justo lo que
 confunde a quien diagnostica comparando contra este runbook.
 
-### 3. Todo se publica sobre una sola dirección
+### 3. Se publica sobre la dirección del host, salvo que la VM tenga una propia
 
 ```
 # provider — una dirección por VM
 ip daddr 38.180.185.90 tcp dport 31022 dnat to 172.20.0.10:22
 
-# homelab — la del host en la LAN, la misma para todas
+# homelab — la del host en la LAN, compartida por las que no tienen propia
 ip daddr 192.168.1.50 tcp dport 31022 dnat to 172.20.0.10:22
 ip daddr 192.168.1.50 tcp dport 31080 dnat to 172.20.0.11:80
+
+# homelab — y una VM con dirección de la LAN propia, igual que en proveedor
+ip daddr 192.168.1.60 tcp dport 31090 dnat to 172.20.0.12:90
+ip saddr 172.20.0.12 oifname "eno1" snat to 192.168.1.60
 ```
+
+**Una dirección del pool solo se emite si este host la tiene puesta en alguna interfaz.** Es el
+filtro que impide que una VM que conservó su pública de cuando el panel era proveedor emita un
+`snat` hacia una dirección que ya no existe acá: el kernel la acepta sin chistar y las conexiones
+salen con un origen inválido —se van y no vuelve nada, con un síntoma que no apunta a ningún lado.
+Si `ip -j` falla, el estado llega como `null` («no se pudo preguntar») y se confía en la base:
+sacarle las reglas a máquinas que andaban por un problema de lectura sería peor.
+
+Las que tienen dirección propia **no** se publican además sobre la del host: dos caminos a la misma
+máquina anularían la mitad de para qué sirve tener una.
 
 De ahí salen las reglas de operación que **no** valen en proveedor:
 
 | | provider | homelab |
 |---|---|---|
-| Dos VMs con el mismo puerto público | permitido (cada una tiene su IP) | **rechazado**: el puerto es único en todo el panel |
+| Dos VMs con el mismo puerto público | permitido (cada una tiene su IP) | **rechazado**: el puerto es único en todo el panel, porque las que no tienen dirección propia comparten la del host |
 | Puertos del host | irrelevante | **reservados**: 22, 80, 443, el de la API y el UDP de la VPN, más `reserved_host_ports` |
 | Techo | 35565 (lo impone la red) | 65535, o `public_port_max` |
 | VM sin IP pública | sin puertos, pestaña oculta | **con** puertos: es la forma normal de llegar |
@@ -566,6 +580,22 @@ primera, en silencio.
 
 Sin `publish_address` **no se emite ningún DNAT**, en vez de emitirlo mal. Un panel en ese estado
 tiene las VMs igual de alcanzables por consola y por VPN; el `PUT /network/mode` no deja llegar ahí.
+
+### 3b. `public_hostname` no entra al ruleset, y no es un olvido
+
+`publish_address` va **cruda** adentro de un `ip daddr`, así que tiene que ser una IPv4. Un nombre
+ahí es, en el mejor caso, una IP congelada en el momento de aplicar; en el peor —si no resuelve— un
+ruleset entero inválido que `nftApply` no aplica y el panel cree que aplicó.
+
+Por eso la dirección «desde internet» (`public_hostname`, que sí acepta un dominio o un DDNS) es
+**de exhibición**: la usan la información de conexión, el `.rdp` y el correo de alta, y el generador
+ni la recibe. Hay un test que comprueba que el texto del ruleset no la contiene.
+
+Que un nombre sí sirva para la VPN (`vpn_endpoint_host`) no es una contradicción: ahí lo resuelve
+WireGuard en el cliente, en cada handshake. La diferencia es **quién resuelve, y cuándo**.
+
+Si en un `nft list table inet vpscp` aparece algo que no es una IP donde debería haber una, eso es
+el bug: `grep` el ruleset por el nombre configurado.
 
 ### Lo que NO cambia
 
@@ -602,7 +632,7 @@ No pone el equivalente del `iptables -A INPUT -i wanip -j DROP` del paso 3.4. En
 laboratorio las VMs **alcanzan los servicios del host** —el panel, el SSH, lo que haya— y esa es
 una decisión del dueño del hardware, no del panel: en un laboratorio propio suele ser lo deseado, y
 en el momento de alternar el panel no tiene forma de saber cuál de los dos casos es. Está
-documentado en `docs/instalacion.md` §3L.4b, con la regla lista para pegar.
+documentado en `docs/instalacion.md` §3L.4c, con la regla lista para pegar.
 
 Tampoco administra el router de la casa: ni el reenvío de puertos hacia afuera ni la ruta estática
 hacia la subred de las VMs. Las dos son necesarias para casos concretos y las dos están fuera del
@@ -613,7 +643,7 @@ alcance del panel.
 ```bash
 curl -X PUT https://<api>/api/network/mode \
   -H "Authorization: Bearer <token>" -H 'Content-Type: application/json' \
-  -d '{"operation_mode":"homelab","uplink_interface":"eno1","publish_address":"192.168.1.50"}'
+  -d '{"operation_mode":"homelab","uplink_interface":"eno1","publish_address":"192.168.1.50","public_hostname":"casa.duckdns.org"}'
 ```
 
 Regenera el ruleset entero en el acto y queda en `audit_log` como `network.mode.update`. Devuelve
