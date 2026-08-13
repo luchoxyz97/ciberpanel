@@ -160,6 +160,11 @@ app.use('/api/vms', require('./routes/vms'))
 app.use('/api/network/bridges', require('./routes/networkBridges'))
 app.use('/api/network', require('./routes/network'))
 app.use('/api/vpn', require('./routes/vpn'))
+// Aparte de `/api/vpn` aunque se le parezca en la forma: la VPN deja entrar a
+// una PERSONA desde afuera y esto deja que dos MAQUINAS del panel se hablen
+// entre ellas. Montarlas juntas invitaria a compartir permisos y validaciones
+// que no significan lo mismo.
+app.use('/api/vpc', require('./routes/vpc'))
 // Aparte de `/api/billing` aunque lea sus precios: un presupuesto no mueve saldo
 // ni cobra nada. Es un documento con su propio ciclo de vida (se arma, se
 // guarda, se baja en PDF, se borra), y colgarlo de la ruta de facturacion lo

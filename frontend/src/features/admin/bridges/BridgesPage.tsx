@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Box, Typography, Button, Stack, Grid2 as Grid, Card, CardContent, Chip,
@@ -12,6 +13,7 @@ import DeleteIcon from '@mui/icons-material/DeleteOutline'
 import { bridgesApi, networkApi, type NetworkBridge } from '../../../api/endpoints'
 import { useAuthStore } from '../../../auth/store'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
+import { useOperationMode } from '../../../shared/useOperationMode'
 import { CATALOGO_STALE_MS } from '../../../app/queryClient'
 import { errorMessage } from '../../../shared/errorMessage'
 import { useToast } from '../../../shared/useToast'
@@ -32,6 +34,9 @@ export function BridgesPage () {
   const hasPermission = useAuthStore((s) => s.hasPermission)
   const canManage = hasPermission('network.bridges.manage')
   const canResync = hasPermission('network.resync')
+  const canManageMode = hasPermission('network.mode.manage')
+  const navigate = useNavigate()
+  const { esLaboratorio } = useOperationMode()
 
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<NetworkBridge | null>(null)
@@ -101,6 +106,21 @@ export function BridgesPage () {
       </PageHeader>
 
       {error && !open && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
+
+      {/* El formulario del modo vivió acá y se mudó a Ajustes, donde la gente lo
+          busca. Queda el AVISO, arriba de las tarjetas y no al final, porque es
+          lo que decide qué significan: un bridge NAT sin «IP de salida» es un
+          error en modo proveedor y lo normal en un laboratorio, así que quien
+          viene a diagnosticar tiene que leer primero en qué modo está el panel.
+          El aviso se muestra a cualquier sesión —el `GET /network/mode`
+          recortado devuelve el modo a todos—; el link, solo a quien pueda
+          cambiarlo, para no ofrecer una pantalla que va a rebotar. */}
+      <Alert severity="info" sx={{ mb: 2 }} action={canManageMode
+        ? <Button size="small" onClick={() => navigate('/admin/settings')}>{t('bridges.modeLink')}</Button>
+        : undefined}
+      >
+        {esLaboratorio ? t('bridges.modeHomelab') : t('bridges.modeProvider')}
+      </Alert>
 
       <Grid container spacing={2}>
         {(query.data || []).map((b) => (

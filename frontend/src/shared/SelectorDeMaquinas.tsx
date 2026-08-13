@@ -3,28 +3,49 @@ import {
   Alert, Box, Checkbox, CircularProgress, List, ListItemButton, ListItemIcon,
   ListItemText, Typography
 } from '@mui/material'
-import { vmsApi } from '../../api/endpoints'
-import { useAuthStore } from '../../auth/store'
-import { qk } from '../../shared/queryKeys'
-import { errorMessage } from '../../shared/errorMessage'
-import { ErrorAlert } from '../../shared/ErrorAlert'
-import { useT } from '../../i18n/t'
+import { vmsApi } from '../api/endpoints'
+import { useAuthStore } from '../auth/store'
+import { qk } from './queryKeys'
+import { errorMessage } from './errorMessage'
+import { ErrorAlert } from './ErrorAlert'
+import { useT } from '../i18n/t'
 
 /**
- * A qué máquinas llega una red.
+ * Qué máquinas integran una red. Lo usan las VPN y las redes internas.
  *
- * El permiso es de la RED, no del integrante: se elige una vez y todos sus
- * integrantes heredan. Con 14 integrantes por red, la alternativa serían 14
- * listas que mantener para decir lo mismo.
+ * El permiso es de la RED, no del integrante: se elige una vez y todos heredan.
+ * Con 14 integrantes por red, la alternativa serían 14 listas que mantener para
+ * decir lo mismo.
  *
  * Solo se ofrecen las VMs del dueño de la red — el backend rechaza cualquier
  * otra, así que ofrecerlas sería ofrecer un error.
+ *
+ * Vive en `shared/` desde que hay dos llamadores. Los textos entran por CLAVE y
+ * no ya traducidos porque las dos pantallas dicen cosas distintas con la misma
+ * lista: en una VPN se elige «a qué llegan los integrantes» y en una red interna
+ * «qué máquinas se hablan entre sí». Los defaults son los de la VPN, que es
+ * quien lo estrenó, así que ese llamador no cambió más que el import.
  */
-export function SelectorDeMaquinas ({ seleccionadas, onChange, ownerUserId }: {
+export function SelectorDeMaquinas ({
+  seleccionadas, onChange, ownerUserId,
+  helpKey = 'vpn.selector.help',
+  emptyKey = 'vpn.selector.noVms',
+  noneCheckedKey = 'vpn.selector.noneChecked',
+  soloConRedPrivada = false
+}: {
   seleccionadas: number[]
   onChange: (ids: number[]) => void
   /** Dueño de la red. Solo hace falta cuando un admin edita una red ajena. */
   ownerUserId?: number
+  helpKey?: string
+  emptyKey?: string
+  noneCheckedKey?: string
+  /**
+   * Deja afuera las máquinas sin dirección privada. Una VM del modelo anterior
+   * —con la pública configurada adentro del huésped— no puede integrar una red
+   * interna, y el backend la rechaza: ofrecerla sería ofrecer un error.
+   */
+  soloConRedPrivada?: boolean
 }) {
   const t = useT()
   const usuarioId = useAuthStore((s) => s.user?.id)
@@ -36,7 +57,8 @@ export function SelectorDeMaquinas ({ seleccionadas, onChange, ownerUserId }: {
     enabled: Boolean(dueno)
   })
 
-  const vms = query.data?.data ?? []
+  const todas = query.data?.data ?? []
+  const vms = soloConRedPrivada ? todas.filter((vm) => Boolean(vm.network.private_ip)) : todas
 
   function alternar (id: number) {
     onChange(seleccionadas.includes(id)
@@ -52,7 +74,7 @@ export function SelectorDeMaquinas ({ seleccionadas, onChange, ownerUserId }: {
   if (vms.length === 0) {
     return (
       <Alert severity="info">
-        {t('vpn.selector.noVms')}
+        {t(emptyKey)}
       </Alert>
     )
   }
@@ -60,7 +82,7 @@ export function SelectorDeMaquinas ({ seleccionadas, onChange, ownerUserId }: {
   return (
     <Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        {t('vpn.selector.help')}
+        {t(helpKey)}
       </Typography>
       <List
         dense
@@ -82,7 +104,7 @@ export function SelectorDeMaquinas ({ seleccionadas, onChange, ownerUserId }: {
       </List>
       {seleccionadas.length === 0 && (
         <Typography variant="caption" color="warning.main" sx={{ mt: 1, display: 'block' }}>
-          {t('vpn.selector.noneChecked')}
+          {t(noneCheckedKey)}
         </Typography>
       )}
     </Box>

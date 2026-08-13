@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Box, Typography, Stack, Chip, TextField, MenuItem, Button, Dialog, DialogTitle,
-  DialogContent, DialogActions, Alert, IconButton, Tooltip, Grid2 as Grid, Card, CardContent
+  Box, Typography, Stack, Chip, TextField, MenuItem, Button, Checkbox,
+  FormControlLabel, Dialog, DialogTitle,
+  DialogContent, DialogActions, Alert, AlertTitle, IconButton, Tooltip, Grid2 as Grid, Card, CardContent
 } from '@mui/material'
 import { DataGrid, type GridColDef } from '@mui/x-data-grid'
 import AddIcon from '@mui/icons-material/Add'
@@ -17,6 +18,7 @@ import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { PageHeader } from '../../../shared/PageHeader'
 import { qk } from '../../../shared/queryKeys'
+import { useOperationMode } from '../../../shared/useOperationMode'
 import { useT } from '../../../i18n/t'
 import { Trans } from '../../../i18n/Trans'
 
@@ -33,12 +35,23 @@ export function IpPoolPage () {
   // Exclusivo de superadmin: apagar la oferta le cambia el producto a todos los
   // clientes a la vez, y migrar a NAT les cambia la IP.
   const canManagePublicIp = hasPermission('network.public_ip.manage')
+  // En modo laboratorio no hay direcciones públicas que administrar. La pantalla
+  // NO se esconde ni se vacía: lo que ya estaba cargado sigue guardado y vuelve
+  // a usarse al volver a proveedor, así que hacerla desaparecer haría creer que
+  // alternar de modo borró el pool. Se explica arriba y se apagan las escrituras
+  // —el backend las rechaza igual, y un botón que siempre falla es peor que uno
+  // que no está.
+  const { esLaboratorio } = useOperationMode()
+  const puedeEscribir = canWrite && !esLaboratorio
 
   const [filter, setFilter] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
   const [createForm, setCreateForm] = useState({ ip_address: '', prefix_len: '32', gateway: '', mtu: '1400', status: 'free', notes: '' })
   const [editing, setEditing] = useState<IpPoolEntry | null>(null)
-  const [editForm, setEditForm] = useState({ gateway: '', mtu: '', status: 'free', notes: '' })
+  const [editForm, setEditForm] = useState({ gateway: '', mtu: '', status: 'free', notes: '', nat_egress: false })
+  // La confirmación va aparte del diálogo de edición: cambiar la salida NAT es
+  // lo único de esta pantalla que toca a TODAS las máquinas a la vez.
+  const [confirmarSalida, setConfirmarSalida] = useState(false)
   const [toDelete, setToDelete] = useState<IpPoolEntry | null>(null)
   const [error, setError] = useState<string | null>(null)
   /**
@@ -77,9 +90,19 @@ export function IpPoolPage () {
       // Una IP asignada a una VM no se puede reetiquetar a mano: la libera el
       // borrado de la VM. El backend solo acepta free/reserved.
       status: editing!.status === 'assigned' ? undefined : editForm.status,
-      notes: editForm.notes || undefined
+      notes: editForm.notes || undefined,
+      // Solo se manda al MARCARLA. Desmarcar es un 400 del backend a propósito
+      // —dejar el bridge sin salida deja a las VMs sin internet—, así que el
+      // check queda deshabilitado una vez puesto y no hay forma de mandar
+      // `false` desde acá.
+      nat_egress: !editing!.nat_egress && editForm.nat_egress ? true : undefined
     }),
-    onSuccess: () => { invalidate(); setEditing(null); setToast(t('ippool.toast.updated')) },
+    onSuccess: (r) => {
+      invalidate()
+      setEditing(null)
+      setConfirmarSalida(false)
+      setToast(r?.warning || t('ippool.toast.updated'))
+    },
     onError
   })
   const deleteMutation = useMutation({
@@ -91,7 +114,8 @@ export function IpPoolPage () {
   function openEdit (row: IpPoolEntry) {
     setEditForm({
       gateway: row.gateway || '', mtu: String(row.mtu || ''),
-      status: row.status === 'assigned' ? 'free' : row.status, notes: row.notes || ''
+      status: row.status === 'assigned' ? 'free' : row.status, notes: row.notes || '',
+      nat_egress: Boolean(row.nat_egress)
     })
     setError(null)
     setEditing(row)
@@ -110,9 +134,19 @@ export function IpPoolPage () {
       renderCell: (p) => <code>{p.row.ip_address}/{p.row.prefix_len}</code>
     },
     {
-      field: 'status', headerName: t('ippool.status'), width: 130,
+      field: 'status', headerName: t('ippool.status'), width: 190,
       renderCell: (p) => (
-        <Chip size="small" variant="outlined" label={STATUS_LABEL[p.row.status]} color={STATUS_COLOR[p.row.status]} />
+        <Stack direction="row" spacing={0.5} alignItems="center">
+          <Chip size="small" variant="outlined" label={STATUS_LABEL[p.row.status]} color={STATUS_COLOR[p.row.status]} />
+          {/* Sin esta marca, «reservada» no distingue la salida NAT de una IP
+              apartada por cualquier otro motivo, y son cosas muy distintas:
+              borrar la primera deja sin internet a todas las máquinas NAT. */}
+          {p.row.nat_egress && (
+            <Tooltip title={t('ippool.natEgressHelp')}>
+              <Chip size="small" color="primary" label={t('ippool.natEgressShort')} />
+            </Tooltip>
+          )}
+        </Stack>
       )
     },
     { field: 'vm_name', headerName: t('ippool.vm'), width: 160, valueGetter: (_v, row) => row.vm_name || '—' },
@@ -122,7 +156,7 @@ export function IpPoolPage () {
     {
       field: 'actions', headerName: '', width: 100, sortable: false, filterable: false,
       align: 'right', headerAlign: 'right',
-      renderCell: (p) => canWrite
+      renderCell: (p) => puedeEscribir
         ? (
           <Stack direction="row">
             <IconButton size="small" onClick={() => openEdit(p.row)}><EditIcon fontSize="small" /></IconButton>
@@ -137,7 +171,7 @@ export function IpPoolPage () {
           )
         : null
     }
-  ], [canWrite])
+  ], [puedeEscribir])
 
   return (
     <Box>
@@ -150,7 +184,7 @@ export function IpPoolPage () {
             <MenuItem value="assigned">{t('ippool.assigned')}</MenuItem>
             <MenuItem value="reserved">{t('ippool.reserved')}</MenuItem>
           </TextField>
-          {canWrite && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>{t('ippool.add')}</Button>}
+          {puedeEscribir && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>{t('ippool.add')}</Button>}
         </Stack>
       </PageHeader>
 
@@ -158,7 +192,14 @@ export function IpPoolPage () {
 
       {/* Arriba de la grilla a propósito: decide si estas direcciones se
           entregan o no, así que leerlo después de la tabla sería leerlo tarde. */}
-      {canManagePublicIp && <DedicatedIpCard />}
+      {esLaboratorio
+        ? (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            <AlertTitle>{t('ippool.homelabTitle')}</AlertTitle>
+            {t('ippool.homelabBody')}
+          </Alert>
+          )
+        : canManagePublicIp && <DedicatedIpCard />}
 
       {aviso && (
         <Alert severity="warning" onClose={() => setAviso(null)} sx={{ mb: 2 }}>
@@ -239,14 +280,80 @@ export function IpPoolPage () {
             </TextField>
             <TextField label={t('ippool.notes')} fullWidth value={editForm.notes}
               onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} />
+
+            {/* Con qué dirección salen a internet las máquinas en NAT
+                compartida. Vivía sólo en la pantalla de bridges, como un texto
+                libre sin comprobar contra nada; acá se elige entre las
+                direcciones que el panel ya sabe que son suyas.
+
+                Una IP asignada a una VM no puede serlo: dos cosas reclamando la
+                misma dirección, y la que pierde es la VM. */}
+            <Box>
+              {/* La que YA es la salida no muestra un check, muestra que lo es.
+                  Mostró uno tildado y deshabilitado, y eso se lee mal: un tilde
+                  gris sobre fondo gris parece un check apagado, y encima no
+                  responde al clic, así que la lectura natural es «está sin
+                  marcar y no me deja marcarlo». Un cartel no tiene esa
+                  ambigüedad. Desmarcar no existe a propósito —el backend lo
+                  rechaza—, así que no hay ningún control que perder. */}
+              {editing?.nat_egress
+                ? (
+                  <>
+                    <Chip size="small" color="primary" label={t('ippool.natEgressIsCurrent')} sx={{ mb: 0.5 }} />
+                    <Typography variant="caption" color="text.secondary" display="block">
+                      {t('ippool.natEgressCurrent')}
+                    </Typography>
+                  </>
+                  )
+                : (
+                  <>
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={editForm.nat_egress}
+                          disabled={editing?.status === 'assigned'}
+                          onChange={(e) => setEditForm({ ...editForm, nat_egress: e.target.checked })}
+                        />
+                      }
+                      label={t('ippool.natEgressCheck')}
+                    />
+                    <Typography variant="caption" color="text.secondary" display="block">
+                      {editing?.status === 'assigned' ? t('ippool.natEgressBlocked') : t('ippool.natEgressHint')}
+                    </Typography>
+                  </>
+                  )}
+            </Box>
           </Stack>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setEditing(null)}>{t('common.actions.cancel')}</Button>
-          <Button variant="contained" disabled={updateMutation.isPending}
-            onClick={() => { setError(null); updateMutation.mutate() }}>{t('common.actions.save')}</Button>
+          <Button
+            variant="contained"
+            disabled={updateMutation.isPending}
+            onClick={() => {
+              setError(null)
+              // Marcarla cambia la dirección de origen que ve internet para
+              // TODAS las máquinas en NAT: eso se confirma. Los demás campos de
+              // este diálogo afectan a una sola IP y se guardan sin preguntar.
+              if (!editing?.nat_egress && editForm.nat_egress) setConfirmarSalida(true)
+              else updateMutation.mutate()
+            }}
+          >
+            {t('common.actions.save')}
+          </Button>
         </DialogActions>
       </Dialog>
+
+      <ConfirmDialog
+        open={confirmarSalida}
+        title={t('ippool.natEgressConfirmTitle')}
+        loading={updateMutation.isPending}
+        destructive={false}
+        message={<>{t('ippool.natEgressConfirm', { ip: editing?.ip_address || '' })}</>}
+        confirmLabel={t('ippool.natEgressConfirmAction')}
+        onConfirm={() => updateMutation.mutate()}
+        onClose={() => setConfirmarSalida(false)}
+      />
 
       <ConfirmDialog
         open={Boolean(toDelete)}

@@ -55,7 +55,7 @@ const router = express.Router()
  *     internet. Ahora la privada y la publica van en campos separados, y cada
  *     plantilla explica que se puede hacer con cada una.
  */
-function mailAltaDeVm (vm, { initialUser, initialPassword, accessPort, sshPort }) {
+function mailAltaDeVm (vm, { initialUser, initialPassword, accessPort, sshPort, perfil }) {
   // `shape()` y no la fila cruda de `loadVm`: es quien arma `network`, con la
   // precedencia correcta de `guest_ip` (la privada, la que va adentro del
   // huesped). Leer `full.network` de la fila cruda da `undefined` -- ahi las
@@ -75,6 +75,20 @@ function mailAltaDeVm (vm, { initialUser, initialPassword, accessPort, sshPort }
     vm_private_port: String(puertoInterno),
     vm_url: `${config.mail.panelPublicUrl || ''}/vms/${id}`
   })
+
+  // En un panel sobre red privada no aplica ninguna de las dos plantillas de
+  // siempre: la publica promete internet y la privada afirma que no se llega
+  // desde afuera y ofrece agregar una IP publica que este panel no tiene. La
+  // tercera dice lo que de verdad pasa -- se entra por la direccion del
+  // servidor, en el puerto sorteado de esta maquina.
+  if (perfil && perfil.laboratorio) {
+    if (!perfil.publishAddress || !(sshPort || accessPort)) return ['vm.created.private', comunes]
+    return ['vm.created.homelab', (dueño) => ({
+      ...comunes(dueño),
+      vm_host_ip: perfil.publishAddress,
+      vm_host_port: String(sshPort || accessPort)
+    })]
+  }
 
   if (!tienePublica) return ['vm.created.private', comunes]
 
@@ -553,7 +567,10 @@ router.post('/', authorize('vms.create'), validate(createSchema), asyncHandler(a
   // Aviso al dueño, CON la contraseña y con los accesos que le quedaron
   // habilitados. Ver el encabezado de `vm.created.*` en config/emailTemplates.js
   // sobre por que ahora la contraseña viaja en el cuerpo y cual es el costo.
-  await avisarPorCorreo(ownerId, ...mailAltaDeVm(full, { initialUser, initialPassword, accessPort, sshPort }))
+  await avisarPorCorreo(ownerId, ...mailAltaDeVm(full, {
+    initialUser, initialPassword, accessPort, sshPort,
+    perfil: await networkSettings.getPerfilDeRed()
+  }))
   return created(res, {
     ...shape(full),
     initial_password: initialPassword,
@@ -661,7 +678,15 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
     // Primero el del panel, por el mismo orden que en `editVm`: si la oferta
     // está apagada, los otros dos motivos son ruido -- no hay IP para nadie,
     // pague quien pague y queden las que queden.
-    if (!(await networkSettings.getSettings()).dedicated_ip_enabled) {
+    // El modo le gana al interruptor y dice otra cosa: con la oferta apagada la
+    // dirección puede volver, y en un panel sobre red privada no hay ninguna que
+    // esperar. Es el mismo orden y el mismo criterio que
+    // `networkSettings.assertPuedeOfrecerIpPublica`, que es quien decide de
+    // verdad; esto solo lo anticipa en el diálogo.
+    const perfilRed = await networkSettings.getPerfilDeRed()
+    if (perfilRed.laboratorio) {
+      problemas.push('Este panel funciona sobre una red privada: no reparte IP públicas.')
+    } else if (!perfilRed.ofrecePublicas) {
       problemas.push('El panel no está entregando IP públicas dedicadas por el momento (lo decide un superadministrador).')
     }
     if (await trialAccounts.esTrial(vm.owner_user_id)) {
@@ -847,7 +872,8 @@ router.post('/:id/reinstall', authorizeAny('vms.reinstall.own', 'vms.reinstall.a
     initialUser,
     initialPassword,
     accessPort: acceso ? acceso.public_port : null,
-    sshPort: acceso ? acceso.public_port : null
+    sshPort: acceso ? acceso.public_port : null,
+    perfil: await networkSettings.getPerfilDeRed()
   }))
 
   return ok(res, {
@@ -1503,7 +1529,15 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
   assertVmAccess(req.user, vm, 'console.own', 'console.all')
 
   const shaped = shape(vm)
-  const publicIp = shaped.network.ip_address
+  // De donde se entra a esta VM desde afuera de su red de confianza.
+  //
+  // En PROVEEDOR es su propia IP publica; en LABORATORIO es la direccion del
+  // servidor dentro de la red de casa, la MISMA para todas las maquinas -- lo
+  // que las distingue es el puerto. Sin esta rama el panel le mostraba a un
+  // laboratorio "esta VM no es alcanzable" sobre maquinas que se alcanzan
+  // perfectamente, y la unica via ofrecida era la consola.
+  const perfil = await networkSettings.getPerfilDeRed()
+  const publicIp = perfil.laboratorio ? perfil.publishAddress : shaped.network.ip_address
   // Sin filtrar por `kind`: el forward de acceso se crea como 'user' (ver
   // networkEngine.provisionDefaultPorts) y filtrar por 'system' hacia que este
   // endpoint anunciara siempre el 3389/22 en vez del puerto real.
@@ -1528,7 +1562,20 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
   // Una VM en NAT compartida no es alcanzable desde internet: no hay comando ni
   // archivo .rdp que darle al usuario, y su unico acceso son las dos consolas
   // del panel.
+  //
+  // En laboratorio la direccion existe siempre (es la del servidor), asi que lo
+  // que decide no es tenerla sino que la VM tenga ESE puerto publicado: sin
+  // forward no hay DNAT, y anunciar el 22 o el 3389 mandaria al usuario contra
+  // un puerto del propio host. `alcanzable` se resuelve por metodo por eso.
   const reachable = Boolean(publicIp)
+  const alcanzable = (fwd) => reachable && (!perfil.laboratorio || Boolean(fwd))
+  const puertoDe = (fwd, pordefecto) => fwd ? fwd.public_port : (perfil.laboratorio ? null : pordefecto)
+  // Por que no se llega, dicho en los terminos de ESTE panel. En un laboratorio
+  // "desde internet" seria una explicacion equivocada: la maquina no se alcanza
+  // desde la red de casa, y lo que falta es publicarle el puerto.
+  const sinVia = perfil.laboratorio
+    ? 'Esta máquina no tiene ese puerto publicado: entrá por la consola del panel, o publicáselo desde Puertos.'
+    : 'Esta VM no recibe conexiones desde internet: entrá por la consola VNC.'
 
   // Una VM que el panel creo VACIA y a la que todavia no se le detecto nada: no
   // hay sistema operativo adentro, ni instalandose siquiera hasta que alguien
@@ -1569,14 +1616,14 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
     methods.push({
       type: 'rdp',
       label: 'Escritorio remoto (RDP)',
-      available: reachable && !cerrado,
-      host: publicIp,
-      port: rdpForward ? rdpForward.public_port : 3389,
+      available: alcanzable(rdpForward) && !cerrado,
+      host: alcanzable(rdpForward) ? publicIp : null,
+      port: puertoDe(rdpForward, 3389),
       username: defaultUser,
-      note: !reachable
-        ? 'Esta VM no recibe conexiones desde internet: entrá por la consola VNC.'
+      note: !alcanzable(rdpForward)
+        ? sinVia
         : (cerrado ? 'El puerto de acceso RDP está cerrado: volvé a abrirlo desde Puertos.' : undefined),
-      recommended: vm.os_family === 'windows' && reachable && !cerrado
+      recommended: vm.os_family === 'windows' && alcanzable(rdpForward) && !cerrado
     })
   }
 
@@ -1589,17 +1636,20 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
     //
     // `host` en null es lo que hace que el panel no muestre un `ssh usuario@ip`
     // que no anda desde ningun lado donde el usuario este.
+    const porSsh = alcanzable(sshForward)
     methods.push({
       type: 'ssh',
-      label: reachable ? 'SSH' : 'Terminal del panel',
+      label: porSsh ? 'SSH' : 'Terminal del panel',
       available: running,
-      host: reachable ? publicIp : null,
-      port: reachable ? (sshForward ? sshForward.public_port : 22) : null,
+      host: porSsh ? publicIp : null,
+      port: porSsh ? puertoDe(sshForward, 22) : null,
       username: defaultUser,
       in_browser: true,
-      note: reachable
+      note: porSsh
         ? undefined
-        : 'Consola serie del panel, out-of-band: anda aunque la VM no tenga red. Esta VM no es alcanzable desde internet, así que no hay un comando SSH externo.',
+        : (perfil.laboratorio
+            ? 'Consola serie del panel, out-of-band: anda aunque la VM no tenga red. Para un comando SSH desde tu red, publicale el puerto 22 desde Puertos.'
+            : 'Consola serie del panel, out-of-band: anda aunque la VM no tenga red. Esta VM no es alcanzable desde internet, así que no hay un comando SSH externo.'),
       recommended: vm.os_family === 'linux'
     })
   }
@@ -1659,8 +1709,15 @@ router.get('/:id/rdp', authorizeAny('console.own', 'console.all'), asyncHandler(
   const vm = await loadVm(Number(req.params.id))
   assertVmAccess(req.user, vm, 'console.own', 'console.all')
 
-  if (!vm.ip_address) {
-    throw ApiError.badRequest('Esta VM no tiene IP publica dedicada: no se puede generar un .rdp')
+  // La direccion del archivo sale del perfil, igual que en `/connection`: en un
+  // laboratorio es la del servidor en la red de casa, y el `.rdp` es
+  // exactamente igual de util ahi -- lo unico que no llega es desde internet.
+  const perfil = await networkSettings.getPerfilDeRed()
+  const direccion = perfil.laboratorio ? perfil.publishAddress : vm.ip_address
+  if (!direccion) {
+    throw ApiError.badRequest(perfil.laboratorio
+      ? 'Este panel todavia no tiene cargada la direccion del servidor en tu red: sin eso no se puede armar un .rdp'
+      : 'Esta VM no tiene IP publica dedicada: no se puede generar un .rdp')
   }
   if (vm.os_family === 'linux') {
     throw ApiError.badRequest('Esta VM corre Linux: usa SSH o la consola VNC, no RDP')
@@ -1679,6 +1736,12 @@ router.get('/:id/rdp', authorizeAny('console.own', 'console.all'), asyncHandler(
     throw ApiError.badRequest('El puerto de acceso RDP de esta VM esta cerrado: volve a abrirlo desde Puertos')
   }
 
+  // En laboratorio NO hay caida al 3389: sin forward no hay DNAT, y ese puerto
+  // en la direccion del servidor es del host, no de la VM. Servir el archivo
+  // igual apuntaria el cliente RDP a otra maquina.
+  if (perfil.laboratorio && !fwd) {
+    throw ApiError.badRequest('Esta maquina no tiene publicado su puerto de escritorio remoto: abrilo desde Puertos y volve a bajar el archivo')
+  }
   const port = fwd ? fwd.public_port : 3389
 
   let username = 'Administrator'
@@ -1691,7 +1754,7 @@ router.get('/:id/rdp', authorizeAny('console.own', 'console.all'), asyncHandler(
   // solo pide la contrasena. Con NLA activado en la plantilla, mandar el
   // usuario correcto es lo que evita el rechazo previo al handshake.
   const rdpContent = [
-    `full address:s:${vm.ip_address}:${port}`,
+    `full address:s:${direccion}:${port}`,
     `username:s:${username}`,
     'prompt for credentials:i:0',
     'authentication level:i:2',

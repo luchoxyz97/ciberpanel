@@ -342,5 +342,8 @@
   "vms.iso.driversMounted": "The virtio drivers are already mounted as a second drive ({name}). Windows needs them to see the disk: during setup, on the screen where no drive shows up, pick «Load driver» and point it there.",
   "vms.iso.driversMissing": "There is no virtio-win on the server. A Windows installer will NOT see this machine disk and will stop at «no drives were found». Download the virtio-win ISO and copy it into {path}.",
   "vms.actions.stopForcedHint": "This machine has no operating system, so the shutdown is forced: there is nobody inside to handle a graceful one. It is harmless — nothing is mounted that could be corrupted.",
-  "vms.actions.rebootForcedHint": "With no operating system the restart is forced (a real power off and on). It is also what a freshly mounted ISO needs: a normal restart does not reload the configuration."
+  "vms.actions.rebootForcedHint": "With no operating system the restart is forced (a real power off and on). It is also what a freshly mounted ISO needs: a normal restart does not reload the configuration.",
+  "vms.detail.fromLanInline": "from your network",
+  "vms.ports.homelabHelp": "This panel runs on your private network: the ports you publish show up on {direccion}, the server address. It is the same for every machine, so each port belongs to a single one — the panel will not let you repeat one. To reach it from the internet, forward that same port on your router.",
+  "vms.wizard.homelabNetwork": "This panel runs on a private network: the machine gets its own address and reaches the internet sharing the server's. You get in through the panel console, over VPN, and on the ports you publish for it — which show up on the server address inside your network."
 }

@@ -15,6 +15,7 @@ import HubIcon from '@mui/icons-material/HubOutlined'
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLongOutlined'
 import AddCardIcon from '@mui/icons-material/AddCardOutlined'
 import VpnKeyIcon from '@mui/icons-material/VpnKeyOutlined'
+import LanIcon from '@mui/icons-material/LanOutlined'
 import PaymentsIcon from '@mui/icons-material/PaymentsOutlined'
 import SupportIcon from '@mui/icons-material/SupportAgentOutlined'
 import RedeemIcon from '@mui/icons-material/RedeemOutlined'
@@ -34,6 +35,7 @@ import { resetAppQueries } from '../app/queryClient'
 import { CreditsBadge } from '../features/billing/CreditsBadge'
 import { UserAvatar } from '../shared/UserAvatar'
 import { useT } from '../i18n/t'
+import { useOperationMode } from '../shared/useOperationMode'
 
 const DRAWER_WIDTH = 260
 const DRAWER_MINI = 72
@@ -52,6 +54,15 @@ interface NavItem {
    * navegación real, así que la página no cargaría nunca.
    */
   external?: boolean
+  /**
+   * Se esconde cuando el panel corre sobre una red privada.
+   *
+   * No es lo mismo que un permiso. El permiso dice «vos no podés»; esto dice
+   * «acá no existe»: en modo laboratorio no hay ningún pool de direcciones
+   * públicas que administrar, y dejar el ítem en el menú prometería una pantalla
+   * cuyo único contenido sería explicar por qué está vacía.
+   */
+  soloProveedor?: boolean
 }
 
 interface NavSection {
@@ -74,6 +85,10 @@ const NAV_SECTIONS: NavSection[] = [
       // usuario para llegar a sus VMs, igual que abre un puerto. No es
       // infraestructura del host.
       { label: 'common.nav.vpn', icon: <VpnKeyIcon />, path: '/vpn', perm: 'vpn.read.own' },
+      // Justo al lado de la VPN y por el mismo criterio, aunque resuelvan cosas
+      // distintas: la VPN deja entrar a una persona desde afuera, la red interna
+      // deja que dos máquinas del panel se hablen. Las dos las arma el usuario.
+      { label: 'common.nav.vpc', icon: <LanIcon />, path: '/redes-internas', perm: 'vpc.read.own' },
       // Todo usuario tiene `support.read.own`: abrir un ticket es lo mínimo que
       // tiene que poder hacer cualquiera.
       // En «Recursos» y no en «Administración»: cotizar es algo que hace el
@@ -98,7 +113,7 @@ const NAV_SECTIONS: NavSection[] = [
       // crear una VM. Gatear el menú con él dejaba el catálogo de administración
       // a la vista de cualquiera.
       { label: 'common.nav.templates', icon: <LayersIcon />, path: '/admin/templates', perm: 'templates.write' },
-      { label: 'common.nav.ipPool', icon: <PublicIcon />, path: '/admin/ip-pool', perm: 'ippool.read' },
+      { label: 'common.nav.ipPool', icon: <PublicIcon />, path: '/admin/ip-pool', perm: 'ippool.read', soloProveedor: true },
       { label: 'common.nav.bridges', icon: <HubIcon />, path: '/admin/network', perm: 'network.bridges.read' },
       { label: 'common.nav.audit', icon: <HistoryIcon />, path: '/admin/audit', perm: 'audit.read' },
       { label: 'common.nav.settings', icon: <SettingsIcon />, path: '/admin/settings', perm: 'settings.manage' }
@@ -125,6 +140,9 @@ export function AppShell () {
   const navigate = useNavigate()
   const location = useLocation()
   const { user, hasPermission, refreshToken, clear } = useAuthStore()
+  // El menú es de las pocas cosas que ve TODO el mundo, así que la consulta del
+  // modo se hace acá una vez y react-query la comparte con el resto del panel.
+  const { esLaboratorio } = useOperationMode()
 
   // Las credenciales del alta se muestran una sola vez: se descartan en cuanto
   // el usuario deja la página de esa VM.
@@ -149,7 +167,8 @@ export function AppShell () {
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <Box sx={{ flexGrow: 1, overflowY: 'auto', overflowX: 'hidden', pt: 1 }}>
         {NAV_SECTIONS.map((section) => {
-          const items = section.items.filter((item) => !item.perm || hasPermission(item.perm))
+          const items = section.items.filter((item) =>
+            (!item.perm || hasPermission(item.perm)) && !(item.soloProveedor && esLaboratorio))
           // Una sección sin nada visible no deja un título huérfano.
           if (!items.length) return null
           return (

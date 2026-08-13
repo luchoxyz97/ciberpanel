@@ -6,6 +6,7 @@ const db = require('../db/knex')
 const config = require('../config')
 const secretBox = require('./secretBox')
 const wgEngine = require('./wgEngine')
+const networkSettings = require('./networkSettings')
 
 /**
  * El archivo `.conf` que baja el integrante de una VPN, y su QR.
@@ -54,7 +55,15 @@ async function allowedIpsFor (vpnNetworkId) {
  * @param {object} network fila de `vpn_networks`
  */
 async function buildClientConfig (peer, network) {
-  const { endpointHost, listenPort, mtu, keepalive } = config.network.vpn
+  const { listenPort, keepalive } = config.network.vpn
+  // El endpoint y el MTU salen del PERFIL y no del `.env`, porque los dos
+  // cambian con el modo de operacion y no con el despliegue: en un laboratorio
+  // el `Endpoint` es la direccion de la casa -- normalmente un nombre de DNS
+  // dinamico, que es justo lo que no se puede escribir una vez en una variable
+  // de entorno y olvidarse-- y el MTU sube a 1420 porque ya no hay un wg0 debajo
+  // comiendose 60 bytes. Con NULL en la base los dos caen al `.env`, asi que una
+  // instalacion que no toco nada sigue emitiendo exactamente el mismo archivo.
+  const { vpnEndpointHost: endpointHost, vpnMtu: mtu } = await networkSettings.getPerfilDeRed()
   const serverKey = await wgEngine.serverPublicKey(network.interface)
   const allowedIps = await allowedIpsFor(network.id)
 
@@ -65,11 +74,14 @@ async function buildClientConfig (peer, network) {
     // el cliente no debe considerar on-link al resto de su bloque -- si lo
     // hiciera, mandaria ARP/NDP al vacio en vez de descartar el paquete.
     `Address = ${peer.address}/32`,
-    // El numero critico de todo esto. El tunel del cliente viaja ADENTRO de wg0
-    // (MTU real del camino: 1400) y WireGuard agrega 60 bytes sobre IPv4. Sin
-    // esta linea el cliente asume 1420, sus paquetes no entran, y como la ruta
-    // no siempre falla queda el sintoma peor de todos: anda desde algunas redes
-    // y desde otras se cuelga a mitad de una transferencia.
+    // El numero critico de todo esto. En modo proveedor el tunel del cliente
+    // viaja ADENTRO de wg0 (MTU real del camino: 1400) y WireGuard agrega 60
+    // bytes sobre IPv4, de ahi los 1340. Sin esta linea el cliente asume 1420,
+    // sus paquetes no entran, y como la ruta no siempre falla queda el sintoma
+    // peor de todos: anda desde algunas redes y desde otras se cuelga a mitad de
+    // una transferencia. En laboratorio no hay tunel debajo y 1420 es correcto,
+    // pero el numero se sigue escribiendo: el default del cliente y el que
+    // corresponde no tienen por que coincidir en el proximo host.
     `MTU = ${mtu}`,
     `DNS = ${config.infra.dnsServers.join(', ')}`,
     '',

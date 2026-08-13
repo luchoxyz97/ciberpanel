@@ -16,7 +16,7 @@ import { useT } from '../../i18n/t'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { PageHeader } from '../../shared/PageHeader'
 import { EmptyState } from '../../shared/EmptyState'
-import { SelectorDeMaquinas } from './SelectorDeMaquinas'
+import { SelectorDeMaquinas } from '../../shared/SelectorDeMaquinas'
 import { useToast } from '../../shared/useToast'
 import { CtaPresupuesto } from '../../shared/CtaPresupuesto'
 

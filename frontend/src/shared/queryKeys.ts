@@ -27,6 +27,17 @@ export const qk = {
   plans: ['plans'] as const,
   bridges: ['bridges'] as const,
   networkOptions: ['network-options'] as const,
+  /**
+   * El modo de operación del panel (proveedor o laboratorio).
+   *
+   * Lo consultan pantallas de usuario común y no sólo la de administración: el
+   * asistente de alta, el detalle de una VM y hasta el menú preguntan por él
+   * antes de ofrecer algo. Una sola clave para que sea UNA consulta compartida
+   * y no una por pantalla.
+   */
+  operationMode: ['operation-mode'] as const,
+  /** Las interfaces del host, para el formulario del modo de operación. */
+  hostInterfaces: ['host-interfaces'] as const,
   hostCapacity: ['host-capacity'] as const,
   /** Los ISOs del host. Cambian cuando alguien deja un archivo por scp, no solos. */
   hostIsos: ['host-isos'] as const,
@@ -46,6 +57,9 @@ export const qk = {
   dedicatedIpPreview: ['dedicated-ip', 'preview'] as const,
   vpnNetworks: ['vpn-networks'] as const,
   vpnNetwork: (id: number) => ['vpn-network', id] as const,
+  vpcNetworks: ['vpc-networks'] as const,
+  vpcNetwork: (id: number) => ['vpc-network', id] as const,
+  vpcNetworksDeVm: (vmId: number) => ['vpc-networks', 'de-vm', vmId] as const,
   vpnPeers: (networkId: number) => ['vpn-peers', networkId] as const,
   promoCodes: ['promo-codes'] as const,
   payments: (params: Record<string, unknown> = {}) => ['payments', params] as const,

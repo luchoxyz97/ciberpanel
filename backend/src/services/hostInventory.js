@@ -200,6 +200,48 @@ async function nodeInfo () {
   return { vcpus: cpus, memory_mb: Math.floor(memKib / 1024) }
 }
 
+/**
+ * Las interfaces del host con sus direcciones IPv4, para que la pantalla del
+ * modo de operacion pueda OFRECERLAS en vez de pedir que se escriban a mano.
+ *
+ * Es la diferencia entre configurar el modo laboratorio en un minuto y no poder
+ * configurarlo: los dos datos que hacen falta -- por que interfaz sale el host y
+ * que direccion tiene en la LAN-- estan en `ip -j addr`, y quien administra el
+ * panel desde el navegador no necesariamente tiene una terminal abierta al lado.
+ * Un nombre de interfaz mal tipeado no falla al guardar, falla despues: el
+ * `masquerade` queda acotado a una interfaz que no existe y las VMs se quedan
+ * sin internet sin que nada lo relacione con este formulario.
+ *
+ * `-j` (JSON) y no el texto de siempre: el formato de `ip addr` a secas cambia
+ * entre versiones de iproute2 y parsearlo es exactamente el tipo de regex que se
+ * rompe en el proximo host. Si el `ip` del sistema no soporta `-j`, se devuelve
+ * lista vacia y el formulario cae a un campo de texto libre -- perder la ayuda
+ * no puede impedir configurar el panel.
+ *
+ * Se ignoran `lo` y las interfaces sin IPv4: no son candidatas a nada de lo que
+ * pregunta esa pantalla.
+ */
+async function ipv4Interfaces () {
+  let parsed
+  try {
+    parsed = JSON.parse(await run('ip', ['-j', '-4', 'addr', 'show']))
+  } catch {
+    return []
+  }
+  if (!Array.isArray(parsed)) return []
+
+  return parsed
+    .filter((link) => link && link.ifname && link.ifname !== 'lo')
+    .map((link) => ({
+      name: link.ifname,
+      up: link.operstate === 'UP' || link.operstate === 'UNKNOWN',
+      addresses: (link.addr_info || [])
+        .filter((a) => a.family === 'inet' && a.local)
+        .map((a) => ({ address: a.local, prefix_len: a.prefixlen }))
+    }))
+    .filter((link) => link.addresses.length > 0)
+}
+
 /** True si existe una interfaz de red con ese nombre en el host (bridge activado con `ifup`). */
 async function linkExists (name) {
   try {
@@ -219,5 +261,6 @@ module.exports = {
   describeDomain,
   inventory,
   nodeInfo,
+  ipv4Interfaces,
   linkExists
 }

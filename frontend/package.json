@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
-    "preview": "vite preview"
+    "build": "node scripts/i18n-check.mjs && tsc && vite build",
+    "preview": "vite preview",
+    "i18n": "node scripts/i18n-check.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.1.2",

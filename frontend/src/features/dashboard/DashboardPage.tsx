@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   Grid2 as Grid, Card, CardContent, CardActionArea, Typography, LinearProgress, Box,
-  Stack, Divider, Button, Chip, Alert
+  Stack, Divider, Button, Chip, Alert, AlertTitle
 } from '@mui/material'
 import DnsIcon from '@mui/icons-material/DnsOutlined'
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward'
@@ -12,6 +12,7 @@ import ScheduleIcon from '@mui/icons-material/ScheduleOutlined'
 import { useAuthStore } from '../../auth/store'
 import { billingApi, vmsApi, ipPoolApi, MAX_PAGE_LIMIT } from '../../api/endpoints'
 import { qk } from '../../shared/queryKeys'
+import { useOperationMode } from '../../shared/useOperationMode'
 import { readRecentVms, writeRecentVms, describeAge } from './recentVms'
 import { VmStateIcon } from './VmStateIcon'
 import { formatBalance } from '../billing/formatBalance'
@@ -79,6 +80,8 @@ export function DashboardPage () {
   const user = useAuthStore((s) => s.user)
   const hasPermission = useAuthStore((s) => s.hasPermission)
   const canIps = hasPermission('ippool.read')
+  const puedeElegirModo = hasPermission('network.mode.manage')
+  const { configurado: modoConfigurado } = useOperationMode()
 
   // El mismo `BillingSummary` que muestra el saldo de la barra superior, bajo la
   // misma clave: antes esta pantalla lo pedía por `/users/:id/usage` y el badge
@@ -162,6 +165,26 @@ export function DashboardPage () {
           </Stack>
         </Card>
       </Stack>
+
+      {/* Lo más parecido a un «setup» que tiene el panel.
+          El modo de operación arranca en «proveedor» porque es lo que era el
+          panel antes de que el modo existiera, y ese default es correcto —pero
+          es un default, no una decisión. Quien instala esto en su casa lo deja
+          así sin enterarse de que había otra opción, y se pasa la tarde
+          preguntándose por qué le pide una IP pública que no tiene.
+          `configurado` es falso mientras nadie haya guardado el modo NI UNA
+          vez; se apaga aunque se guarde «Proveedor», porque lo que hacía falta
+          era la decisión, no un valor en particular. */}
+      {puedeElegirModo && !modoConfigurado && (
+        <Alert
+          severity="info"
+          sx={{ mb: 3 }}
+          action={<Button size="small" onClick={() => navigate('/admin/settings')}>{t('dashboard.setupMode.action')}</Button>}
+        >
+          <AlertTitle>{t('dashboard.setupMode.title')}</AlertTitle>
+          {t('dashboard.setupMode.body')}
+        </Alert>
+      )}
 
       {recent.length > 0 && (
         <Box sx={{ mb: 3 }}>

@@ -111,14 +111,27 @@ npm ci --omit=dev --silent 2>/dev/null || npm install --omit=dev --silent
 log "Aplicando migraciones"
 npx knex migrate:latest
 
-# Los seeds son idempotentes (no duplican filas), pero igual se corren solo si la
-# base esta vacia de roles: reejecutarlos en produccion resincroniza catalogos
-# que alguien pudo haber ajustado a mano.
+# Los permisos van SIEMPRE, tambien en un upgrade.
+#
+# Viven en la base (`permissions` / `role_permissions`) pero la fuente de verdad
+# es `src/config/rbac.js`, y este seed es lo unico que los sincroniza. Saltearlo
+# porque "la base ya tiene roles" hacia que cada permiso nuevo del codigo no
+# existiera nunca en produccion: la ruta que lo exige devuelve 403 a TODO el
+# mundo, sin un solo error que lo explique y sin diferencia visible entre "no
+# tenes permiso" y "el permiso no esta cargado". Paso con `vpc.*`.
+#
+# Es seguro correrlo siempre: solo agrega lo que falta y no toca usuarios.
+log "Sincronizando roles y permisos"
+npx knex seed:run --specific=01_roles_permissions.js
+
+# El RESTO de los seeds sigue corriendo solo con la base vacia: son catalogos
+# -bridges, planes, plantillas- que alguien pudo haber ajustado a mano desde el
+# panel, y reejecutarlos los pisaria con los valores de fabrica.
 if [[ "$(mysql -N -B -e "SELECT COUNT(*) FROM \`$DB_NAME\`.roles" 2>/dev/null || echo 0)" == "0" ]]; then
   log "Sembrando datos iniciales"
   npx knex seed:run
 else
-  log "La base ya tiene roles: se saltean los seeds"
+  log "La base ya tiene roles: se saltean los seeds de catalogo"
 fi
 
 # --- 6. Frontend -------------------------------------------------------------

@@ -108,6 +108,9 @@ npm install
 npm run migrate
 npm run ips:import -- --from-wireguard --apply   # carga inicial del pool (opcional)
 npm run seed                                     # catálogos iniciales (roles, planes, bridges)
+# ^ o solo los permisos, que es lo que hace falta cuando una versión agrega uno
+#   (la última: `network.mode.manage`). Sin esto, la pantalla que lo usa da 403:
+#   npx knex seed:run --specific=01_roles_permissions.js
 node scripts/create-admin.js --email vos@ejemplo.com   # primer superadmin
 npm start                                        # http://192.168.15.2:8080
 ```
@@ -167,7 +170,7 @@ y el dev server del frontend, hay acceso público real:
 | TLS | Let's Encrypt vía certbot, renovación automática (`certbot.timer`), aviso de vencimiento a `lucianoahelguero@gmail.com` |
 | Firewall de esa IP | Restringida a `tcp/80,443` únicamente (`iptables INPUT`, ver `/etc/wireguard/wg0.conf`) — ningún otro puerto del host (SSH incluido) se expone por ahí |
 
-Esta IP se gestiona igual que las 17 originales (rutas `PostUp`/`PreDown` en `wg0.conf`), pero como
+Esta IP se gestiona igual que las otras del bloque (rutas `PostUp`/`PreDown` en `wg0.conf`), pero como
 **dirección propia del host** (`ip addr add .../32 dev wanip`) en vez de ruta hacia una VM, más el
 marcado `OUTPUT -s 38.180.185.97 -m addrtype ! --dst-type LOCAL` para que la respuesta salga por el
 túnel (`fwmark 1` → tabla 100 → `wg0`) sin romper el tráfico local del propio host hacia sí mismo.
@@ -227,13 +230,16 @@ Cloudflare, además, rechaza con 403 a quien intente fijar `CF-Connecting-IP` po
 
 ## Infraestructura de este host
 
+> Esta tabla describe **este** host, que corre en modo `provider`. La otra topología soportada —NAT
+> puro sobre una red privada, sin ninguna IP pública— está en «Modo de operación», más abajo.
+
 | | |
 |---|---|
 | Hipervisor | KVM/QEMU vía libvirt (`qemu:///system`) |
 | Bridge de VMs | `wanip` — sin puertos físicos, MTU 1400 |
 | Gateway de las VMs | `10.0.0.3` (dirección del host en el bridge, on-link) |
 | Salida a internet | WireGuard `wg0` → peer `38.180.185.94:21937`, routing por `fwmark 1` / tabla 100 |
-| IPs públicas | 17 `/32` **no contiguas**, ruteadas al bridge desde los `PostUp` de `/etc/wireguard/wg0.conf` |
+| IPs públicas | 17 `/32` **no contiguas**, ruteadas al bridge desde los `PostUp` de `/etc/wireguard/wg0.conf`. Dos están `reserved` en el pool y nunca se entregan: la del host y la de salida NAT. Cuál es la de salida se elige con un check al editar la IP; la fuente de verdad es `network_bridges.nat_gateway_ip` |
 | Pool del panel | Tabla `ip_pool` — es la fuente de verdad, independiente de `wg0.conf` |
 | Base de datos | MariaDB, base `luchovm` en `127.0.0.1:3306` |
 | Pools libvirt | `default` (discos) · `ISOs` · `templates` (vacío) |
@@ -249,6 +255,139 @@ npm run ips:import -- --ips 1.2.3.4,5.6.7.8 --apply
 npm run ips:import -- --from-file ips.txt --apply
 npm run ips:import -- --from-wireguard           # simulación; agregá --apply para escribir
 ```
+
+## Modo de operación: proveedor o laboratorio
+
+Todo lo que sigue en «Infraestructura de este host» y «Modelo de red vigente» describe **una**
+topología: un túnel WireGuard por el que llegan 17 IPv4 públicas, un bridge `wanip` con rutas /32,
+ruteo por marca y un techo de puerto impuesto por esa red. Nada de eso existe en un hipervisor común
+de casa —y sin embargo el resto del producto (planes, créditos, plantillas, consolas, VPN, soporte,
+presupuestos) funciona ahí exactamente igual.
+
+El panel tiene entonces **dos modos de operación**, y se alternan desde
+**Administración → Ajustes → Modo de operación** (permiso `network.mode.manage`, solo superadmin):
+
+| | `provider` | `homelab` |
+|---|---|---|
+| IPs públicas | pool de `/32` en `ip_pool`, una por VM | **ninguna. No hay pool.** |
+| Salida a internet de las VMs | `snat` a una pública conocida, por `wg0` | `masquerade` por la NIC del host |
+| Ruteo | `fwmark 1` → tabla 100 → `wg0` | la única ruta por defecto del host |
+| Publicar un puerto | en la IP pública de **esa** VM | en **la dirección del host en la LAN**, la misma para todas |
+| Colisión de puertos | imposible (cada VM tiene su IP) | el puerto es único en todo el panel |
+| Techo de puerto | 35565 (lo impone la red) | 65535 |
+| Llegar desde internet | lo decide el panel | lo decide **tu router**, reenviando el puerto |
+| MTU de la VPN | 1340 (viaja dentro de `wg0`) | 1420 |
+
+**El modo por defecto es `provider`, y una instalación existente no cambia en nada al desplegar
+esto.** La migración deja `operation_mode='provider'` y todas las columnas nuevas en `NULL`, y cada
+`NULL` resuelve al valor que el código tenía escrito a mano: el `oifname "wg0"` de `nftGenerator`, el
+`PUBLIC_PORT_MAX` y el `VPN_ENDPOINT_HOST`/`VPN_MTU` del `.env`. Se verificó de la forma que
+importa: **el ruleset generado por el código nuevo sobre esta base es byte a byte idéntico al
+`/etc/vpscp/rules.nft` que estaba vigente**.
+
+### Qué configura el operador, y por qué está en la base y no en el `.env`
+
+Todos los campos tienen hoy un equivalente en variables de entorno. El problema no es dónde viven
+sino que **alternar de modo significa cambiarlos todos juntos y de forma coherente**: un `.env` a
+medio editar deja el panel diciendo que es un laboratorio mientras genera reglas de proveedor. En la
+fila única de `network_settings` son una transacción, se editan desde el panel y el código tiene un
+solo lugar donde preguntar —`networkSettings.getPerfilDeRed()`.
+
+| Campo | Para qué | Vacío significa |
+|---|---|---|
+| `uplink_interface` | Por dónde sale el host a internet. Acota el `masquerade`/`snat`. | `wg0` |
+| `publish_address` | La IP del host en la LAN. Ahí se publican **todos** los puertos. | — (obligatorio en laboratorio) |
+| `trusted_cidrs` | Redes que llegan a las VMs sin puerto publicado, como una VPN. | nadie |
+| `public_port_max` | Techo de puerto publicable. | 35565 / 65535 según el modo |
+| `reserved_host_ports` | Puertos de **otros** servicios del host que el panel no debe entregar. | solo los del panel |
+| `vpn_endpoint_host` | El `Endpoint` de los `.conf` de la VPN. Típicamente un DDNS. | `VPN_ENDPOINT_HOST` |
+| `vpn_mtu` | El `MTU` de esos mismos `.conf`. | `VPN_MTU` / 1420 |
+
+Los dos primeros son **obligatorios** para pasar a laboratorio y el `PUT` los exige: sin la interfaz
+de salida las máquinas se quedan sin internet, y sin la dirección de publicación no hay dónde
+publicarles un puerto. Cualquiera de los dos faltando deja un panel que desde la pantalla se ve
+igual que uno que funciona.
+
+La pantalla ofrece las interfaces del host con sus IPv4 (`GET /network/host-interfaces`, que lee
+`ip -j -4 addr`) en vez de pedir que se escriban a mano. No es comodidad: un nombre de interfaz mal
+tipeado **no falla al guardar**, falla después, con el `masquerade` acotado a algo que no existe y
+nada que lo relacione con ese formulario. Por lo mismo, guardar devuelve `warnings` cuando la
+interfaz no existe en el host, cuando la dirección de publicación no está puesta en ninguna
+interfaz, y cuando quedan VMs con IP pública o en el bridge legacy.
+
+### Solo NAT puro
+
+En laboratorio hay **un solo modelo de red**: NAT compartida con IP privada fija. No hay bridge
+`dedicated_ip`, no hay pool, no hay `/32` ruteadas. Toda VM nace en el bridge NAT, sale a internet
+por `masquerade`, y se llega a ella por tres caminos:
+
+1. **La consola del panel** (VNC y terminal serie), que anda aunque la VM no tenga red.
+2. **Un puerto publicado**, que sale en `publish_address:<puerto>`. El puerto de acceso (22/3389) se
+   sortea al crear la VM igual que en proveedor —pero ahí el sorteo esconde el puerto de los
+   escaneos de internet, y acá es **la única forma de que cada máquina tenga el suyo**: todas
+   publican sobre la misma dirección, así que el 22 le puede tocar a una sola.
+3. **La VPN**, o una red de confianza, que llegan a la máquina entera.
+
+Para que una red de confianza funcione hace falta algo que el panel no puede hacer: **una ruta en tu
+router** hacia la subred de las VMs (`ip route add 172.20.0.0/24 via <ip-del-host>`). Sin eso, los
+equipos de la casa mandan ese tráfico a su gateway y nunca llega. El panel lo documenta y no lo
+intenta: no administra el router de nadie.
+
+Tampoco hay **NAT loopback**: desde adentro de una VM no se llega a otra por
+`publish_address:<puerto>` —el paquete vuelve por el bridge y la respuesta sale con la privada, que
+no es la dirección a la que el cliente escribió. Es el mismo comportamiento de cualquier router
+hogareño. Entre VMs propias se usa la IP privada directamente, que ya está permitida.
+
+### Lo que se apaga, y lo que no se borra
+
+Alternar a laboratorio **no le saca la IP pública a nadie**: las filas de `ip_pool` y los
+`vms.ip_pool_id` quedan como estaban, y volver a proveedor los devuelve tal cual. Lo que se apaga es
+su **uso**: `nftGenerator` vacía `legacyVms` y `natVmsConPublica` en laboratorio, porque emitir su
+`snat to <pública>` pondría un origen que ese host no tiene —el kernel acepta la regla sin chistar y
+las conexiones salen y no vuelve nada, con un síntoma que no apunta a ningún lado.
+
+Del lado del panel: la pantalla del pool se conserva pero explica el modo y apaga las escrituras
+(`assertPoolAdministrable` las rechaza igual en el backend), el ítem «IPs públicas» sale del menú, y
+el asistente de alta reemplaza el checkbox de IP pública por la explicación de cómo se llega a la
+máquina —un control deshabilitado que hay que leer y descartar en cada alta es peor que no tenerlo.
+
+El rechazo de una IP pública tiene **su propio mensaje** (`errors.vm.publicIpNotInHomelab`) y no
+reusa el de «la oferta está apagada». Aquel dice «por el momento», porque el operador puede volver a
+encenderla; acá no hay ninguna dirección que esperar, y prometerla mandaría a la gente a abrir un
+ticket por algo que no va a pasar. Por lo mismo hay una tercera plantilla de correo de alta,
+`vm.created.homelab`: la pública promete «desde internet» y la privada asegura que no se llega desde
+afuera y ofrece agregar una IP pública que ese panel no tiene para dar.
+
+### El firewall, lado a lado
+
+```
+PROVEEDOR                                  LABORATORIO
+postrouting                                postrouting
+  saddr <privada> oifname "wg0"              saddr <subred> oifname "eno1"
+    snat to <pública de la VM>                 masquerade
+  saddr <subred> oifname "wg0"
+    snat to <pública del bridge>
+
+premark                                    premark
+  iifname "vmlan" daddr != @internos         (vacía: hay una sola ruta por defecto)
+    meta mark set 1
+
+prerouting                                 prerouting
+  daddr <pública de la VM> dport N           daddr <publish_address> dport N
+    dnat to <privada>:<puerto>                 dnat to <privada>:<puerto>
+```
+
+El resto —el aislamiento entre VMs por dueño, los `origenes_vm<N>` con `/32`, los cortes de la VPN,
+el `ct state invalid drop`, el corte de egress— es **idéntico en los dos modos**. Es el mismo motor
+con otra topología, no dos motores.
+
+Una precaución que se paga cara si falta: los `set` con `flags interval` **rechazan elementos
+solapados**, y un set inválido no tumba una regla sino el ruleset *entero* al validar —`nftApply`
+deja la tabla vigente intacta y el panel cree que aplicó. Las redes de confianza vuelven eso
+alcanzable (alguien escribe `192.168.0.0/16` y ahí adentro caen las `/32` de sus VMs), así que hay
+dos defensas: el `PUT` rechaza los solapamientos que puede ver y **nombra cuál es el CIDR**, y el
+generador filtra los que queden con `sinSolapamientos()` —para la VM que se crea *después*, cuando
+no hay ninguna pantalla mirando.
 
 ## Modelo de red vigente
 
@@ -1075,6 +1214,14 @@ pisarse. La única IP que sí compartiría puerto con el host es `38.180.185.97`
 nginx—, y por eso figura `reserved` en `ip_pool` y el asignador nunca la entrega. Con el piso en
 1024 no se podía publicar un sitio web, que es el caso más común de todos.
 
+**En modo laboratorio los dos párrafos de arriba cambian de signo**, y por el mismo razonamiento
+leído al revés. El techo de 35565 lo imponía *esa* red y ahí no existe: son los 65535 completos
+(`network_settings.public_port_max`). Y las VMs **sí** comparten dirección —la del host en la LAN—,
+así que vuelve a valer lo que acá no valía: el puerto público es **único en todo el panel**, y los
+puertos del propio host (22, 80, 443, el de la API, el UDP de la VPN, más `reserved_host_ports`) no
+se entregan. `openPort` hace los dos chequeos, que es donde hay alguien mirando que pueda elegir
+otro número; el generador emitiría las dos reglas y ganaría la primera, en silencio.
+
 ## Red de las VMs Windows: por qué el panel la reconcilia
 
 cloudbase-init resultó **no ser confiable** para configurar la red. Se observaron dos fallas
@@ -1505,6 +1652,86 @@ Marca y tabla **propias** (`0x2` / `101`) a propósito: la tabla 100 sostiene la
 y la salida a internet de todas las VMs, y no hay motivo para tocarla por esto. El `ip rule add` va
 guardado con un `grep -q` porque **no es idempotente**: sin la guarda, cada `wg-quick up wg2` suma
 una regla duplicada y nadie se entera.
+
+## Redes internas (VPC): dos VMs tuyas no se ven por serlo
+
+Hasta el 2026-08-13, el firewall armaba el set de orígenes de confianza de cada VM con las `/32` de
+**todas** las máquinas de su dueño. O sea: dos VMs del mismo cliente se alcanzaban en todos los
+puertos, automáticamente, sin que nadie lo pidiera. Ser del mismo dueño no es un motivo para que una
+base de datos acepte conexiones de un servidor web — lo único que tenían en común era haber nacido
+en la misma cuenta.
+
+Desde entonces el acceso entre máquinas propias es **explícito**: una VM nace aislada y solo alcanza
+a las que su dueño haya puesto con ella en una **red interna**. Las de distinto dueño no se veían
+antes y siguen sin verse.
+
+### Por qué no hace falta ni una VLAN ni un bridge nuevo
+
+Cada VM NAT recibe su privada **con prefijo `/32`** y gateway on-link, y su interfaz libvirt lleva
+`<port isolated='yes'/>`. Consecuencia: **ningún paquete VM↔VM se conmuta en L2** — todos suben al
+host, que es el gateway, y pasan por el hook `forward` de `inet vpscp`. El port-isolation solo
+prohíbe puerto-aislado ↔ puerto-aislado; el puerto local del bridge no es aislado, así que host→VM
+sigue andando.
+
+O sea que una red interna es **una decisión de nftables y nada más**. No hay que tocar el huésped,
+ni cloud-init, ni el XML de libvirt, ni agregar placas. Es lo que la hace barata y lo que la hace
+gratis: no agrupa ningún recurso escaso, así que no hay tarifa, ni bloque que reservar, ni
+`billing_exempt` que mienta.
+
+Las dos mitades que sostienen todo esto no están en el generador de reglas. Sin `/32` en el huésped,
+dos VMs de la misma subred son on-link y el switch las conecta sin pasar por ningún hook; sin
+`<port isolated='yes'/>`, tampoco. `networkEngine.auditIsolation()` lo vigila al arrancar y avisa por
+consola: **si ese aviso aparece, las redes internas dejan de aplicarse** y todas las VMs se ven entre
+sí, con exactamente el mismo aspecto desde afuera.
+
+### El modelo
+
+| Tabla | Qué guarda |
+|---|---|
+| `vpc_networks` | `owner_user_id`, `name`, `enabled`. **Sin `subnet_cidr` ni `interface`**: no es una red, es un conjunto de membresía |
+| `vpc_network_vms` | N:M red ↔ VM, las dos FK con `ON DELETE CASCADE` |
+
+`services/vpcMembership.js` traduce eso a `{ [redId]: [vmId…] }` con cuatro condiciones: la red
+`enabled`, el dueño `active`, el **owner match** (red de contención ante una transferencia con la
+membresía sin limpiar) y `private_ip NOT NULL`. El generador empareja y vuelve a comprobar el dueño
+por su cuenta: es la última línea donde una fila corrupta todavía se puede impedir que abra la VM de
+un cliente a la de otro.
+
+Vive en su propio archivo, sin dependencias, porque `networkEngine` lo necesita para cargar el
+estado y `vpcNetworks` requiere a `networkEngine` para reconciliar: tenerlo en cualquiera de los dos
+sería un ciclo de `require`, que en Node no explota — devuelve un `exports` a medio poblar y el
+síntoma aparece lejos.
+
+### Cortar lo que ya estaba abierto
+
+Sacar una VM de una red le quita la `/32` del set, pero eso solo decide sobre conexiones **nuevas**:
+un SSH en curso sobrevive por `ct state established,related accept`. `cortarAccesoInterno` lo
+resuelve, y a diferencia de su gemela de la VPN corta **en los dos sentidos** — allá el origen es
+siempre la subred del túnel, acá cualquiera de las dos máquinas pudo haber iniciado la conexión viva
+y conntrack indexa por el tuple original.
+
+Lo que **no** corta: los pares que otra red interna del mismo dueño sigue uniendo. Separar dos
+máquinas en una red no debe tirar la sesión que otra red suya sigue autorizando.
+
+### Borrado
+
+Los mismos tres caminos que una red VPN, porque el criterio es el mismo: la ruta `DELETE`, el barrido
+de VMs de prueba (`server.js`, cuando a un trial se le borra la última máquina) y
+`scripts/limpiar-redes-vpn-huerfanas.js`. El predicado de huérfanas lleva **dos** condiciones y no
+tres: la tercera de la VPN (`billing_exempt = false`) no tiene equivalente porque acá no hay plata de
+por medio.
+
+Además, sin código de por medio: borrar una VM saca sus membresías por CASCADE, borrar un usuario se
+lleva sus redes, y `transferVm` borra las membresías dentro de la misma transacción — las redes que
+la tenían son del dueño viejo.
+
+### La migración no fue retroactiva
+
+`20260813000005_redes_internas.js` le crea a cada dueño con dos o más VMs privadas una red «Red
+interna» con todas ellas, o sea con exactamente el alcance que ya tenían. Que la regla nueva sea la
+correcta no autoriza a aplicarla hacia atrás: cambiarle el alcance por debajo a algo que alguien ya
+usa es cortarle el acceso sin aviso, y sin un solo error en ningún log que lo relacione. Lo que
+cambia es el **default** de ahí en adelante. En este host fue un no-op: cero VMs en `vmlan`.
 
 ## Cuentas: alta, verificación y contraseñas
 
@@ -2256,8 +2483,11 @@ que dejar `/api/payments/webhook/*` sin *Bot Fight Mode* ni *Under Attack*.
   sin verificación, hay que revisarlo.
 - El cutover a deny-by-default no tiene botón en el panel, y ya **tampoco** está expuesto en
   `endpoints.ts`: se borró junto con el resto del código muerto, porque una operación irreversible a
-  un import de distancia de un botón es un riesgo, no una comodidad. Es de una sola vez y ya está
-  hecha; si algún día se reinstala el panel desde cero, se ejecuta con `curl` según el runbook.
+  un import de distancia de un botón es un riesgo, no una comodidad. Se ejecuta con `curl` según el
+  runbook. **Y sigue pendiente en este host**: verificado el 2026-08-13, `cutover_active = 0` y no
+  hay ninguna entrada `network.cutover` en la auditoría, así que los puertos de las dos VMs de IP
+  dedicada siguen sin filtro entrante. El runbook afirmaba que estaba hecho desde su primera
+  versión; ya está corregido ahí también.
 - Una VM no puede publicar el mismo puerto interno en dos puertos públicos: la tabla tiene un
   `unique(vm_id, private_port, protocol)`. No molestó hasta ahora, pero es una limitación real
   (por ejemplo, exponer el 443 en dos puertos distintos).

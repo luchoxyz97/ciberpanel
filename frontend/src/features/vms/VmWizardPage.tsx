@@ -16,6 +16,7 @@ import { CtaPresupuesto } from '../../shared/CtaPresupuesto'
 import { useProvisioningStore } from './provisioningStore'
 import { CATALOGO_STALE_MS } from '../../app/queryClient'
 import { qk } from '../../shared/queryKeys'
+import { useOperationMode } from '../../shared/useOperationMode'
 import { errorMessage } from '../../shared/errorMessage'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { gb, porMes, porMinuto } from '../../shared/format'
@@ -191,6 +192,9 @@ export function VmWizardPage () {
   // arreglan de formas distintas —pagar, esperar una IP, avisarle a un admin— y
   // el mensaje equivocado manda al usuario a hacer lo que no lo desbloquea.
   const publicIpReason = netOptions.data?.public_ip.reason ?? null
+  // En un panel sobre red privada la pregunta «¿querés IP pública?» no existe:
+  // se cambia el control entero, no se lo deshabilita. Ver la sección Red.
+  const { esLaboratorio } = useOperationMode()
 
   // Al elegir plantilla, subir los recursos al mínimo que exige (Windows pide
   // 40 GB y 2 GB de RAM): evita que el alta falle recién al confirmar.
@@ -471,6 +475,18 @@ export function VmWizardPage () {
               </Section>
 
               <Section title={t('vms.wizard.network')}>
+                {/* En un panel sobre red privada la pregunta directamente no
+                    existe: no hay ninguna dirección pública que pedir. Se
+                    reemplaza el checkbox por la explicación de cómo se llega a
+                    la máquina en este panel, en vez de dejar un control
+                    deshabilitado que hay que leer y descartar en cada alta.
+
+                    Es una rama y no un `disabled` porque las dos cosas dicen
+                    distinto: deshabilitado significa «hoy no podés», y acá el
+                    mensaje correcto es «acá se entra de otra forma». */}
+                {esLaboratorio
+                  ? <Alert severity="info">{t('vms.wizard.homelabNetwork')}</Alert>
+                  : <>
                 {/* Un checkbox y no el RadioGroup sobre bridges que estaba antes.
                     Aquel se le renderizaba VACÍO al usuario común: se alimentaba
                     de `GET /network/bridges`, que exige `network.bridges.read`
@@ -547,6 +563,7 @@ export function VmWizardPage () {
                         v={{ privateIp: t('vms.wizard.privateIp'), notReachable: t('vms.wizard.notReachable') }} />
                     </Alert>
                     )}
+                    </>}
 
                 <Alert severity="info" sx={{ mt: 2 }}>
                   <Trans k="vms.wizard.staticNetHelp" c={{ b: <b /> }}

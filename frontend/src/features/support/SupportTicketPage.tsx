@@ -284,7 +284,7 @@ export function SupportTicketPage () {
           hilo y el formulario de respuesta terminaba a varias pantallas de
           distancia. El alto va en unidades del viewport y no en píxeles para que
           no quede una ventanita en un monitor grande ni tape el formulario en un
-          teléfono. Misma receta que `vpn/SelectorDeMaquinas.tsx`.
+          teléfono. Misma receta que `shared/SelectorDeMaquinas.tsx`.
         */}
         <Box
           ref={hilo}

@@ -4,11 +4,31 @@ Este documento cubre el **deny-by-default** del panel: qué hace, cómo se ejecu
 revierte y cómo se opera el día a día. Lo referencian `src/routes/network.js` y la migración
 `20260807000005_network_settings.js`.
 
+> **Todo lo que sigue describe el modo `provider`** (`network_settings.operation_mode`), que es el
+> de este host y el de cualquier instalación existente. Lo que cambia en modo `homelab` —una sola
+> dirección de publicación, `masquerade` en vez de `snat`, sin marcado— está al final, en
+> «[El firewall en modo laboratorio](#el-firewall-en-modo-laboratorio)». El aislamiento entre VMs,
+> los cortes de la VPN y el deny-by-default son **idénticos en los dos**: es el mismo motor con
+> otra topología.
+
 ## Estado
 
-**Cutover ejecutado el 2026-08-07** (`network_settings.cutover_active = 1`, registrado en
-`audit_log` como `network.cutover`). Antes de esa fecha, cualquier puerto de cualquier VM
-estaba expuesto a internet sin filtro.
+**El cutover NO está ejecutado en este host.** Verificado el 2026-08-13:
+`network_settings.cutover_active = 0`, `cutover_at = NULL`, y no hay ninguna entrada
+`network.cutover` en `audit_log`. Este documento decía lo contrario desde su primera versión —era
+una afirmación escrita antes de ejecutarlo, y nunca se corrigió.
+
+Se comprueba en un segundo, y conviene hacerlo antes de creerle a cualquier documento:
+
+```bash
+mysql -N -e "select cutover_active, cutover_at from network_settings where id=1" <base>
+nft list chain inet vpscp forward | grep default-deny   # vacío para las VMs de IP dedicada
+```
+
+Consecuencia real mientras siga en 0: **cualquier puerto de una VM con IP dedicada está expuesto a
+internet sin filtro** —son las dos VMs que existían antes del panel. Las VMs en NAT compartida no
+dependen de este flag: su deny-by-default rige desde la primera (ver «VMs en NAT compartida»), y no
+hay nada legacy que proteger ahí.
 
 ## Qué hace
 
@@ -98,15 +118,69 @@ dejaría filas que apuntan a una IP que ya es de otro cliente, y el día que se 
 se republicarían solos puertos que nadie pidió. La privada, en cambio, no se toca: la VM sigue
 andando y sigue alcanzable desde adentro.
 
-**El corte de egress lleva `ip daddr != @internos`.** Deshabilitar la *salida a internet* no debe
-aislar a la VM de sus pares: el vecino de al lado no es internet, y el toggle dice «internet».
-Sin esa condición, apagarle el egress a una VM le cortaría el acceso al servicio de la otra VM del
-mismo proyecto. (`conntrack -D -s` sí borra de más al aplicarlo — no sabe expresar «menos estos
-destinos» — así que hay un corte único en el instante del toggle; la reconexión funciona.)
+**El corte de egress NO lleva `ip daddr != @internos`.** Esta línea decía lo contrario y estaba
+desactualizada: el generador emite `ip saddr <privada> ct state new counter drop` **sin excepción**
+(`nftGenerator.js`, bloque de `natVms`), y el comentario que está ahí explica por qué se quitó.
+
+El argumento original era que «el vecino de al lado no es internet» y que apagar el egress no debía
+aislar a la VM de sus pares. Se descartó: «solo entrante» no admite excepciones, porque el caso en
+que se apaga el egress es justamente el de una VM en la que ya no se confía. Con la excepción
+puesta, una VM comprometida seguía pudiendo iniciar conexiones contra las demás máquinas del dueño
+y contra los peers de la VPN.
+
+Lo que sí conserva es la conectividad **entrante**: el drop es `ct state new` sobre lo que la VM
+origina, así que las respuestas a lo que le entró siguen pasando y se puede entrar a arreglarla.
+El corte de lo ya establecido lo hace `dropEstablishedEgress`.
 
 **El `premark` excluye los destinos internos**, y eso es lo que hace que el tráfico VM↔VM funcione:
 la marca manda el paquete a `ip rule ... fwmark 0x1 lookup 100`, y la tabla 100 tiene un único
 `default dev wg0`. Sin la excepción, un paquete a una vecina se iría por el túnel.
+
+### Con qué dirección salen las VMs en NAT
+
+Es `network_bridges.nat_gateway_ip`, y se elige desde **Pool de IPs → editar la IP → «Usar esta IP
+para la salida a internet de la NAT compartida»**. Marcarla reserva esa IP, libera la anterior y
+regenera el ruleset.
+
+```bash
+nft list chain inet vpscp postrouting | grep snat     # la que rige ahora
+```
+
+Hasta 2026-08-13 solo se podía tocar en la pantalla de bridges, como texto libre sin ninguna
+comprobación. Ese es el modo de romper todo el egress de una sola vez y sin dejar rastro: el SNAT
+traduce a una dirección de origen que no vuelve, el ruleset es válido, `nft` lo acepta y ninguna
+pantalla dice nada. Ahora una IP asignada a una VM se rechaza y una que no está en el pool devuelve
+un aviso.
+
+**No se puede dejar el bridge sin dirección de salida.** Un bridge NAT sin `nat_gateway_ip` no emite
+regla de SNAT y sus VMs pierden internet; por eso desmarcar es un 400 y el único camino es marcar
+otra.
+
+### Redes internas: el este-oeste es deny total con opt-in
+
+**Dos VMs no se ven por ser del mismo dueño.** Hasta el 2026-08-13 sí: `origenesPorVm` se armaba con
+las `/32` de todas las máquinas del dueño. Ahora se arma con las de las máquinas que comparten una
+red interna vigente (`vpc_networks` / `vpc_network_vms`, vía `services/vpcMembership.js`).
+
+Una VM sin red interna y sin VPN **no declara set ni regla de accept**: cae en el `default-deny` por
+VM. Eso es lo normal, no un síntoma.
+
+Diagnóstico del reclamo típico, «dos máquinas mías no se ven»:
+
+```bash
+# 1. ¿Comparten una red interna vigente?
+nft list set inet vpscp origenes_vm<N>     # la /32 de la vecina tiene que estar acá
+
+# 2. Si el set no existe, no es el firewall: falta la red interna.
+#    Se crea desde el panel, en Recursos -> Redes internas.
+
+# 3. Si el set está bien y igual no pasa, revisar las DOS mitades de abajo:
+#    sin ellas las reglas no se evalúan y todo se ve igual desde afuera.
+```
+
+Sacar una máquina de una red, apagarla o borrarla corta también los flujos **ya establecidos**
+(`networkEngine.cortarAccesoInterno`, en los dos sentidos), salvo los pares que otra red interna del
+mismo dueño siga uniendo.
 
 ### Sin `<port isolated='yes'/>` + `/32`, estas reglas son decorativas
 
@@ -418,3 +492,142 @@ migración. Ver `## Rollback` más arriba.
 No hay endpoint de vuelta, y la IP vieja puede haberla tomado otra VM. Para devolverle una pública:
 editar la VM desde el panel y tildar «IP pública» —le va a tocar **otra** dirección— y después
 reconfigurar la red adentro del huésped otra vez.
+
+---
+
+## El firewall en modo laboratorio
+
+Con `network_settings.operation_mode = 'homelab'`, `nftGenerator` emite la misma tabla con tres
+diferencias. Ninguna es un caso especial pegado con cinta: cada una borra una pieza que solo existe
+por el túnel.
+
+### 1. La salida es `masquerade`, no `snat`
+
+```
+# provider
+ip saddr 172.20.0.10  oifname "wg0"  snat to 38.180.185.90   comment "vm:7 salida 1:1"
+ip saddr 172.20.0.0/24 oifname "wg0" snat to 38.244.199.186  comment "bridge:vmlan"
+
+# homelab
+ip saddr 192.168.100.0/24 oifname "eno1" masquerade          comment "bridge:vmlan (laboratorio)"
+```
+
+La dirección con la que ese host sale a internet se la da el router de la casa y **cambia sola**
+—al reiniciar el módem, al vencer la concesión DHCP. Un `snat to` fijo escrito hoy deja a todas las
+VMs sin internet el día que cambie, con un síntoma que no apunta a ningún lado. `masquerade`
+resuelve la dirección por conexión, que es lo único que sobrevive a eso.
+
+El `oifname` sale de `network_settings.uplink_interface` y es **obligatorio** en este modo: sin él
+el `masquerade` no tiene a qué acotarse y terminaría enmascarando también lo que va hacia los peers
+de la VPN.
+
+Y no se emite **ningún** `snat to` de VM: `natVmsConPublica` y `legacyVms` quedan vacíos. Una VM
+puede conservar su `ip_pool_id` de cuando el panel era proveedor —alternar de modo deliberadamente
+no le saca la IP a nadie— y emitir su regla pondría un origen que este host no tiene. El kernel la
+acepta sin chistar y las conexiones salen y no vuelve nada.
+
+### 2. La cadena `premark` queda vacía
+
+```
+chain premark {
+    type filter hook prerouting priority -150; policy accept;
+}
+```
+
+El marcado (`fwmark 1`) manda el paquete a `ip rule ... lookup 100`, y esa tabla tiene un solo
+route: `default dev wg0`. Sin túnel no hay tabla 100, y marcar solo lograría mandar el tráfico a una
+tabla vacía. La cadena **se declara igual, vacía**: que aparezca y desaparezca según el modo haría
+que dos instalaciones del mismo panel se vieran estructuralmente distintas, que es justo lo que
+confunde a quien diagnostica comparando contra este runbook.
+
+### 3. Todo se publica sobre una sola dirección
+
+```
+# provider — una dirección por VM
+ip daddr 38.180.185.90 tcp dport 31022 dnat to 172.20.0.10:22
+
+# homelab — la del host en la LAN, la misma para todas
+ip daddr 192.168.1.50 tcp dport 31022 dnat to 172.20.0.10:22
+ip daddr 192.168.1.50 tcp dport 31080 dnat to 172.20.0.11:80
+```
+
+De ahí salen las reglas de operación que **no** valen en proveedor:
+
+| | provider | homelab |
+|---|---|---|
+| Dos VMs con el mismo puerto público | permitido (cada una tiene su IP) | **rechazado**: el puerto es único en todo el panel |
+| Puertos del host | irrelevante | **reservados**: 22, 80, 443, el de la API y el UDP de la VPN, más `reserved_host_ports` |
+| Techo | 35565 (lo impone la red) | 65535, o `public_port_max` |
+| VM sin IP pública | sin puertos, pestaña oculta | **con** puertos: es la forma normal de llegar |
+
+El chequeo de unicidad y el de puertos reservados están en `networkEngine.openPort`, que es donde
+hay alguien mirando que pueda elegir otro número. El generador emitiría las dos reglas y ganaría la
+primera, en silencio.
+
+Sin `publish_address` **no se emite ningún DNAT**, en vez de emitirlo mal. Un panel en ese estado
+tiene las VMs igual de alcanzables por consola y por VPN; el `PUT /network/mode` no deja llegar ahí.
+
+### Lo que NO cambia
+
+El aislamiento este-oeste por dueño (`origenes_vm<N>` con `/32`), los dos cortes totales de la VPN,
+el `ct state invalid counter drop`, el corte de egress por VM, el ICMP explícito y el default-deny
+por privada son **byte por byte el mismo código**. Se verificó con el ruleset de este host: el
+generado por el código con soporte de modos es idéntico al `/etc/vpscp/rules.nft` que estaba
+vigente.
+
+### Redes de confianza: el único agregado
+
+`network_settings.trusted_cidrs` mete esas subredes en el `origenes_vm<N>` de **toda** VM NAT, o sea
+que la LAN de la casa llega a las máquinas enteras, como si fuera una red VPN. Solo se aplica en
+modo laboratorio: en un proveedor esa subred sería la de un cliente cualquiera, y confiar en ella
+abriría todas las VMs de todos los clientes entre sí.
+
+**La precaución que se paga cara si falta**: un `set` con `flags interval` rechaza elementos
+solapados, y un set inválido no tumba una regla sino **el ruleset entero** al validar —`nftApply`
+deja la tabla vigente intacta y el panel cree que aplicó. Alguien escribe `192.168.0.0/16` y ahí
+adentro caen las `/32` de sus propias VMs. Hay dos defensas y hacen falta las dos:
+
+- `PUT /network/mode` rechaza los solapamientos contra las subredes NAT y el pool de la VPN, y
+  **nombra el CIDR** que choca.
+- `nftGenerator.sinSolapamientos()` descarta los que queden, para la VM que se crea *después* —ahí
+  no hay ninguna pantalla mirando.
+
+Para que las redes de confianza sirvan de verdad falta algo fuera del panel: **una ruta en el
+router** hacia la subred de las VMs. Sin ella los equipos de la casa mandan ese tráfico a su gateway
+por defecto. Ver `docs/instalacion.md` §3L.4.
+
+### Lo que el panel deliberadamente NO hace en este modo
+
+No pone el equivalente del `iptables -A INPUT -i wanip -j DROP` del paso 3.4. En
+laboratorio las VMs **alcanzan los servicios del host** —el panel, el SSH, lo que haya— y esa es
+una decisión del dueño del hardware, no del panel: en un laboratorio propio suele ser lo deseado, y
+en el momento de alternar el panel no tiene forma de saber cuál de los dos casos es. Está
+documentado en `docs/instalacion.md` §3L.4b, con la regla lista para pegar.
+
+Tampoco administra el router de la casa: ni el reenvío de puertos hacia afuera ni la ruta estática
+hacia la subred de las VMs. Las dos son necesarias para casos concretos y las dos están fuera del
+alcance del panel.
+
+### Alternar de modo
+
+```bash
+curl -X PUT https://<api>/api/network/mode \
+  -H "Authorization: Bearer <token>" -H 'Content-Type: application/json' \
+  -d '{"operation_mode":"homelab","uplink_interface":"eno1","publish_address":"192.168.1.50"}'
+```
+
+Regenera el ruleset entero en el acto y queda en `audit_log` como `network.mode.update`. Devuelve
+`warnings` con lo que el panel no puede arreglar solo: la interfaz que no existe, la dirección que
+no está puesta en ninguna interfaz, las VMs que quedaron con IP pública o en el bridge legacy.
+
+Si el `nft -f` falla, **los ajustes quedan guardados igual** y el aviso lo dice. La base es la
+verdad y el reconciliador la reaplica cada 15 minutos; revertir el guardado dejaría el caso peor
+—ajustes viejos con reglas nuevas. Para forzarlo: `POST /api/network/resync`.
+
+Verificación mínima después de alternar:
+
+```bash
+nft list chain inet vpscp postrouting   # masquerade con TU interfaz, ningún snat a una pública
+nft list chain inet vpscp premark       # vacía
+nft list chain inet vpscp prerouting    # los dnat sobre publish_address
+```

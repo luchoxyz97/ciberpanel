@@ -469,6 +469,12 @@ export interface IpPoolEntry {
   assigned_vm_id: number | null
   vm_name?: string
   notes?: string | null
+  /**
+   * Es la dirección con la que salen a internet las máquinas en NAT compartida.
+   * Se calcula en cada listado a partir de `network_bridges.nat_gateway_ip`, que
+   * es la fuente de verdad: no hay columna en `ip_pool` que pueda contradecirla.
+   */
+  nat_egress?: boolean
 }
 
 export const ipPoolApi = {
@@ -477,7 +483,13 @@ export const ipPoolApi = {
   // panel no toca ese archivo. Sin mostrar esto, la IP anda hasta el reboot.
   create: (body: Record<string, unknown>) =>
     apiRequest<IpPoolEntry & { warning?: string }>('/ip-pool', { method: 'POST', body }),
-  update: (id: number, body: Record<string, unknown>) => apiRequest<IpPoolEntry>(`/ip-pool/${id}`, { method: 'PATCH', body }),
+  /**
+   * `nat_egress: true` designa esta IP como la salida a internet de la NAT
+   * compartida. Sólo se manda para MARCARLA: el backend rechaza `false`, porque
+   * dejar el bridge sin dirección de salida deja a las VMs sin internet.
+   */
+  update: (id: number, body: Record<string, unknown>) =>
+    apiRequest<IpPoolEntry & { warning?: string }>(`/ip-pool/${id}`, { method: 'PATCH', body }),
   remove: (id: number) => apiRequest<void>(`/ip-pool/${id}`, { method: 'DELETE' })
 }
 
@@ -743,14 +755,82 @@ export interface NetworkOptions {
      * `disabled` es el operador apagando la oferta entera, y es el único que no
      * se destraba ni pagando ni esperando: hay que preguntarle a él. Por eso el
      * backend lo devuelve con prioridad sobre los otros tres.
+     *
+     * `homelab` es distinto de todos los demás y por eso el backend lo devuelve
+     * primero: no describe una situación sino la naturaleza del panel. En un
+     * panel sobre red privada no hay pool, no hay bridge dedicado y no hay nada
+     * que se destrabe pagando, esperando ni preguntando.
      */
-    reason: 'trial' | 'no_ips' | 'no_bridge' | 'disabled' | null
+    reason: 'trial' | 'no_ips' | 'no_bridge' | 'disabled' | 'homelab' | null
     price_per_hour: number
     price_per_month: number
     /** Solo para quien administra el pool: al usuario le alcanza `available`. */
     free_ips?: number
   }
   private: { available: boolean }
+  operation_mode: OperationMode
+}
+
+/**
+ * Cómo está armado este panel.
+ *
+ * `provider`: el modelo original —pool de IPv4 públicas, cada VM con la suya.
+ * `homelab`: NAT puro sobre una red privada, sin ninguna dirección pública; se
+ * publica en la dirección del servidor dentro de la red.
+ *
+ * No es una preferencia de presentación: cambia qué existe. Media docena de
+ * pantallas preguntan por esto antes de ofrecer algo.
+ */
+export type OperationMode = 'provider' | 'homelab'
+
+/** Lo que ve cualquier sesión. Los detalles de la red son de quien puede cambiarlos. */
+export interface OperationModeInfo {
+  operation_mode: OperationMode
+  /**
+   * Dónde salen publicados los puertos, en modo laboratorio. Es exactamente lo
+   * que el usuario escribe en su cliente de SSH para entrar a su máquina, así
+   * que se publica a cualquier sesión: esconderlo dejaría al panel publicando un
+   * puerto sin decir dónde. En modo proveedor va `null` —ahí la dirección es la
+   * de cada VM, y esa la muestra el detalle de la VM.
+   */
+  publish_address: string | null
+  offers_public_ip: boolean
+}
+
+/** Lo demás sólo llega con `network.mode.manage`. */
+export interface OperationModeSettings extends OperationModeInfo {
+  operation_mode_changed_at?: string | null
+  /**
+   * Los valores CRUDOS de la fila. Vacío significa «usá el default del modo», y
+   * el formulario tiene que poder distinguirlo de «cargado con el mismo valor
+   * que el default»: si mostrara los resueltos, guardar sin tocar nada
+   * convertiría cada default en un valor fijo.
+   */
+  uplink_interface?: string | null
+  publish_address_raw?: string | null
+  trusted_cidrs?: string | null
+  public_port_max?: number | null
+  reserved_host_ports?: string | null
+  vpn_endpoint_host?: string | null
+  vpn_mtu?: number | null
+  /** Y los que de verdad están rigiendo, para poder mostrarlos al lado. */
+  effective?: {
+    uplink_interface: string | null
+    publish_address: string | null
+    trusted_cidrs: string[]
+    public_port_max: number
+    reserved_host_ports: number[]
+    vpn_endpoint_host: string
+    vpn_mtu: number
+    uses_masquerade: boolean
+    uses_mark_routing: boolean
+  }
+}
+
+export interface HostInterface {
+  name: string
+  up: boolean
+  addresses: Array<{ address: string, prefix_len: number }>
 }
 
 /**
@@ -1026,6 +1106,7 @@ export const supportApi = {
 
 /** Estado de la oferta de IP pública dedicada, con lo que hace falta para avisar. */
 export interface DedicatedIpSettings {
+  operation_mode: OperationMode
   dedicated_ip_enabled: boolean
   /** Desde cuándo está apagada. `null` mientras esté encendida. */
   dedicated_ip_disabled_at: string | null
@@ -1062,6 +1143,18 @@ export interface DedicatedIpMigrationResult {
 
 export const networkApi = {
   options: () => apiRequest<NetworkOptions>('/network/options'),
+  /**
+   * El modo de operación. La lectura no pide permiso porque la necesitan
+   * pantallas de usuario común (el asistente de alta, el detalle de una VM);
+   * el backend recorta la respuesta a `OperationModeInfo` para quien no puede
+   * cambiarla.
+   */
+  mode: {
+    get: () => apiRequest<OperationModeSettings>('/network/mode'),
+    update: (body: Record<string, unknown>) =>
+      apiRequest<OperationModeInfo & { warnings: string[] }>('/network/mode', { method: 'PUT', body }),
+    hostInterfaces: () => apiRequest<HostInterface[]>('/network/host-interfaces')
+  },
   resync: () => apiRequest<{ synced: boolean }>('/network/resync', { method: 'POST' }),
   // `POST /network/cutover` existe en el backend pero no se expone acá: es una
   // operación de una sola vez, ya ejecutada, y se corre con `curl` según el
@@ -1079,6 +1172,52 @@ export const networkApi = {
     migrate: () =>
       apiRequest<DedicatedIpMigrationResult>('/network/dedicated-ip/migrate', { method: 'POST' })
   }
+}
+
+// --- Redes internas (VPC) ---------------------------------------------------
+
+/**
+ * Un grupo de máquinas del mismo dueño que se ven entre sí.
+ *
+ * No tiene subred ni interfaz, a diferencia de una red VPN: no reparte
+ * direcciones ni reserva un bloque. Las máquinas siguen donde estaban; lo único
+ * que decide esta lista es quién puede iniciar una conexión contra quién. Por
+ * eso es gratis y no tiene tarifa.
+ */
+export interface VpcNetwork {
+  id: number
+  owner_user_id: number
+  name: string
+  enabled: boolean
+  created_at: string
+  /** Solo en el listado. */
+  vm_count?: number
+  /** Solo en el detalle y en las respuestas de escritura. */
+  vms?: VpcNetworkVm[]
+}
+
+export interface VpcNetworkVm {
+  id: number
+  name: string
+  private_ip: string | null
+}
+
+export const vpcApi = {
+  /** Con `vmId`, solo las redes a las que pertenece esa máquina. */
+  listNetworks: (vmId?: number) =>
+    apiRequest<VpcNetwork[]>(`/vpc/networks${vmId ? `?vm_id=${vmId}` : ''}`),
+  getNetwork: (id: number) => apiRequest<VpcNetwork>(`/vpc/networks/${id}`),
+  createNetwork: (body: { name: string, vm_ids?: number[] }) =>
+    apiRequest<VpcNetwork>('/vpc/networks', { method: 'POST', body }),
+  /**
+   * `vm_ids` REEMPLAZA la lista entera: `[]` deja la red sin alcance y omitirlo
+   * no la toca. Es lo mismo que hace la VPN, y la diferencia importa —mandar
+   * `[]` sin querer separa todas las máquinas.
+   */
+  updateNetwork: (id: number, body: { name?: string, enabled?: boolean, vm_ids?: number[] }) =>
+    apiRequest<VpcNetwork>(`/vpc/networks/${id}`, { method: 'PATCH', body }),
+  removeNetwork: (id: number) =>
+    apiRequest<void>(`/vpc/networks/${id}`, { method: 'DELETE' })
 }
 
 // --- Pagos y recarga de saldo ----------------------------------------------

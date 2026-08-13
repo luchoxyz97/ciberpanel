@@ -344,6 +344,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
       <a href="#vacias">Máquina vacía e ISOs</a>
       <a href="#consola">Consola y acceso</a>
       <a href="#puertos">Puertos publicados</a>
+      <a href="#redes-internas">Redes internas</a>
       <a href="#vpn">VPN de acceso</a>
       <a href="#soporte">Soporte y presupuestos</a>
     </details>
@@ -353,12 +354,13 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
       <a href="#trial">Cuentas de prueba</a>
     </details>
     <details class="book" open><summary>Red del host</summary>
+      <a href="#modo">Modo de operación</a>
       <a href="#modelo">Modelo de red</a>
       <a href="#salida">Salida a internet</a>
-      <a href="#ruteo">Ruteo</a>
-      <a href="#exposicion">Exposición del host</a>
-      <a href="#ssh">Acceso SSH</a>
-      <a href="#ips">IPs públicas</a>
+      <a href="#ruteo">Lo que no administra</a>
+      <a href="#exposicion">Los dos firewalls</a>
+      <a href="#ssh">Acceso SSH al servidor</a>
+      <a href="#ips">Pool de IPs</a>
     </details>
     <details class="book" open><summary>Operación</summary>
       <a href="#capacidad">Capacidad y plantillas</a>
@@ -405,7 +407,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
           <div class="grp">RECURSOS</div>
           <i class="on">Panel</i><i>Máquinas</i><i>VPN</i><i>Cargar saldo</i><i>Presupuestos</i><i>Soporte</i>
           <div class="grp">ADMINISTRACIÓN</div>
-          <i>Usuarios</i><i>Planes</i><i>Red del host</i>
+          <i>Usuarios</i><i>Planes</i><i>Bridges de red</i>
           <div class="grp">AYUDA</div><i>Manual</i>
         </div>
         <div class="s-main">
@@ -433,7 +435,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   </table></div>
 
   <div class="note info"><span class="t">Importante</span>
-    <p>Ninguno de esos nombres está escrito en el código. El panel conoce <strong>adaptadores con un rol</strong>, y la topología concreta es dato — ver <a href="#modelo">Modelo de red</a>. Por eso este mismo panel se instala en otro servidor sin tocar una línea.</p>
+    <p>Ninguno de esos nombres está escrito en el código: los bridges se declaran en el panel y el resto sale de la configuración, así que el mismo panel se instala en otro servidor sin tocar una línea — ver <a href="#modelo">Modelo de red</a>. Esta topología es la del modo <strong>proveedor</strong>; en <a href="#modo">laboratorio</a> sobran el túnel y las direcciones públicas, y queda sólo el bridge de las máquinas.</p>
   </div>
 </section>
 
@@ -460,9 +462,9 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
     <tr><th>Rol</th><th>Puede</th></tr>
     <tr><td><code>user</code></td><td>Sus VMs, sus redes VPN, sus tickets, cargar saldo, canjear códigos.</td></tr>
     <tr><td><code>admin</code></td><td>Todo lo anterior sobre <em>cualquier</em> usuario: alta de VMs, créditos, planes, plantillas, auditoría. <strong>Diagnostica la red, no la cambia.</strong></td></tr>
-    <tr><td><code>superadmin</code></td><td>Infraestructura: bridges, adaptadores, ruteo, exposición, precios base e identidad del panel.</td></tr>
+    <tr><td><code>superadmin</code></td><td>Infraestructura: el modo de operación, los bridges, el pool de direcciones, los precios base y la identidad del panel.</td></tr>
   </table></div>
-  <p>La regla de fondo: un administrador administra planes y acredita saldo, pero <strong>no fija cuánto vale una vCPU, no decide por dónde sale el tráfico ni quién puede llegar al panel</strong>. Eso es de superadmin porque cada una puede dejar al host sin servicio.</p>
+  <p>La regla de fondo: un administrador administra planes y acredita saldo, pero <strong>no fija cuánto vale una vCPU, no cambia el modo de operación ni decide por dónde sale el tráfico</strong>. Eso es de superadmin porque cada una puede dejar al host sin servicio.</p>
   <div class="note warn"><span class="t">Al agregar un permiso</span>
     <p>Los seeds <strong>no corren solos</strong> en un host ya instalado. Un permiso declarado en el código pero no sembrado hace que el panel devuelva <strong>403 mudo</strong> a todos, superadmin incluido.</p>
     <pre><code>npx knex seed:run --specific=01_roles_permissions.js</code></pre>
@@ -610,10 +612,18 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
 <section id="puertos">
   <span class="eyebrow">Uso diario</span>
   <h2>Puertos publicados</h2>
-  <p>Los puertos existen <strong>únicamente para publicar hacia internet</strong>. Una VM sin IP pública no tiene ni puede tener forwards: hacia adentro no hay lista de puertos, quien está autorizado llega a la máquina entera.</p>
+  <p>Publicar un puerto es exponerlo <strong>fuera de la red de confianza de la máquina</strong>. Hacia adentro no hay lista de puertos: quien está autorizado llega a la máquina entera.</p>
+  <p>Lo que significa «afuera» depende del <a href="#modo">modo de operación</a> del panel, y es la diferencia que más se nota en esta pantalla:</p>
+  <div class="tw"><table>
+    <tr><th></th><th>Proveedor</th><th>Laboratorio</th></tr>
+    <tr><td>Afuera es</td><td>internet</td><td>tu red — e internet sólo si reenviás el puerto en tu router</td></tr>
+    <tr><td>Se publica sobre</td><td>la IP pública de esa máquina</td><td>la dirección del servidor, la misma para todas</td></tr>
+    <tr><td>Máquina sin IP pública</td><td><strong>no tiene ni puede tener</strong> puertos</td><td>los tiene: es la forma normal de llegar</td></tr>
+    <tr><td>Dos máquinas con el mismo puerto</td><td>se puede: cada una tiene su dirección</td><td><strong>no</strong>: el puerto es de una sola</td></tr>
+    <tr><td>Rango publicable</td><td class="num">1 – 35565</td><td class="num">1 – 65535</td></tr>
+  </table></div>
   <div class="tw"><table>
     <tr><th>Concepto</th><th>Valor</th></tr>
-    <tr><td>Rango publicable</td><td class="num">1 – 35565</td></tr>
     <tr><td>Puertos ofuscados (SSH/RDP)</td><td class="num">30000 – 35565</td></tr>
     <tr><td>Máximo por VM</td><td class="num">20</td></tr>
   </table></div>
@@ -640,6 +650,56 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
     <p>Es un límite <strong>de la red</strong>, no una preferencia. Nada por encima llegaba al host, así que un forward más alto se publicaba y nunca recibía conexiones. Verificá el techo real antes de subirlo.</p>
   </div>
   <p>Sacarle la IP pública a una VM <strong>borra sus forwards</strong>, no los guarda: conservarlos dejaría filas apuntando a una IP que ya es de otro cliente.</p>
+</section>
+
+<section id="redes-internas">
+  <span class="eyebrow">Uso diario</span>
+  <h2>Redes internas</h2>
+  <p><strong>Dos máquinas tuyas no se ven entre sí.</strong> Aunque sean de la misma cuenta, estén en el mismo servidor y tengan direcciones vecinas. Es el comportamiento buscado, no una falla: haber nacido en la misma cuenta no es un motivo para que una base de datos acepte conexiones de un servidor web.</p>
+  <p>Para que dos máquinas se hablen hay que ponerlas en la misma <strong>red interna</strong>. Es gratis: no reparte direcciones ni reserva nada, sólo dice quién puede iniciar una conexión contra quién.</p>
+
+  <figure>
+    <div class="shot">
+      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
+      <div class="s-body">
+        <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i>Máquinas</i><i>VPN</i><i class="on">Redes internas</i><i>Cargar saldo</i></div>
+        <div class="s-main">
+          <div class="s-h">Producción</div>
+          <div class="s-card"><div class="t">Máquinas de esta red</div>
+            <div class="s-mini">☑ web-1 &nbsp; ☑ base-datos &nbsp; ☐ respaldo</div></div>
+          <table class="s-tbl">
+            <tr><th>Máquina</th><th>Dirección privada</th></tr>
+            <tr><td>web-1</td><td>172.20.0.5</td></tr>
+            <tr><td>base-datos</td><td>172.20.0.6</td></tr>
+          </table>
+        </div>
+      </div>
+    </div>
+    <figcaption>«respaldo» está sin marcar: no ve a las otras dos ni ellas a ella, aunque sea de la misma cuenta.</figcaption>
+  </figure>
+
+  <ol class="steps">
+    <li><strong>Redes internas → Crear una red interna.</strong> Un nombre y nada más.</li>
+    <li><strong>Marcá las máquinas</strong> que necesiten hablarse. Hacen falta al menos dos.</li>
+    <li>Listo. Se alcanzan <strong>en todos los puertos</strong>, sin publicar nada a internet.</li>
+  </ol>
+
+  <div class="note info"><span class="t">Qué es y qué no es</span>
+    <ul>
+      <li><strong>No es una VPN.</strong> La VPN deja entrar a una <em>persona</em> desde afuera; una red interna deja que dos <em>máquinas</em> del panel se hablen entre ellas. Podés necesitar las dos, o una sola.</li>
+      <li><strong>No es una subred nueva.</strong> Las máquinas no cambian de dirección ni les aparece una placa: siguen exactamente donde estaban.</li>
+      <li><strong>No hay lista de puertos.</strong> Quien está en la red llega a la máquina entera. Una segunda lista para el mismo permiso es una lista que se desactualiza.</li>
+      <li><strong>No cruza cuentas.</strong> Sólo podés poner máquinas tuyas, y el firewall lo vuelve a comprobar por su cuenta.</li>
+    </ul>
+  </div>
+
+  <div class="note warn"><span class="t">Una red con menos de dos máquinas no hace nada</span>
+    <p>Existe, se ve en la lista y no habilita ni un paquete. Es el estado en el que es fácil creer que el problema está resuelto y seguir sin conectividad, así que el panel lo marca en amarillo.</p>
+  </div>
+
+  <p>Apagar la red, o sacarle una máquina, <strong>corta el acceso en el acto</strong> — incluidas las conexiones que estén abiertas en ese momento. Si la máquina sigue en otra red interna tuya junto a la misma vecina, esa sesión no se toca.</p>
+  <p>El detalle de cada máquina, en la solapa <strong>Red</strong>, dice a qué redes internas pertenece; y cuando no pertenece a ninguna, lo dice también.</p>
+  <p>Transferirle una máquina a otra cuenta la saca de todas tus redes internas: las redes son tuyas, la máquina ya no.</p>
 </section>
 
 <section id="vpn">
@@ -835,7 +895,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
     <div class="shot">
       <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">A</span></div>
       <div class="s-body">
-        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i class="on">Usuarios</i><i>Planes</i><i>Red del host</i></div>
+        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i class="on">Usuarios</i><i>Planes</i><i>Bridges de red</i></div>
         <div class="s-main">
           <div class="s-h">Créditos de cliente@ejemplo.com</div>
           <div class="s-card">
@@ -858,259 +918,342 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   </div>
 </section>
 
-<section id="modelo">
+<section id="modo">
   <span class="eyebrow">Red del host</span>
-  <h2>Modelo de red</h2>
-  <p>El panel no conoce ninguna interfaz, IP, tabla ni marca. Conoce <strong>adaptadores con un rol</strong>, y le pregunta al <strong>driver</strong> de cada tipo qué sabe hacer. Está en <strong>Red del host</strong>.</p>
+  <h2>Modo de operación</h2>
+  <p>Lo primero que hay que saber de un panel, porque decide qué existe en él. <strong>Administración → Ajustes → Modo de operación.</strong> Sólo un superadministrador puede cambiarlo.</p>
+
+  <div class="tw"><table>
+    <tr><th></th><th>Proveedor</th><th>Laboratorio</th></tr>
+    <tr><td>Para qué</td><td>Vender máquinas con dirección propia en internet</td><td>Un hipervisor en casa o en la oficina, sobre tu red privada</td></tr>
+    <tr><td>IPs públicas</td><td>Un pool de direcciones, una por máquina</td><td><strong>Ninguna. No hay pool.</strong></td></tr>
+    <tr><td>Salida a internet</td><td>Por el túnel, con la dirección de cada máquina</td><td>Por la placa de red del servidor, compartiendo la de tu casa</td></tr>
+    <tr><td>Un puerto publicado sale en</td><td>La IP pública de <em>esa</em> máquina</td><td>La dirección del servidor en tu red, <strong>la misma para todas</strong></td></tr>
+    <tr><td>Llegar desde internet</td><td>Lo decide el panel</td><td>Lo decidís vos, reenviando el puerto en tu router</td></tr>
+  </table></div>
+
+  <p>Todo lo demás —planes, créditos, plantillas, consolas, VPN, soporte, presupuestos, cuentas de prueba— funciona <strong>igual en los dos</strong>. No es un panel recortado: es el mismo panel sobre otra red.</p>
 
   <figure>
     <div class="shot">
       <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
       <div class="s-body">
-        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i class="on">Red del host</i><i>Auditoría</i></div>
+        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i class="on">Redes</i><i>Auditoría</i></div>
         <div class="s-main">
-          <div class="s-mini" style="margin-bottom:9px">Adaptadores &nbsp;|&nbsp; Salida &nbsp;|&nbsp; Ruteo &nbsp;|&nbsp; Exposición</div>
-          <div style="margin-bottom:9px"><span class="s-btn gh">Descubrir el host</span> <span class="s-btn gh">Exportar topología</span></div>
-          <table class="s-tbl">
-            <tr><th>Interfaz</th><th>Papel</th><th>Administra</th><th>Estado</th></tr>
-            <tr><td>enp1s0f0</td><td><span class="s-pill nu">Red interna</span></td><td>El operador</td><td><span class="s-pill ok">Coincide</span></td></tr>
-            <tr><td>wg0</td><td><span class="s-pill nu">Salida a internet</span></td><td>El operador</td><td><span class="s-pill ok">Coincide</span></td></tr>
-            <tr><td>wanip</td><td><span class="s-pill nu">Portadora de IP públicas</span></td><td>El operador</td><td><span class="s-pill ok">Coincide</span></td></tr>
-            <tr><td>wg2</td><td><span class="s-pill nu">VPN de acceso</span></td><td>El operador</td><td><span class="s-pill wrn">1 diferencia</span></td></tr>
-          </table>
+          <div class="s-card"><div class="t">Modo de operación <span class="s-pill nu">Laboratorio (red privada)</span></div>
+            <table class="s-tbl">
+              <tr><th>Campo</th><th>Valor</th></tr>
+              <tr><td>Interfaz por la que sale el servidor</td><td>eno1 — 192.168.1.50</td></tr>
+              <tr><td>Dirección del servidor en tu red</td><td>192.168.1.50</td></tr>
+              <tr><td>Redes de confianza</td><td>192.168.1.0/24</td></tr>
+              <tr><td>Puertos del servidor a no entregar</td><td>22, 80, 443, 8080, 29000</td></tr>
+              <tr><td>Dirección para los clientes VPN</td><td>casa.duckdns.org</td></tr>
+            </table>
+            <div style="margin-top:8px"><span class="s-btn">Guardar</span></div></div>
         </div>
       </div>
     </div>
-    <figcaption>Adaptadores. La columna de estado compara lo que dice el panel contra lo que dice el kernel: una diferencia significa que se está decidiendo sobre datos que no reflejan la realidad.</figcaption>
+    <figcaption>El formulario ofrece las placas de red del servidor con sus direcciones: un nombre de interfaz mal tipeado no falla al guardar, falla después —con las máquinas sin internet y nada que lo relacione con esta pantalla.</figcaption>
   </figure>
 
+  <h3>Los dos campos que no se pueden dejar vacíos</h3>
+  <p>Para pasar a laboratorio hacen falta <strong>la interfaz de salida</strong> y <strong>la dirección del servidor en tu red</strong>. Sin la primera las máquinas se quedan sin internet; sin la segunda no hay dónde publicarles un puerto. El panel no acepta el cambio sin las dos, porque un panel a medio configurar se ve exactamente igual que uno que funciona.</p>
+
+  <div class="note warn"><span class="t">La dirección del servidor tiene que ser fija</span>
+    <p>Ahí se publican los puertos de <strong>todas</strong> las máquinas. Si el router se la cambia, las reglas quedan apuntando a una dirección que el servidor ya no tiene y los puertos dejan de responder — sin ningún aviso del lado del panel. Reservala por DHCP en el router, o configurala estática.</p>
+  </div>
+
+  <h3>Cómo se entra a una máquina en modo laboratorio</h3>
   <div class="tw"><table>
-    <tr><th>Rol</th><th>Contesta</th><th>Acá</th></tr>
-    <tr><td>Red interna</td><td>¿cuál es la red interna?</td><td><code>enp1s0f0</code></td></tr>
-    <tr><td>Salida a internet</td><td>¿por dónde se sale?</td><td><code>wg0</code></td></tr>
-    <tr><td>Portadora</td><td>¿cuál sostiene las IPs públicas?</td><td><code>wanip</code></td></tr>
-    <tr><td>VPN de acceso</td><td>¿qué VPN de acceso hay?</td><td><code>wg2</code></td></tr>
-    <tr><td>Bridge de VMs</td><td>¿de dónde cuelgan las VMs?</td><td><code>vmlan</code></td></tr>
+    <tr><th>Camino</th><th>Cómo</th></tr>
+    <tr><td><strong>La consola del panel</strong></td><td>Siempre funciona, aunque la máquina no tenga red. Es la que nunca falla.</td></tr>
+    <tr><td><strong>Un puerto publicado</strong></td><td><code>&lt;dirección del servidor&gt;:&lt;puerto&gt;</code>. El de acceso (SSH o escritorio remoto) se crea solo al dar de alta la máquina.</td></tr>
+    <tr><td><strong>VPN o red de confianza</strong></td><td>Llegan a la máquina entera, en todos sus puertos.</td></tr>
   </table></div>
 
-  <h3>Descubrir el host</h3>
-  <p><strong>Red del host → Descubrir.</strong> Lee las interfaces reales y propone un rol para cada una. <strong>Propone, no adopta</strong>: las heurísticas aciertan en la topología habitual y pueden equivocarse en cualquier otra, y una salida mal elegida manda el tráfico de todas las VMs por la interfaz que no es.</p>
-
-  <h3>Quién administra qué</h3>
-  <p>Un adaptador puede estar <span class="pill off">administrado a mano</span> — el panel sólo lo observa y muestra si el modelo y el kernel coinciden — o <span class="pill on">administrado por el panel</span>, que además le escribe la configuración y lo levanta.</p>
-  <div class="note info"><span class="t">La clave privada nunca está en el archivo</span>
-    <p>El <code>.conf</code> lleva una línea que le dice a WireGuard dónde leerla, y el backend materializa ese archivo desde el <code>.env</code> justo antes de levantar. En la base va el <strong>nombre</strong> de la variable, nunca el secreto.</p>
+  <div class="note info"><span class="t">Por qué el puerto de acceso es un número raro</span>
+    <p>Porque todas las máquinas publican sobre la <strong>misma</strong> dirección, así que el 22 le puede tocar a una sola. El número alto que sortea el panel es lo que le da a cada máquina el suyo. Por lo mismo, si intentás publicar un puerto que ya usa otra máquina, el panel te lo rechaza y te dice cuál lo tiene.</p>
   </div>
-  <div class="note warn"><span class="t">La salida a internet no se administra desde el panel</span>
-    <p>Una interfaz administrada la levanta el panel al arrancar, así que hay unos segundos de caída tras un reboot. Para una VPN de acceso es aceptable; <strong>para el uplink no</strong>, porque si el túnel que trae las IPs públicas dependiera de que el panel arranque, un fallo del panel se llevaría puesto el servicio entero.</p>
+
+  <div class="note info"><span class="t">Para llegar desde internet, el paso es tuyo</span>
+    <p>Reenviá ese mismo puerto en tu router hacia la dirección del servidor. El panel deliberadamente no administra el router de nadie: lo que hace es dejarte el servicio publicado dentro de tu red.</p>
+  </div>
+
+  <div class="note warn"><span class="t">Las redes de confianza necesitan una ruta en tu router</span>
+    <p>Cargar <code>192.168.1.0/24</code> abre el permiso, pero los equipos de tu casa siguen sin saber cómo llegar a la subred de las máquinas. Hay que agregarle al router una ruta estática: destino <code>172.20.0.0/24</code>, gateway la dirección del servidor. Si tu router no permite rutas estáticas, entrá por puertos publicados y por VPN, que no la necesitan.</p>
+  </div>
+
+  <div class="note info"><span class="t">Entre máquinas, la dirección privada</span>
+    <p>Desde adentro de una máquina no se llega a otra escribiendo <code>&lt;dirección del servidor&gt;:&lt;puerto&gt;</code> — es el mismo comportamiento de cualquier router hogareño. Entre máquinas propias se usa la dirección privada directamente, que ya está permitida.</p>
+  </div>
+
+  <h3>Alternar no borra nada</h3>
+  <p>Pasar a laboratorio <strong>no le saca la IP pública a nadie</strong>: las direcciones cargadas y las que ya tenía cada máquina quedan guardadas, y volver a proveedor las devuelve tal cual. Lo que se apaga es su uso — mientras el panel esté en laboratorio, esas direcciones no se usan y los puertos de esas máquinas pasan a publicarse en la dirección del servidor, como los de todas.</p>
+  <p>Mientras tanto, el panel deja de ofrecer lo que ahí no existe: el ítem <strong>IPs públicas</strong> sale del menú, el asistente de alta ya no pregunta si querés una, y el pool queda de sólo lectura con una nota que explica por qué.</p>
+
+  <div class="note warn"><span class="t">Las máquinas alcanzan al servidor</span>
+    <p>En modo laboratorio no hay ninguna regla que impida que una máquina le hable al servidor que la aloja —el panel, el SSH, lo que tengas corriendo ahí. Para un laboratorio propio suele estar bien, y por eso el panel no lo decide por vos. Si vas a darle máquinas a otra gente, cerralo con una regla del host: está en la guía de instalación, paso 3L.4b.</p>
+  </div>
+
+  <div class="note danger"><span class="t">Al guardar se reescribe el firewall entero</span>
+    <p>Es la operación que más cambia de una sola vez. Si algo no quedó bien, el panel lo dice en la misma pantalla: la placa que no existe, la dirección que el servidor no tiene, las máquinas que quedaron con IP pública de antes. Son avisos, no errores: describen cosas que se arreglan fuera del panel.</p>
   </div>
 </section>
 
-<section id="salida">
+<section id="modelo">
   <span class="eyebrow">Red del host</span>
-  <h2>Salida a internet</h2>
-  <p>Una tabla de políticas, una fila por origen. <strong>Red del host → Salida.</strong></p>
+  <h2>Modelo de red</h2>
+  <p><strong>Administración → Bridges de red.</strong> Acá se declara qué redes existen en el servidor y <strong>qué modo implementa cada una</strong>. Es la pantalla de infraestructura: solo Super Administrador.</p>
+
+  <div class="note warn"><span class="t">El panel no crea la interfaz</span>
+    <p>Declararla acá le dice al panel que existe y cómo usarla. Crearla de verdad es tarea del operador, en <code>/etc/network/interfaces.d/</code> y con <code>ifup</code>. La tarjeta lo marca: si la interfaz no está en el sistema, aparece <span class="pill off">sin interfaz</span> en vez de <span class="pill on">activo</span>.</p>
+  </div>
+
   <div class="tw"><table>
-    <tr><th>Modo</th><th>Cuándo</th></tr>
-    <tr><td>Con una IP propia fija</td><td>El proveedor te rutea un <strong>bloque propio</strong>. La IP es tuya, no cambia, y podés construir reputación sobre ella (SPF, rDNS de un servidor de correo).</td></tr>
-    <tr><td>Con la IP que tenga la interfaz</td><td><strong>VPN comercial de salida</strong> o NAT del proveedor. Ahí no hay IP propia que fijar.</td></tr>
-    <tr><td>Sin NAT</td><td>Las VMs no salen.</td></tr>
-  </table></div>
-  <figure>
-    <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
-      <div class="s-body">
-        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i class="on">Red del host</i><i>Auditoría</i></div>
-        <div class="s-main"><div class="s-mini" style="margin-bottom:9px">Adaptadores &nbsp;|&nbsp; <b>Salida</b> &nbsp;|&nbsp; Ruteo &nbsp;|&nbsp; Exposición</div>
-          <table class="s-tbl">
-            <tr><th>Prio</th><th>Origen</th><th>Sale por</th><th>Cómo</th><th>Con qué IP</th></tr>
-            <tr><td>10</td><td>172.20.0.0/24 <span class="s-mini">(bridge de VMs)</span></td><td>wg0</td><td><span class="s-pill nu">IP fija</span></td><td>38.180.185.97</td></tr>
-            <tr><td>20</td><td>10.9.0.0/16 <span class="s-mini">(VPN)</span></td><td>—</td><td><span class="s-pill nu">sin NAT</span></td><td>—</td></tr>
-          </table>
-          <div class="s-card" style="margin-top:10px"><div class="t">Editar política</div>
-            <div class="s-row" style="margin-bottom:7px"><div class="s-field">Sale por: wg0</div><div class="s-field">Cómo: IP fija</div></div>
-            <div class="s-field" style="margin-bottom:7px">IP: 38.180.185.97 — reservada, sirve el panel</div>
-            <div class="s-mini">Al guardar se cortan los flujos viejos, o el cambio tarda horas en notarse.</div></div></div>
-      </div>
-    </div>
-    <figcaption>Políticas de salida. Cada fila dice quién sale, por dónde y con qué dirección; la primera que coincide manda.</figcaption>
-  </figure>
-
-  <div class="note danger"><span class="t">Con VPN comercial, nunca fijes una IP</span>
-    <p>Clavarla rompe la salida el día que el proveedor te mueva de servidor, y el síntoma es que las VMs se quedan sin internet <strong>sin un solo error en ningún log</strong>.</p>
-  </div>
-  <h3>Guardas automáticas</h3>
-  <ul>
-    <li>Una IP <strong>asignada a una VM</strong> no se acepta como salida compartida.</li>
-    <li>Elegir una IP libre la marca <strong>reservada</strong> en el pool.</li>
-    <li>Una IP que es salida de una política activa <strong>no se puede liberar</strong> desde el pool.</li>
-    <li>Cambiar la IP corta los flujos viejos: el NAT se decide en el primer paquete, así que sin eso el cambio «no hace nada» durante horas y después se corta solo.</li>
-  </ul>
-  <div class="note warn"><span class="t">Compartir la IP del panel</span>
-    <p>Hoy la salida compartida usa <code>38.180.185.97</code>, la misma que sirve el panel y el endpoint de la VPN. Si una VM spamea y el proveedor null-routea esa IP, se pierden <strong>panel y VPN a la vez</strong> — y sin panel no se puede apagar la VM culpable.</p>
-  </div>
-</section>
-
-<section id="ruteo">
-  <span class="eyebrow">Red del host</span>
-  <h2>Ruteo</h2>
-  <p>Un administrador de <code>ip route</code> e <code>ip rule</code>: alta, edición y baja, más adopción de lo que ya existe y reconciliación al arrancar y cada 15 minutos.</p>
-  <div class="note info"><span class="t">Sólo agrega y reemplaza</span>
-    <p><strong>Nunca borra lo que no puso.</strong> La tabla principal tiene el default de la red interna y las conectadas de cada bridge, ninguna puesta por el panel: un reconciliador que «limpia lo que sobra» borraría el default la primera vez que corriera, y ahí no se cae el panel — <strong>se cae el servidor</strong>. Por eso la pantalla muestra dos listas: lo que el panel mantiene y lo que es ajeno.</p>
-  </div>
-  <figure>
-    <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
-      <div class="s-body">
-        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i class="on">Red del host</i><i>Auditoría</i></div>
-        <div class="s-main"><div class="s-mini" style="margin-bottom:9px">Adaptadores &nbsp;|&nbsp; Salida &nbsp;|&nbsp; <b>Ruteo</b> &nbsp;|&nbsp; Exposición</div>
-          <div class="s-card"><div class="t">Rutas que mantiene el panel <span class="s-pill ok">19 al día</span></div>
-            <table class="s-tbl">
-              <tr><th>Destino</th><th>Tabla</th><th>Por</th><th></th></tr>
-              <tr><td>default</td><td>100</td><td>wg0</td><td><span class="s-btn gh">Editar</span></td></tr>
-              <tr><td>10.9.0.0/16</td><td>101</td><td>wg2</td><td><span class="s-btn gh">Editar</span></td></tr>
-            </table></div>
-          <div class="s-card"><div class="t">Rutas ajenas <span class="s-pill nu">no se tocan</span></div>
-            <div class="s-mini">default vía 192.168.15.1 (main) · 172.20.0.0/24 conectada · 192.168.15.0/24 conectada
-              <br><span style="color:var(--p-ok)">Se listan para que sepas que están, no para administrarlas.</span></div>
-            <div style="margin-top:8px"><span class="s-btn gh">Adoptar al modelo</span></div></div>
-          <div><span class="s-btn">Agregar ruta</span> <span class="s-btn gh">Reglas (ip rule)</span></div></div>
-      </div>
-    </div>
-    <figcaption>El administrador de ruteo, con las dos listas separadas: lo que el panel mantiene y lo que encontró puesto. Nunca borra lo segundo.</figcaption>
-  </figure>
-
-  <div class="note danger"><span class="t">Rechazado siempre</span>
-    <p>Una ruta <code>default</code> en la <strong>tabla principal</strong>. Reemplaza la salida del servidor entero, y el error no aparece al guardar sino cuando el host se queda sin red — justo cuando ya no hay panel para arreglarlo. Las tablas de policy routing sí pueden tener su default.</p>
-  </div>
-  <p>Borrar una ruta la saca del <strong>modelo</strong>; con la opción explícita, además la quita del kernel. El default es el conservador porque muchas se adoptaron del host y sostienen cosas.</p>
-  <p>Las <code>/32</code> del pool de IPs no aparecen en la lista editable: se derivan del pool y se administran desde <strong>Ajustes → IPs</strong>.</p>
-</section>
-
-<section id="exposicion">
-  <span class="eyebrow">Red del host</span>
-  <h2>Exposición del host</h2>
-  <p>Cuatro modos, de más abierto a más cerrado. <strong>Red del host → Exposición.</strong></p>
-  <div class="tw"><table>
-    <tr><th>Modo</th><th>Quién llega</th><th>Riesgo</th></tr>
-    <tr><td>Abierto</td><td>Todos. Sólo se cierra que las VMs le hablen al host.</td><td><span class="pill on">bajo</span></td></tr>
-    <tr><td>Panel privado</td><td>Los servicios del host, sólo desde orígenes de confianza.</td><td><span class="pill">medio</span></td></tr>
-    <tr><td>Sólo confianza</td><td>Además, internet no inicia conexiones a las VMs.</td><td><span class="pill hot">alto</span></td></tr>
-    <tr><td>Interno</td><td>Sólo red interna, VPN y lista blanca.</td><td><span class="pill hot">máximo</span></td></tr>
+    <tr><th>Modo</th><th>Qué hace</th><th>Dónde vive la IP pública</th></tr>
+    <tr><td><strong>NAT compartida</strong> (<code>nat_shared</code>)</td><td>El modo de toda máquina nueva. IP privada fija, salida por NAT, y la pública —si tiene— se publica desde el servidor.</td><td>En el servidor, como reglas</td></tr>
+    <tr><td><strong>IP dedicada</strong> (<code>dedicated_ip</code>)</td><td>El modo anterior, de las máquinas que existían antes del panel. No se crean más.</td><td><strong>Adentro del huésped</strong></td></tr>
   </table></div>
 
   <figure>
     <div class="shot">
       <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
       <div class="s-body">
-        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i class="on">Red del host</i><i>Auditoría</i></div>
+        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i>Pool de IPs</i><i class="on">Bridges de red</i><i>Auditoría</i></div>
         <div class="s-main">
-          <div class="s-banner" style="border-left-color:var(--p-err)"><b>Cambio aplicado a prueba: se revierte solo en 87 s</b><br>
-            <span class="s-mini">Si no confirmás, vuelve solo a como estaba. Confirmar desde la red interna o la VPN prueba que vos entrás, no que el panel se alcance desde internet.</span><br>
-            <span style="display:inline-block;margin-top:7px"><span class="s-btn" style="background:var(--p-ok)">Confirmo que sigo entrando</span> <span class="s-btn gh">Revertir ya</span></span></div>
+          <div class="s-h">Redes</div>
+          <div class="s-mini" style="margin-bottom:9px">Bridges del host y el modo de red que implementa cada uno.</div>
+          <div style="margin-bottom:9px"><span class="s-btn gh">Regenerar reglas</span> <span class="s-btn">Nuevo bridge</span></div>
           <div class="s-row">
-            <div class="s-card"><div class="t">Quién llega al host</div>
-              <div class="s-field" style="margin-bottom:7px">Modo: Panel privado</div>
-              <div class="s-mini">Puertos del host: 22, 80, 443, 8080</div></div>
-            <div class="s-card"><div class="t">Lo que queda abierto pase lo que pase</div>
-              <div class="s-mini">Red interna 192.168.15.0/24<br>VPN 10.9.0.0/16 · udp/29000<br>Transporte del túnel</div></div>
+            <div class="s-card"><div class="t">vmlan <span class="s-pill ok">por defecto</span> <span class="s-pill nu">NAT compartida</span> <span class="s-pill ok">activo</span></div>
+              <table class="s-tbl">
+                <tr><td>Subred</td><td>172.20.0.0/24</td></tr>
+                <tr><td>Puerta de enlace</td><td>172.20.0.1</td></tr>
+                <tr><td>MTU</td><td>1400</td></tr>
+                <tr><td>IP de salida NAT</td><td>38.244.199.186</td></tr>
+              </table></div>
+            <div class="s-card"><div class="t">wanip <span class="s-pill nu">IP dedicada</span> <span class="s-pill ok">activo</span></div>
+              <table class="s-tbl">
+                <tr><td>Subred</td><td>—</td></tr>
+                <tr><td>Puerta de enlace</td><td>10.0.0.3</td></tr>
+                <tr><td>MTU</td><td>1400</td></tr>
+              </table></div>
           </div>
         </div>
       </div>
     </div>
-    <figcaption>Exposición, con un cambio esperando confirmación. El aviso no se puede cerrar: mientras hay algo pendiente, es lo único que importa en la pantalla.</figcaption>
+    <figcaption>La pantalla de redes. La etiqueta verde de cada tarjeta compara lo que dice el panel contra lo que dice el sistema: «sin interfaz» significa que falta el <code>ifup</code>.</figcaption>
   </figure>
 
-  <h3>Lo que queda abierto pase lo que pase</h3>
-  <p>Estos invariantes los emite el código y <strong>no hay forma de borrarlos desde el panel</strong>: loopback, red interna, los pools de las VPN, su puerto UDP, ICMP (ping y PMTUD) y el transporte del uplink. La lista blanca sólo puede <strong>sumar</strong>.</p>
-  <div class="note info"><span class="t">El panel sólo puede endurecer</span>
-    <p>Las reglas del sistema corren antes en el mismo hook y su bloqueo es final. Lo que el panel agregue sólo puede cerrar, nunca abrir. Por eso esto se despliega sin ventana de corte, y borrar la tabla del panel revierte todo.</p>
+  <h3>La regla que sostiene todo el modelo</h3>
+  <p><strong>Adentro del sistema operativo va siempre la IP privada</strong>, tenga la máquina una dirección pública o no. La pública nunca se le configura al huésped: vive en el servidor y es únicamente una regla de firewall. De ahí salen tres propiedades:</p>
+  <ol class="steps">
+    <li><strong>Agregar o sacar la IP pública no toca la red de adentro.</strong> Es cambiar reglas, así que es instantáneo, no reinicia nada y no invalida los archivos de VPN ya repartidos.</li>
+    <li><strong>El acceso por la dirección privada nunca se corta</strong> en ninguna de las dos direcciones del cambio.</li>
+    <li><strong>El SSH y el escritorio remoto se publican en un puerto sorteado</strong>, nunca en el 22 o el 3389 reales.</li>
+  </ol>
+  <div class="note danger"><span class="t">Por qué está escrito tan grande</span>
+    <p>Escribirle la pública al huésped lo deja sin red de la peor manera: responde por una dirección que el servidor rutea a otro lado, nadie contesta por la privada, y el panel sigue mostrando todo bien. Ya pasó una vez.</p>
   </div>
 
-  <h3>Aplicar y confirmar</h3>
-  <p>Todo cambio se aplica <strong>con un plazo</strong> y se revierte solo si nadie confirma. La confirmación no lleva token: <strong>la prueba es que la petición haya llegado</strong>.</p>
-  <div class="note danger"><span class="t">Lo que confirmar NO prueba</span>
-    <p>Confirmar desde la red interna o la VPN prueba que <em>vos</em> entrás, <strong>no</strong> que el panel siga siendo alcanzable desde internet. La única prueba real es un segundo dispositivo por datos móviles.</p>
+  <div class="tw"><table>
+    <tr><th></th><th>Sin IP pública</th><th>Con IP pública</th></tr>
+    <tr><td>IP adentro del huésped</td><td>la privada</td><td><strong>la misma privada</strong></td></tr>
+    <tr><td>Desde internet</td><td>inalcanzable, sin excepción</td><td>los puertos publicados</td></tr>
+    <tr><td>Desde la red interna</td><td>las otras máquinas del dueño y las VPN que la autoricen</td><td>igual</td></tr>
+    <tr><td>Acceso del dueño</td><td>consola del panel y VPN</td><td>+ SSH/escritorio remoto en el puerto sorteado</td></tr>
+    <tr><td>Costo</td><td>solo el plan</td><td>plan <strong>+ IP</strong></td></tr>
+  </table></div>
+  <p>En <a href="#modo">modo laboratorio</a> la columna de la derecha no existe: hay un solo modo de red, NAT compartida, y lo que cambia es dónde se publican los puertos.</p>
+
+  <h3>Regenerar reglas</h3>
+  <p>El botón de la barra reescribe el firewall del panel entero desde la base. No hace falta en la operación normal —cada cambio lo dispara solo, y además se reconcilia cada 15 minutos— pero es lo primero que se prueba cuando algo de red no coincide con lo que muestra la pantalla.</p>
+</section>
+<section id="salida">
+  <span class="eyebrow">Red del host</span>
+  <h2>Salida a internet</h2>
+  <p>No hay una pantalla de políticas de salida: el panel la deriva del <a href="#modo">modo de operación</a> y del bridge. Lo que sí se opera, máquina por máquina, es el <strong>interruptor de salida a internet</strong>, en el detalle de cada VM.</p>
+
+  <h3>Cómo sale cada máquina</h3>
+  <div class="tw"><table>
+    <tr><th>Caso</th><th>Sale con</th></tr>
+    <tr><td>Máquina con IP pública</td><td><strong>Su propia dirección.</strong> Entra y sale por la misma, que es lo que hace que un servidor de correo pueda construir reputación (SPF, rDNS).</td></tr>
+    <tr><td>Máquina sin IP pública (modo proveedor)</td><td>La dirección de salida compartida del bridge.</td></tr>
+    <tr><td>Cualquier máquina (modo laboratorio)</td><td>La dirección que tenga el servidor en ese momento, tomada de la placa de red. No se fija ninguna: en una casa la cambia el proveedor de internet cuando quiere.</td></tr>
+    <tr><td>Integrantes de una VPN</td><td><strong>No salen.</strong> La VPN es un túnel partido: sirve para llegar a las máquinas, no para navegar.</td></tr>
+  </table></div>
+
+  <h3>El interruptor, y qué corta exactamente</h3>
+  <p>Apagarle la salida a una máquina no corta lo mismo de los dos lados, y la diferencia es lo que la hace útil:</p>
+  <div class="tw"><table>
+    <tr><th>Por su IP pública</th><th>Por su IP privada</th></tr>
+    <tr><td><strong>Muere entera</strong>, en los dos sentidos. Ni sale ni entra nada.</td><td>Queda <strong>sólo lo entrante</strong>: la máquina no inicia nada, ni siquiera hacia sus vecinas, pero se la sigue alcanzando desde los orígenes de confianza del dueño.</td></tr>
+  </table></div>
+  <div class="note info"><span class="t">Por qué la privada conserva lo entrante</span>
+    <p>Porque el caso en que se apaga la salida es el de una máquina en la que ya no se confía — y hay que poder entrar a arreglarla. Si se cortara todo, la única vía restante sería la consola.</p>
+  </div>
+  <div class="note warn"><span class="t">El corte se nota en el acto, y eso hubo que resolverlo</span>
+    <p>Una regla de firewall sólo decide sobre conexiones <strong>nuevas</strong>. Sin un paso extra, una descarga en curso o una sesión abierta seguían andando y el interruptor «parecía no hacer nada». Al apagarlo, el panel además corta los flujos ya establecidos.</p>
+  </div>
+  <p>Volver a encenderlo restablece todo sin tocar la máquina. El estado queda en la auditoría como <code>network.egress.toggle</code>.</p>
+</section>
+<section id="ruteo">
+  <span class="eyebrow">Red del host</span>
+  <h2>Lo que el panel no administra</h2>
+  <p>Vale la pena saberlo antes de buscar una pantalla que no existe. Hay tres piezas de la red que son del <strong>operador del servidor</strong>, y el panel deliberadamente no las toca.</p>
+
+  <div class="tw"><table>
+    <tr><th>Pieza</th><th>Quién la administra</th><th>Dónde vive</th></tr>
+    <tr><td>El túnel al proveedor</td><td>El operador, a mano</td><td><code>/etc/wireguard/wg0.conf</code></td></tr>
+    <tr><td>Las rutas y el ruteo por marca</td><td>El operador, a mano</td><td><code>ip route</code>, <code>ip rule</code>, los <code>PostUp</code> del túnel</td></tr>
+    <tr><td>El firewall del propio servidor</td><td>El operador, a mano</td><td><code>iptables</code> (ver <a href="#exposicion">Exposición</a>)</td></tr>
+    <tr><td>El router de tu casa o tu oficina</td><td>Vos</td><td>Su propia interfaz web</td></tr>
+  </table></div>
+
+  <div class="note info"><span class="t">Por qué, y no es pereza</span>
+    <p>Si el túnel que trae las direcciones públicas dependiera de que el panel arranque, un fallo del panel se llevaría puesto el servicio entero — y encima dejaría sin forma de arreglarlo. Lo mismo con la ruta por defecto del servidor: un reconciliador que «limpia lo que sobra» la borraría, y ahí no se cae el panel, <strong>se cae el servidor</strong>.</p>
   </div>
 
-  <h3>Lista blanca y DDNS</h3>
-  <p>Acepta IPs y rangos fijos, y <strong>nombres</strong> que el panel resuelve cada dos minutos — para administrar desde una conexión con IP dinámica.</p>
-  <div class="note info"><span class="t">La última IP no se borra nunca</span>
-    <p>Si el DNS falla, se conserva la última IP conocida. Una entrada rancia cuesta que una IP quizá reasignada siga permitida; una entrada borrada cuesta <strong>el acceso al panel</strong>, desde una casa cuya IP acaba de cambiar. No es un empate.</p>
+  <h3>La única excepción</h3>
+  <p>Dar de alta una dirección en el <a href="#ips">pool</a> agrega su ruta <strong>en caliente</strong>, para que sirva enseguida. Esa ruta <strong>no sobrevive a un reinicio del túnel</strong>, y el panel te lo dice en la misma pantalla, con las dos líneas listas para pegar en la configuración del túnel. No es un olvido: reescribir ese archivo desde el backend es un riesgo que no paga lo que ahorra.</p>
+
+  <div class="note ok"><span class="t">En modo laboratorio no hay nada de esto</span>
+    <p>Ni túnel, ni rutas <code>/32</code>, ni tabla de ruteo aparte: el servidor tiene una sola ruta por defecto, la de tu router, y es la correcta. Lo único que puede hacer falta es una <strong>ruta estática en el router</strong> si querés llegar a las máquinas por su dirección privada — ver <a href="#modo">Modo de operación</a>.</p>
   </div>
 </section>
+<section id="exposicion">
+  <span class="eyebrow">Red del host</span>
+  <h2>Los dos firewalls</h2>
+  <p>En este servidor conviven dos, con dueños distintos. Confundirlos es la causa más común de «cambié una regla y no pasó nada».</p>
 
+  <div class="tw"><table>
+    <tr><th></th><th>El del panel</th><th>El del servidor</th></tr>
+    <tr><td>Dónde</td><td>Tabla <code>inet vpscp</code> de nftables</td><td><code>ip filter</code> / <code>ip mangle</code>, vía <code>iptables</code></td></tr>
+    <tr><td>Quién lo escribe</td><td>El panel, entero y de una vez</td><td>El operador, a mano</td></tr>
+    <tr><td>Qué gobierna</td><td>La red de las <strong>máquinas</strong>: NAT, puertos publicados, quién llega a cada una, la salida a internet</td><td>Quién llega al <strong>servidor</strong>: el panel, la API, el SSH, el puerto de la VPN</td></tr>
+    <tr><td>Se puede borrar</td><td>Sí, y es el botón de pánico</td><td>Sólo a mano, y hay que saber lo que se hace</td></tr>
+  </table></div>
+
+  <div class="note info"><span class="t">El panel nunca escribe en el del servidor</span>
+    <p>Por eso su tabla se puede regenerar completa en cada cambio sin pisarle una regla a nadie, y por eso borrarla revierte todo lo que el panel hizo sin tocar lo que protege al servidor.</p>
+  </div>
+
+  <h3>Lo que hace el firewall del panel</h3>
+  <ul>
+    <li><strong>Aísla las máquinas entre sí.</strong> Cada una confía sólo en las otras del <em>mismo dueño</em> y en las redes VPN que la autoricen. Se arma con las direcciones exactas de cada máquina, nunca con la subred entera —que es compartida por todos los clientes.</li>
+    <li><strong>Publica lo que se publicó, y nada más.</strong> Todo lo demás hacia una máquina se descarta, contra cualquier origen.</li>
+    <li><strong>Deja pasar el ping</strong> explícitamente: sin eso se pierde la herramienta más básica de diagnóstico.</li>
+    <li><strong>Corta la salida</strong> de las máquinas que la tengan apagada, y descarta lo que conntrack no puede asociar a ninguna conexión conocida.</li>
+    <li><strong>La VPN no da salida a internet</strong>, y sus integrantes no se ven entre sí ni dentro de la misma red.</li>
+  </ul>
+
+  <h3>El corte a «todo cerrado salvo lo publicado»</h3>
+  <p>Las máquinas del modo anterior —las que existían antes del panel, con la IP pública adentro— estuvieron años expuestas sin filtro. Aplicarles el cierre por defecto es una operación deliberada y de una sola vez, que <strong>no</strong> corre sola al desplegar: rompería servicios que hoy funcionan.</p>
+  <div class="note warn"><span class="t">En este servidor todavía no se ejecutó</span>
+    <p>Se comprueba con <code>nft list chain inet vpscp forward | grep default-deny</code>: si no aparece nada para las máquinas de IP dedicada, el corte está pendiente. Las máquinas en NAT compartida <strong>no</strong> dependen de eso — su cierre por defecto rige desde la primera, porque ahí no hay nada heredado que romper. El procedimiento está en <code>docs/runbook-network.md</code>.</p>
+  </div>
+
+  <h3>Quién llega al servidor</h3>
+  <p>Eso lo decide el firewall del servidor, no el panel. En la instalación de referencia, la dirección pública del panel acepta <strong>únicamente</strong> los puertos 80 y 443; ningún otro puerto del servidor —el SSH incluido— se expone por ahí. Y hay una regla que impide que las máquinas le hablen al servidor a través de su puerta de enlace.</p>
+  <div class="note danger"><span class="t">La consecuencia que confunde a todo el mundo</span>
+    <p>Con esa regla puesta, <strong>cualquier conexión iniciada en el servidor hacia una máquina falla</strong> —ping, curl, ssh— porque la respuesta vuelve por el bridge y se descarta. Es facilísimo confundirlo con «la máquina no tiene red» y salir a corregir un problema que no existe. Para saber si una máquina está viva se usa el agente invitado o los contadores del firewall, nunca un ping desde el servidor.</p>
+  </div>
+  <p>En <a href="#modo">modo laboratorio</a> esa regla no viene puesta y las máquinas alcanzan los servicios del servidor. Para un laboratorio propio suele estar bien; si vas a darle máquinas a otra gente, la guía de instalación trae la regla lista, en el paso 3L.4b.</p>
+</section>
 <section id="ssh">
   <span class="eyebrow">Red del host</span>
-  <h2>Acceso SSH</h2>
-  <p>SSH tiene <strong>política propia</strong>, aparte del modo de exposición. El modo es una postura de servicio que se relaja cuando hay clientes que atender; SSH es la puerta de servicio del host. Con un solo interruptor, abrir el panel abriría de paso el SSH del servidor.</p>
-  <div class="tw"><table>
-    <tr><th>Alcance</th><th>Quién llega</th><th>Cuándo</th></tr>
-    <tr><td>Sólo red interna y VPN</td><td>Red interna y VPN</td><td><strong>Default.</strong> El único valor seguro mientras SSH acepte contraseñas</td></tr>
-    <tr><td>También confianza</td><td>Además, orígenes de confianza</td><td>Para administrar desde casa sin VPN</td></tr>
-    <tr><td>Sin restricción</td><td>Cualquiera</td><td>Sólo para describir una instalación que ya es así</td></tr>
-  </table></div>
-  <p><strong>El orden de las reglas <em>es</em> la política.</strong> Con «sólo red interna», el bloqueo se emite <em>antes</em> del permiso de la lista blanca, así que un origen de confianza llega al panel pero <strong>no</strong> al SSH.</p>
-  <div class="cards">
-    <div class="card"><b>Con una IP del pool</b><span>Se pone en «IP donde se publica». El panel agrega el permiso — hace falta, o el bloqueo de esa IP lo tapa.</span></div>
-    <div class="card"><b>Detrás de NAT residencial</b><span>Se deja vacío. El reenvío lo hace el router y SSH entra por la red interna, donde no hay nada que abrir.</span></div>
-  </div>
-  <figure>
-    <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
-      <div class="s-body">
-        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i class="on">Red del host</i><i>Auditoría</i></div>
-        <div class="s-main"><div class="s-mini" style="margin-bottom:9px">Adaptadores &nbsp;|&nbsp; Salida &nbsp;|&nbsp; Ruteo &nbsp;|&nbsp; Exposición</div>
-          <div class="s-card"><div class="t">Acceso SSH al host</div>
-            <div class="s-row" style="margin-bottom:7px"><div class="s-field">Puerto: 22</div><div class="s-field">Alcance: sólo red interna y VPN</div></div>
-            <div class="s-field" style="margin-bottom:7px">IP donde se publica: <span class="s-mini">(vacío — entra por la red interna)</span></div>
-            <div class="s-mini">Con este alcance, un origen de confianza llega al panel pero <b>no</b> al SSH: el bloqueo se emite antes que el permiso.</div></div>
-          <div class="s-banner">SSH acepta hoy <b>root con contraseña</b>. Pasá a claves antes de ampliar el alcance.</div></div>
-      </div>
-    </div>
-    <figcaption>SSH tiene su propia política, separada del modo de exposición: abrir el panel no puede abrir de paso la puerta de servicio del host.</figcaption>
-  </figure>
+  <h2>Acceso SSH al servidor</h2>
+  <p>No hay pantalla para esto, y es a propósito: el SSH del servidor es la puerta de servicio del que administra el hierro, no un recurso del panel. Si el panel pudiera abrirlo, un cambio de configuración del producto podría abrir de paso el acceso a la máquina que lo aloja.</p>
 
-  <div class="note danger"><span class="t">Antes de abrir SSH más allá de la red interna</span>
+  <p>No confundirlo con el <strong>SSH de una máquina virtual</strong>, que sí administra el panel y sale publicado en un puerto sorteado — eso está en <a href="#puertos">Puertos publicados</a>.</p>
+
+  <div class="tw"><table>
+    <tr><th>Cómo entrar al servidor</th><th>Cuándo</th></tr>
+    <tr><td>Desde la red interna</td><td><strong>El camino normal.</strong> No hay nada que abrir: el SSH escucha ahí.</td></tr>
+    <tr><td>Por la VPN de acceso</td><td>Desde afuera, sin exponer el puerto.</td></tr>
+    <tr><td>Publicado en internet</td><td>Sólo si lo abrís a mano en el firewall del servidor, y conviene no hacerlo.</td></tr>
+  </table></div>
+
+  <div class="note danger"><span class="t">Antes de exponerlo, aunque sea un rato</span>
     <pre><code>sshd -T | grep -E "permitrootlogin|passwordauthentication"</code></pre>
-    <p>Hoy las dos dicen <code>yes</code>: SSH acepta <strong>root con contraseña</strong>. Exponerlo sin pasar a claves primero es la peor combinación posible.</p>
+    <p>Si las dos dicen <code>yes</code>, el servidor acepta <strong>root con contraseña</strong>: exponerlo así es la peor combinación posible. Pasá a claves primero.</p>
+  </div>
+
+  <div class="note info"><span class="t">Detrás de un router hogareño</span>
+    <p>En <a href="#modo">modo laboratorio</a> no hay nada que abrir: el SSH entra por la red de tu casa. Que llegue desde internet lo decide el reenvío de puertos de tu router, igual que con los puertos de las máquinas.</p>
   </div>
 </section>
-
 <section id="ips">
   <span class="eyebrow">Red del host</span>
-  <h2>IPs públicas</h2>
-  <p><strong>Ajustes → IPs.</strong> 17 direcciones. Cada una está <span class="pill">libre</span>, <span class="pill on">asignada</span> a una VM, o <span class="pill off">reservada</span> — apartada a propósito.</p>
+  <h2>Pool de IPs públicas</h2>
+  <div class="note info"><span class="t">Sólo existe en modo proveedor</span>
+    <p>Un panel en <a href="#modo">modo laboratorio</a> no reparte direcciones públicas: no hay pool, este ítem sale del menú y la pantalla queda de sólo lectura con una nota que lo explica. Lo cargado no se borra —vuelve a estar disponible si se cambia el modo.</p>
+  </div>
+  <p><strong>Administración → Pool de IPs.</strong> La lista de direcciones que el panel puede repartir. Cada una está <span class="pill">libre</span>, <span class="pill on">asignada</span> a una máquina, o <span class="pill off">reservada</span> — apartada a propósito.</p>
+
   <div class="tw"><table>
-    <tr><th>Dirección</th><th>Estado</th><th>Por qué</th></tr>
-    <tr><td><code>38.180.185.97</code></td><td>reservada</td><td>Panel, API, endpoint de la VPN y salida NAT compartida</td></tr>
-    <tr><td>15 más</td><td>libres</td><td>Asignables a VMs</td></tr>
-    <tr><td>1</td><td>asignada</td><td>En uso por una VM</td></tr>
+    <tr><th>Estado</th><th>Qué significa</th><th>Se puede borrar del pool</th></tr>
+    <tr><td>libre</td><td>Se le entrega a la próxima máquina que pida una</td><td>Sí</td></tr>
+    <tr><td>asignada</td><td>La está usando una máquina</td><td><strong>No.</strong> Se libera sola al borrar esa máquina, o al sacarle la IP</td></tr>
+    <tr><td>reservada</td><td>Apartada a mano para que el panel no la entregue</td><td>Sí — con cuidado: ver abajo</td></tr>
   </table></div>
+
   <figure>
     <div class="shot">
       <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
       <div class="s-body">
-        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i>Red del host</i><i class="on">Ajustes</i></div>
+        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i class="on">Pool de IPs</i><i>Bridges de red</i><i>Ajustes</i></div>
         <div class="s-main"><div class="s-h">Pool de IPs públicas</div>
-          <div class="s-mini" style="margin-bottom:9px">17 direcciones · 15 libres · 1 asignada · 1 reservada</div>
+          <div class="s-row" style="margin-bottom:9px">
+            <div class="s-card"><div style="font-size:20px">14</div><div class="s-mini">libres</div></div>
+            <div class="s-card"><div style="font-size:20px">1</div><div class="s-mini">asignadas</div></div>
+            <div class="s-card"><div style="font-size:20px">2</div><div class="s-mini">reservadas</div></div>
+          </div>
+          <div class="s-card" style="margin-bottom:9px"><div class="t">Entrega de IPs públicas a las VMs <span class="s-pill ok">encendido</span></div>
+            <div class="s-mini">Apagarlo corta la entrega de direcciones nuevas. No le saca la IP a nadie.</div></div>
           <table class="s-tbl">
-            <tr><th>Dirección</th><th>Estado</th><th>Usa</th><th></th></tr>
-            <tr><td>38.180.185.97</td><td><span class="s-pill nu">reservada</span></td><td>panel, API, VPN y salida NAT</td><td><span class="s-mini">no se puede liberar</span></td></tr>
-            <tr><td>38.180.185.99</td><td><span class="s-pill ok">asignada</span></td><td>web-1</td><td></td></tr>
-            <tr><td>38.180.186.12</td><td><span class="s-pill nu">libre</span></td><td>—</td><td><span class="s-btn gh">Reservar</span></td></tr>
+            <tr><th>Dirección</th><th>Estado</th><th>Máquina</th><th></th></tr>
+            <tr><td>38.180.185.97</td><td><span class="s-pill nu">reservada</span></td><td>—</td><td><span class="s-btn gh">Editar</span></td></tr>
+            <tr><td>38.180.185.99</td><td><span class="s-pill ok">asignada</span></td><td>web-1</td><td><span class="s-btn gh">Editar</span></td></tr>
+            <tr><td>38.180.186.12</td><td><span class="s-pill nu">libre</span></td><td>—</td><td><span class="s-btn gh">Editar</span></td></tr>
           </table>
-          <div style="margin-top:9px"><span class="s-btn gh">Importar un bloque</span></div></div>
+          <div style="margin-top:9px"><span class="s-btn">Agregar IP</span></div></div>
       </div>
     </div>
-    <figcaption>El pool. La .97 no ofrece «liberar»: es la salida de una política activa, y soltarla se llevaría puesto el panel.</figcaption>
+    <figcaption>El pool, con el interruptor de la oferta arriba. Las direcciones reservadas siguen en la lista pero el panel no las entrega nunca.</figcaption>
   </figure>
 
-  <div class="note warn"><span class="t">Las rutas del túnel</span>
-    <p>Dar de alta una IP la rutea <strong>en caliente</strong>, pero esa ruta no sobrevive a reiniciar el túnel salvo que el panel administre el ruteo. El panel <strong>nunca</strong> lee ni escribe la configuración del túnel del proveedor.</p>
+  <h3>Elegir con qué dirección salen las máquinas</h3>
+  <p>Las máquinas sin IP propia salen a internet <strong>todas con la misma dirección</strong>. Cuál es, se elige acá: al editar cualquier IP hay un check <strong>«Usar esta IP para la salida a internet de la NAT compartida»</strong>.</p>
+  <p>Marcarla hace tres cosas de una: el bridge pasa a salir por esa dirección, la IP queda <span class="pill off">reservada</span> —si siguiera libre, el panel se la daría a la próxima máquina que pidiera una pública— y la anterior vuelve a estar <span class="pill">libre</span>. El firewall se regenera en el acto.</p>
+  <div class="note warn"><span class="t">Es la dirección que ve internet</span>
+    <p>Cambiarla cambia el origen de todo el tráfico saliente de todas las máquinas en NAT a la vez: cualquier lista de permitidos, registro SPF o reputación construida sobre la anterior deja de coincidir, y las conexiones abiertas se cortan. Por eso pide confirmación.</p>
+    <p><strong>No se puede desmarcar</strong>, sólo cambiar por otra: un bridge NAT sin dirección de salida no emite regla de SNAT, y eso deja a todas las máquinas sin internet.</p>
+  </div>
+  <p>Una IP <span class="pill on">asignada</span> a una máquina no puede serlo: serían dos cosas reclamando la misma dirección, y la que pierde es la máquina del cliente. En la lista, la que está en uso lleva la etiqueta <strong>salida NAT</strong> al lado del estado.</p>
+
+  <h3>Las dos direcciones que no hay que tocar</h3>
+  <p>Las dos <strong>están en la lista</strong>, en estado reservada y con una nota que dice para qué. Que estén cargadas es lo que impide que alguien las dé de alta más tarde como libres y el panel se las entregue a una máquina.</p>
+  <div class="tw"><table>
+    <tr><th>Dirección</th><th>Para qué</th><th>Si se la entrega a una máquina</th></tr>
+    <tr><td>La del panel</td><td>Sirven ahí el panel, la API y el punto de conexión de la VPN</td><td>Se pierden panel y VPN a la vez, y sin panel no se puede deshacer</td></tr>
+    <tr><td>La de salida NAT</td><td>Es con la que salen a internet todas las máquinas sin IP propia</td><td>Se quedan sin internet todas juntas</td></tr>
+  </table></div>
+  <div class="note danger"><span class="t">Reservada no es lo mismo que protegida</span>
+    <p>El panel impide borrar una dirección <strong>asignada</strong>, pero una <strong>reservada</strong> se puede quitar del pool: reservar dice «no se la des a nadie», no «no la toques». Las dos de arriba están reservadas justamente porque ya las usa algo, así que antes de borrar una reservada leé para qué está — la columna de notas lo dice.</p>
+  </div>
+
+  <h3>El interruptor de la oferta</h3>
+  <p>Arriba de la lista hay un interruptor para <strong>dejar de entregar</strong> direcciones públicas. Es instantáneo y reversible, y no le saca la IP a nadie: sólo corta la entrega de direcciones nuevas. Existe para el día en que el bloque se pierda —se cae el proveedor, se vence el alquiler— sin tener que apagar el panel.</p>
+  <p>Al lado está <strong>«Quitarle la IP pública a las VMs que ya tienen una»</strong>, que es otra cosa y no se deshace: les saca la dirección a las máquinas que la tienen y la devuelve al pool, desde donde puede tomarla otra cuenta. Por eso pide confirmación y muestra antes cuántas máquinas y cuántos clientes se enteran del cambio.</p>
+  <div class="note warn"><span class="t">Ese botón no cambia el modo del panel</span>
+    <p>Es una operación sobre las máquinas que ya tienen dirección, no un interruptor de <a href="#modo">modo de operación</a>. El modo se elige en <strong>Administración → Ajustes → Modo de operación</strong>.</p>
+  </div>
+
+  <div class="note warn"><span class="t">Dar de alta una IP no la rutea para siempre</span>
+    <p>El panel agrega su ruta en caliente para que sirva enseguida, y te muestra las dos líneas que hay que copiar a la configuración del túnel para que sobreviva a un reinicio. Sin ese paso, la dirección anda hasta el próximo reboot y después desaparece sin que nada avise — ver <a href="#ruteo">Lo que el panel no administra</a>.</p>
   </div>
 </section>
-
 <section id="capacidad">
   <span class="eyebrow">Operación</span>
   <h2>Capacidad y plantillas</h2>
@@ -1126,7 +1269,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
     <div class="shot">
       <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
       <div class="s-body">
-        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i>Red del host</i><i class="on">Ajustes</i></div>
+        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i>Bridges de red</i><i class="on">Ajustes</i></div>
         <div class="s-main"><div class="s-h">Capacidad del servidor</div>
           <div class="s-card"><div class="t">vCPU <span class="s-mini">· 6 de 48 comprometidas</span></div>
             <div style="height:6px;background:#E8EAED;border-radius:3px;overflow:hidden"><div style="width:13%;height:100%;background:var(--p-ok)"></div></div>
@@ -1152,23 +1295,28 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   <span class="eyebrow">Operación</span>
   <h2>Ajustes y auditoría</h2>
   <div class="cards">
+    <div class="card"><b>Modo de operación</b><span>La primera pestaña: <a href="#modo">proveedor o laboratorio</a>, y la configuración de red que va con cada uno.</span></div>
     <div class="card"><b>Identidad</b><span>Nombre del panel, isotipo y correo de soporte.</span></div>
     <div class="card"><b>Registro</b><span>Alta pública on/off y dominios de correo permitidos.</span></div>
     <div class="card"><b>Anti-bots</b><span>reCAPTCHA v3 en entrar, crear cuenta y recuperar contraseña.</span></div>
     <div class="card"><b>Plantillas de correo</b><span>Editables, con vista previa, en español e inglés.</span></div>
+    <div class="card"><b>Capacidad</b><span>Topes de vCPU, memoria y disco, con el valor real del servidor al lado.</span></div>
+    <div class="card"><b>Cuentas de prueba</b><span>Cuántas máquinas puede tener una, y cuánto sobreviven sin saldo.</span></div>
   </div>
+  <p>El <strong>modo de operación</strong> sí está acá, en la primera pestaña: se decide una vez, al instalar, y va junto a lo demás que se configura al principio. Los bridges viven en <strong>Bridges de red</strong> y las direcciones públicas en <strong>Pool de IPs</strong>.</p>
+  <p>Mientras nadie haya elegido el modo ni una vez, el <strong>Panel</strong> muestra un aviso al superadministrador. Se apaga al guardar cualquiera de los dos —lo que faltaba era la decisión, no un valor en particular.</p>
   <p>La <strong>auditoría</strong> registra toda acción administrativa con actor, objetivo y detalle, filtrable por acción y por objetivo. Las contraseñas y tokens se enmascaran antes de guardarse.</p>
   <figure>
     <div class="shot">
       <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
       <div class="s-body">
-        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i>Red del host</i><i class="on">Auditoría</i></div>
+        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i>Bridges de red</i><i class="on">Auditoría</i></div>
         <div class="s-main"><div class="s-h">Auditoría</div>
           <div class="s-row" style="margin-bottom:9px"><div class="s-field">Acción: todas</div><div class="s-field">Objetivo…</div></div>
           <table class="s-tbl">
             <tr><th>Cuándo</th><th>Quién</th><th>Acción</th><th>Sobre</th></tr>
-            <tr><td>10:42</td><td>lucho@…</td><td><span class="s-pill wrn">network.exposure.update</span></td><td>modo: abierto → panel privado</td></tr>
-            <tr><td>10:20</td><td>lucho@…</td><td><span class="s-pill nu">ippool.reserve</span></td><td>38.180.185.97</td></tr>
+            <tr><td>10:42</td><td>lucho@…</td><td><span class="s-pill wrn">network.mode.update</span></td><td>proveedor → laboratorio</td></tr>
+            <tr><td>10:20</td><td>lucho@…</td><td><span class="s-pill nu">ippool.update</span></td><td>38.180.185.97 → reservada</td></tr>
             <tr><td>09:58</td><td>admin@…</td><td><span class="s-pill nu">credits.adjust</span></td><td>cliente@… +100</td></tr>
             <tr><td>09:31</td><td>sistema</td><td><span class="s-pill nu">vm.suspend</span></td><td>respaldo · sin saldo</td></tr>
           </table></div>
@@ -1185,60 +1333,84 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
 <section id="certificado">
   <span class="eyebrow">Operación</span>
   <h2>Certificado TLS</h2>
-  <p>Renueva solo, dos veces al día, validando por el puerto 80.</p>
-  <div class="note info"><span class="t">La ventana automática</span>
-    <p>Con la exposición endurecida ese puerto está cerrado, y la renovación fallaría <strong>en silencio</strong>: uno se enteraría al vencer el certificado, con el panel dando advertencia de seguridad para todos los clientes.</p>
-    <p>Lo resuelven dos ganchos que abren y cierran la ventana solos, sólo cuando de verdad toca renovar. No tocan el resto del firewall y <strong>no bajan el servidor web</strong>.</p>
-    <pre><code>node backend/scripts/certbot-ventana.js estado
-certbot renew --dry-run   <span class="c"># ejercita los ganchos de verdad</span></code></pre>
+  <p>Un certificado de Let’s Encrypt cubre los dos nombres —el del panel y el de la API— y lo renueva <strong>certbot</strong> solo, dos veces por día, desde un temporizador del sistema. No hay nada que hacer en el panel.</p>
+  <pre><code>systemctl list-timers certbot.timer   <span class="c"># cuándo corre la próxima</span>
+certbot certificates                  <span class="c"># qué cubre y hasta cuándo</span>
+certbot renew --dry-run               <span class="c"># ensaya la renovación sin usarla</span></code></pre>
+  <div class="note info"><span class="t">La validación entra por el puerto 80</span>
+    <p>Certbot valida a través de nginx, así que ese puerto tiene que quedar alcanzable desde internet. Si algún día se cierra, la renovación falla <strong>en silencio</strong> y uno se entera al vencer el certificado, con el panel dando advertencia de seguridad para todos los clientes. El aviso de vencimiento por correo llega a la dirección con la que se registró la cuenta de Let’s Encrypt.</p>
   </div>
-  <p>El gancho de cierre corre <strong>siempre</strong> que haya corrido el de apertura, incluso si la renovación falló: la ventana no puede quedar abierta porque algo salió mal.</p>
+  <div class="note warn"><span class="t">En una red privada esto no funciona</span>
+    <p>La validación por puerto 80 necesita que el mundo llegue al servidor, que es justo lo que <a href="#modo">modo laboratorio</a> no hace. Ahí hay tres caminos: quedarse en HTTP dentro de la red, sacar el certificado por validación de DNS (sirve para un dominio que apunte a una dirección privada), o usar una autoridad propia instalada en los equipos de la casa. Está desarrollado en la guía de instalación, paso 3L.6.</p>
+  </div>
 </section>
-
 <section id="emergencias">
   <span class="eyebrow">Operación</span>
   <h2>Si me quedé afuera</h2>
-  <p>Por orden de daño. Entrás por la consola serie o por SSH desde la red interna.</p>
-  <ol class="steps">
-    <li><strong>Devolver la exposición a abierta desde la base.</strong> Lo más limpio.
-      <pre><code>node /opt/vpscp/backend/scripts/exposicion-abrir.js          <span class="c"># muestra qué haría</span>
-node /opt/vpscp/backend/scripts/exposicion-abrir.js --apply <span class="c"># lo hace</span></code></pre>
-    </li>
-    <li><strong>Si la base no responde o el backend no arranca.</strong> Sobrevive al reboot y no necesita la base.
-      <pre><code>systemctl edit vpscp-backend   <span class="c"># Environment=VPSCP_NET_SAFE=1</span>
-systemctl restart vpscp-backend</code></pre>
-    </li>
-    <li><strong>El martillo.</strong> Borra todas las reglas del panel; las del sistema siguen protegiendo el host. Contrapartida: también se van el NAT y los puertos publicados de las VMs hasta que el backend vuelva.
-      <pre><code>systemctl stop vpscp-backend &amp;&amp; nft delete table inet vpscp</code></pre>
-    </li>
-  </ol>
-  <div class="note ok"><span class="t">Antes de entrar en pánico</span>
-    <p>Todo cambio de exposición se aplica con plazo y <strong>se revierte solo</strong> si nadie confirma — incluso si el backend se murió en el medio, porque el plazo vive en la base y se revisa al arrancar.</p>
-  </div>
-  <h3>Diagnóstico rápido</h3>
-  <pre><code>systemctl status vpscp-backend nginx
-journalctl -u vpscp-backend -f | grep -iE "net|vpn|ddns"
-nft list table inet vpscp            <span class="c"># reglas del panel</span>
-iptables -S INPUT                    <span class="c"># exposición real del host</span>
-ip rule show; ip route show table all
-wg show                              <span class="c"># túneles y enlaces</span></code></pre>
-</section>
+  <p>Por orden de daño, de menor a mayor. Todo esto se hace desde una terminal del servidor: por SSH desde la red interna, o por la consola física.</p>
 
+  <h3>El panel no carga, o ninguna pantalla trae datos</h3>
+  <pre><code>systemctl status vpscp-backend nginx
+journalctl -u vpscp-backend -n 50     <span class="c"># casi siempre dice exactamente qué falta</span></code></pre>
+  <p>Si el backend murió al arrancar, suele ser una variable obligatoria vacía en <code>backend/.env</code>. Si el panel se ve pero no trae datos, suele ser <code>CORS_ORIGINS</code> sin el dominio exacto.</p>
+
+  <h3>Las máquinas perdieron la red, o el firewall no coincide con la pantalla</h3>
+  <p>Lo primero es regenerar las reglas desde la base, que es lo mismo que hace el botón <strong>Regenerar reglas</strong>:</p>
+  <pre><code>curl -X POST http://&lt;ip-lan&gt;:8080/api/network/resync -H "Authorization: Bearer &lt;token&gt;"
+nft list table inet vpscp             <span class="c"># qué quedó aplicado</span></code></pre>
+  <p>Si no coincide con lo que muestra el panel, el ruleset no se llegó a aplicar: la base es la verdad y el reconciliador vuelve a intentarlo cada 15 minutos.</p>
+
+  <h3>El martillo</h3>
+  <p>Borra <strong>todas</strong> las reglas del panel. Las del servidor siguen protegiéndolo.</p>
+  <pre><code>systemctl stop vpscp-backend &amp;&amp; nft delete table inet vpscp</code></pre>
+  <div class="note warn"><span class="t">Qué se lleva puesto</span>
+    <p>Con la tabla borrada se van también el NAT, los puertos publicados y el aislamiento entre máquinas, hasta que el backend vuelva a levantar. Sirve para desbloquear el servidor, no para dejarlo así.</p>
+  </div>
+
+  <h3>Me quedé sin ningún superadministrador</h3>
+  <pre><code>cd /opt/vpscp/backend
+node scripts/create-admin.js --email vos@ejemplo.com</code></pre>
+  <p>Es la única puerta que no depende de tener sesión.</p>
+
+  <h3>Cambié el modo de operación y perdí acceso</h3>
+  <p>Los ajustes quedan en la base, así que se corrigen ahí y se regeneran las reglas. También sirve el camino largo: dejar el modo como estaba desde otra sesión con permiso, ya que <strong>alternar no borra nada</strong> —las direcciones y la configuración del otro modo siguen guardadas.</p>
+
+  <h3>Diagnóstico rápido</h3>
+  <pre><code>nft list table inet vpscp            <span class="c"># reglas del panel</span>
+iptables -S INPUT                    <span class="c"># quién llega al servidor</span>
+ip -br -4 addr; ip route             <span class="c"># direcciones y ruta por defecto</span>
+ip rule show; ip route show table all
+wg show                              <span class="c"># túneles y últimos handshakes</span>
+virsh list --all                     <span class="c"># qué máquinas hay y en qué estado</span></code></pre>
+  <div class="note ok"><span class="t">La consola del panel casi siempre entra</span>
+    <p>Antes de tocar la red del servidor, acordate de que la consola gráfica y la terminal serie de cada máquina son <strong>fuera de banda</strong>: funcionan aunque la máquina no tenga red, y aunque el firewall esté mal.</p>
+  </div>
+</section>
 <section id="instalar">
   <span class="eyebrow">Referencia</span>
   <h2>Instalar en otro servidor</h2>
+  <p>El detalle completo está en <code>docs/instalacion.md</code>, que se hace en orden. Acá va el mapa.</p>
   <ol class="steps">
-    <li><code>deploy/install.sh</code> — paquetes, base, <code>.env</code>, migraciones, seeds, build del panel y servicio.</li>
-    <li>Levantar a mano lo que el instalador <strong>no</strong> hace a propósito: túneles, bridges y las reglas de firewall del host.</li>
-    <li>Entrar al panel y <strong>Descubrir el host</strong>. Confirmar el rol de cada interfaz.</li>
-    <li><strong>Adoptar el ruteo</strong> para que el modelo describa el policy routing que ya existe.</li>
-    <li>Cargar el pool de IPs, los planes y las plantillas.</li>
+    <li><strong><code>deploy/install.sh</code></strong> — paquetes, base de datos, <code>.env</code> con secretos generados, migraciones, seeds, build del panel y el servicio. Es idempotente: se puede volver a correr.</li>
+    <li><strong>La red del servidor</strong>, que el instalador no hace a propósito. Y acá se bifurca según qué querés montar:
+      <div class="tw"><table>
+        <tr><th>Proveedor</th><th>Laboratorio</th></tr>
+        <tr><td>Túnel, bridges, rutas <code>/32</code>, marcado y tabla de ruteo, reglas del firewall del servidor</td><td>Un solo bridge NAT y una dirección fija en tu red. Nada más.</td></tr>
+      </table></div>
+    </li>
+    <li><strong>Declarar los bridges en el panel</strong> (Administración → Bridges de red), con la misma subred, puerta de enlace y MTU que quedaron en el sistema.</li>
+    <li><strong>Elegir el modo de operación</strong> si vas a laboratorio: es el paso que reescribe el firewall y apaga el pool. Ver <a href="#modo">Modo de operación</a>.</li>
+    <li><strong>El primer superadministrador</strong>, con <code>scripts/create-admin.js</code>.</li>
+    <li><strong>Cargar el pool</strong> (sólo en proveedor), los planes y las plantillas.</li>
   </ol>
-  <div class="note info"><span class="t">El .env es semilla, no configuración vigente</span>
-    <p>Las variables de red sólo se leen para <strong>sembrar</strong> una instalación nueva. Después manda la base y se edita desde el panel. Cambiarlas con el modelo ya poblado no tiene efecto.</p>
+  <div class="note info"><span class="t">Lo que más cuesta no es el panel, es la red</span>
+    <p>El software son cinco minutos. Lo que lleva tiempo —y lo que rompe todo si queda mal— es el túnel, los bridges y las rutas. Por eso el instalador deliberadamente no los toca.</p>
+  </div>
+  <div class="note warn"><span class="t">Cuando una versión agrega un permiso</span>
+    <p>Los permisos viven en la base y los siembra un seed. Si una pantalla nueva devuelve «no tenés permisos» a un superadministrador, es esto:</p>
+    <pre><code>cd /opt/vpscp/backend &amp;&amp; npx knex seed:run --specific=01_roles_permissions.js</code></pre>
   </div>
 </section>
-
 <section id="archivos">
   <span class="eyebrow">Referencia</span>
   <h2>Archivos y comandos</h2>
@@ -1246,9 +1418,8 @@ wg show                              <span class="c"># túneles y enlaces</span>
     <tr><th>Ruta</th><th>Qué es</th></tr>
     <tr><td><code>/opt/vpscp</code></td><td>El proyecto</td></tr>
     <tr><td><code>backend/.env</code></td><td>Credenciales y semillas. <strong>No se versiona</strong></td></tr>
-    <tr><td><code>/etc/vpscp/rules.nft</code></td><td>Último ruleset generado</td></tr>
-    <tr><td><code>/etc/vpscp/rollback/</code></td><td>Snapshots de reversión pendientes</td></tr>
-    <tr><td><code>/etc/wireguard/</code></td><td>Túneles. El panel sólo escribe los que administra</td></tr>
+    <tr><td><code>/etc/vpscp/rules.nft</code></td><td>Último ruleset del panel que se aplicó</td></tr>
+    <tr><td><code>/etc/wireguard/</code></td><td>Túneles. El panel escribe los peers de la VPN de acceso; los archivos <code>.conf</code> son del operador</td></tr>
     <tr><td><code>/var/www/vpscp-frontend</code></td><td>Panel compilado que sirve nginx</td></tr>
   </table></div>
 
@@ -1362,41 +1533,48 @@ cd /opt/vpscp/backend &amp;&amp; node --test "test/*.test.js"</code></pre>
      lista de titulos automatica no es un indice, es la tabla de contenidos
      otra vez. */
   var INDICE = [
-    ['adaptadores', 'modelo'], ['adoptar ruteo', 'ruteo'], ['ajustes', 'ajustes'],
+    ['ajustes', 'ajustes'],
     ['alta de máquina', 'vms'], ['API', 'entrar'],
     ['bandeja de CD', 'vacias'], ['drivers virtio', 'vacias'], ['auditoría', 'ajustes'],
     ['borrar una VM', 'vms'], ['bridge de VMs', 'modelo'],
     ['capacidad', 'capacidad'], ['certificado', 'certificado'], ['ciclo de cobro', 'creditos'],
-    ['códigos promocionales', 'recarga'], ['confirmar un cambio', 'exposicion'],
+    ['códigos promocionales', 'recarga'], ['cutover', 'exposicion'],
     ['consola serie', 'consola'], ['consola VNC', 'consola'], ['contraseña de una VM', 'vms'],
     ['correo (SMTP)', 'ajustes'], ['créditos', 'creditos'],
-    ['DDNS', 'exposicion'], ['descubrir el host', 'modelo'], ['disco', 'capacidad'],
-    ['drivers', 'modelo'],
-    ['exposición', 'exposicion'],
+    ['DDNS', 'modo'], ['disco', 'capacidad'],
+    ['dos firewalls', 'exposicion'],
+    ['exposición del servidor', 'exposicion'],
     ['guest agent', 'consola'],
-    ['instalar en otro servidor', 'instalar'], ['invariantes de red', 'exposicion'],
-    ['IP pública', 'ips'], ['IPs libres', 'ips'],
-    ['libvirt / KVM', 'que-es'], ['lista blanca', 'exposicion'],
+    ['instalar en otro servidor', 'instalar'], ['interruptor de internet', 'salida'],
+    ['IP pública', 'ips'], ['IPs libres', 'ips'], ['IP reservada', 'ips'],
+    ['salida NAT (elegir la IP)', 'ips'], ['con qué IP salen las VMs', 'ips'],
+    ['libvirt / KVM', 'que-es'],
     ['masquerade', 'salida'], ['memoria', 'capacidad'], ['Mercado Pago', 'recarga'],
+    ['modo de operación', 'modo'], ['modo laboratorio', 'modo'], ['modo proveedor', 'modo'],
+    ['homelab', 'modo'], ['red privada', 'modo'], ['sin IPs públicas', 'modo'],
+    ['dirección de publicación', 'modo'], ['redes de confianza', 'modo'],
+    ['reenviar un puerto en el router', 'modo'], ['ruta estática en el router', 'modo'],
     ['modo de recarga', 'recarga'],
-    ['NAT compartida', 'salida'], ['nftables', 'exposicion'],
+    ['NAT compartida', 'salida'], ['nftables', 'exposicion'], ['no lo administra el panel', 'ruteo'],
     ['pánico (botones de)', 'emergencias'], ['pasarela apagada', 'recarga'],
     ['permisos', 'roles'], ['ping a una VM', 'consola'], ['plan', 'creditos'],
-    ['plantillas', 'capacidad'], ['policy routing', 'ruteo'],
+    ['plantillas', 'capacidad'], ['policy routing', 'ruteo'], ['puerto 80 (certbot)', 'certificado'],
     ['precio del crédito', 'recarga'], ['presupuestos', 'soporte'],
     ['puertos publicados', 'puertos'], ['puertos ofuscados', 'puertos'],
     ['quedarse afuera', 'emergencias'], ['QR de VPN', 'vpn'],
     ['recarga manual', 'recarga'], ['recuperación (accesos de)', 'entrar'],
-    ['red interna', 'modelo'], ['formatear', 'vacias'], ['ISO', 'vacias'], ['maquina vacia', 'vacias'],
+    ['redes internas', 'redes-internas'], ['VPC', 'redes-internas'],
+    ['máquinas que no se ven', 'redes-internas'], ['aislamiento entre VMs', 'redes-internas'],
+    ['red interna', 'redes-internas'], ['formatear', 'vacias'], ['ISO', 'vacias'], ['maquina vacia', 'vacias'],
     ['montar ISO', 'vacias'], ['reinstalar', 'vms'], ['sin sistema operativo', 'vacias'], ['reservar una IP', 'ips'],
-    ['revertir un cambio', 'exposicion'], ['roles', 'roles'], ['ruteo', 'ruteo'],
+    ['regenerar reglas', 'modelo'], ['roles', 'roles'], ['ruteo', 'ruteo'],
     ['salida a internet', 'salida'], ['saldo agotado', 'creditos'],
     ['seeds de permisos', 'roles'], ['SNAT', 'salida'], ['soporte', 'soporte'],
     ['SSH', 'ssh'], ['suspensión', 'creditos'], ['swap', 'capacidad'],
-    ['tickets', 'soporte'], ['topología', 'modelo'], ['trial', 'trial'],
-    ['uplink', 'modelo'], ['usuarios', 'roles'],
+    ['tickets', 'soporte'], ['topología', 'que-es'], ['trial', 'trial'],
+    ['uplink', 'modo'], ['usuarios', 'roles'],
     ['vCPU', 'capacidad'], ['VPN de acceso', 'vpn'],
-    ['WireGuard', 'modelo']
+    ['WireGuard', 'ruteo']
   ];
   var TITULOS = {};
   secciones.forEach(function (s) {

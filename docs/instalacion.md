@@ -8,6 +8,12 @@ el host. Está escrito para hacerse en orden: cada paso da por hecho el anterior
 > queda mal— es el túnel, los bridges y las rutas. Por eso la sección de red es
 > la más larga y el instalador deliberadamente no la toca.
 
+> **¿Lo estás montando en un hipervisor de casa, sin IPs públicas?** Los pasos 1
+> y 2 son los mismos, pero la red no: saltá del paso 2 al **[3L](#3l-alternativa-la-red-en-modo-laboratorio)**
+> y de ahí al 5. Los pasos 3 y 4 —el túnel, las rutas /32, el pool— describen la
+> topología de un proveedor y ahí no aplican. Se puede alternar después sin
+> reinstalar nada: es un ajuste del panel.
+
 ---
 
 ## 0. Antes de empezar
@@ -19,12 +25,13 @@ mucho menos, pero cada VM consume de ahí.
 
 **Qué hace falta tener a mano:**
 
-| | Para qué |
-|---|---|
-| Un bloque de IPv4 públicas | Las que el panel reparte a las VMs |
-| Un túnel WireGuard hasta donde estén ruteadas esas IPs | Por ahí entra y sale su tráfico |
-| Dos dominios (panel y API) | Certificados y CORS |
-| Acceso root | libvirt, nftables y la red del host |
+| | Para qué | ¿Modo laboratorio? |
+|---|---|---|
+| Un bloque de IPv4 públicas | Las que el panel reparte a las VMs | **No hace falta** |
+| Un túnel WireGuard hasta donde estén ruteadas esas IPs | Por ahí entra y sale su tráfico | **No hace falta** |
+| Dos dominios (panel y API) | Certificados y CORS | Opcional (ver 3L) |
+| Acceso root | libvirt, nftables y la red del host | Sí |
+| Una IP fija para el servidor en tu LAN | Ahí se publican los puertos de las VMs | **Sí, imprescindible** |
 
 Si no tenés el túnel, el panel igual instala y arranca: lo que no va a funcionar
 es la red de las VMs. Se puede posponer.
@@ -69,10 +76,14 @@ DB_NAME=vpscp DB_USER=vpscp DB_PASSWORD='la-que-quieras' sudo -E ./deploy/instal
 
 ---
 
-## 3. La red del host
+## 3. La red del host (modo proveedor)
 
 Esta es la parte que el instalador no hace. Son cuatro piezas y **el orden
 importa**.
+
+> Todo este paso, y el 4, describen la topología de un **proveedor**: túnel,
+> IPv4 públicas ruteadas, marcado y tabla propia. Para un hipervisor de casa,
+> saltá al **[3L](#3l-alternativa-la-red-en-modo-laboratorio)**.
 
 ### 3.1 El túnel WireGuard
 
@@ -177,7 +188,210 @@ las reglas en los `PostUp` de `wg0.conf`. Sin esto se pierden al reiniciar.
 
 ---
 
+## 3L. Alternativa: la red en modo laboratorio
+
+Esto **reemplaza a los pasos 3 y 4** cuando el panel corre sobre tu red privada:
+un hipervisor en casa, sin IPs públicas, todo alcanzable desde la LAN. No hay
+túnel, no hay pool de direcciones, no hay rutas /32 ni tabla de ruteo aparte.
+Solo NAT puro.
+
+### 3L.1 Lo que tiene que ser cierto del host
+
+```bash
+ip -br -4 addr          # anotá la interfaz de salida y la IP del host en la LAN
+ip route | head -1      # tiene que haber UNA ruta por defecto, la de tu router
+```
+
+Dos cosas, y las dos importan:
+
+- **La IP del host en la LAN tiene que ser fija.** Ahí se publican los puertos de
+  *todas* las VMs. Si te la cambia el router, el DNAT queda apuntando a una
+  dirección que el host ya no tiene y los puertos publicados dejan de responder
+  —sin ningún síntoma del lado del panel. Reservala por DHCP en el router, o
+  configurala estática.
+- **El reenvío de IP tiene que estar encendido.** `deploy/install.sh` ya lo deja
+  puesto (`net.ipv4.ip_forward=1`); comprobalo con `sysctl net.ipv4.ip_forward`.
+
+### 3L.2 El bridge de las VMs
+
+Solo hace falta uno, el de NAT. `wanip` no se instala: no hay IPs públicas que
+rutear a ningún lado.
+
+```bash
+cp deploy/network/interfaces.d-vmlan /etc/network/interfaces.d/vmlan
+```
+
+**Editá el MTU antes de levantarlo.** El archivo trae `mtu 1400`, que viene
+impuesto por el túnel WireGuard del modo proveedor. Sin túnel debajo, el valor
+correcto es el de una Ethernet normal:
+
+```
+	mtu 1500
+```
+
+Y después:
+
+```bash
+ifup vmlan
+ip -br addr show vmlan     # 172.20.0.1/24, DOWN hasta que haya una VM: es normal
+```
+
+> **El seed va a crear igual la fila del bridge `wanip`**, porque corre antes de
+> que exista un modo elegido. No hay nada que arreglar: en el panel figura con la
+> interfaz ausente y en modo laboratorio no se le genera ninguna regla. Si te
+> molesta verla, se puede borrar desde **Administración → Bridges de red**.
+
+El mismo número tiene que quedar en la fila del bridge en la base, que es de
+donde lo saca el aprovisionamiento de cada VM: **Administración → Bridges de red → `vmlan` →
+editar → MTU 1500**. Si los dos no coinciden, el huésped se configura con un MTU
+que su bridge no soporta y las conexiones se cuelgan a mitad de una transferencia
+—solo desde algunas redes, que es el síntoma más difícil de rastrear.
+
+La subred `172.20.0.0/24` no es obligatoria: podés usar cualquier RFC1918 que
+**no** se superponga con la de tu casa. Si la cambiás, tienen que coincidir tres
+cosas —el archivo de `interfaces.d`, `subnet_cidr` y `gateway_ip` de la fila
+`vmlan` en el panel.
+
+> No hace falta ni el marcado (`ip rule ... fwmark`) ni la tabla 100: el host
+> tiene una sola ruta por defecto y es la correcta. El panel tampoco las genera
+> en este modo —su cadena `premark` queda vacía a propósito.
+
+### 3L.3 Encender el modo en el panel
+
+Con el backend arriba y el primer superadmin creado (paso 6), entrá a
+**Administración → Ajustes → Modo de operación** y poné:
+
+| Campo | Qué va |
+|---|---|
+| Modo | **Laboratorio (red privada)** |
+| Interfaz por la que sale el servidor | La NIC de la LAN, ej. `eno1`. El desplegable la ofrece con sus IPs. |
+| Dirección del servidor en tu red | La IP fija del host, ej. `192.168.1.50` |
+| Redes de confianza | *(opcional)* tu LAN, ej. `192.168.1.0/24` |
+| Puertos del servidor a no entregar | *(opcional)* los de tus otros servicios, ej. `8096, 32400` |
+| Dirección a la que se conectan los clientes VPN | Tu DDNS, ej. `casa.duckdns.org` |
+
+Los dos primeros son **obligatorios**: sin la interfaz de salida las máquinas se
+quedan sin internet, y sin la dirección de publicación no hay dónde publicarles
+un puerto. El panel no acepta el cambio sin ellos.
+
+Al guardar, el firewall se regenera entero y la respuesta trae los avisos de lo
+que el panel no puede arreglar solo (una interfaz que no existe, una dirección
+que no está puesta, VMs que quedaron con IP pública de un modo anterior).
+
+Lo mismo por API, si preferís:
+
+```bash
+curl -X PUT https://<api>/api/network/mode \
+  -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' \
+  -d '{"operation_mode":"homelab","uplink_interface":"eno1","publish_address":"192.168.1.50","trusted_cidrs":"192.168.1.0/24"}'
+```
+
+### 3L.4 Cómo se llega a las VMs
+
+Tres caminos, y ninguno necesita una IP pública:
+
+1. **La consola del panel** —VNC y terminal serie—, que anda aunque la VM no
+   tenga red. Es la que siempre funciona.
+2. **Los puertos publicados**, que salen en `<dirección del servidor>:<puerto>`.
+   El de acceso (22/3389) se crea solo al dar de alta la VM, en un puerto alto
+   sorteado: como todas las máquinas publican sobre la misma dirección, el 22 le
+   puede tocar a una sola, y el sorteo es lo que le da a cada una el suyo.
+3. **La VPN**, o una red de confianza, que llegan a la máquina entera.
+
+**Para llegar desde internet** —si querés— el paso es tuyo y está en tu router:
+reenviá ese mismo puerto hacia la IP del servidor. El panel deliberadamente no
+administra el router de nadie.
+
+**Para que una red de confianza funcione** hace falta algo más, y es lo que casi
+siempre falta: tu router necesita una **ruta hacia la subred de las VMs**.
+
+```
+Destino 172.20.0.0/24  →  Gateway 192.168.1.50   (la IP del servidor)
+```
+
+Sin esa ruta, los equipos de la casa mandan ese tráfico a su gateway por defecto
+y no llega nunca. Si tu router no permite rutas estáticas, la alternativa es
+agregarla a mano en cada equipo (`ip route add 172.20.0.0/24 via 192.168.1.50`),
+o directamente no usar redes de confianza y entrar por puertos publicados y VPN.
+
+> **No hay NAT loopback.** Desde adentro de una VM no se llega a otra por
+> `<dirección del servidor>:<puerto>`: la respuesta sale con la IP privada, que
+> no es a la que el cliente escribió. Es el mismo comportamiento de cualquier
+> router hogareño. Entre máquinas propias se usa la IP privada directamente, que
+> el firewall ya permite.
+
+### 3L.4b Opcional: aislar el host de las VMs
+
+En modo proveedor, el paso 3.4 pone `iptables -A INPUT -i wanip -j DROP` para que
+una VM no pueda hablarle al host. En laboratorio **esa regla no existe**, así que
+una VM del bridge alcanza los servicios del servidor: el panel en el 8080, el
+SSH, y lo que tengas corriendo ahí.
+
+Para un laboratorio propio suele estar bien —son máquinas tuyas—, y por eso el
+panel no lo decide por vos. Si vas a darle VMs a alguien más, o vas a probar
+software que no controlás, cerralo:
+
+```bash
+# Dejar pasar el DNS y el gateway, cerrar el resto de los servicios del host
+iptables -A INPUT -i vmlan -p udp --dport 53 -j ACCEPT
+iptables -A INPUT -i vmlan -p icmp -j ACCEPT
+iptables -A INPUT -i vmlan -j DROP
+```
+
+Es una regla del **host**, en `ip filter`: el panel administra su propia tabla
+(`inet vpscp`) y deliberadamente no escribe en esa. Acordate de persistirla
+(`iptables-save > /etc/iptables/rules.v4`).
+
+> Consecuencia que hay que conocer, la misma que en modo proveedor: con esa regla
+> puesta, **cualquier conexión originada en el host hacia una VM falla** —ping,
+> curl, ssh—, porque la respuesta vuelve por `vmlan` y se descarta. Es muy fácil
+> confundirlo con «la VM no tiene red». Para saber si una VM está viva se usa el
+> qemu-guest-agent o los contadores de nftables.
+
+### 3L.5 Verificación
+
+```bash
+# 1. La tabla del panel tiene masquerade y NINGÚN snat a una pública
+nft list table inet vpscp | grep -E 'masquerade|snat'
+
+# 2. La cadena premark quedó vacía (no hay tabla de ruteo alternativa)
+nft list chain inet vpscp premark
+
+# 3. Los puertos publicados apuntan a la dirección del servidor
+nft list chain inet vpscp prerouting
+```
+
+Después, desde el panel: crear una VM, y desde su consola `curl -s ifconfig.me`
+tiene que devolver **la IP pública de tu casa** —la que te dio tu proveedor de
+internet—, no una del panel. Y desde otra máquina de la LAN, conectarse al puerto
+de acceso que muestra el detalle de la VM.
+
+### 3L.6 nginx y certificados en una red privada
+
+El paso 5 asume dos dominios públicos con Let's Encrypt. En una red privada tenés
+tres opciones, de menor a mayor esfuerzo:
+
+- **Nada.** Entrar por `http://<ip-del-host>:8080` (el backend) y publicar el
+  frontend con nginx en el 80 sin TLS. Alcanza para un laboratorio, y es lo que
+  deja `deploy/install.sh` por defecto. En `.env`: `CORS_ORIGINS` con esa misma
+  dirección, y `PANEL_PUBLIC_URL` apuntando ahí —de esa variable salen los
+  enlaces de los correos, así que sin ella el registro y el «olvidé mi
+  contraseña» mandan enlaces que no abren.
+- **Un dominio real apuntando a una IP privada.** Un registro `A` hacia
+  `192.168.1.50` y un certificado por **DNS-01** (certbot con el plugin de tu
+  proveedor de DNS): da HTTPS válido sin exponer nada a internet.
+- **Una CA propia** (`mkcert`) instalada en los equipos de la casa.
+
+Lo que **no** funciona es el desafío HTTP-01 de Let's Encrypt: necesita que el
+mundo alcance el puerto 80 del host, que es justo lo que este modo no hace.
+
+---
+
 ## 4. Cargar las IPs públicas al pool
+
+> Solo en **modo proveedor**. En modo laboratorio no hay pool: el panel rechaza
+> las escrituras sobre `ip_pool` y el ítem «IPs públicas» ni siquiera aparece en
+> el menú. Lo que ya esté cargado queda guardado por si se vuelve a proveedor.
 
 El panel reparte las IPs que estén en la tabla `ip_pool`.
 
@@ -439,6 +653,9 @@ ip -br link show wanip vmlan
 ping -c2 -I wg0 1.1.1.1
 ```
 
+> En **modo laboratorio** los pasos 4 y 5 de arriba no aplican (no hay `wanip` ni
+> túnel). Su verificación equivalente está en **3L.5**.
+
 Después, desde el panel: crear una VM **sin** tildar «IP pública dedicada» (el
 modo por defecto) y comprobar que sale a internet. Desde su consola:
 
@@ -514,6 +731,34 @@ que incluir el dominio exacto del panel, con esquema y sin barra final.
    panel dispara esa reconciliación.
 4. **Nunca** hagas ping desde el host: siempre falla por la regla del punto 3.4.
 
+### En modo laboratorio
+
+**Las VMs no salen a internet.** Casi siempre es la interfaz de salida mal
+cargada: `nft list chain inet vpscp postrouting` tiene que decir
+`oifname "<tu-nic>" masquerade`, y ese nombre tiene que existir
+(`ip -br link show <tu-nic>`). Un nombre mal tipeado no falla al guardar. Después,
+`sysctl net.ipv4.ip_forward` tiene que dar 1.
+
+**Un puerto publicado no responde.** En orden:
+1. `nft list chain inet vpscp prerouting` — ¿la regla apunta a la dirección
+   correcta? Si el router te cambió la IP del host, ahí se ve.
+2. `ip -br -4 addr` — ¿el host todavía tiene esa dirección?
+3. ¿Hay un servicio escuchando adentro de la VM en el puerto privado?
+
+**Un puerto no se deja publicar y dice que ya lo usa otra máquina.** Es correcto:
+todas las máquinas publican sobre la misma dirección, así que cada puerto es de
+una sola. Elegí otro número, o cerrá el de la otra máquina.
+
+**Desde la LAN no llego a la IP privada de una VM** aunque cargué la red de
+confianza. Falta la ruta en el router: ver 3L.4. Comprobalo con
+`ip route get 172.20.0.10` desde el equipo de la casa —si sale por el gateway por
+defecto en vez de por la IP del servidor, es eso.
+
+**Los `.conf` de la VPN traen un endpoint que no existe.** El campo «Dirección a
+la que se conectan los clientes VPN» del modo de operación está vacío y cae al
+`VPN_ENDPOINT_HOST` del `.env`, que es la IP pública del proveedor. Cargá ahí tu
+DDNS y volvé a bajar los archivos: se regeneran a pedido, no se guardan.
+
 **Las VMs NAT se ven entre sí cuando no deberían.** Falta el aislamiento de
 puerto. `bridge -d link show dev <vnetX> | grep isolated` tiene que decir
 `isolated on`. El reconcile periódico lo audita y avisa en el log del backend.
@@ -536,6 +781,7 @@ el comportamiento buscado.
 | Tema | Dónde |
 |---|---|
 | Arquitectura, decisiones y modelo de red | `README.md` |
+| Modo de operación (proveedor / laboratorio) | `README.md` §«Modo de operación» · manual del panel §«Modo de operación» |
 | Firewall, NAT y deny-by-default | `docs/runbook-network.md` |
 | Cómo armar plantillas qcow2 | `docs/plantillas.md` |
 | Referencia de la API | `docs/api.md` |

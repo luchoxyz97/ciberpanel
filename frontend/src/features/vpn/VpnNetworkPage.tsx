@@ -23,7 +23,7 @@ import { PageHeader } from '../../shared/PageHeader'
 import { useToast } from '../../shared/useToast'
 import { useWindowFocused } from '../../shared/useWindowFocused'
 import { CredencialesDialog } from './CredencialesDialog'
-import { SelectorDeMaquinas } from './SelectorDeMaquinas'
+import { SelectorDeMaquinas } from '../../shared/SelectorDeMaquinas'
 import { bytes, desdeHandshake } from './desdeHandshake'
 
 /** Cada cuánto se refresca el estado de conexión mientras se mira la pantalla. */

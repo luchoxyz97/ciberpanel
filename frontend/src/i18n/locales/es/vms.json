@@ -342,5 +342,8 @@
   "vms.iso.driversMounted": "Los drivers virtio ya están montados como segunda unidad ({name}). Windows los necesita para ver el disco: durante la instalación, en la pantalla donde no aparece ninguna unidad, elegí «Cargar controlador» y buscalos ahí.",
   "vms.iso.driversMissing": "No hay ningún virtio-win en el servidor. Un instalador de Windows NO va a ver el disco de esta máquina y se va a plantar en «no se encontraron unidades». Bajá el ISO de virtio-win y copialo a {path}.",
   "vms.actions.stopForcedHint": "Esta máquina no tiene sistema operativo, así que el apagado es forzado: no hay nadie adentro que atienda un apagado ordenado. Es inofensivo, no hay nada montado que se pueda corromper.",
-  "vms.actions.rebootForcedHint": "Sin sistema operativo el reinicio es forzado (se apaga y se enciende de verdad). Además es lo que hace falta para que tome un ISO recién montado: un reinicio normal no relee la configuración."
+  "vms.actions.rebootForcedHint": "Sin sistema operativo el reinicio es forzado (se apaga y se enciende de verdad). Además es lo que hace falta para que tome un ISO recién montado: un reinicio normal no relee la configuración.",
+  "vms.detail.fromLanInline": "desde tu red",
+  "vms.ports.homelabHelp": "Este panel funciona sobre tu red privada: los puertos que publiques salen en {direccion}, la dirección del servidor. Es la misma para todas las máquinas, así que cada puerto es de una sola —el panel no te deja repetir uno. Para llegar desde internet, reenviá ese mismo puerto en tu router.",
+  "vms.wizard.homelabNetwork": "Este panel funciona sobre una red privada: la máquina nace con su dirección propia y sale a internet compartiendo la del servidor. Entrás por la consola del panel, por VPN, y por los puertos que le publiques —que salen en la dirección del servidor dentro de tu red."
 }

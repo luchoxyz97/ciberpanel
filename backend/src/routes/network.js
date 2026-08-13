@@ -1,13 +1,17 @@
 'use strict'
 
+const net = require('node:net')
 const express = require('express')
 const { z } = require('zod')
 const db = require('../db/knex')
+const config = require('../config')
+const hostInventory = require('../services/hostInventory')
 const audit = require('../middleware/audit')
 const billing = require('../services/billing')
 const networkEngine = require('../services/networkEngine')
 const trialAccounts = require('../services/trialAccounts')
 const networkSettings = require('../services/networkSettings')
+const privateIpAllocator = require('../services/privateIpAllocator')
 const vmProvisioning = require('../services/vmProvisioning')
 const { validate } = require('../middleware/validate')
 const { authenticate, authorize, hasPermission } = require('../middleware/auth')
@@ -66,16 +70,26 @@ router.get('/options', authorize('vms.create'), asyncHandler(async (req, res) =>
   // que el pool este lleno y que la cuenta haya pagado -- no hay IP para nadie--,
   // y decir cualquier otra cosa manda al usuario a resolver algo que no lo
   // destraba.
-  const ofrece = (await networkSettings.getSettings()).dedicated_ip_enabled
-  const reason = !ofrece
-    ? 'disabled'
-    : !dedicated
-      ? 'no_bridge'
-      : esTrial
-        ? 'trial'
-        : Number(free) === 0 ? 'no_ips' : null
+  // `homelab` va ANTES que todo, incluso que `disabled`: es el unico motivo que
+  // no describe una situacion sino la naturaleza del panel. Con la red privada
+  // no hay pool, no hay bridge dedicado y no hay nada que se destrabe -- decir
+  // "el operador apago la oferta" invitaria a preguntar cuando la enciende.
+  const perfil = await networkSettings.getPerfilDeRed()
+  const reason = perfil.laboratorio
+    ? 'homelab'
+    : !perfil.ofrecePublicas
+        ? 'disabled'
+        : !dedicated
+            ? 'no_bridge'
+            : esTrial
+              ? 'trial'
+              : Number(free) === 0 ? 'no_ips' : null
 
   return ok(res, {
+    // Para que el asistente de alta pueda hablar del producto que este panel es
+    // de verdad: sin esto tendria que deducirlo del `reason`, y un `reason` es
+    // el motivo de UN rechazo, no una descripcion de la topologia.
+    operation_mode: perfil.mode,
     public_ip: {
       // El asistente tiene que poder DESHABILITAR el check y explicar por que,
       // en vez de dejar completar todo el formulario para fallar con un 409 al
@@ -119,6 +133,290 @@ router.post('/cutover', authorize('network.cutover'), asyncHandler(async (req, r
   return ok(res, { cutover_active: true })
 }))
 
+/* --- Modo de operacion -----------------------------------------------------
+ *
+ * Proveedor (el de siempre: pool de IPv4 publicas por el tunel) o laboratorio
+ * (NAT puro sobre una red privada, sin ninguna direccion publica). Ver
+ * `migrations/20260813000004_modo_de_operacion.js` para el porque de cada campo.
+ *
+ * LA LECTURA ES PARA CUALQUIER SESION, la escritura es de superadmin. Eso no es
+ * un descuido: el modo decide que le muestra el panel a TODO el mundo -- si el
+ * asistente ofrece IP publica, si el detalle de una VM habla de internet o de la
+ * red de casa, si el menu tiene «IPs públicas»--, asi que cada pantalla necesita
+ * saberlo. Lo que se publica en esa lectura es como esta armado el panel, no
+ * como esta armada la red: la direccion de publicacion, la interfaz de salida y
+ * las redes de confianza SOLO salen para quien puede cambiarlas.
+ */
+
+const ipv4 = z.string().refine((v) => net.isIPv4(v), { message: 'Debe ser una IPv4 valida' })
+
+const cidrLista = z.string().max(255).refine((v) => networkSettings.listaDeTexto(v).every(esCidrValido), {
+  message: 'Tiene que ser una lista de CIDR IPv4 separados por coma, ej. 192.168.1.0/24'
+})
+
+function esCidrValido (texto) {
+  const [ip, prefijo] = String(texto).split('/')
+  if (!net.isIPv4(ip)) return false
+  const n = Number(prefijo)
+  return prefijo !== undefined && Number.isInteger(n) && n >= 0 && n <= 32
+}
+
+/** Rango `[primera, ultima]` de un CIDR, para comparar solapamientos. */
+function rangoDe (cidrTexto) {
+  const { network, broadcast } = privateIpAllocator.parseCidr(cidrTexto)
+  return [network, broadcast]
+}
+
+function seSolapan (a, b) {
+  const [a1, a2] = rangoDe(a)
+  const [b1, b2] = rangoDe(b)
+  return a1 <= b2 && b1 <= a2
+}
+
+/**
+ * `null` para el campo vacio, y no cadena vacia.
+ *
+ * Es lo que hace que "no configurado" signifique "usa el default del modo": con
+ * `''` guardado, `Number('') || default` sigue cayendo al default pero
+ * `s.uplink_interface || 'wg0'` tambien -- y el dia que alguno de esos lectores
+ * cambie a `?? `, el panel empezaria a emitir `oifname ""`. Se normaliza una vez
+ * aca en vez de confiar en la falsedad de la cadena vacia en cinco lugares.
+ */
+const opcionalTexto = (schema) => z.union([z.literal('').transform(() => null), z.null(), schema]).optional()
+
+const modeSchema = z.object({
+  operation_mode: z.enum(networkSettings.MODOS),
+  uplink_interface: opcionalTexto(z.string().trim().max(32).regex(/^[A-Za-z0-9._@-]+$/, 'Nombre de interfaz invalido')),
+  publish_address: opcionalTexto(ipv4),
+  trusted_cidrs: opcionalTexto(cidrLista),
+  public_port_max: z.union([z.null(), z.coerce.number().int().min(1).max(65535)]).optional(),
+  reserved_host_ports: opcionalTexto(z.string().max(255).refine(
+    (v) => networkSettings.listaDeTexto(v).every((p) => /^\d+$/.test(p) && Number(p) >= 1 && Number(p) <= 65535),
+    { message: 'Tiene que ser una lista de puertos separados por coma, ej. 8096, 32400' }
+  )),
+  // Un nombre de DNS o una IP. No se valida contra el DNS a proposito: un DDNS
+  // recien creado todavia no resuelve, y rechazarlo obligaria a configurar el
+  // panel en un orden que no siempre se puede.
+  vpn_endpoint_host: opcionalTexto(z.string().trim().max(190).regex(/^[A-Za-z0-9._:-]+$/, 'Tiene que ser una IP o un nombre de dominio')),
+  vpn_mtu: z.union([z.null(), z.coerce.number().int().min(576).max(9000)]).optional()
+})
+
+/** Lo que ve cualquiera con sesion: el modo y, si hay, donde se publica. */
+function modoPublico (perfil) {
+  return {
+    operation_mode: perfil.mode,
+    // La direccion de publicacion SI sale para todos, y es a proposito: es
+    // literalmente lo que el usuario tiene que escribir en su cliente de SSH
+    // para entrar a su propia maquina. Esconderla haria que el panel publicara
+    // un puerto y no dijera donde. En proveedor va `null` -- ahi la direccion es
+    // la de cada VM, y esa ya la muestra el detalle de la VM.
+    publish_address: perfil.publishAddress,
+    offers_public_ip: perfil.ofrecePublicas
+  }
+}
+
+router.get('/mode', asyncHandler(async (req, res) => {
+  const perfil = await networkSettings.getPerfilDeRed()
+  const publico = modoPublico(perfil)
+  if (!hasPermission(req.user, 'network.mode.manage')) return ok(res, publico)
+
+  const s = await networkSettings.getSettings()
+  return ok(res, {
+    ...publico,
+    operation_mode_changed_at: s.operation_mode_changed_at,
+    // Los valores CRUDOS de la fila, no los resueltos: el formulario tiene que
+    // poder distinguir "vacio, usa el default" de "cargado con el mismo valor
+    // que el default". Si se le devolvieran los resueltos, guardar sin tocar
+    // nada convertiria todos los defaults en valores fijos, y el panel dejaria
+    // de seguir al `.env` para siempre sin que nadie lo haya decidido.
+    uplink_interface: s.uplink_interface,
+    publish_address_raw: s.publish_address,
+    trusted_cidrs: s.trusted_cidrs,
+    public_port_max: s.public_port_max,
+    reserved_host_ports: s.reserved_host_ports,
+    vpn_endpoint_host: s.vpn_endpoint_host,
+    vpn_mtu: s.vpn_mtu,
+    // Y los EFECTIVOS al lado, que es lo que de verdad esta rigiendo. Sin esto,
+    // un campo vacio no dice nada: el operador no puede saber si su VPN esta
+    // emitiendo 1340 o 1420 sin ir a leer el `.env` por SSH.
+    effective: {
+      uplink_interface: perfil.uplinkInterface,
+      publish_address: perfil.publishAddress,
+      trusted_cidrs: perfil.trustedCidrs,
+      public_port_max: perfil.publicPortMax,
+      reserved_host_ports: perfil.reservedHostPorts,
+      vpn_endpoint_host: perfil.vpnEndpointHost,
+      vpn_mtu: perfil.vpnMtu,
+      uses_masquerade: perfil.usaMasquerade,
+      uses_mark_routing: perfil.usaRuteoPorMarca
+    }
+  })
+}))
+
+/**
+ * Las interfaces del host con sus IPv4, para que el formulario las OFREZCA.
+ *
+ * Va aca y no en `/host`: quien configura el modo necesita este dato y solo
+ * este, y `/host` es la pantalla de capacidad (CPU, RAM, disco) con su propio
+ * permiso. Un nombre de interfaz mal tipeado no falla al guardar sino despues,
+ * cuando el `masquerade` queda acotado a algo que no existe y las VMs se quedan
+ * sin internet sin que nada lo relacione con este formulario.
+ */
+router.get('/host-interfaces', authorize('network.mode.manage'), asyncHandler(async (_req, res) => {
+  return ok(res, await hostInventory.ipv4Interfaces())
+}))
+
+router.put('/mode', authorize('network.mode.manage'), validate(modeSchema), asyncHandler(async (req, res) => {
+  const body = req.body
+  const laboratorio = body.operation_mode === networkSettings.MODO_LABORATORIO
+
+  // --- Lo que no se puede guardar a medias -----------------------------------
+  //
+  // Los dos campos obligatorios del laboratorio se exigen ACA y no en el schema
+  // porque solo son obligatorios en un modo. Sin ellos el panel quedaria
+  // diciendo que es un laboratorio mientras el generador no puede emitir ni la
+  // salida a internet de las VMs ni un solo puerto publicado: un estado que
+  // nadie eligio y que desde la pantalla se ve igual que uno que funciona.
+  if (laboratorio) {
+    const faltan = []
+    if (!body.uplink_interface) faltan.push('la interfaz por la que el servidor sale a internet')
+    if (!body.publish_address) faltan.push('la dirección del servidor en tu red, donde se publican los puertos')
+    if (faltan.length) {
+      throw ApiError.badRequest(
+        `Para pasar a modo laboratorio falta ${faltan.join(' y ')}. Sin eso las máquinas se quedan ` +
+        'sin salida a internet y no hay dónde publicarles un puerto.'
+      )
+    }
+  }
+
+  // --- Solapamientos que tumbarian el ruleset entero -------------------------
+  //
+  // Un `set` de nftables con `flags interval` rechaza elementos superpuestos, y
+  // un set invalido no tumba una regla: invalida el ruleset COMPLETO al validar,
+  // `nftApply` deja la tabla vigente intacta y el panel cree que aplico. El
+  // generador tiene su propia red de contencion (`sinSolapamientos`), pero
+  // rechazar ACA es lo unico que le dice al operador cual de sus CIDR es el
+  // problema -- alla se descarta en silencio.
+  const confianza = networkSettings.listaDeTexto(body.trusted_cidrs)
+  if (confianza.length) {
+    const subredesNat = await db('network_bridges')
+      .where({ mode: 'nat_shared' }).whereNotNull('subnet_cidr').pluck('subnet_cidr')
+    const vpnCidr = config.network.vpn.cidr
+
+    for (const c of confianza) {
+      const choque = [...subredesNat, ...(vpnCidr ? [vpnCidr] : [])].find((otro) => seSolapan(c, otro))
+      if (choque) {
+        throw ApiError.badRequest(
+          `La red de confianza ${c} se superpone con ${choque}, que ya usa el panel (la subred de las ` +
+          'máquinas o el pool de la VPN). Elegí un rango que no la incluya: si no, el firewall no ' +
+          'distingue entre "mi casa" y "las máquinas", y deja de poder aplicarse entero.'
+        )
+      }
+    }
+  }
+
+  const anterior = await networkSettings.getSettings()
+  const cambiaModo = anterior.operation_mode !== body.operation_mode
+
+  await db('network_settings').where({ id: 1 }).update({
+    operation_mode: body.operation_mode,
+    // Solo se sella cuando el modo CAMBIA. Editar la interfaz de salida sin
+    // alternar no es un cambio de modo, y pisar la fecha ahi haria que la
+    // pantalla dijera "en laboratorio desde hoy" sobre un panel que lleva meses.
+    ...(cambiaModo ? { operation_mode_changed_at: db.fn.now() } : {}),
+    uplink_interface: body.uplink_interface ?? null,
+    publish_address: body.publish_address ?? null,
+    trusted_cidrs: confianza.length ? confianza.join(',') : null,
+    public_port_max: body.public_port_max ?? null,
+    reserved_host_ports: networkSettings.listaDeTexto(body.reserved_host_ports).join(',') || null,
+    vpn_endpoint_host: body.vpn_endpoint_host ?? null,
+    vpn_mtu: body.vpn_mtu ?? null,
+    updated_at: db.fn.now()
+  })
+  // Antes del sync, no despues: el generador pide el perfil y con el cache vivo
+  // regeneraria el ruleset del modo VIEJO -- hasta un minuto de firewall que no
+  // corresponde, justo en la operacion que mas lo cambia.
+  networkSettings.invalidateSettings()
+
+  const perfil = await networkSettings.getPerfilDeRed()
+
+  // --- Avisos: lo que el panel NO puede arreglar solo ------------------------
+  //
+  // Son avisos y no errores. Todos describen cosas que se resuelven fuera del
+  // panel (una interfaz que todavia no levanto, una VM que quedo de otro modo),
+  // y bloquear el cambio por ellas dejaria al operador sin poder alternar
+  // justamente cuando esta armando la instalacion.
+  const avisos = []
+
+  if (perfil.uplinkInterface && !(await hostInventory.linkExists(perfil.uplinkInterface))) {
+    avisos.push(
+      `El servidor no tiene ninguna interfaz llamada "${perfil.uplinkInterface}". Mientras no exista, ` +
+      'las máquinas no van a tener salida a internet.'
+    )
+  }
+
+  if (laboratorio && perfil.publishAddress) {
+    const propias = (await hostInventory.ipv4Interfaces())
+      .flatMap((i) => i.addresses.map((a) => a.address))
+    if (propias.length && !propias.includes(perfil.publishAddress)) {
+      avisos.push(
+        `La dirección ${perfil.publishAddress} no está puesta en ninguna interfaz de este servidor ` +
+        `(tiene ${propias.join(', ')}). Los puertos publicados no van a responder hasta que coincidan.`
+      )
+    }
+  }
+
+  if (laboratorio) {
+    const conPublica = await db('vms').whereNotNull('ip_pool_id').count({ n: 'id' }).first()
+    if (Number(conPublica.n) > 0) {
+      avisos.push(
+        `Hay ${conPublica.n} máquina(s) que todavía tienen una IP pública asignada de cuando el panel ` +
+        'era un proveedor. No se les quita nada, pero esa dirección deja de usarse: sus puertos pasan a ' +
+        'publicarse en la dirección del servidor, como los de las demás. Para soltar esas direcciones ' +
+        'hay que editar cada máquina y sacarle la IP pública.'
+      )
+    }
+    const legacy = await db('vms')
+      .join('network_bridges', 'network_bridges.id', 'vms.network_bridge_id')
+      .where('network_bridges.mode', 'dedicated_ip').count({ n: 'vms.id' }).first()
+    if (Number(legacy.n) > 0) {
+      avisos.push(
+        `Hay ${legacy.n} máquina(s) en el modo anterior, con la IP pública configurada adentro del ` +
+        'huésped. En modo laboratorio el panel no les genera ninguna regla: hay que migrarlas a NAT ' +
+        'antes de que vuelvan a tener red.'
+      )
+    }
+  }
+
+  // El firewall se regenera SIEMPRE, aunque el modo no haya cambiado: los campos
+  // de este formulario (la interfaz de salida, la direccion de publicacion, las
+  // redes de confianza) se escriben todos dentro del ruleset.
+  let syncError = null
+  try {
+    await networkEngine.syncAllRules()
+  } catch (err) {
+    // No se revierte el guardado. La base es la verdad y el ruleset se
+    // reconcilia solo cada 15 minutos, o a mano con `POST /network/resync`;
+    // deshacer aca dejaria el caso peor -- ajustes viejos, reglas nuevas.
+    syncError = err.message
+    avisos.push(`Los ajustes quedaron guardados pero el firewall no se pudo regenerar: ${err.message}. Probá "Reaplicar reglas".`)
+  }
+
+  await audit.record(req, {
+    action: 'network.mode.update',
+    targetType: 'network',
+    details: {
+      from: anterior.operation_mode,
+      to: body.operation_mode,
+      uplink_interface: perfil.uplinkInterface,
+      publish_address: perfil.publishAddress,
+      rules_applied: !syncError
+    }
+  })
+
+  return ok(res, { ...modoPublico(perfil), warnings: avisos })
+}))
+
 /* --- Oferta de IP publica dedicada ----------------------------------------
  *
  * El interruptor y la migracion son DOS operaciones, no una. Apagar la oferta
@@ -149,6 +447,12 @@ router.get('/dedicated-ip', authorize('network.public_ip.manage'), asyncHandler(
   const settings = await networkSettings.getSettings()
   const filas = await vmsConPublica()
   return ok(res, {
+    // El interruptor y el modo son dos cosas, y la pantalla necesita las dos: en
+    // laboratorio no se entregan direcciones aunque el interruptor este en `on`,
+    // y ese `on` no es basura -- es lo que hace que volver a proveedor devuelva
+    // la oferta tal como estaba, sin que nadie tenga que acordarse de
+    // reencenderla.
+    operation_mode: settings.operation_mode,
     dedicated_ip_enabled: Boolean(settings.dedicated_ip_enabled),
     dedicated_ip_disabled_at: settings.dedicated_ip_disabled_at,
     assigned_public_ips: filas.length,

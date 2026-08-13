@@ -15,6 +15,7 @@ const networkEngine = require('./services/networkEngine')
 const wgEngine = require('./services/wgEngine')
 const vpnEligibility = require('./services/vpnEligibility')
 const vpnNetworks = require('./services/vpnNetworks')
+const vpcNetworks = require('./services/vpcNetworks')
 const mailer = require('./services/mailer')
 const mailQueue = require('./services/mailQueue')
 const authTokens = require('./services/authTokens')
@@ -496,6 +497,7 @@ async function runTrialSweep () {
         })
 
         await borrarRedesVpnSinDestino(vm)
+        await borrarRedesInternasSinDestino(vm)
         await avisarBorradoDePrueba(vm)
       } catch (err) {
         // Por VM y no por pasada: una que este en pleno alta devuelve 409 desde
@@ -562,6 +564,37 @@ async function borrarRedesVpnSinDestino (vm) {
     }
   } catch (err) {
     console.error(`[trial] no se pudieron borrar las redes VPN del dueño de ${vm.name}: ${err.message}`)
+  }
+}
+
+/**
+ * Lo mismo para las redes internas, y en una funcion APARTE.
+ *
+ * No es prolijidad: si estuviera dentro de la de la VPN, una falla del lado de
+ * la VPN se llevaria puesto el barrido de redes internas y viceversa, cuando no
+ * tienen nada que ver entre si. Y con su propio `try` por el mismo motivo que la
+ * otra -- un error aca no debe leerse como "no se pudo borrar la VM".
+ *
+ * El borrado es MENOS grave que el de una VPN: no destruye claves, una red
+ * interna es un nombre y una lista de ids. Va igual porque el criterio pedido es
+ * que se borren en los mismos casos, y porque una red cuyo dueño se quedo sin
+ * maquinas no puede volver a servir para nada.
+ */
+async function borrarRedesInternasSinDestino (vm) {
+  try {
+    const redes = await vpcNetworks.redesInternasHuerfanasDeTrial({ userId: vm.owner_user_id })
+    for (const red of redes) {
+      const { vms } = await vpcNetworks.eliminarRed(red)
+      await audit.record({}, {
+        action: 'vpc.network.delete',
+        targetType: 'vpc_network',
+        targetId: red.id,
+        details: { name: red.name, vms, reason: 'trial_expired' }
+      })
+      console.log(`[trial] red interna "${red.name}" borrada: a su dueño no le quedan maquinas`)
+    }
+  } catch (err) {
+    console.error(`[trial] no se pudieron borrar las redes internas del dueño de ${vm.name}: ${err.message}`)
   }
 }
 

@@ -55,6 +55,8 @@ const QuoteListPage = lazy(() => import('./features/quotes/QuoteListPage').then(
 const QuoteBuilderPage = lazy(() => import('./features/quotes/QuoteBuilderPage').then((m) => ({ default: m.QuoteBuilderPage })))
 const QuoteDetailPage = lazy(() => import('./features/quotes/QuoteDetailPage').then((m) => ({ default: m.QuoteDetailPage })))
 const VpnNetworkPage = lazy(() => import('./features/vpn/VpnNetworkPage').then((m) => ({ default: m.VpnNetworkPage })))
+const VpcPage = lazy(() => import('./features/vpc/VpcPage').then((m) => ({ default: m.VpcPage })))
+const VpcNetworkPage = lazy(() => import('./features/vpc/VpcNetworkPage').then((m) => ({ default: m.VpcNetworkPage })))
 const UsersPage = lazy(() => import('./features/admin/users/UsersPage').then((m) => ({ default: m.UsersPage })))
 const TemplatesPage = lazy(() => import('./features/admin/templates/TemplatesPage').then((m) => ({ default: m.TemplatesPage })))
 const IpPoolPage = lazy(() => import('./features/admin/ippool/IpPoolPage').then((m) => ({ default: m.IpPoolPage })))
@@ -110,6 +112,10 @@ export function App () {
                 `.all` tiene el permiso igual por herencia del rol Usuario. */}
             <Route path="vpn" element={<PermissionGuard perm="vpn.read.own"><VpnPage /></PermissionGuard>} />
             <Route path="vpn/:id" element={<PermissionGuard perm="vpn.read.own"><VpnNetworkPage /></PermissionGuard>} />
+            {/* `vpc.read.own` y no `.all`, mismo criterio que la VPN: la pantalla
+                lista lo propio de quien entra. */}
+            <Route path="redes-internas" element={<PermissionGuard perm="vpc.read.own"><VpcPage /></PermissionGuard>} />
+            <Route path="redes-internas/:id" element={<PermissionGuard perm="vpc.read.own"><VpcNetworkPage /></PermissionGuard>} />
             {/* En castellano como `/soporte`. `quotes.read.own` y no `.all`:
                 la pantalla lista lo propio de quien entra y el backend acota la
                 consulta por dueño; un admin tiene el permiso igual por herencia.

@@ -4,6 +4,7 @@ import profile from './profile.json'
 import support from './support.json'
 import admin from './admin.json'
 import vpn from './vpn.json'
+import vpc from './vpc.json'
 import vms from './vms.json'
 import dashboard from './dashboard.json'
 import consola from './console.json'
@@ -24,7 +25,11 @@ import quotes from './quotes.json'
  * imán de conflictos de merge.
  *
  * OJO con el spread: si dos archivos definieran la misma clave, el último gana
- * **en silencio**. `scripts/i18n-check.mjs` lo detecta.
+ * **en silencio**. `scripts/i18n-check.mjs` lo detecta, y también las dos fallas
+ * que no se ven: una clave usada en el código que no existe en ningún catálogo
+ * (la pantalla muestra la clave cruda) y una que falta en inglés (cae al
+ * español por la cadena de respaldo y la pantalla queda mezclada). Corre solo
+ * en `npm run build`.
  */
 export default {
   ...common,
@@ -33,6 +38,7 @@ export default {
   ...support,
   ...admin,
   ...vpn,
+  ...vpc,
   ...vms,
   ...dashboard,
   ...consola,

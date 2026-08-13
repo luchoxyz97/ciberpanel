@@ -19,6 +19,26 @@
  * @param {string|null} vpnCidr El pool entero de la VPN WireGuard.
  * @param {Object<string,string[]>} vpnSubnetsByVm `vm_id` -> subredes de las
  *   redes VPN habilitadas que tienen autorizada ESA VM.
+ * @param {object} perfil El perfil de red resuelto (`networkSettings.getPerfilDeRed`).
+ *   Es el UNICO lugar del que sale la topologia: interfaz de salida, si el SNAT
+ *   es fijo o `masquerade`, si hay ruteo por marca, sobre que direccion se
+ *   publican los puertos y quien es de confianza sin estar en una VPN.
+ *
+ * DOS TOPOLOGIAS, UN SOLO GENERADOR. Ver `migrations/..._modo_de_operacion.js`:
+ *
+ *   PROVEEDOR    salida por el tunel (`wg0`), SNAT a una publica conocida --
+ *                la /32 de la VM si la tiene, la del bridge si no--, marca
+ *                `fwmark 1` para que la vuelta se rutee por la tabla 100, y
+ *                cada VM publica sobre SU PROPIA direccion del pool.
+ *   LABORATORIO  salida por la NIC de la LAN con `masquerade` (la direccion la
+ *                reparte el router de la casa y cambia sola), sin marca --hay
+ *                una unica ruta por defecto-- y TODAS las VMs publican sobre la
+ *                MISMA direccion: la del host en la LAN.
+ *
+ * La diferencia que mas se paga si se ignora es la ultima. Con una sola
+ * direccion de publicacion, dos VMs no pueden publicar el mismo puerto; el
+ * generador emitiria las dos reglas y ganaria la primera, en silencio. Quien
+ * impide que eso llegue hasta aca es `networkEngine.openPort`.
  *
  * SOBRE LOS SETS. Hay dos preguntas distintas y NO se pueden contestar con el
  * mismo set, aunque durante un tiempo se intento:
@@ -26,8 +46,8 @@
  *   - `internos`       ¿es un DESTINO interno? Subredes NAT + el CIDR entero de
  *                      la VPN. Lo usan `premark` y el corte de egress.
  *   - `origenes_vm<N>` ¿este ORIGEN es de confianza para la VM N? Las `/32` de
- *                      las otras maquinas de su dueño + las subredes de las
- *                      redes VPN que la tienen autorizada.
+ *                      las maquinas con las que COMPARTE UNA RED INTERNA + las
+ *                      subredes de las redes VPN que la tienen autorizada.
  *
  * El CIDR de la VPN TIENE que ser destino interno -- sin eso la respuesta de una
  * VM a un peer se va por wg0 y se pierde -- pero NO puede ser origen de
@@ -35,8 +55,9 @@
  * cualquier otro.
  *
  * `origenes_vm<N>` lleva `/32` y no la subred del bridge, y esa es la diferencia
- * entre "mis maquinas" y "las maquinas de todos los clientes del panel":
- * `172.20.0.0/24` es una sola subred compartida por todos.
+ * entre "estas maquinas" y "las maquinas de todos los clientes del panel":
+ * `172.20.0.0/24` es una sola subred compartida por todos. Ser del mismo dueño
+ * NO alcanza para entrar en ese set: hace falta una red interna que lo diga.
  *
  * SOBRE LOS PUERTOS. La lista de puertos gobierna UNICAMENTE la exposicion a
  * internet, y por eso solo existe en una VM con IP publica. Hacia adentro no hay
@@ -46,12 +67,85 @@
  * puerto a internet y a la red interna a la vez.
  */
 
+/**
+ * Rango `[primera, ultima]` de una IP o un CIDR IPv4, como enteros sin signo.
+ *
+ * `>>> 0` en las dos puntas y no solo al final: `&` y `<<` operan sobre int32
+ * CON SIGNO, asi que cualquier red con el primer octeto >= 128 -- las
+ * 172.16/12 y 192.168/16 de RFC1918 incluidas-- sale negativa y las
+ * comparaciones de abajo dan al reves. Es el mismo pisotón que ya se pago una
+ * vez en `privateIpAllocator`.
+ */
+function rangoDe (elemento) {
+  const [ip, prefixStr] = String(elemento).split('/')
+  const octetos = ip.split('.')
+  if (octetos.length !== 4) return null
+  const base = octetos.reduce((acc, o) => ((acc << 8) + Number(o)) >>> 0, 0) >>> 0
+  const prefix = prefixStr === undefined ? 32 : Number(prefixStr)
+  if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) return null
+  const hostBits = 32 - prefix
+  const red = (hostBits === 32 ? 0 : (base & (~0 << hostBits))) >>> 0
+  const ultima = (red + 2 ** hostBits - 1) >>> 0
+  return [red, ultima]
+}
+
+/**
+ * Quita de la lista todo elemento CONTENIDO en otro.
+ *
+ * No es cosmetico ni una optimizacion: un `set` con `flags interval` rechaza
+ * elementos solapados, y un set invalido no tumba una regla sino el ruleset
+ * ENTERO al validar. `nftApply` deja entonces la tabla vigente intacta y el
+ * panel cree que aplico -- el peor final posible, porque el firewall real y el
+ * que muestra la pantalla dejan de ser el mismo sin que nada avise.
+ *
+ * Se vuelve alcanzable con las redes de confianza del laboratorio: el operador
+ * escribe `192.168.0.0/16` y ahi adentro pueden caer las /32 de sus propias VMs
+ * o la subred de una red VPN. La ruta que guarda la lista ya rechaza los
+ * solapamientos que puede ver en ese momento (ver `routes/network.js`), pero
+ * esto es la red de contencion: una VM creada DESPUES cae dentro de un CIDR que
+ * ya estaba guardado, y ahi no hay ninguna pantalla mirando.
+ *
+ * Se conserva el CONTENEDOR y se descarta el contenido, que es lo unico que no
+ * cambia el alcance: quien confia en la /16 ya confia en la /32 de adentro.
+ */
+function sinSolapamientos (elementos) {
+  const rangos = elementos.map((e) => ({ e, r: rangoDe(e) }))
+  // Lo que no parsea se deja pasar tal cual: no es tarea de esta funcion validar
+  // direcciones, y tragarse un elemento silenciosamente seria peor que el error
+  // de sintaxis que va a dar `nft -c` con un nombre concreto adelante.
+  return rangos
+    .filter(({ e, r }, i) => !r || !rangos.some(({ e: otro, r: rOtro }, j) =>
+      j !== i && rOtro && otro !== e &&
+      rOtro[0] <= r[0] && rOtro[1] >= r[1] &&
+      // Empate exacto (dos escrituras del mismo rango, `10.0.0.1` y
+      // `10.0.0.1/32`): gana el de menor indice, o se descartarian los dos.
+      !(rOtro[0] === r[0] && rOtro[1] === r[1] && j > i)))
+    .map(({ e }) => e)
+}
+
 function buildRulesetText ({
   tableName, bridges, vms, portForwards,
   internalSources = [], vpnCidr = null, vpnSubnetsByVm = {},
-  cutoverActive
+  // `{}` como default y no un backfill implicito: sin redes internas, ninguna VM
+  // alcanza a ninguna otra. Es el default correcto y el unico seguro -- si un
+  // llamador se olvidara de pasarlo, el efecto es que se cierra de mas, no que
+  // se abre de mas.
+  vpcMembersByNetwork = {},
+  cutoverActive, perfil = {}
 }) {
-  const natBridges = bridges.filter(b => b.mode === 'nat_shared' && b.enabled && b.subnet_cidr && b.nat_gateway_ip)
+  const laboratorio = Boolean(perfil.laboratorio)
+  // Sin perfil (llamadores viejos y tests que no lo pasan) se cae al valor que
+  // estaba escrito a mano aca: `wg0`. Es el comportamiento a conservar.
+  const uplink = perfil.uplinkInterface || (laboratorio ? null : 'wg0')
+  const publishAddress = laboratorio ? (perfil.publishAddress || null) : null
+  const trustedCidrs = Array.isArray(perfil.trustedCidrs) ? perfil.trustedCidrs : []
+
+  // En proveedor un bridge NAT sin `nat_gateway_ip` no puede emitir su SNAT: no
+  // hay direccion a la que traducir, y la regla saldria a medio escribir. En
+  // laboratorio ese campo no existe -- la salida es `masquerade`-- y exigirlo
+  // dejaria al bridge sin ninguna regla de salida, o sea a las VMs sin internet.
+  const natBridges = bridges.filter(b =>
+    b.mode === 'nat_shared' && b.enabled && b.subnet_cidr && (laboratorio || b.nat_gateway_ip))
 
   // DOS MODELOS CONVIVEN, y la diferencia esta en donde vive la IP publica.
   //
@@ -67,35 +161,77 @@ function buildRulesetText ({
   //
   // La combinacion `nat_shared` + `ip_address` no existia antes de este modelo,
   // asi que sirve de discriminador sin agregar una columna.
-  const legacyVms = vms.filter(v => v.bridge_mode === 'dedicated_ip' && v.ip_address)
+  //
+  // En LABORATORIO los dos conjuntos que dependen de una direccion publica se
+  // vacian, y eso NO es una simplificacion: es lo unico correcto. Una VM puede
+  // conservar su `ip_pool_id` de cuando el panel corria como proveedor --
+  // alternar de modo deliberadamente no le saca la IP a nadie, ver
+  // `assertPuedeOfrecerIpPublica`-- y emitir sus reglas igual generaria un
+  // `snat to <publica>` hacia una direccion que este host NO TIENE. El kernel
+  // acepta la regla sin chistar y las conexiones salen con un origen invalido:
+  // se van y no vuelve nada, con un sintoma que no apunta a ningun lado.
+  //
+  // Esas VMs no quedan incomunicadas: sus puertos publicados pasan a salir por
+  // la direccion del host en la LAN, como los de cualquier otra (ver el bloque
+  // de `prerouting` mas abajo).
+  const legacyVms = laboratorio ? [] : vms.filter(v => v.bridge_mode === 'dedicated_ip' && v.ip_address)
   const natVms = vms.filter(v => v.bridge_mode === 'nat_shared' && v.private_ip)
-  const natVmsConPublica = natVms.filter(v => v.ip_address)
+  const natVmsConPublica = laboratorio ? [] : natVms.filter(v => v.ip_address)
 
   // El `Set` no es cosmetico: `flags interval` rechaza elementos solapados, y un
   // duplicado no tumba una regla sino el ruleset ENTERO al validar -- nftApply
   // deja la tabla vigente intacta y el panel cree que aplico.
   const natSubnets = natBridges.map(b => b.subnet_cidr)
-  const internalNets = [...new Set([...natSubnets, ...internalSources])]
+  const internalNets = sinSolapamientos([...new Set([...natSubnets, ...internalSources])])
 
   /**
-   * Los ORIGENES en los que confia cada VM: las otras VMs de SU DUENO, mas las
-   * subredes de las redes VPN que la tienen autorizada.
+   * Los ORIGENES en los que confia cada VM: las otras VMs con las que COMPARTE
+   * UNA RED INTERNA, mas las subredes de las redes VPN que la tienen autorizada.
    *
-   * Son las `/32` de cada VM del dueno y NO la subred del bridge, que es la
-   * diferencia entre "mis maquinas" y "las maquinas de todos los clientes del
+   * Hasta el 2026-08-13 esto era `privadasPorDueno`: todas las maquinas de un
+   * dueno se veian entre si, en todos los puertos, sin que nadie lo pidiera. Ser
+   * del mismo dueno YA NO ALCANZA -- una base de datos y un servidor web del
+   * mismo cliente no tienen por que hablarse solo por haber nacido en la misma
+   * cuenta. Sin red interna compartida, la conexion cae en el `default-deny` por
+   * VM de mas abajo.
+   *
+   * Siguen siendo `/32` por maquina y NUNCA la subred del bridge, que es la
+   * diferencia entre "estas maquinas" y "las maquinas de todos los clientes del
    * panel": `172.20.0.0/24` es una sola subred compartida por todos.
    */
-  const privadasPorDueno = new Map()
-  for (const v of natVms) {
-    if (!privadasPorDueno.has(v.owner_user_id)) privadasPorDueno.set(v.owner_user_id, [])
-    privadasPorDueno.get(v.owner_user_id).push(v.private_ip)
+  const vmPorId = new Map(vms.map(v => [String(v.id), v]))
+  const paresPorVm = new Map()
+  for (const miembros of Object.values(vpcMembersByNetwork)) {
+    for (const idA of miembros) {
+      const a = vmPorId.get(String(idA))
+      if (!a || !a.private_ip) continue
+      for (const idB of miembros) {
+        if (String(idA) === String(idB)) continue
+        const b = vmPorId.get(String(idB))
+        if (!b || !b.private_ip) continue
+        // El dueno se comprueba ACA aunque la consulta y la ruta ya lo exijan.
+        // Es la ultima linea donde una fila corrupta -- una membresia que
+        // sobrevivio a una transferencia, un INSERT a mano-- todavia se puede
+        // impedir que abra la VM de un cliente a la de otro. Cuesta una
+        // comparacion y lo que evita no tiene vuelta atras.
+        if (b.owner_user_id !== a.owner_user_id) continue
+        if (!paresPorVm.has(String(idA))) paresPorVm.set(String(idA), new Set())
+        paresPorVm.get(String(idA)).add(b.private_ip)
+      }
+    }
   }
 
   const origenesPorVm = new Map()
   for (const v of natVms) {
-    const propias = (privadasPorDueno.get(v.owner_user_id) || []).filter(ip => ip !== v.private_ip)
+    const propias = [...(paresPorVm.get(String(v.id)) || [])].filter(ip => ip !== v.private_ip)
     const vpn = vpnSubnetsByVm[v.id] || []
-    const elementos = [...new Set([...propias, ...vpn])]
+    // Las redes de confianza del laboratorio entran en el set de TODA VM NAT, y
+    // eso es exactamente lo que significan: "desde la LAN de casa llego a mis
+    // maquinas sin publicar un puerto". Por eso la lista vale unicamente en modo
+    // laboratorio (`perfil.trustedCidrs` viene vacia en proveedor): ahi la
+    // subred de la casa seria la subred de un cliente cualquiera, y confiar en
+    // ella abriria todas las VMs de todos los clientes entre si.
+    const elementos = sinSolapamientos([...new Set([...propias, ...vpn, ...trustedCidrs])])
     if (elementos.length) origenesPorVm.set(String(v.id), elementos)
   }
 
@@ -216,6 +352,28 @@ function buildRulesetText ({
       lines.push(`        ip daddr ${v.ip_address} ${pf.protocol} dport ${pf.public_port} dnat to ${v.private_ip}:${pf.private_port} comment "vm:${v.id} publicado"`)
     }
   }
+
+  // LABORATORIO: no hay una direccion por VM, hay UNA sola para todas -- la del
+  // host en la LAN de la casa. Lo que distingue a que VM va cada conexion es
+  // entonces el PUERTO y nada mas, y por eso `networkEngine.openPort` exige que
+  // el puerto publicado sea unico en todo el panel y que no sea uno del host.
+  //
+  // Se acota con `ip daddr` a la direccion de publicacion y no se deja abierto a
+  // cualquier destino: sin eso, un paquete dirigido a OTRA direccion del host --
+  // la de una segunda NIC, la del tunel de la VPN-- entraria por la misma regla,
+  // y el operador terminaria publicando por caminos que no eligio.
+  //
+  // Sin `publishAddress` no se emite NADA. Es deliberado: publicar sobre una
+  // direccion que el panel no conoce solo puede salir mal, y el modo laboratorio
+  // no se puede activar sin cargarla (ver `PUT /network/mode`). Un panel que
+  // llegue aca sin ella tiene VMs igual de alcanzables por consola y por VPN.
+  if (laboratorio && publishAddress) {
+    for (const v of natVms) {
+      for (const pf of (forwardsByVm.get(v.id) || [])) {
+        lines.push(`        ip daddr ${publishAddress} ${pf.protocol} dport ${pf.public_port} dnat to ${v.private_ip}:${pf.private_port} comment "vm:${v.id} publicado en la LAN"`)
+      }
+    }
+  }
   lines.push('    }')
 
   lines.push('    chain postrouting {')
@@ -228,11 +386,25 @@ function buildRulesetText ({
   //
   // Es la otra mitad del NAT 1:1 -- entra por su publica y sale por su publica.
   for (const v of natVmsConPublica) {
-    lines.push(`        ip saddr ${v.private_ip} oifname "wg0" snat to ${v.ip_address} comment "vm:${v.id} salida 1:1"`)
+    lines.push(`        ip saddr ${v.private_ip} oifname "${uplink}" snat to ${v.ip_address} comment "vm:${v.id} salida 1:1"`)
   }
 
   for (const b of natBridges) {
-    lines.push(`        ip saddr ${b.subnet_cidr} oifname "wg0" snat to ${b.nat_gateway_ip} comment "bridge:${b.name}"`)
+    // `masquerade` y no `snat to <fija>` en laboratorio, y no es una preferencia
+    // de estilo: la direccion con la que ese host sale a internet se la da el
+    // router de la casa y cambia sola -- al reiniciar el modem, al vencer la
+    // concesion DHCP--. Un SNAT fijo escrito hoy deja a todas las VMs sin
+    // internet el dia que cambie, con un sintoma que no apunta a ningun lado.
+    // `masquerade` toma la direccion de la interfaz en el momento de cada
+    // conexion, que es lo unico que sobrevive a eso.
+    //
+    // Se paga que el kernel resuelve la direccion por paquete y que las
+    // conexiones vivas se cortan cuando la interfaz cambia de IP. Las dos cosas
+    // son lo correcto aca: no hay nada que preservar de una direccion que ya no
+    // es del host.
+    lines.push(laboratorio
+      ? `        ip saddr ${b.subnet_cidr} oifname "${uplink}" masquerade comment "bridge:${b.name} (laboratorio)"`
+      : `        ip saddr ${b.subnet_cidr} oifname "${uplink}" snat to ${b.nat_gateway_ip} comment "bridge:${b.name}"`)
   }
   lines.push('    }')
 
@@ -249,8 +421,22 @@ function buildRulesetText ({
   // en la tabla `main`, donde esta la ruta conectada del bridge.
   lines.push('    chain premark {')
   lines.push('        type filter hook prerouting priority -150; policy accept;')
-  for (const b of natBridges) {
-    lines.push(`        iifname "${b.name}" ip daddr != @internos meta mark set 1 comment "bridge:${b.name}"`)
+  // La cadena se declara SIEMPRE aunque quede vacia. Es del hook prerouting con
+  // prioridad -150 y su sola existencia no cambia nada (policy accept, cero
+  // reglas), pero que aparezca y desaparezca segun el modo haria que
+  // `nft list table inet vpscp` se viera estructuralmente distinto entre dos
+  // instalaciones del mismo panel, y eso es exactamente lo que confunde a quien
+  // diagnostica comparando contra el runbook.
+  //
+  // En LABORATORIO no se emite ninguna regla: no hay tabla de ruteo alternativa
+  // a la que mandar nada. El host tiene UNA ruta por defecto -- la del router de
+  // la casa-- y marcar el trafico solo lograria mandarlo a una tabla vacia, o
+  // sea tirarlo. Esto es lo que hay que borrar del modelo del proveedor, no lo
+  // que hay que adaptar.
+  if (perfil.usaRuteoPorMarca !== false && !laboratorio) {
+    for (const b of natBridges) {
+      lines.push(`        iifname "${b.name}" ip daddr != @internos meta mark set 1 comment "bridge:${b.name}"`)
+    }
   }
   lines.push('    }')
 
@@ -296,8 +482,14 @@ function buildRulesetText ({
   // es la privada. Es el mismo motivo por el que los puertos publicados se
   // matchean con `ct original proto-dst`. Como el tuple original define al FLUJO
   // y no al paquete, una sola linea alcanza los dos sentidos.
-  for (const v of natVms) {
-    if (!v.internet_egress && v.ip_address) {
+  //
+  // Se recorre `natVmsConPublica` y no `natVms`: en laboratorio ese conjunto es
+  // vacio a proposito (ver arriba), y emitir la regla por una `ip_address`
+  // heredada seria escribir un corte sobre una direccion que ya no lleva a esta
+  // VM. El corte que SI le corresponde -- el de la privada, saliente-- esta mas
+  // abajo y vale en los dos modos.
+  for (const v of natVmsConPublica) {
+    if (!v.internet_egress) {
       lines.push(`        ct original ip daddr ${v.ip_address} counter drop comment "vm:${v.id} egress-disabled (publica)"`)
     }
   }
@@ -373,17 +565,20 @@ function buildRulesetText ({
   for (const v of natVms) {
     // 1. LA RED INTERNA VA ABIERTA, sin lista de puertos.
     //
-    // Quien esta en `origenes_vm<N>` llego ahi porque el dueño lo puso: es otra
-    // maquina suya, o un integrante de una red VPN que el autorizo contra ESTA
-    // maquina. Pedirle ademas que enumere puertos es una segunda lista que dice
-    // lo mismo y que se olvida de actualizar; y en una VM con IP publica ni
-    // siquiera se puede expresar, porque una fila de `vm_port_forwards` abre el
-    // puerto a internet y a la red interna a la vez.
+    // Quien esta en `origenes_vm<N>` llego ahi porque el dueño lo puso: es una
+    // maquina suya que metio en la MISMA RED INTERNA que esta, o un integrante
+    // de una red VPN que el autorizo contra ESTA maquina. Pedirle ademas que
+    // enumere puertos es una segunda lista que dice lo mismo y que se olvida de
+    // actualizar; y en una VM con IP publica ni siquiera se puede expresar,
+    // porque una fila de `vm_port_forwards` abre el puerto a internet y a la red
+    // interna a la vez.
     //
     // Lo que hace que esto NO sea "abrir la VM al barrio" es de que esta hecho
-    // el set: las `/32` de las maquinas del dueño, nunca la subred del bridge.
-    // `172.20.0.0/24` es una sola subred compartida por todos los clientes del
-    // panel, asi que meterla ahi seria confiar en las VMs de desconocidos.
+    // el set: las `/32` de las maquinas que su dueño puso en la misma red
+    // interna, nunca la subred del bridge. `172.20.0.0/24` es una sola subred
+    // compartida por todos los clientes del panel, asi que meterla ahi seria
+    // confiar en las VMs de desconocidos. Y sin red interna que las junte, ni
+    // siquiera dos maquinas del mismo dueño entran una en el set de la otra.
     if (origenesPorVm.has(String(v.id))) {
       lines.push(`        ip saddr @origenes_vm${v.id} ip daddr ${v.private_ip} ct state new counter accept comment "vm:${v.id} interno"`)
     }
@@ -396,8 +591,17 @@ function buildRulesetText ({
     // no serviria para nada. El tuple original de conntrack es lo unico que
     // distingue una conexion que entro por el puerto publicado de una que llego
     // al puerto real por otro camino.
+    //
+    // El gate es "¿hay algo publicado?" y no "¿tiene IP publica?". En proveedor
+    // las dos preguntas dan lo mismo -- sin direccion propia no hay a que
+    // aplicarle un forward, y `resolvePortMode` no deja crear ninguno-- pero en
+    // laboratorio no hay ni una sola VM con IP publica y TODAS publican, sobre
+    // la direccion del host en la LAN. Con el gate viejo, el DNAT de prerouting
+    // mandaba la conexion a la privada y esta cadena la descartaba con el
+    // default-deny de mas abajo: puertos publicados que no responden nunca.
+    const publicaPuertos = laboratorio ? Boolean(publishAddress) : Boolean(v.ip_address)
     const byProtocol = new Map()
-    for (const pf of (v.ip_address ? forwardsByVm.get(v.id) || [] : [])) {
+    for (const pf of (publicaPuertos ? forwardsByVm.get(v.id) || [] : [])) {
       if (!byProtocol.has(pf.protocol)) byProtocol.set(pf.protocol, new Set())
       byProtocol.get(pf.protocol).add(pf.public_port)
     }

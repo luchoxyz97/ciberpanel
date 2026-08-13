@@ -7,6 +7,8 @@ const db = require('../db/knex')
 const config = require('../config')
 const nftGenerator = require('./nftGenerator')
 const nftApply = require('./nftApply')
+const networkSettings = require('./networkSettings')
+const vpcMembership = require('./vpcMembership')
 const libvirtDomain = require('./libvirtDomain')
 const { ApiError } = require('../utils/errors')
 
@@ -82,6 +84,12 @@ async function loadState () {
   const vpnCidr = config.network.vpn.cidr
   const internalSources = vpnCidr ? [vpnCidr] : []
 
+  // Que maquinas comparten red interna. Sale de `vpcMembership` y no de una
+  // consulta escrita aca -- como si esta la de la VPN-- porque el servicio que
+  // borra redes internas necesita la MISMA consulta y requiere a este modulo:
+  // tenerla aca haria un ciclo de `require`. Ver la cabecera de ese archivo.
+  const vpcMembersByNetwork = await vpcMembership.membresiasParaFirewall()
+
   return {
     bridges,
     vms,
@@ -89,7 +97,13 @@ async function loadState () {
     internalSources,
     vpnCidr,
     vpnSubnetsByVm,
-    cutoverActive: Boolean(settings && settings.cutover_active)
+    vpcMembersByNetwork,
+    cutoverActive: Boolean(settings && settings.cutover_active),
+    // El perfil sale de la MISMA fila que `cutover_active`, y se resuelve una
+    // sola vez por sync: el generador no debe volver a consultar la base -- es
+    // una funcion pura y esa es la unica razon por la que se puede probar sin
+    // host de por medio.
+    perfil: networkSettings.perfilDesde(settings)
   }
 }
 
@@ -112,8 +126,10 @@ async function loadVmForNetwork (vmId) {
 }
 
 /**
- * Publicar un puerto es, y es SOLO, exponerlo a internet. Por lo tanto exige una
- * IP publica.
+ * Publicar un puerto es exponerlo FUERA de la red de confianza de la VM. En modo
+ * proveedor eso significa internet, y por lo tanto exige una IP publica; en modo
+ * laboratorio significa la LAN de la casa, y lo unico que exige es que el panel
+ * sepa sobre que direccion del host publicar.
  *
  * Hubo un tiempo en que una VM sin IP publica tambien "abria puertos", pero eso
  * no publicaba nada: era una regla de firewall hacia la red interna, disfrazada
@@ -125,7 +141,30 @@ async function loadVmForNetwork (vmId) {
  * lista que mantener de ese lado. La unica lista que existe gobierna la
  * exposicion a internet, y sin direccion publica no tiene a que aplicarse.
  */
-function resolvePortMode (vm) {
+async function resolvePortMode (vm, perfil) {
+  perfil = perfil || await networkSettings.getPerfilDeRed()
+
+  // LABORATORIO: publicar es exponer en la direccion del host dentro de la LAN,
+  // y por eso NO hace falta ninguna IP publica -- no existe ninguna. Alcanza con
+  // que la VM tenga su privada y que el panel sepa sobre que direccion publicar.
+  //
+  // Que llegue o no desde internet ya no lo decide el panel sino el router de la
+  // casa, donde el operador reenvia (o no) ese puerto. Es una linea que el panel
+  // deliberadamente no cruza: no administra el router de nadie.
+  if (perfil.laboratorio) {
+    if (vm.bridge_mode === 'nat_shared' && vm.private_ip) {
+      if (!perfil.publishAddress) {
+        throw ApiError.badRequest(
+          'Este panel esta en modo laboratorio pero no tiene cargada la direccion de publicacion ' +
+          '(la IP del host en tu red). Sin eso no hay donde publicar un puerto. Se configura en ' +
+          'Administracion -> Ajustes -> Modo de operacion.'
+        )
+      }
+      return 'lan_nat'
+    }
+    throw ApiError.badRequest('La VM todavia no tiene una IP privada asignada: no se pueden abrir puertos')
+  }
+
   // Legacy: la publica vive adentro del huesped y la VM cuelga de `wanip`.
   if (vm.bridge_mode === 'dedicated_ip' && vm.ip_address) return 'dedicated_ip'
   // Modelo nuevo: privada fija + publica del host, publicada con NAT 1:1.
@@ -181,10 +220,15 @@ async function accessForward (vmId, osFamily) {
  * descarta de mas: cuesta un reintento entre 5565 opciones y no vale un join
  * contra network_bridges adentro del loop.
  */
-async function sortearPuertoOfuscado () {
+async function sortearPuertoOfuscado (perfil) {
   const { obfuscatedPortMin: min, obfuscatedPortMax: max } = config.network
+  // Los puertos del host se descartan siempre que la lista exista, aunque en
+  // proveedor venga vacia: el UDP de la VPN cae dentro de este mismo rango alto,
+  // y sortearlo le sacaria el tunel a todos los integrantes de todas las redes.
+  const reservados = new Set((perfil && perfil.reservedHostPorts) || [])
   for (let attempt = 0; attempt < 20; attempt++) {
     const candidate = min + Math.floor(Math.random() * (max - min))
+    if (reservados.has(candidate)) continue
     const dup = await db('vm_port_forwards').where({ public_port: candidate, protocol: 'tcp' }).first()
     if (!dup) return candidate
   }
@@ -197,7 +241,8 @@ async function listPorts (vmId) {
 
 async function openPort (vmId, { publicPort, privatePort, protocol, label }) {
   const vm = await loadVmForNetwork(vmId)
-  const mode = resolvePortMode(vm)
+  const perfil = await networkSettings.getPerfilDeRed()
+  const mode = await resolvePortMode(vm, perfil)
 
   // Los dos modos que llegan hasta aca (`dedicated_ip` y `public_nat`) publican
   // a internet, asi que valen las mismas reglas para los dos.
@@ -220,7 +265,7 @@ async function openPort (vmId, { publicPort, privatePort, protocol, label }) {
         'es lo que hace que no aparezca en el primer escaneo. Abrilo sin indicar puerto publico.'
       )
     }
-    publicPort = await sortearPuertoOfuscado()
+    publicPort = await sortearPuertoOfuscado(perfil)
     if (!label) label = vm.os_family === 'windows' ? 'rdp-obfuscated' : 'ssh-obfuscated'
   }
 
@@ -229,12 +274,52 @@ async function openPort (vmId, { publicPort, privatePort, protocol, label }) {
   // El piso no responde a nada de la red (ver el comentario en `config`), asi
   // que los dos limites se informan por separado: decirle a alguien que el 80
   // "no llega al host" seria mentirle.
-  const { publicPortMin: minPub, publicPortMax: maxPub } = config.network
+  // El techo sale del PERFIL y no de la configuracion: los 35565 son un limite
+  // de la red del proveedor, no del panel, y en un laboratorio no existe -- ahi
+  // los 65535 son publicables. El motivo del rechazo cambia con el modo, asi que
+  // el texto tambien: decirle a alguien que su puerto "no llega al host" cuando
+  // el techo lo puso el propio panel seria mandarlo a revisar la red equivocada.
+  const minPub = config.network.publicPortMin
+  const maxPub = perfil.publicPortMax
   if (!esAcceso && publicPort > maxPub) {
-    throw ApiError.badRequest(`El puerto publico no puede superar ${maxPub}: por encima de ese numero el trafico no llega al host y el puerto quedaria publicado pero muerto`)
+    throw ApiError.badRequest(perfil.laboratorio
+      ? `El puerto publico no puede superar ${maxPub}`
+      : `El puerto publico no puede superar ${maxPub}: por encima de ese numero el trafico no llega al host y el puerto quedaria publicado pero muerto`)
   }
   if (!esAcceso && publicPort < minPub) {
     throw ApiError.badRequest(`El puerto publico debe ser ${minPub} o mayor`)
+  }
+
+  // --- Lo que solo aplica cuando TODAS las VMs comparten una direccion --------
+  //
+  // En proveedor cada VM publica sobre SU PROPIA /32 del pool y el DNAT esta
+  // acotado por `ip daddr`, asi que dos VMs pueden publicar el mismo puerto y
+  // ninguna le saca nada al host. En laboratorio la direccion es una sola --la
+  // del host en la LAN-- y el puerto es lo unico que distingue a que VM va cada
+  // conexion: dos reglas para el mismo puerto las emitiria igual el generador y
+  // ganaria la primera, en silencio. El chequeo tiene que estar ACA, que es
+  // donde hay alguien mirando que pueda elegir otro numero.
+  if (perfil.laboratorio) {
+    if (perfil.reservedHostPorts.includes(publicPort)) {
+      throw ApiError.conflict(
+        `El puerto ${publicPort} lo usa el propio host (panel, SSH, VPN o uno que reservaste): ` +
+        'publicarlo aca se lo sacaria, y en el caso del panel te dejaria sin forma de entrar a devolverlo. ' +
+        'Elegi otro numero.'
+      )
+    }
+    const ocupado = await db('vm_port_forwards')
+      .join('vms', 'vms.id', 'vm_port_forwards.vm_id')
+      .where({ 'vm_port_forwards.public_port': publicPort, 'vm_port_forwards.protocol': protocol })
+      .whereNot('vm_port_forwards.vm_id', vmId)
+      .select('vms.name')
+      .first()
+    if (ocupado) {
+      throw ApiError.conflict(
+        `El puerto ${publicPort}/${protocol} ya lo publica la maquina "${ocupado.name}". ` +
+        'En este panel todas las maquinas publican sobre la misma direccion, asi que cada puerto ' +
+        'es de una sola. Elegi otro numero.'
+      )
+    }
   }
 
   // La reserva del rango vale para lo que ELIGE el usuario, no para lo que
@@ -370,6 +455,34 @@ async function cortarAccesoVpn (subnetCidr, ips) {
   }
 }
 
+/**
+ * Corta los flujos YA establecidos entre maquinas que dejaron de compartir una
+ * red interna. Se llama al sacarles la red, al deshabilitarla y al borrarla.
+ *
+ * Gemela de `cortarAccesoVpn` y por el mismo motivo: sacar una `/32` del set
+ * solo decide sobre conexiones NUEVAS, y lo que ya estaba abierto lo sigue
+ * dejando pasar `ct state established,related accept`. Sin esto, una sesion SSH
+ * entre dos VMs sobrevive a que su dueño las separe, y el cambio "parece que no
+ * se aplico" hasta que alguien la cierra.
+ *
+ * LA DIFERENCIA con la version de la VPN esta en los DOS SENTIDOS. Alla el
+ * origen es siempre la subred del tunel: los peers no reciben conexiones, las
+ * inician. Aca cualquiera de las dos maquinas pudo haber iniciado la que esta
+ * viva, y conntrack indexa por el tuple ORIGINAL -- borrar solo `-s a -d b`
+ * dejaria en pie todo lo que empezo del otro lado.
+ *
+ * Recibe pares y no una lista plana justamente para no cortar de mas: si otra
+ * red interna del mismo dueño sigue uniendo a esas dos maquinas, ese par no
+ * llega hasta aca (ver `vpcMembership.paresVigentes`).
+ */
+async function cortarAccesoInterno (pares) {
+  for (const [a, b] of pares || []) {
+    if (!a || !b) continue
+    await flushConntrack('-s', a, '-d', b)
+    await flushConntrack('-s', b, '-d', a)
+  }
+}
+
 async function setEgress (vmId, enabled) {
   const vm = await loadVmForNetwork(vmId) // 404 si no existe
   await db('vms').where({ id: vmId }).update({ internet_egress: enabled, updated_at: db.fn.now() })
@@ -422,24 +535,39 @@ async function auditIsolation () {
  * (`vmProvisioning.createVm`) llama esto -- Fase 2 no toca nftables
  * directamente, delega toda la red a este servicio.
  *
- * Solo lo tiene una VM CON IP publica: SSH/RDP en un puerto alto sorteado. Sin
- * publica no se crea nada -- ver el comentario de abajo.
+ * En PROVEEDOR solo lo tiene una VM CON IP publica: SSH/RDP en un puerto alto
+ * sorteado. Sin publica no se crea nada -- ver el comentario de abajo.
  *
- * Devuelve `{ mode, port, obfuscated }`, o `null` si la VM no tiene IP publica.
+ * En LABORATORIO lo tiene TODA VM, porque ahi no hay ninguna con IP publica y
+ * sin esto ninguna quedaria alcanzable desde la LAN. El sorteo cambia de motivo
+ * sin cambiar de codigo: alla esconde el 22/3389 de los escaneos de internet, y
+ * aca es la unica forma de que cada maquina tenga SU puerto -- todas publican
+ * sobre la misma direccion, asi que el 22 le puede tocar a una sola.
+ *
+ * Devuelve `{ mode, port, obfuscated }`, o `null` si no corresponde publicar.
  */
 async function provisionDefaultPorts (vmId, { os = 'linux' } = {}) {
   const vm = await loadVmForNetwork(vmId)
+  const perfil = await networkSettings.getPerfilDeRed()
   const privatePort = puertoDeAcceso(os)
 
-  // Sin IP publica NO se crea ningun forward, y eso es el modelo, no un olvido:
-  // la VM ya es alcanzable en TODOS sus puertos desde sus origenes de confianza
-  // -- las otras maquinas de su dueño y las redes VPN que la autoricen -- y la
-  // consola del panel entra aunque no haya red. Publicar un puerto ahi seria
-  // exponer a internet lo unico que no hace falta exponer.
-  if (!vm.ip_address) return null
+  // En proveedor, sin IP publica NO se crea ningun forward, y eso es el modelo,
+  // no un olvido: la VM ya es alcanzable en TODOS sus puertos desde sus origenes
+  // de confianza -- las otras maquinas de su dueño y las redes VPN que la
+  // autoricen -- y la consola del panel entra aunque no haya red. Publicar un
+  // puerto ahi seria exponer a internet lo unico que no hace falta exponer.
+  //
+  // En laboratorio el razonamiento se invierte: "publicar" no es exponer a
+  // internet sino hacerla alcanzable desde la casa, que es justamente lo que se
+  // quiere. Y hace falta la direccion de publicacion, sin la cual el forward
+  // seria una fila que el generador no puede emitir.
+  const corresponde = perfil.laboratorio
+    ? Boolean(vm.private_ip && perfil.publishAddress)
+    : Boolean(vm.ip_address)
+  if (!corresponde) return null
 
   const label = os === 'windows' ? 'rdp-obfuscated' : 'ssh-obfuscated'
-  const publicPort = await sortearPuertoOfuscado()
+  const publicPort = await sortearPuertoOfuscado(perfil)
 
   // `kind: 'user'` y no 'system'. El 'system' existia como seguro contra dejarse
   // afuera de la propia maquina: exige `network.ports.manage.system`, que el rol
@@ -454,7 +582,7 @@ async function provisionDefaultPorts (vmId, { os = 'linux' } = {}) {
   // 'dedicated_ip', que era cierto cuando publicar implicaba IP dedicada y hoy
   // le miente al caso mas comun (NAT con publica). Nadie lo lee todavia, pero
   // un campo que miente se lee tarde o temprano.
-  return { mode: resolvePortMode(vm), port: publicPort, obfuscated: true }
+  return { mode: await resolvePortMode(vm, perfil), port: publicPort, obfuscated: true }
 }
 
 module.exports = {
@@ -462,6 +590,7 @@ module.exports = {
   puertoDeAcceso,
   accessForward,
   cortarAccesoVpn,
+  cortarAccesoInterno,
   resolvePortMode,
   listPorts,
   openPort,

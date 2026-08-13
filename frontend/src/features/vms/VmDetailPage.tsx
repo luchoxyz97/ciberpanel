@@ -40,6 +40,8 @@ import { errorMessage } from '../../shared/errorMessage'
 import { useToast } from '../../shared/useToast'
 import { porMes, porMinuto } from '../../shared/format'
 import { qk } from '../../shared/queryKeys'
+import { useOperationMode } from '../../shared/useOperationMode'
+import { vpcApi } from '../../api/endpoints'
 import { useT } from '../../i18n/t'
 import { useFormato } from '../../i18n/format'
 import { Trans } from '../../i18n/Trans'
@@ -187,6 +189,13 @@ export function VmDetailPage () {
     queryKey: [...qk.vm(vmId), 'ports'],
     queryFn: () => vmsApi.listPorts(vmId),
     enabled: tab === 'ports'
+  })
+  // A qué redes internas pertenece esta máquina. Solo en su solapa, como las
+  // demás: es un dato de red y no vale la consulta en las otras tres.
+  const vpcQuery = useQuery({
+    queryKey: qk.vpcNetworksDeVm(vmId),
+    queryFn: () => vpcApi.listNetworks(vmId),
+    enabled: tab === 'network' && (hasPermission('vpc.read.own') || hasPermission('vpc.read.all'))
   })
   // El consumo cuesta un proceso externo en el host, así que se pide SOLO en la
   // pestaña que lo muestra. Los 5 s son lo que hace que el porcentaje de CPU
@@ -403,6 +412,11 @@ export function VmDetailPage () {
     onError
   })
 
+  // Arriba de los `return` de carga a propósito: es un hook, y llamarlo después
+  // de un return condicional lo saltearía en el primer render y React tiraría
+  // "rendered fewer hooks than expected".
+  const { esLaboratorio, publishAddress } = useOperationMode()
+
   if (vmQuery.isLoading) return <CircularProgress />
   if (vmQuery.isError || !vmQuery.data) return <Alert severity="error">{t('vms.detail.loadError')}</Alert>
 
@@ -410,6 +424,8 @@ export function VmDetailPage () {
   const conn = connQuery.data
   const running = (vm.live_state || vm.last_known_state) === 'running'
 
+  const puedeVerVpc = hasPermission('vpc.read.own') || hasPermission('vpc.read.all')
+  const redesDeLaVm = vpcQuery.data || []
   const canPower = hasPermission('vms.power.own') || hasPermission('vms.power.all')
   const canDelete = hasPermission('vms.delete.own') || hasPermission('vms.delete.all')
   const canReinstall = hasPermission('vms.reinstall.own') || hasPermission('vms.reinstall.all')
@@ -469,9 +485,22 @@ export function VmDetailPage () {
    * ninguna lista que mantener de ese lado.
    */
   const tienePublica = Boolean(vm.network.ip_address)
+
+  /**
+   * En un panel sobre red privada la solapa existe SIEMPRE, y no porque se haya
+   * relajado la regla: la regla es la misma —se publica lo que sale fuera de la
+   * red de confianza de la máquina— y lo que cambió es dónde sale. Ahí no hay
+   * ninguna IP pública, así que atarla a `tienePublica` la escondería en el
+   * único modo donde publicar un puerto es la forma normal de llegar.
+   *
+   * `direccionPublicada` es lo que se le muestra al usuario junto a cada puerto,
+   * y es la misma para todas las máquinas del panel: la del servidor en la red.
+   */
+  const direccionPublicada = esLaboratorio ? publishAddress : vm.network.ip_address
+  const puedePublicar = esLaboratorio ? Boolean(publishAddress) : tienePublica
   // Si le quitan la IP pública mientras se mira la solapa de Puertos, esa solapa
   // deja de existir: sin esto la pantalla quedaría en blanco.
-  const solapa = tab === 'ports' && !tienePublica ? 'overview' : tab
+  const solapa = tab === 'ports' && !puedePublicar ? 'overview' : tab
 
   function copy (v: string) { navigator.clipboard.writeText(v).then(() => setToast(t('common.actions.copied'))).catch(() => {}) }
 
@@ -674,7 +703,7 @@ export function VmDetailPage () {
         <Tab value="overview" label={t('vms.detail.tabs.overview')} />
         <Tab value="access" label={t('vms.detail.tabs.access')} />
         <Tab value="network" label={t('vms.detail.tabs.network')} />
-        {tienePublica && <Tab value="ports" label={t('vms.detail.tabs.ports')} />}
+        {puedePublicar && <Tab value="ports" label={t('vms.detail.tabs.ports')} />}
       </Tabs>
 
       {solapa === 'overview' && (
@@ -930,6 +959,37 @@ export function VmDetailPage () {
 
       {solapa === 'network' && (
         <Stack spacing={2}>
+          {/* A qué otras máquinas llega esta. Va PRIMERO en la solapa de red
+              porque es la pregunta que trae a alguien acá: dos servidores
+              propios que no se pinguean. El default —no ve a ninguna— no
+              produce ningún error en ninguna parte, así que si esta tarjeta no
+              lo dijera, no lo diría nada. */}
+          {puedeVerVpc && vm.network.private_ip && (
+            <Card variant="outlined">
+              <CardContent>
+                <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }} flexWrap="wrap" useFlexGap>
+                  <Typography variant="subtitle2">{t('vpc.onVm.title')}</Typography>
+                  <Button size="small" onClick={() => navigate('/redes-internas')}>{t('vpc.onVm.manage')}</Button>
+                </Stack>
+                {redesDeLaVm.length === 0
+                  ? <Typography variant="body2" color="text.secondary">{t('vpc.onVm.none')}</Typography>
+                  : (
+                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                      {redesDeLaVm.map((r) => (
+                        <Chip
+                          key={r.id}
+                          size="small"
+                          label={r.name}
+                          variant={r.enabled ? 'filled' : 'outlined'}
+                          onClick={() => navigate(`/redes-internas/${r.id}`)}
+                        />
+                      ))}
+                    </Stack>
+                    )}
+              </CardContent>
+            </Card>
+          )}
+
           <Card variant="outlined">
             <CardContent>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} justifyContent="space-between">
@@ -1056,9 +1116,17 @@ export function VmDetailPage () {
         <Card variant="outlined">
           <CardContent>
             <Alert severity="info" sx={{ mb: 2 }}>
+              {/* El «desde dónde» sale del modo del panel: en un laboratorio
+                  decir «desde internet» sería falso, y es justo la frase que
+                  decide si alguien publica o no un puerto. */}
               <Trans k="vms.ports.help" c={{ b: <b /> }}
-                v={{ from: t('vms.detail.fromInternetInline') }} />
+                v={{ from: esLaboratorio ? t('vms.detail.fromLanInline') : t('vms.detail.fromInternetInline') }} />
             </Alert>
+            {esLaboratorio && (
+              <Alert severity="info" sx={{ mb: 2 }}>
+                {t('vms.ports.homelabHelp', { direccion: publishAddress || '—' })}
+              </Alert>
+            )}
             {canPorts && (
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }} alignItems={{ sm: 'center' }}>
                 <TextField size="small" label={t('vms.ports.vmPort')} type="number" required
@@ -1096,7 +1164,7 @@ export function VmDetailPage () {
                             adentro. Mostrar `private_ip:private_port` escondia el
                             puerto sorteado y hacia parecer que no se habia
                             publicado nada. */}
-                        <code>{`${vm.network.ip_address}:${p.public_port}`}</code>
+                        <code>{`${direccionPublicada}:${p.public_port}`}</code>
                       </TableCell>
                       <TableCell>{p.private_port}</TableCell>
                       <TableCell>{p.protocol.toUpperCase()}</TableCell>

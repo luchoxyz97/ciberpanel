@@ -1250,6 +1250,16 @@ async function transferVm (vm, toUserId) {
     // Se sueltan todas y no se migran a una red del nuevo dueño: quien recibe la
     // VM decide a que redes suyas sumarla, si es que quiere.
     await trx('vpn_network_vms').where({ vm_id: vm.id }).del()
+
+    // Y lo mismo con las redes internas, por el motivo identico: las que la
+    // tenian son del dueño VIEJO, y dejarlas le regalaria a sus otras maquinas
+    // acceso permanente a una que ya no es suya -- por un camino que no pasa por
+    // ninguna pantalla del panel.
+    //
+    // El generador tiene una comprobacion de dueño que ignoraria esas filas
+    // igual, pero eso es la red de contencion: lo correcto es que la membresia
+    // no sobreviva a la transferencia, no que sobreviva y no se aplique.
+    await trx('vpc_network_vms').where({ vm_id: vm.id }).del()
   })
 
   // El firewall tiene que reflejar esa baja ya, no en el proximo reconcile. Va

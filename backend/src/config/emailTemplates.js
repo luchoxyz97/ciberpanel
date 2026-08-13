@@ -254,6 +254,84 @@ ${BOTON('{{vm_url}}', 'Open the machine in the panel')}`
     }
   },
 
+  /**
+   * El alta en un panel que corre sobre una red PRIVADA (modo laboratorio).
+   *
+   * Es una tercera plantilla y no un parche de las otras dos porque el motor no
+   * tiene condicionales y las dos afirman cosas que ahi son falsas: la publica
+   * promete "desde internet", y la privada asegura que la maquina "no es
+   * alcanzable desde internet" y ofrece agregarle una IP publica que ese panel
+   * no tiene para dar. Las dos mandarian al usuario a hacer algo que no existe.
+   *
+   * Lo que cambia de fondo es de quien depende llegar desde afuera: ahi ya no
+   * es del panel sino del router de la casa, y el correo lo dice en vez de
+   * prometerlo.
+   */
+  'vm.created.homelab': {
+    descripcion: 'La VM terminó de crearse en un panel sobre red privada (modo laboratorio): se llega por la dirección del servidor dentro de la red.',
+    sensible: true,
+    vars: [
+      'full_name', 'vm_name', 'vm_user', 'vm_password', 'vm_url',
+      'vm_host_ip', 'vm_host_port', 'vm_private_ip', 'vm_private_port'
+    ],
+    defaults: {
+      es: {
+        subject: 'Tu máquina "{{vm_name}}" ya está lista',
+        body_html: `<p style="${P}">Hola {{full_name}}:</p>
+<p style="${P}">Tu máquina virtual <b>{{vm_name}}</b> terminó de crearse y ya podés usarla. Este panel funciona sobre una <b>red privada</b>, así que se entra <b>desde la red</b>, no desde internet.</p>
+
+<p style="${P}"><b>1. Desde cualquier equipo de la red</b>, con la dirección del servidor:</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">
+  <tr><td style="${DATO}">Dirección</td><td style="${VALOR}">{{vm_host_ip}}</td></tr>
+  <tr><td style="${DATO}">Puerto</td><td style="${VALOR}">{{vm_host_port}}</td></tr>
+</table>
+<p style="${CHICO}">La dirección es la del servidor y es la misma para todas las máquinas: lo que cambia es el puerto, y por eso hay que indicarlo al conectarse.</p>
+
+<p style="${P}"><b>2. Desde tus otras máquinas y por VPN</b>, con la dirección propia de esta máquina:</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">
+  <tr><td style="${DATO}">Dirección</td><td style="${VALOR}">{{vm_private_ip}}</td></tr>
+  <tr><td style="${DATO}">Puerto</td><td style="${VALOR}">{{vm_private_port}}</td></tr>
+</table>
+
+<p style="${P}">Y estas son las credenciales, iguales para los dos accesos:</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">
+  <tr><td style="${DATO}">Usuario</td><td style="${VALOR}">{{vm_user}}</td></tr>
+  <tr><td style="${DATO}">Contraseña</td><td style="${VALOR}">{{vm_password}}</td></tr>
+</table>
+<p style="${CHICO}"><b>Cambiala apenas entres.</b> Viajó por correo y va a quedar en tu buzón: cualquiera que lea este mensaje puede entrar a tu máquina.</p>
+<p style="${CHICO}">Si la contraseña no te funciona, entrá por la <b>consola del panel</b> y cambiala desde adentro: la consola anda aunque la VM no tenga red, y el panel te avisa ahí si no pudo aplicarla.</p>
+${BOTON('{{vm_url}}', 'Ver la máquina en el panel')}`
+      },
+      en: {
+        subject: 'Your machine "{{vm_name}}" is ready',
+        body_html: `<p style="${P}">Hi {{full_name}},</p>
+<p style="${P}">Your virtual machine <b>{{vm_name}}</b> has finished provisioning and is ready to use. This panel runs on a <b>private network</b>, so you get in <b>from the network</b>, not from the internet.</p>
+
+<p style="${P}"><b>1. From any machine on the network</b>, using the server address:</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">
+  <tr><td style="${DATO}">Address</td><td style="${VALOR}">{{vm_host_ip}}</td></tr>
+  <tr><td style="${DATO}">Port</td><td style="${VALOR}">{{vm_host_port}}</td></tr>
+</table>
+<p style="${CHICO}">The address is the server's and it is the same for every machine: what changes is the port, so you have to specify it when connecting.</p>
+
+<p style="${P}"><b>2. From your other machines and over VPN</b>, using this machine's own address:</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">
+  <tr><td style="${DATO}">Address</td><td style="${VALOR}">{{vm_private_ip}}</td></tr>
+  <tr><td style="${DATO}">Port</td><td style="${VALOR}">{{vm_private_port}}</td></tr>
+</table>
+
+<p style="${P}">These are the credentials, the same for both ways in:</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">
+  <tr><td style="${DATO}">User</td><td style="${VALOR}">{{vm_user}}</td></tr>
+  <tr><td style="${DATO}">Password</td><td style="${VALOR}">{{vm_password}}</td></tr>
+</table>
+<p style="${CHICO}"><b>Change it as soon as you get in.</b> It travelled by email and will stay in your mailbox: anyone who reads this message can get into your machine.</p>
+<p style="${CHICO}">If the password doesn't work, get in through the <b>panel console</b> and change it from there: the console works even when the VM has no network, and the panel tells you there if it couldn't apply it.</p>
+${BOTON('{{vm_url}}', 'Open the machine in the panel')}`
+      }
+    }
+  },
+
   'vm.created.private': {
     descripcion: 'La VM terminó de crearse y NO tiene IP pública (sólo acceso por la IP privada).',
     sensible: true,

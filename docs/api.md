@@ -136,10 +136,15 @@ Tres roles jerárquicos, con `level` numérico:
 | `network.egress.toggle.all` | | ✔ | ✔ |
 | `network.resync` | | ✔ | ✔ |
 | `network.cutover` | | | ✔ |
+| `network.mode.manage` | | | ✔ |
 | `vpn.read.own` | ✔ | ✔ | ✔ |
 | `vpn.read.all` | | ✔ | ✔ |
 | `vpn.manage.own` | ✔ | ✔ | ✔ |
 | `vpn.manage.all` | | ✔ | ✔ |
+| `vpc.read.own` | ✔ | ✔ | ✔ |
+| `vpc.read.all` | | ✔ | ✔ |
+| `vpc.manage.own` | ✔ | ✔ | ✔ |
+| `vpc.manage.all` | | ✔ | ✔ |
 | `quotes.read.own` | ✔ | ✔ | ✔ |
 | `quotes.read.all` | | ✔ | ✔ |
 | `quotes.create` | ✔ | ✔ | ✔ |
@@ -639,6 +644,9 @@ Ojo que este camino **no** saca del trial: es una acreditación a mano, no un pa
 | | Endpoint | Permiso |
 |---|---|---|
 | ✅ | `GET /network/options` | `vms.create` |
+| ✅ | `GET /network/mode` | solo sesión (respuesta recortada sin `network.mode.manage`) |
+| ✅ | `PUT /network/mode` | `network.mode.manage` (solo superadmin) |
+| ✅ | `GET /network/host-interfaces` | `network.mode.manage` |
 | ✅ | `GET /network/bridges` · `/:id` | `network.bridges.read` (admin) |
 | ✅ | `POST /network/resync` | `network.resync` |
 | ✅ | `POST /network/cutover` | `network.cutover` (solo superadmin, una sola vez) |
@@ -651,7 +659,8 @@ gateways, la IP de salida compartida) nunca sale del backend.
 ```json
 { "data": {
   "public_ip": { "available": true, "reason": null, "price_per_hour": 0.010959, "price_per_month": 8.0 },
-  "private": { "available": true }
+  "private": { "available": true },
+  "operation_mode": "provider"
 } }
 ```
 
@@ -669,8 +678,15 @@ equivocado manda a esperar algo que no desbloquea nada.
 | `no_bridge` | No hay bridge de IP dedicada habilitado en el host | Lo configura un administrador |
 | `trial` | La cuenta todavía no hizo ninguna compra | Recargando por Mercado Pago, o un ticket de soporte |
 | `no_ips` | El pool está sin direcciones libres | Esperar a que se libere una |
+| `disabled` | El operador apagó la oferta | Preguntarle a él: no se destraba pagando ni esperando |
+| `homelab` | **El panel corre sobre una red privada: no hay pool** | Nada. No es una situación, es cómo está armado el panel |
 
-La precedencia es esa: el trial va **antes** que `no_ips` porque es la condición del usuario y
+`homelab` va **primero que todos**, incluso que `disabled`, porque es el único que no describe una
+situación transitoria. Con la oferta apagada la dirección puede volver; acá no hay ninguna que
+esperar, y decir «por el momento» mandaría a la gente a abrir un ticket por algo que no va a pasar.
+El rechazo del backend tiene su propia clave por lo mismo (`errors.vm.publicIpNotInHomelab`).
+
+La precedencia del resto es esa: el trial va **antes** que `no_ips` porque es la condición del usuario y
 tiene una acción clara de su lado — decirle que no quedan IPs a alguien que igual no podría pedirla
 sería mandarlo a esperar algo que no lo desbloquea.
 
@@ -679,6 +695,81 @@ sería mandarlo a esperar algo que no lo desbloquea.
 > `vmProvisioning.createVm`, que mira al dueño. Por lo mismo, `reason === 'trial'` **no** es un
 > predicado confiable de «soy una cuenta de prueba»: queda enmascarado por la precedencia. Para eso
 > está `is_trial` en `GET /billing/me`.
+
+#### Modo de operación — `/network/mode`
+
+Proveedor (pool de IPv4 públicas por el túnel) o laboratorio (NAT puro sobre una red privada, sin
+ninguna dirección pública). Ver `README.md` §«Modo de operación» y `docs/runbook-network.md`.
+
+**La lectura no pide permiso más allá de la sesión**, y no es un descuido: el modo decide qué le
+muestra el panel a *todo* el mundo —si el asistente ofrece IP pública, si el detalle de una VM habla
+de internet o de la red de casa, si el menú tiene «IPs públicas»—, así que cada pantalla necesita
+saberlo. Lo que se publica es cómo está armado el panel, no cómo está armada la red:
+
+```json
+{ "data": { "operation_mode": "homelab", "publish_address": "192.168.1.50", "offers_public_ip": false } }
+```
+
+`publish_address` sí sale para cualquiera, y es deliberado: es literalmente lo que el usuario
+escribe en su cliente de SSH para entrar a su propia máquina. Esconderlo dejaría al panel publicando
+un puerto sin decir dónde. En modo proveedor va `null` —ahí la dirección es la de cada VM, y esa ya
+la trae el detalle de la VM.
+
+Con `network.mode.manage` se agregan los valores **crudos** de la fila (`uplink_interface`,
+`publish_address_raw`, `trusted_cidrs`, `public_port_max`, `reserved_host_ports`,
+`vpn_endpoint_host`, `vpn_mtu`) y un objeto `effective` con los **resueltos**. Hacen falta los dos:
+vacío significa «usá el default del modo», y si el formulario recibiera solo los resueltos, abrirlo
+y guardar sin tocar nada convertiría cada default en un valor fijo para siempre.
+
+**`PUT /network/mode`** guarda todo junto, en una transacción, y regenera el ruleset entero. Son
+decisiones de un solo movimiento: alternar sin cargar la interfaz de salida deja a las máquinas sin
+internet, y sin la dirección de publicación las deja sin puertos.
+
+| Campo | Tipo | Vacío significa |
+|---|---|---|
+| `operation_mode` | `"provider"` \| `"homelab"` | — (obligatorio) |
+| `uplink_interface` | nombre de interfaz | `wg0` · **obligatorio en `homelab`** |
+| `publish_address` | IPv4 | — · **obligatorio en `homelab`** |
+| `trusted_cidrs` | CIDR separados por coma | nadie |
+| `public_port_max` | 1–65535 | 35565 / 65535 según el modo |
+| `reserved_host_ports` | puertos separados por coma | solo los del panel |
+| `vpn_endpoint_host` | IP o nombre de dominio | `VPN_ENDPOINT_HOST` |
+| `vpn_mtu` | 576–9000 | `VPN_MTU` / 1420 |
+
+Rechaza con 400 los `trusted_cidrs` que se superponen con una subred NAT o con el pool de la VPN, y
+**nombra cuál choca**: un `set` de nftables con `flags interval` rechaza elementos solapados, y un
+set inválido invalida el ruleset *entero* al validar —`nftApply` deja la tabla vigente intacta y el
+panel cree que aplicó.
+
+La respuesta trae `warnings`: cosas que el panel no puede arreglar solo y que **no** bloquean el
+cambio (la interfaz no existe todavía, la dirección no está puesta en ninguna interfaz, quedan VMs
+con IP pública o en el bridge legacy). Si el `nft -f` falla, los ajustes quedan guardados igual y el
+aviso lo dice —revertir dejaría el caso peor: ajustes viejos con reglas nuevas.
+
+Queda en `audit_log` como `network.mode.update`.
+
+**`GET /network/host-interfaces`** devuelve las interfaces del host con sus IPv4 (`ip -j -4 addr`),
+para que el formulario las ofrezca en vez de pedir que se escriban a mano. Un nombre mal tipeado no
+falla al guardar: falla después, con el `masquerade` acotado a algo que no existe.
+
+```json
+{ "data": [ { "name": "eno1", "up": true, "addresses": [ { "address": "192.168.1.50", "prefix_len": 24 } ] } ] }
+```
+
+En un host donde `ip` no soporte `-j` devuelve una lista vacía y el formulario cae a texto libre:
+perder la ayuda no puede impedir configurar el panel.
+
+#### Lo que cambia en modo laboratorio
+
+| Endpoint | En `homelab` |
+|---|---|
+| `POST /ip-pool` · `PATCH` · `DELETE` | **400** `errors.network.poolNotInHomelab`. La lectura sigue abierta: lo cargado no se borra |
+| `POST /vms` con `public_ip: true` | **400** `errors.vm.publicIpNotInHomelab` |
+| `PATCH /vms/:id` con `public_ip: true` | ídem |
+| `POST /vms/:id/ports` | **permitido sin IP pública**: publica en `publish_address`. El puerto es único en todo el panel y no puede ser uno del host |
+| `GET /vms/:id/connection` | `host` es `publish_address`, y un método sin forward publicado no se anuncia |
+| `GET /vms/:id/rdp` | usa `publish_address`; sin forward publicado devuelve 400 en vez de caer al 3389 |
+| Correo de alta | plantilla `vm.created.homelab` en vez de `vm.created.public`/`.private` |
 
 ### 3.8 Auditoría — `/audit`
 
@@ -691,6 +782,12 @@ Filtros `?action=`, `?target_type=`, `?actor_id=`. Orden descendente por id. Las
 Acciones registradas hoy: `auth.login`, `auth.login.failed`, `user.create`, `user.update`, `user.delete`, `credits.movement`, `plan.create`, `plan.update`, `plan.delete`, `billing.settings.update`, `billing.cycle.manual`, `template.create`, `template.update`, `template.delete`, `ippool.create`, `ippool.update`, `ippool.delete`.
 
 ---
+
+**`PATCH /ip-pool/:id`** — además de `gateway`, `mtu`, `status` y `notes`, acepta **`nat_egress: true`**: designa esa dirección como la salida a internet de las VMs en NAT compartida. Hace tres cosas en una transacción — apunta ahí el `nat_gateway_ip` del bridge NAT, deja la IP `reserved` (si siguiera `free` el asignador se la daría a la próxima VM que pidiera una pública) y devuelve la anterior a `free` — y después regenera el ruleset.
+
+409 si la IP está `assigned` a una VM: serían dos cosas reclamando la misma dirección. Y `nat_egress: false` se rechaza con 400 a propósito — un bridge NAT sin dirección de salida no emite regla de SNAT, así que desmarcar dejaría a todas las máquinas sin internet. La forma de cambiarla es marcar otra, que suelta la anterior sola.
+
+**`PATCH /network/bridges/:id`** valida `nat_gateway_ip` en dos niveles: **409** si está asignada a una VM (siempre es un error) y un `warnings[]` en la respuesta si no está en el pool (puede ser legítima en un host cuyo pool no se cargó). Antes era texto libre sin comprobar: escribir ahí una IP equivocada dejaba a todas las máquinas NAT sin internet **sin ningún error visible**, porque el ruleset sale válido y se aplica.
 
 ### 3.11 Registro y contraseñas — `/auth`
 
@@ -905,6 +1002,34 @@ cuenta y acredita en el acto. No depende de que haya pasarela configurada.
 
 ---
 
+### 3.18 Redes internas — `/vpc`
+
+Qué máquinas de un mismo dueño se ven entre sí. **Dos VMs no se alcanzan por ser de la misma cuenta**: hace falta que compartan una red interna. Es gratis y no toca `billing`.
+
+| Método | Ruta | Permiso |
+|---|---|---|
+| GET | `/vpc/networks` | `vpc.read.own` \| `.all` |
+| POST | `/vpc/networks` | `vpc.manage.own` \| `.all` |
+| GET | `/vpc/networks/:id` | ídem lectura |
+| PATCH | `/vpc/networks/:id` | ídem escritura |
+| DELETE | `/vpc/networks/:id` | ídem escritura |
+
+**`GET /vpc/networks`** — las propias, o todas con `.all`. Acepta `?vm_id=N` para contestar «a qué redes pertenece esta máquina», que es lo que muestra el detalle de una VM; hereda el filtro por dueño, así que preguntar por una VM ajena devuelve vacío. Cada fila trae `vm_count`.
+
+**`POST /vpc/networks`** — `{ "name": "Producción", "vm_ids": [1, 2] }`. `vm_ids` es opcional: una red puede nacer vacía. 409 si el dueño ya tiene una red con ese nombre.
+
+**`PATCH /vpc/networks/:id`** — `{ "name"?, "enabled"?, "vm_ids"? }`. **`vm_ids` reemplaza la lista entera**: `[]` deja la red sin alcance y omitirlo no la toca.
+
+Las máquinas elegidas tienen que ser **del dueño de la red** y tener `private_ip`. Un solo mensaje de error para los tres casos posibles (no existe, no es del dueño, no tiene red privada), a propósito: distinguirlos convertiría el endpoint en una forma de enumerar IDs de VM ajenas.
+
+Sacar una máquina de una red, deshabilitarla o borrarla **corta las conexiones ya establecidas** entre las máquinas afectadas, en los dos sentidos — salvo los pares que otra red interna del mismo dueño siga uniendo. Sin eso, rehacer los sets solo decidiría sobre conexiones nuevas y un SSH en curso sobreviviría al cambio.
+
+Una red interna **no tiene subred ni interfaz**, a diferencia de una VPN: no reparte direcciones ni reserva un bloque. Las máquinas siguen en el mismo bridge con su `/32`; lo único que decide la lista es qué `/32` entra en el set `origenes_vm<N>` de quién.
+
+**Borrado automático**: los mismos casos que una red VPN — la ruta `DELETE`, el barrido de VMs de prueba cuando a un trial se le borra la última máquina, y `scripts/limpiar-redes-vpn-huerfanas.js`. Transferir una VM a otra cuenta la saca de todas las redes internas del dueño anterior.
+
+---
+
 ## 4. Modelo de datos
 
 35 tablas en `luchovm`, en `utf8mb4_unicode_ci` (la base fue creada con `utf8_bin`/utf8mb3, así que cada migración declara el charset explícitamente en vez de heredarlo).
@@ -940,16 +1065,17 @@ roles ──< role_permissions >── permissions
 | `credit_transactions` | Libro mayor del saldo: el porqué de cada movimiento |
 | `refresh_tokens` | Sesiones; se guarda el SHA-256, nunca el token |
 | `os_templates` | Catálogo qcow2 |
-| `ip_pool` | Las 17 `/32` públicas, con `gateway` y `mtu` |
+| `ip_pool` | Las 17 `/32` públicas, con `gateway` y `mtu`. Dos van `reserved` y nunca se entregan: la del propio host (nginx, API y endpoint VPN) y la de salida NAT compartida. **Cuál es la de salida no se guarda acá**: sale de `network_bridges.nat_gateway_ip`, que es su fuente de verdad, y el listado la marca con un `nat_egress` calculado |
 | `vms` | Estado lógico; `managed=0` para las adoptadas. `created_by_trial` marca las nacidas en una cuenta de prueba y `trial_delete_after` es su fecha de borrado, escrita al suspenderlas por deuda. Las dos las limpia el primer pago aprobado |
 | `audit_log` | Bitácora |
 | `app_settings` | Fila única. Política de cuentas (`registration_enabled`, `allowed_email_domains`, `trial_max_vms`, `trial_delete_after_hours`) más `panel_name`, `logo_url` y `support_email`, lo único que la API expone **sin autenticar** (`GET /settings/public`), porque el login y la pantalla de cuenta suspendida los necesitan antes de que exista un token — o justo cuando dejó de existir |
 | `capacity_settings` | Fila única: los topes de hierro del host. El disco lleva **dos**: `max_disk_gb` acota lo prometido y `min_free_disk_gb` mira bytes reales. Ver el README. **Los límites de las cuentas de prueba NO viven acá**: su `enabled` los apagaría en silencio, así que van en `app_settings` |
 | `payments` | Recargas de saldo. `credit_price` congelado, `UNIQUE(provider, external_id)` contra el reintento del webhook y `credit_transaction_id` como prueba de que se acreditó una sola vez |
 | `network_bridges` | Los bridges del host y su `mode` (`dedicated_ip` / `nat_shared`). El usuario nunca los elige: manda un booleano y el backend resuelve |
-| `network_settings` | Fila única: `cutover_active`, el interruptor del deny-by-default |
+| `network_settings` | Fila única: `cutover_active` (deny-by-default), `dedicated_ip_enabled` (la oferta de IP pública) y `operation_mode` + su configuración de red (proveedor / laboratorio) |
 | `vm_port_forwards` | Puertos publicados por VM. `unique(vm_id, private_port, protocol)` |
 | `vpn_networks` / `vpn_peers` / `vpn_network_vms` | Redes WireGuard de acceso, sus integrantes y a qué VMs llega cada una. Las claves privadas van cifradas con `VPN_KEY_SECRET` |
+| `vpc_networks` / `vpc_network_vms` | Redes internas: qué máquinas de un mismo dueño se ven entre sí. **Sin `subnet_cidr` ni tarifa**, a diferencia de las VPN: no reparte direcciones ni agrupa ningún recurso escaso, así que no hay bloque que reservar ni nada que cobrar |
 | `support_ticket_messages` / `support_ticket_attachments` | Mensajes (append-only) y adjuntos de cada ticket |
 | `quotes` / `quote_items` / `quote_item_links` | Presupuestos. `kind` es `varchar` y no `enum` a propósito: sumar un concepto nuevo es una entrada en el registro de cotizables, no una migración |
 | `knex_migrations` / `knex_migrations_lock` | Estado de las migraciones. Las gestiona knex, no se tocan a mano |
@@ -1002,7 +1128,7 @@ El barrido de VMs de prueba es la **única acción destructiva automática** del
 poner `trial_delete_after_hours` en 0 desde el panel — aquel dice «no le pongas fecha a ninguna VM
 nueva», este dice «no ejecutes las fechas que ya están puestas».
 
-Las 17 IPs públicas **no forman un rango contiguo**: son `/32` ruteadas individualmente al bridge desde los `PostUp` de `/etc/wireguard/wg0.conf`.
+Las 17 IPs públicas **no forman un rango contiguo**: son `/32` ruteadas individualmente al bridge desde los `PostUp` de `/etc/wireguard/wg0.conf`. Dieciséis figuran ahí como `ip route add … dev wanip` y son entregables; la restante (`38.180.185.97`) figura como `ip addr add … dev wanip` porque es una dirección **del host** —ahí escuchan nginx, la API y el endpoint UDP de la VPN—, y por eso está en el pool como `reserved`. `scripts/import-ips.js --from-wireguard` reconoce las dos formas y carga cada una con el estado que le corresponde.
 
 ### El pool de IPs y `wg0.conf` son dos cosas distintas
 

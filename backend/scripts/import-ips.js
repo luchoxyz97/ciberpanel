@@ -13,6 +13,21 @@
  * aditivo** — nunca modifica ni borra lo que ya esta en la base, asi que una IP
  * que diste de baja desde el panel no reaparece.
  *
+ * `--from-wireguard` reconoce DOS formas, y no una:
+ *
+ *   PostUp = ip route add &lt;ip&gt;/32 dev &lt;bridge&gt;    -&gt; entregable  (status free)
+ *   PostUp = ip addr  add &lt;ip&gt;/32 dev &lt;bridge&gt;    -&gt; del HOST    (status reserved)
+ *
+ * La segunda existia y se saltaba. El efecto: el bloque contratado tenia 17
+ * direcciones y el pool mostraba 16 -- faltaba justamente la del propio
+ * servidor, que es donde escucha el panel. No es "una IP que no hace falta
+ * cargar": si no esta en la tabla, nada le impide a un administrador darla de
+ * alta despues como libre y que el asignador se la entregue a una VM, que se
+ * llevaria puesto el acceso al panel. Por eso entra, y entra RESERVADA.
+ *
+ * Que sea `ip addr add` y no `ip route add` es exactamente lo que la distingue:
+ * una direccion del host no se rutea HACIA una VM, vive EN el bridge.
+ *
  * Uso:
  *   node scripts/import-ips.js --ips 1.2.3.4,5.6.7.8      # lista explicita
  *   node scripts/import-ips.js --from-file ips.txt        # una IP por linea
@@ -50,14 +65,27 @@ function parseArgs (argv) {
   return args
 }
 
+const NOTA_HOST = 'Direccion del propio servidor (ahi escucha el panel): no se entrega a ninguna VM'
+
 function fromWireguard () {
   if (!fs.existsSync(WG_CONF)) throw new Error(`No existe ${WG_CONF}`)
   const conf = fs.readFileSync(WG_CONF, 'utf8')
-  const re = new RegExp(String.raw`^\s*PostUp\s*=\s*ip route add\s+(\d+\.\d+\.\d+\.\d+)/32\s+dev\s+${config.infra.bridge}\b`, 'gm')
-  const ips = new Set()
+  // `route|addr` en el mismo regex y no dos pasadas: asi el orden de aparicion
+  // en el archivo decide, y una direccion que figurara de las dos formas no
+  // puede terminar contada dos veces con estados distintos.
+  const re = new RegExp(
+    String.raw`^\s*PostUp\s*=\s*ip\s+(route|addr)\s+add\s+(\d+\.\d+\.\d+\.\d+)/32\s+dev\s+${config.infra.bridge}\b`,
+    'gm'
+  )
+  const porIp = new Map()
   let m
-  while ((m = re.exec(conf)) !== null) ips.add(m[1])
-  return [...ips]
+  while ((m = re.exec(conf)) !== null) {
+    // La primera aparicion manda: si una direccion ya entro como del host, una
+    // ruta posterior no la degrada a entregable.
+    if (porIp.has(m[2])) continue
+    porIp.set(m[2], m[1] === 'addr' ? { status: 'reserved', notes: NOTA_HOST } : { status: 'free' })
+  }
+  return [...porIp].map(([ip, extra]) => ({ ip, ...extra }))
 }
 
 function fromRoutes () {
@@ -74,12 +102,22 @@ function fromFile (path) {
     .filter(Boolean)
 }
 
+/**
+ * Todos los origenes hablan el mismo idioma: `{ ip, status, notes? }`.
+ *
+ * Solo `--from-wireguard` sabe distinguir una direccion del host de una
+ * entregable, porque es el unico que lee el ARCHIVO donde esa diferencia esta
+ * escrita. Los otros tres reciben una lista de direcciones a secas y no tienen
+ * de donde deducirlo, asi que todas entran libres -- si una es del host, se la
+ * marca despues desde el panel.
+ */
 function collect (args) {
+  const libres = (ips) => ips.map(ip => ({ ip, status: 'free' }))
   switch (args.source) {
     case 'wireguard': return fromWireguard()
-    case 'routes': return fromRoutes()
-    case 'file': return fromFile(args.file)
-    case 'list': return args.list.split(',').map(s => s.trim()).filter(Boolean)
+    case 'routes': return libres(fromRoutes())
+    case 'file': return libres(fromFile(args.file))
+    case 'list': return libres(args.list.split(',').map(s => s.trim()).filter(Boolean))
     default: throw new Error('Falta indicar el origen: --ips, --from-file, --from-wireguard o --from-routes')
   }
 }
@@ -92,20 +130,22 @@ async function main () {
     return
   }
 
-  const ips = collect(args)
-  const invalidas = ips.filter(ip => !net.isIPv4(ip))
+  const encontradas = collect(args)
+  const invalidas = encontradas.filter(e => !net.isIPv4(e.ip)).map(e => e.ip)
   if (invalidas.length) throw new Error(`IPs invalidas: ${invalidas.join(', ')}`)
-  if (!ips.length) {
+  if (!encontradas.length) {
     console.log('No se encontro ninguna IP en el origen indicado.')
     return
   }
 
   const numeric = s => s.split('.').reduce((acc, o) => acc * 256 + Number(o), 0)
-  const unicas = [...new Set(ips)].sort((a, b) => numeric(a) - numeric(b))
+  const porIp = new Map()
+  for (const e of encontradas) if (!porIp.has(e.ip)) porIp.set(e.ip, e)
+  const unicas = [...porIp.values()].sort((a, b) => numeric(a.ip) - numeric(b.ip))
 
   const existentes = new Set(await db('ip_pool').pluck('ip_address'))
-  const nuevas = unicas.filter(ip => !existentes.has(ip))
-  const yaEstaban = unicas.filter(ip => existentes.has(ip))
+  const nuevas = unicas.filter(e => !existentes.has(e.ip))
+  const yaEstaban = unicas.filter(e => existentes.has(e.ip))
 
   const gateway = args.gateway || config.infra.gateway
   const mtu = args.mtu || config.infra.mtu
@@ -113,7 +153,11 @@ async function main () {
   console.log(`Origen: ${args.source} — ${unicas.length} IP(s) encontradas`)
   console.log(`Ya en la base (se dejan como estan): ${yaEstaban.length}`)
   console.log(`A agregar: ${nuevas.length}`)
-  for (const ip of nuevas) console.log(`  + ${ip}/32  gw ${gateway}  mtu ${mtu}`)
+  // El estado se imprime SIEMPRE y no solo cuando es reservada: "por que esta
+  // no la puedo asignar" se contesta en esta linea o no se contesta.
+  for (const e of nuevas) {
+    console.log(`  + ${e.ip}/32  gw ${gateway}  mtu ${mtu}  [${e.status}]${e.status === 'reserved' ? '  ← del host, no se entrega' : ''}`)
+  }
 
   if (!nuevas.length) return
 
@@ -122,17 +166,23 @@ async function main () {
     return
   }
 
-  await db('ip_pool').insert(nuevas.map(ip => ({
-    ip_address: ip,
+  await db('ip_pool').insert(nuevas.map(e => ({
+    ip_address: e.ip,
     prefix_len: 32,
     gateway,
     mtu,
-    status: 'free',
-    notes: `Importada con scripts/import-ips.js (--from-${args.source})`
+    status: e.status,
+    notes: e.notes
+      ? `${e.notes}. Importada con scripts/import-ips.js (--from-${args.source})`
+      : `Importada con scripts/import-ips.js (--from-${args.source})`
   })))
 
-  console.log(`\n${nuevas.length} IP(s) agregadas al pool.`)
+  const reservadas = nuevas.filter(e => e.status === 'reserved').length
+  console.log(`\n${nuevas.length} IP(s) agregadas al pool${reservadas ? `, ${reservadas} de ellas reservadas` : ''}.`)
   console.log(`Recorda que cada una necesita su ruta "ip route add <ip>/32 dev ${config.infra.bridge}" en ${WG_CONF}: el panel no toca ese archivo.`)
+  if (reservadas) {
+    console.log('Las reservadas ya estan en ese archivo como "ip addr add": son del host y no necesitan ruta.')
+  }
 }
 
 main()

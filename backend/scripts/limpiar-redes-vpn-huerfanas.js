@@ -2,8 +2,8 @@
 'use strict'
 
 /**
- * Borra las redes VPN que quedaron sin dueño con maquinas antes de que el
- * barrido de VMs de prueba aprendiera a llevarselas.
+ * Borra las redes VPN --y las redes internas-- que quedaron sin dueño con
+ * maquinas antes de que el barrido de VMs de prueba aprendiera a llevarselas.
  *
  * Existe porque el arreglo NO es retroactivo, y no puede serlo. El barrido borra
  * las redes como consecuencia directa de un borrado que acaba de hacer el, asi
@@ -35,6 +35,22 @@
  * dia que se agregue una excepcion -- y esta es la version que corre a mano, sin
  * nadie mirando el resultado despues.
  *
+ * ------------------------------------------------------------------------
+ * POR QUE TAMBIEN BARRE LAS REDES INTERNAS, Y POR QUE EL ARCHIVO NO CAMBIO DE
+ * NOMBRE
+ * ------------------------------------------------------------------------
+ *
+ * Las redes internas nacieron con el barrido ya enseñado, asi que NO tienen el
+ * problema retroactivo que motivo este script: no puede haber una huerfana
+ * anterior al arreglo, porque el arreglo es anterior a la funcionalidad. Estan
+ * aca por otra razon -- que haya UN solo lugar donde correr la limpieza-- y como
+ * red de contencion por si el barrido de `server.js` se salteara alguna.
+ *
+ * El nombre del archivo se conserva aunque ahora diga media verdad: esta citado
+ * en la documentacion y puede estar en un cron. Renombrarlo para ganar exactitud
+ * en el nombre, a cambio de que un cron deje de encontrarlo en silencio, es un
+ * mal negocio.
+ *
  * Uso:
  *   node scripts/limpiar-redes-vpn-huerfanas.js            # simulacion
  *   node scripts/limpiar-redes-vpn-huerfanas.js --apply    # borra de verdad
@@ -43,16 +59,38 @@
 const db = require('../src/db/knex')
 const audit = require('../src/middleware/audit')
 const vpnNetworks = require('../src/services/vpnNetworks')
+const vpcNetworks = require('../src/services/vpcNetworks')
 
 async function main () {
   const apply = process.argv.includes('--apply')
 
-  const redes = await vpnNetworks.redesHuerfanasDeTrial()
+  const hayVpn = await listarVpn()
+  const hayVpc = await listarVpc()
 
-  if (!redes.length) {
-    console.log('No hay redes VPN huerfanas. Nada que hacer.')
+  if (!hayVpn.length && !hayVpc.length) {
+    console.log('No hay redes huerfanas, ni VPN ni internas. Nada que hacer.')
     return
   }
+
+  if (!apply) {
+    console.log('\nSimulacion. Volve a correr con --apply para borrarlas.')
+    if (hayVpn.length) {
+      console.log('El borrado de una VPN es irreversible: las claves de los integrantes no se pueden regenerar.')
+    }
+    if (hayVpc.length) {
+      console.log('El de una red interna no destruye nada que no se pueda volver a escribir: son un nombre y una lista de maquinas.')
+    }
+    return
+  }
+
+  await borrarVpn(hayVpn)
+  await borrarVpc(hayVpc)
+}
+
+/** Las VPN huerfanas, listadas para poder decidir ANTES de borrar. */
+async function listarVpn () {
+  const redes = await vpnNetworks.redesHuerfanasDeTrial()
+  if (!redes.length) return redes
 
   // Se muestran el dueño y los integrantes porque son lo que decide si el
   // borrado esta bien: una red con integrantes se lleva puestas configuraciones
@@ -67,13 +105,28 @@ async function main () {
       `integrantes: ${Number(peers.n)}`
     )
   }
+  return redes
+}
 
-  if (!apply) {
-    console.log('\nSimulacion. Volve a correr con --apply para borrarlas.')
-    console.log('El borrado es irreversible: las claves de los integrantes no se pueden regenerar.')
-    return
+/** Lo mismo para las redes internas. Sin bloque ni claves que mostrar. */
+async function listarVpc () {
+  const redes = await vpcNetworks.redesInternasHuerfanasDeTrial()
+  if (!redes.length) return redes
+
+  console.log(`\nRedes internas huerfanas: ${redes.length}\n`)
+  for (const red of redes) {
+    const dueño = await db('users').where({ id: red.owner_user_id }).select('email').first()
+    const vms = await db('vpc_network_vms').where({ vpc_network_id: red.id }).count({ n: 'id' }).first()
+    console.log(
+      `  - #${red.id} "${red.name}"  ` +
+      `dueño: ${(dueño && dueño.email) || `usuario ${red.owner_user_id}`}  ` +
+      `maquinas: ${Number(vms.n)}`
+    )
   }
+  return redes
+}
 
+async function borrarVpn (redes) {
   for (const red of redes) {
     const { peers } = await vpnNetworks.eliminarRed(red)
     // Misma accion que la baja pedida desde el panel, para que quien filtre la
@@ -85,10 +138,23 @@ async function main () {
       targetId: red.id,
       details: { name: red.name, peers, subnet: red.subnet_cidr, reason: 'huerfana_backfill' }
     })
-    console.log(`Borrada #${red.id} "${red.name}" (${red.subnet_cidr}), ${peers} integrante(s).`)
+    console.log(`Borrada la VPN #${red.id} "${red.name}" (${red.subnet_cidr}), ${peers} integrante(s).`)
   }
+  if (redes.length) console.log(`\n${redes.length} red(es) VPN borradas. Sus bloques vuelven al rango.`)
+}
 
-  console.log(`\n${redes.length} red(es) borradas. Sus bloques vuelven al rango.`)
+async function borrarVpc (redes) {
+  for (const red of redes) {
+    const { vms } = await vpcNetworks.eliminarRed(red)
+    await audit.record({}, {
+      action: 'vpc.network.delete',
+      targetType: 'vpc_network',
+      targetId: red.id,
+      details: { name: red.name, vms, reason: 'huerfana_backfill' }
+    })
+    console.log(`Borrada la red interna #${red.id} "${red.name}", ${vms} maquina(s).`)
+  }
+  if (redes.length) console.log(`\n${redes.length} red(es) interna(s) borradas.`)
 }
 
 main()

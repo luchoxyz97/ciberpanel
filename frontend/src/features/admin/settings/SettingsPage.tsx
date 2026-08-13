@@ -11,6 +11,7 @@ import RestoreIcon from '@mui/icons-material/RestoreOutlined'
 import ShieldIcon from '@mui/icons-material/ShieldOutlined'
 import { settingsApi, type EmailTemplate } from '../../../api/endpoints'
 import { CapacidadDelHost } from './CapacidadDelHost'
+import { ModoDeOperacionCard } from '../network/ModoDeOperacionCard'
 import { useAuthStore } from '../../../auth/store'
 import { qk } from '../../../shared/queryKeys'
 import { PANEL_NAME_QUERY_KEY } from '../../../app/usePanelName'
@@ -36,9 +37,22 @@ export function SettingsPage () {
   const qc = useQueryClient()
   const { toast, setToast } = useToast()
   const email = useAuthStore((s) => s.user?.email)
+  const hasPermission = useAuthStore((s) => s.hasPermission)
 
-  const [tab, setTab] = useState(0)
+  const [tab, setTab] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  // El modo de operación es la primera decisión de una instalación, así que va
+  // primero. Solo lo puede cambiar quien tenga `network.mode.manage`.
+  const pestañas = [
+    ...(hasPermission('network.mode.manage') ? [{ key: 'modo', label: t('modo.title') }] : []),
+    { key: 'general', label: t('admin.settings.title') },
+    { key: 'capacidad', label: t('admin.capacity.title') },
+    { key: 'plantillas', label: t('admin.templates.title') }
+  ]
+  // Sin elección previa se abre la primera que exista. No se puede fijar en el
+  // `useState` porque la lista depende de los permisos, que llegan después.
+  const pestañaActual = tab && pestañas.some((p) => p.key === tab) ? tab : pestañas[0].key
 
   const ajustes = useQuery({ queryKey: qk.appSettings, queryFn: settingsApi.get })
   const smtp = useQuery({ queryKey: qk.smtpStatus, queryFn: settingsApi.smtp })
@@ -107,13 +121,31 @@ export function SettingsPage () {
 
       <ErrorAlert error={error} onClose={() => setError(null)} />
 
-      <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }}>
-        <Tab label={t('admin.settings.title')} />
-        <Tab label={t('admin.capacity.title')} />
-        <Tab label={t('admin.templates.title')} />
+      {/* Pestañas por CLAVE y no por índice: la primera es condicional, y con
+          índices numéricos agregarla o quitarla corría todas las demás —el mismo
+          `tab === 1` mostraba capacidad para el superadministrador y plantillas
+          para el resto. Scrollable porque con cuatro no entran en un teléfono. */}
+      <Tabs
+        value={pestañaActual}
+        onChange={(_, v) => setTab(v)}
+        variant="scrollable"
+        scrollButtons="auto"
+        sx={{ mb: 2 }}
+      >
+        {pestañas.map((p) => <Tab key={p.key} value={p.key} label={p.label} />)}
       </Tabs>
 
-      {tab === 0 && (
+      {/* Primero de todo, porque es lo primero que hay que decidir al instalar:
+          qué es este panel. La tarjeta se esconde sola si la sesión no puede
+          cambiarlo, pero el gate va también acá —una pestaña que abre en blanco
+          es peor que una pestaña que no está. */}
+      {pestañaActual === 'modo' && (
+        <Box sx={{ maxWidth: 900 }}>
+          <ModoDeOperacionCard />
+        </Box>
+      )}
+
+      {pestañaActual === 'general' && (
         <Stack spacing={2} sx={{ maxWidth: 720 }}>
           <Card>
             <CardContent>
@@ -331,9 +363,9 @@ export function SettingsPage () {
         </Stack>
       )}
 
-      {tab === 1 && <CapacidadDelHost onError={setError} />}
+      {pestañaActual === 'capacidad' && <CapacidadDelHost onError={setError} />}
 
-      {tab === 2 && <EditorDePlantillas onError={setError} onToast={setToast} fecha={fecha} />}
+      {pestañaActual === 'plantillas' && <EditorDePlantillas onError={setError} onToast={setToast} fecha={fecha} />}
 
       {toast}
     </Box>
