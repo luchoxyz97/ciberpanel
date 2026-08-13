@@ -48,6 +48,28 @@ async function defineDomain (xml) {
   return out.trim()
 }
 
+/**
+ * Cambia UN dispositivo del dominio, sin tocar el resto del XML.
+ *
+ * Es la operacion que hace falta para mover una VM de bridge sin regenerarle el
+ * dominio entero. Para una VM adoptada del host -- que tiene configuracion que
+ * el generador del panel no conoce -- redefinir todo le borraria esa
+ * configuracion; esto solo reemplaza el dispositivo que se le pasa.
+ *
+ * Solo `--config`: cambiar el bridge de una interfaz en caliente le arranca la
+ * red de abajo al huesped sin avisarle, y la migracion exige la VM apagada de
+ * todas formas.
+ */
+async function updateDevice (name, deviceXml) {
+  const tmpPath = path.join(os.tmpdir(), `vpscp-device-${process.pid}-${Date.now()}.xml`)
+  await fs.writeFile(tmpPath, deviceXml)
+  try {
+    await runVirsh(['update-device', name, tmpPath, '--config'])
+  } finally {
+    await fs.unlink(tmpPath).catch(() => {})
+  }
+}
+
 function extractName (xml) {
   const m = xml.match(/<name>([^<]+)<\/name>/)
   if (!m) throw new Error('XML de dominio sin <name>')
@@ -93,6 +115,25 @@ async function stopForSuspension (name) {
   const { stopped } = await shutdownDomain(name, { waitMs: 10000 })
   if (!stopped) await destroyDomain(name)
   return { alreadyStopped: false, forced: !stopped }
+}
+
+/**
+ * Cambia el medio de la bandeja de instalacion (`sdc`) de un dominio VIVO.
+ *
+ * Solo `--live`: la configuracion persistente ya la deja escrita el redefine del
+ * XML completo, y pasarle ademas `--config` haria que dos caminos escriban lo
+ * mismo con la posibilidad de discrepar.
+ *
+ * El target esta clavado en el codigo y no se recibe por parametro: es una
+ * constante del generador de XML, y aceptarlo de afuera abriria la puerta a
+ * apuntarle a `vda` -- el disco -- desde una ruta HTTP.
+ */
+async function insertMedia (name, isoPath) {
+  await runVirsh(['change-media', name, 'sdc', '--insert', isoPath, '--live'])
+}
+
+async function ejectMedia (name) {
+  await runVirsh(['change-media', name, 'sdc', '--eject', '--live'])
 }
 
 /** No borra discos: solo el dominio libvirt. */
@@ -147,6 +188,9 @@ module.exports = {
   rebootDomain,
   shutdownDomain,
   stopForSuspension,
+  insertMedia,
+  ejectMedia,
+  updateDevice,
   undefineDomain,
   setVcpus,
   setMemory,

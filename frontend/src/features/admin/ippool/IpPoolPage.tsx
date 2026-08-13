@@ -11,6 +11,7 @@ import DeleteIcon from '@mui/icons-material/DeleteOutline'
 import { ipPoolApi, type IpPoolEntry } from '../../../api/endpoints'
 import { useAuthStore } from '../../../auth/store'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
+import { DedicatedIpCard } from './DedicatedIpCard'
 import { errorMessage } from '../../../shared/errorMessage'
 import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
@@ -29,6 +30,9 @@ export function IpPoolPage () {
   const qc = useQueryClient()
   const hasPermission = useAuthStore((s) => s.hasPermission)
   const canWrite = hasPermission('ippool.write')
+  // Exclusivo de superadmin: apagar la oferta le cambia el producto a todos los
+  // clientes a la vez, y migrar a NAT les cambia la IP.
+  const canManagePublicIp = hasPermission('network.public_ip.manage')
 
   const [filter, setFilter] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
@@ -151,6 +155,10 @@ export function IpPoolPage () {
       </PageHeader>
 
       <ErrorAlert error={error} onClose={() => setError(null)} />
+
+      {/* Arriba de la grilla a propósito: decide si estas direcciones se
+          entregan o no, así que leerlo después de la tabla sería leerlo tarde. */}
+      {canManagePublicIp && <DedicatedIpCard />}
 
       {aviso && (
         <Alert severity="warning" onClose={() => setAviso(null)} sx={{ mb: 2 }}>

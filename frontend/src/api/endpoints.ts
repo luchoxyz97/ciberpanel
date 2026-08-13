@@ -116,6 +116,15 @@ export interface Vm {
   suspend_reason: string | null
   vnc_port: number | null
   managed: boolean
+  /** Nombre del ISO montado en la bandeja de arranque, o `null` si está vacía. */
+  mounted_iso: string | null
+  /**
+   * Si el XML de libvirt lo escribió el panel. En `false` (VMs adoptadas del
+   * host) no se puede montar ni expulsar: regenerar ese XML borraría lo que se
+   * configuró a mano. NO es lo mismo que `managed`, que una VM adoptada también
+   * tiene en `true` una vez que el panel la administra.
+   */
+  xml_gestionado_por_panel: boolean
   last_known_state: string
   live_state?: string | null
   owner: { id: number, email: string }
@@ -333,6 +342,22 @@ export const vmsApi = {
       access_port?: number | null
       reinstalled: true
     }>(`/vms/${id}/reinstall`, { method: 'POST', body: { confirm, ssh_public_key } }),
+  /**
+   * Monta un ISO como medio de arranque prioritario.
+   *
+   * `restart_now` apaga y enciende la VM de verdad. Un «Reiniciar» normal NO
+   * alcanza: es un reset dentro del mismo proceso QEMU y no relee la
+   * configuración, así que el cambio no se aplicaría.
+   */
+  mountIso: (id: number, isoFilename: string, restartNow: boolean) =>
+    apiRequest<Vm & { restarted: boolean }>(`/vms/${id}/iso`, {
+      method: 'POST', body: { iso_filename: isoFilename, restart_now: restartNow }
+    }),
+  /** Expulsa el ISO y devuelve la prioridad de arranque al disco interno. */
+  ejectIso: (id: number, restartNow: boolean) =>
+    apiRequest<Vm & { restarted: boolean }>(`/vms/${id}/iso`, {
+      method: 'DELETE', body: { restart_now: restartNow }
+    }),
   /**
    * Restablece la contraseña de acceso de la VM y la devuelve una sola vez.
    *
@@ -691,8 +716,12 @@ export interface NetworkOptions {
      * `no_ips` esperando a que se libere una, y `no_bridge` avisándole a un
      * administrador. Con solo el booleano, la pantalla mostraba el mensaje de
      * "no hay IPs libres" en los tres casos.
+     *
+     * `disabled` es el operador apagando la oferta entera, y es el único que no
+     * se destraba ni pagando ni esperando: hay que preguntarle a él. Por eso el
+     * backend lo devuelve con prioridad sobre los otros tres.
      */
-    reason: 'trial' | 'no_ips' | 'no_bridge' | null
+    reason: 'trial' | 'no_ips' | 'no_bridge' | 'disabled' | null
     price_per_hour: number
     price_per_month: number
     /** Solo para quien administra el pool: al usuario le alcanza `available`. */
@@ -972,12 +1001,61 @@ export const supportApi = {
   attachmentPath: (ticketId: number, attId: number) => `/support/tickets/${ticketId}/attachments/${attId}`
 }
 
+/** Estado de la oferta de IP pública dedicada, con lo que hace falta para avisar. */
+export interface DedicatedIpSettings {
+  dedicated_ip_enabled: boolean
+  /** Desde cuándo está apagada. `null` mientras esté encendida. */
+  dedicated_ip_disabled_at: string | null
+  assigned_public_ips: number
+  /**
+   * Las que tienen la IP configurada ADENTRO del huésped (modelo viejo). No
+   * entran en la migración automática y necesitan el procedimiento manual.
+   */
+  legacy_dedicated_ip_vms: number
+}
+
+export interface DedicatedIpVmRow {
+  vm_id: number
+  vm_name: string
+  owner_user_id: number
+  owner_email: string
+  hourly_rate: string
+  last_known_state: string
+  ip_address: string
+  bridge_mode: string | null
+}
+
+export interface DedicatedIpMigrationPreview {
+  eligible: DedicatedIpVmRow[]
+  legacy_blocked: DedicatedIpVmRow[]
+  /** `clients` cuenta PERSONAS, no VMs: dos máquinas de un mismo cliente son un aviso. */
+  summary: { vms: number, clients: number, legacy_vms: number }
+}
+
+export interface DedicatedIpMigrationResult {
+  migrated: Array<{ vmId: number, name: string, freedIp: string | null, oldRate: number, newRate: number }>
+  skipped: Array<{ vmId: number, name: string | null, skipped: string, error?: string }>
+}
+
 export const networkApi = {
   options: () => apiRequest<NetworkOptions>('/network/options'),
-  resync: () => apiRequest<{ synced: boolean }>('/network/resync', { method: 'POST' })
+  resync: () => apiRequest<{ synced: boolean }>('/network/resync', { method: 'POST' }),
   // `POST /network/cutover` existe en el backend pero no se expone acá: es una
   // operación de una sola vez, ya ejecutada, y se corre con `curl` según el
   // runbook. Tenerla a un import de distancia de un botón era el riesgo.
+  dedicatedIp: {
+    get: () => apiRequest<DedicatedIpSettings>('/network/dedicated-ip'),
+    toggle: (enabled: boolean) =>
+      apiRequest<Record<string, unknown>>('/network/dedicated-ip', { method: 'PUT', body: { enabled } }),
+    migrationPreview: () =>
+      apiRequest<DedicatedIpMigrationPreview>('/network/dedicated-ip/migration-preview'),
+    /**
+     * Le saca la IP pública a todas las VMs del modelo nuevo y las deja en NAT.
+     * No se deshace: la dirección vuelve al pool y puede tomarla otra cuenta.
+     */
+    migrate: () =>
+      apiRequest<DedicatedIpMigrationResult>('/network/dedicated-ip/migrate', { method: 'POST' })
+  }
 }
 
 // --- Pagos y recarga de saldo ----------------------------------------------
@@ -1071,10 +1149,19 @@ export const paymentsApi = {
     apiRequest<{ init_point: string }>(`/payments/${id}/reintentar`, { method: 'POST' })
 }
 
+/** Un ISO de la biblioteca del host, listo para montar. */
+export interface HostIso {
+  filename: string
+  size_bytes: number
+  modified_at: string
+}
+
 export const hostApi = {
   capacity: () => apiRequest<HostCapacity>('/host/capacity'),
   setLimits: (body: Partial<CapacityLimits>) =>
-    apiRequest<Required<HostCapacity>>('/host/capacity', { method: 'PUT', body })
+    apiRequest<Required<HostCapacity>>('/host/capacity', { method: 'PUT', body }),
+  /** Lo que haya en el directorio de ISOs del host. Se deja por scp y aparece solo. */
+  isos: () => apiRequest<HostIso[]>('/host/isos')
 }
 
 // --- VPN WireGuard ----------------------------------------------------------

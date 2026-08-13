@@ -9,10 +9,12 @@ const config = require('../config')
 const billing = require('./billing')
 const hostCapacity = require('./hostCapacity')
 const trialAccounts = require('./trialAccounts')
+const networkSettings = require('./networkSettings')
 const macAddress = require('./macAddress')
 const privateIpAllocator = require('./privateIpAllocator')
 const diskImage = require('./diskImage')
 const cloudInit = require('./cloudInit')
+const isoLibrary = require('./isoLibrary')
 const libvirtXml = require('./libvirtXml')
 const libvirtDomain = require('./libvirtDomain')
 const vmState = require('./vmState')
@@ -188,6 +190,25 @@ async function buildSeed ({ template, vmName, uuid, sshPublicKey, network, force
 }
 
 /**
+ * ¿Este pedido de alta lleva IP publica dedicada?
+ *
+ * Son TRES formas de pedirla y las tres valen: el `public_ip` del usuario, el
+ * `ip_pool_id` del administrador que elige cual dar, y el bridge legacy
+ * `dedicated_ip`, donde la publica es obligatoria porque no hay privada que
+ * valga.
+ *
+ * Vive en una funcion y no repetida en cada lugar porque las dos veces que se
+ * pregunta -- para COBRARLA y para ASIGNARLA-- tienen que contestar lo mismo.
+ * Cuando no era asi, la tarifa miraba solo el bridge: en el modelo nuevo la VM
+ * con publica vive en un bridge `nat_shared` con un /32 del pool, asi que daba
+ * falso y la IP se entregaba sin cobrarse, aunque el asistente le mostrara el
+ * precio al usuario y la edicion si la cobrara al agregarla despues.
+ */
+function pidePublica (body, bridgeMode) {
+  return bridgeMode === 'dedicated_ip' || Boolean(body.public_ip) || Boolean(body.ip_pool_id)
+}
+
+/**
  * Resuelve los recursos y la tarifa de una VM nueva.
  *
  * Con plan, los recursos salen del plan y el precio tambien. Sin plan (camino
@@ -218,7 +239,7 @@ async function resolveSizingAndRate (body, bridgeMode, ownerId) {
     vcpus: sizing.vcpus,
     memoryMb: sizing.memory_mb,
     diskGb: sizing.disk_gb,
-    hasPublicIp: bridgeMode === 'dedicated_ip',
+    hasPublicIp: pidePublica(body, bridgeMode),
     exempt
   }, settings)
 
@@ -226,8 +247,16 @@ async function resolveSizingAndRate (body, bridgeMode, ownerId) {
 }
 
 async function createVm ({ ownerId, body }) {
-  const template = await db('os_templates').where({ id: body.template_id, enabled: true }).first()
-  if (!template) throw ApiError.notFound(`No existe la plantilla ${body.template_id} (o esta deshabilitada)`)
+  // VM vacia: sin plantilla, sin SO y sin seed. La pide un administrador para
+  // instalar a mano desde un ISO. `blank` es explicito y no se deduce de que
+  // falte `template_id`, que podria ser un campo olvidado en el request.
+  const enBlanco = Boolean(body.blank)
+  const template = enBlanco
+    ? null
+    : await db('os_templates').where({ id: body.template_id, enabled: true }).first()
+  if (!enBlanco && !template) {
+    throw ApiError.notFound(`No existe la plantilla ${body.template_id} (o esta deshabilitada)`)
+  }
 
   // El bridge se necesita antes de la transaccion porque la tarifa depende de
   // si la VM lleva IP publica dedicada.
@@ -237,22 +266,32 @@ async function createVm ({ ownerId, body }) {
   // Los minimos de la plantilla se validan contra el tamano YA resuelto: con un
   // plan chico y una plantilla Windows, el error tiene que salir aca y nombrar
   // el plan, no fallar despues al copiar el disco.
-  if (sizing.disk_gb < template.min_disk_gb) {
-    throw ApiError.badRequest(plan
-      ? `El plan "${plan.name}" da ${sizing.disk_gb} GB y esta plantilla necesita ${template.min_disk_gb} GB`
-      : `disk_gb debe ser >= ${template.min_disk_gb} para esta plantilla`)
-  }
-  if (sizing.memory_mb < template.min_memory_mb) {
-    throw ApiError.badRequest(plan
-      ? `El plan "${plan.name}" da ${sizing.memory_mb} MB de RAM y esta plantilla necesita ${template.min_memory_mb} MB`
-      : `memory_mb debe ser >= ${template.min_memory_mb} para esta plantilla`)
+  //
+  // Una VM vacia no tiene minimos que exigir: no hay imagen que entrar. Los
+  // pisos siguen siendo los del schema (>= 1 vCPU, >= 256 MB, >= 1 GB) y la
+  // capacidad del host.
+  if (template) {
+    if (sizing.disk_gb < template.min_disk_gb) {
+      throw ApiError.badRequest(plan
+        ? `El plan "${plan.name}" da ${sizing.disk_gb} GB y esta plantilla necesita ${template.min_disk_gb} GB`
+        : `disk_gb debe ser >= ${template.min_disk_gb} para esta plantilla`)
+    }
+    if (sizing.memory_mb < template.min_memory_mb) {
+      throw ApiError.badRequest(plan
+        ? `El plan "${plan.name}" da ${sizing.memory_mb} MB de RAM y esta plantilla necesita ${template.min_memory_mb} MB`
+        : `memory_mb debe ser >= ${template.min_memory_mb} para esta plantilla`)
+    }
   }
 
   body = { ...body, ...sizing }
 
   const uuid = crypto.randomUUID()
   const mac = await macAddress.generateUniqueMac()
-  const osFamily = template.os_family
+  // `unknown` no es un placeholder: es el valor que la columna ya acepta desde
+  // que existe la deteccion de SO, y es literalmente la verdad hasta que alguien
+  // instale algo. `POST /vms/:id/detect-os` lo corrige solo cuando el guest
+  // agent empieza a responder.
+  const osFamily = template ? template.os_family : 'unknown'
 
   let vmId, bridge, ipPoolRow, privateIp
   await db.transaction(async (trx) => {
@@ -287,7 +326,7 @@ async function createVm ({ ownerId, body }) {
     // del pool. En un bridge `dedicated_ip` (modo legacy, solo alcanzable
     // indicando `network_bridge_id` a mano) la publica es obligatoria: ahi no hay
     // privada que valga.
-    const quierePublica = bridge.mode === 'dedicated_ip' || Boolean(body.public_ip) || Boolean(body.ip_pool_id)
+    const quierePublica = pidePublica(body, bridge.mode)
 
     if (quierePublica) {
       // La tercera condicion para crear, y va ACA y no en la ruta a proposito:
@@ -302,6 +341,11 @@ async function createVm ({ ownerId, body }) {
       // saca el estado de trial primero -- un clic en el panel-- y asi la cuenta
       // queda diciendo la verdad, en vez de tener dos mecanismos que otorgan lo
       // mismo y un flag que miente.
+      // Primero el limite del PANEL y despues el de la CUENTA. Cuando los dos
+      // aplican, el que hay que contar es el que el usuario no puede accionar:
+      // decirle "sos trial" a alguien que no va a conseguir una IP ni pagando lo
+      // manda a comprar creditos para desbloquear algo que no se desbloquea asi.
+      await networkSettings.assertPuedeOfrecerIpPublica(trx)
       await trialAccounts.assertPuedeTomarIpPublica(ownerId, trx)
 
       // `ip_pool_id` explicito es la via del administrador (elige cual IP dar);
@@ -332,9 +376,12 @@ async function createVm ({ ownerId, body }) {
       name: body.name,
       owner_user_id: ownerId,
       created_by_trial: dePrueba,
-      template_id: template.id,
+      template_id: template ? template.id : null,
       os_family: osFamily,
-      remote_port: networkEngine.puertoDeAcceso(osFamily),
+      // Sin SO instalado no hay puerto de administracion al que conectarse:
+      // publicar uno seria abrir un NAT hacia nada. Lo completa `detect-os`
+      // cuando efectivamente haya algo escuchando.
+      remote_port: template ? networkEngine.puertoDeAcceso(osFamily) : null,
       vcpus: body.vcpus,
       memory_mb: body.memory_mb,
       disk_gb: body.disk_gb,
@@ -344,6 +391,11 @@ async function createVm ({ ownerId, body }) {
       network_bridge_id: bridge.id,
       private_ip: privateIp || null,
       managed: true,
+      // El XML de esta VM lo escribe el panel, asi que el panel puede
+      // regenerarlo (cambiar el arranque, montar un ISO). Las VMs adoptadas del
+      // host tienen `false` y quedan afuera: regenerarles el XML les borraria
+      // todo lo que el generador no conoce.
+      xml_gestionado_por_panel: true,
       last_known_state: 'provisioning',
       plan_id: plan ? plan.id : null,
       hourly_rate: hourlyRate,
@@ -405,20 +457,28 @@ async function createVm ({ ownerId, body }) {
   let credentialsStatus = null
 
   try {
-    await diskImage.cloneFromTemplate(template.image_path, diskPath)
-    // La imagen cloud viene con el tamano de la plantilla; el disco del clon
-    // tiene que reflejar lo que pidio el usuario. cloud-init/cloudbase-init
-    // extienden la particion al arrancar.
-    if (body.disk_gb) await diskImage.resizeDisk(diskPath, body.disk_gb).catch(() => {})
+    if (template) {
+      await diskImage.cloneFromTemplate(template.image_path, diskPath)
+      // La imagen cloud viene con el tamano de la plantilla; el disco del clon
+      // tiene que reflejar lo que pidio el usuario. cloud-init/cloudbase-init
+      // extienden la particion al arrancar.
+      if (body.disk_gb) await diskImage.resizeDisk(diskPath, body.disk_gb).catch(() => {})
 
-    const seed = await buildSeed({
-      template, vmName: body.name, uuid, sshPublicKey: body.ssh_public_key,
-      network: { ipAddress, prefixLen, gatewayIp, mtu, macAddress: mac }
-    })
-    seedIsoPath = seed.seedIsoPath
-    initialPassword = seed.initialPassword
-    initialUser = seed.initialUser
-    provisioningNotes = seed.notes
+      const seed = await buildSeed({
+        template, vmName: body.name, uuid, sshPublicKey: body.ssh_public_key,
+        network: { ipAddress, prefixLen, gatewayIp, mtu, macAddress: mac }
+      })
+      seedIsoPath = seed.seedIsoPath
+      initialPassword = seed.initialPassword
+      initialUser = seed.initialUser
+      provisioningNotes = seed.notes
+    } else {
+      // VM vacia: disco en blanco del tamano pedido y nada mas. No hay seed que
+      // generar -- no hay sistema operativo que lo lea-- ni credencial inicial
+      // que devolver: las va a poner quien instale.
+      await diskImage.createBlankDisk(diskPath, body.disk_gb)
+      provisioningNotes = 'VM vacia: se creo apagada y sin sistema operativo. Monta un ISO desde su ficha para instalar uno.'
+    }
 
     // Windows: la credencial se escribe DIRECTO EN EL DISCO antes del primer
     // arranque, y no solo en el seed. Es lo unico que no depende de que
@@ -448,7 +508,11 @@ async function createVm ({ ownerId, body }) {
       // aplicable el firewall entre VMs (la otra mitad es el /32 de arriba). Las
       // dedicadas no lo necesitan, su trafico ya pasa por el host.
       isolated: bridge.mode === 'nat_shared',
-      seedIsoPath: seedIsoPath || undefined
+      seedIsoPath: seedIsoPath || undefined,
+      // Solo a las vacias: son las unicas donde alguien va a instalar Windows a
+      // mano, y sin los drivers virtio el instalador no ve el disco. A una VM
+      // con plantilla la bandeja extra no le aporta nada.
+      driversIsoPath: template ? null : await isoLibrary.driversIso()
     })
     await libvirtDomain.defineDomain(xml)
 
@@ -457,9 +521,18 @@ async function createVm ({ ownerId, body }) {
     // una VM o libres. Agregar/quitar esa ruta es un evento de alta/baja de IP
     // en el POOL (ver ipPool.js), no de creacion/borrado de una VM particular.
 
-    await libvirtDomain.startDomain(body.name)
+    // Una VM vacia NO se enciende sola. Sin ISO montado arrancaria a un firmware
+    // sin nada que bootear, reintentando en un bucle de "no bootable device", y
+    // encima facturando. Queda apagada hasta que alguien le monte un instalador.
+    if (template) {
+      await libvirtDomain.startDomain(body.name)
+    }
 
-    await db('vms').where({ id: vmId }).update({ last_known_state: 'running', state_synced_at: db.fn.now(), updated_at: db.fn.now() })
+    await db('vms').where({ id: vmId }).update({
+      last_known_state: template ? 'running' : 'shut off',
+      state_synced_at: db.fn.now(),
+      updated_at: db.fn.now()
+    })
 
     // Windows: verificar por el guest agent que la red quedo realmente
     // aplicada, y corregirla si no. cloudbase-init demostro no ser confiable
@@ -503,11 +576,18 @@ async function createVm ({ ownerId, body }) {
   // publica no hay nada que publicar, la maquina ya es alcanzable entera desde
   // los origenes de confianza de su dueño. Quien decide es el service, que es
   // el que conoce el modo.
+  //
+  // La VM vacia queda afuera: `puertoDeAcceso` cae a 22 para todo lo que no sea
+  // Windows, y publicar el 22 de una maquina sin sistema operativo seria abrir
+  // un NAT hacia un puerto donde no escucha nadie. Se abre despues, cuando
+  // `detect-os` confirme que hay algo instalado.
   let access = null
-  try {
-    access = await networkEngine.provisionDefaultPorts(vmId, { os: osFamily })
-  } catch (err) {
-    provisioningNotes = `${provisioningNotes ? provisioningNotes + ' ' : ''}No se pudo registrar el puerto de acceso: ${err.message}`
+  if (template) {
+    try {
+      access = await networkEngine.provisionDefaultPorts(vmId, { os: osFamily })
+    } catch (err) {
+      provisioningNotes = `${provisioningNotes ? provisioningNotes + ' ' : ''}No se pudo registrar el puerto de acceso: ${err.message}`
+    }
   }
 
   const row = await db('vms').where({ id: vmId }).first()
@@ -574,7 +654,39 @@ async function createVm ({ ownerId, body }) {
  * ninguna ventana en la que el dominio no exista, y de paso se normaliza el XML
  * -- por ejemplo el cdrom del seed, que una VM vieja podria no tener.
  */
+/**
+ * La red de una VM, tal como la necesitan quienes reconstruyen su XML.
+ *
+ * Se consulta aca y no se toma de la fila que traiga el llamador: `loadVm` hace
+ * un join que agrega algunas de estas columnas y otro camino no, asi que
+ * depender de la forma que venga es la clase de acoplamiento que falla el dia
+ * que alguien invoca esto desde otro lado.
+ */
+async function cargarRedDeVm (vmId) {
+  const net = await db('vms')
+    .join('network_bridges', 'network_bridges.id', 'vms.network_bridge_id')
+    .leftJoin('ip_pool', 'ip_pool.id', 'vms.ip_pool_id')
+    .where('vms.id', vmId)
+    .select(
+      'network_bridges.name as bridge_name', 'network_bridges.mode as bridge_mode',
+      'network_bridges.mtu as bridge_mtu', 'network_bridges.gateway_ip as bridge_gateway',
+      'ip_pool.ip_address as pool_ip',
+      'ip_pool.prefix_len', 'ip_pool.gateway', 'ip_pool.mtu'
+    ).first()
+  if (!net) throw ApiError.badRequest('La VM no tiene un bridge de red asociado')
+  return net
+}
+
 async function reinstallVm (vm, { sshPublicKey = null } = {}) {
+  // Distinto de "la plantilla ya no existe": esta VM nacio sin ninguna. No hay
+  // nada a lo que volver, asi que el mensaje tiene que mandar al camino que si
+  // sirve en vez de sugerir que se rompio algo.
+  if (!vm.template_id) {
+    throw ApiError.badRequest(
+      'Esta VM se creó vacía, sin plantilla de origen: no hay nada que reinstalar. ' +
+      'Montá un ISO desde su ficha e instalá el sistema operativo a mano.'
+    )
+  }
   const template = await db('os_templates').where({ id: vm.template_id, enabled: true }).first()
   if (!template) throw ApiError.badRequest('La plantilla de esta VM ya no existe o esta deshabilitada')
 
@@ -602,21 +714,7 @@ async function reinstallVm (vm, { sshPublicKey = null } = {}) {
     throw ApiError.badRequest(`La plantilla "${template.name}" no lleva provisionador automatico: no se puede reinstalar desde el panel`)
   }
 
-  const net = await db('vms')
-    .join('network_bridges', 'network_bridges.id', 'vms.network_bridge_id')
-    .leftJoin('ip_pool', 'ip_pool.id', 'vms.ip_pool_id')
-    .where('vms.id', vm.id)
-    .select(
-      'network_bridges.name as bridge_name', 'network_bridges.mode as bridge_mode',
-      'network_bridges.mtu as bridge_mtu', 'network_bridges.gateway_ip as bridge_gateway',
-      // La publica se lee ACA y no de `vm.ip_address`: esa columna viene del join
-      // de `loadVm`, asi que solo existe si el llamador uso esa consulta. Depender
-      // de la forma que traiga quien llama es la clase de acoplamiento que falla
-      // el dia que alguien invoca esto desde otro lado.
-      'ip_pool.ip_address as pool_ip',
-      'ip_pool.prefix_len', 'ip_pool.gateway', 'ip_pool.mtu'
-    ).first()
-  if (!net) throw ApiError.badRequest('La VM no tiene un bridge de red asociado')
+  const net = await cargarRedDeVm(vm.id)
 
   // Misma regla que en el alta: adentro del huesped va SIEMPRE la privada. La
   // publica vive en el host como DNAT y nunca se le escribe al huesped --
@@ -917,6 +1015,7 @@ async function editVm (vm, patch) {
   // enseguida pidiendo la publica. Es GANARLA lo que se bloquea, no tenerla: una
   // VM que ya la tiene puede seguir editandose (y si la suelta, la suelta).
   if (quierePublica && !teniaPublica) {
+    await networkSettings.assertPuedeOfrecerIpPublica()
     await trialAccounts.assertPuedeTomarIpPublica(vm.owner_user_id)
   }
 
@@ -1109,7 +1208,338 @@ async function reassignIp (vm, newIpPoolId) {
   return db('vms').where({ id: vm.id }).first()
 }
 
+/* --- ISO de arranque -------------------------------------------------------
+ *
+ * Montar y expulsar reconstruyen el XML ENTERO desde la fila de `vms`, igual que
+ * `reinstallVm`. Es la unica forma segura sin un parser: parchear el `dumpxml`
+ * con reemplazo de texto es fragil, y agregar una dependencia de XML para mover
+ * un numero no se justifica.
+ *
+ * Por eso solo se permite sobre VMs con `xml_gestionado_por_panel`: si el XML lo
+ * escribio otro, regenerarlo le borra todo lo que este generador no conoce.
+ */
+
+/**
+ * Apaga y vuelve a encender de verdad.
+ *
+ * NO usa `virsh reboot`: eso es un reset ACPI adentro del MISMO proceso QEMU, y
+ * ese proceso ya tiene su configuracion cargada en memoria -- no relee el XML
+ * que se acaba de redefinir. Solo un proceso nuevo (`destroy`/`shutdown` y
+ * despues `start`) arranca con la configuracion nueva. Es la trampa de todo
+ * esto: con `reboot` la operacion parece funcionar y no cambia nada.
+ */
+async function hardCycle (vmId, name) {
+  const estado = await libvirtDomain.domainState(name)
+  if (estado === 'running') {
+    const { stopped } = await libvirtDomain.shutdownDomain(name, { waitMs: 20000 })
+    if (!stopped) await libvirtDomain.destroyDomain(name)
+  }
+  await libvirtDomain.startDomain(name)
+
+  // Se refleja en la base en el acto: la respuesta del endpoint sale de la fila,
+  // y sin esto la pantalla mostraria «apagada» sobre una VM que acaba de
+  // encenderse -- hasta el proximo refresco, que la corrige sola pero tarde.
+  await db('vms').where({ id: vmId }).update({
+    last_known_state: 'running',
+    state_synced_at: db.fn.now(),
+    updated_at: db.fn.now()
+  })
+}
+
+/** Rearma el XML de una VM con el ISO que corresponda (o sin ninguno). */
+async function redefinirConIso (vm, isoPath) {
+  const net = await cargarRedDeVm(vm.id)
+  const diskPath = diskImage.vmDiskPath(vm.name)
+
+  // El seed de cloud-init se conserva solo si el archivo sigue estando: es lo
+  // que ya tenia el dominio, y referenciar un archivo borrado impide que QEMU
+  // arranque. Una VM vacia nunca tuvo uno.
+  let seedIsoPath
+  if (vm.template_id) {
+    const candidato = cloudInit.seedIsoPathFor(vm.name)
+    seedIsoPath = await fs.access(candidato).then(() => candidato).catch(() => undefined)
+  }
+
+  const xml = libvirtXml.buildDomainXml({
+    name: vm.name,
+    uuid: vm.libvirt_uuid,
+    vcpus: vm.vcpus,
+    memoryMb: vm.memory_mb,
+    diskPath,
+    mac: vm.mac_address,
+    bridge: net.bridge_name,
+    isolated: net.bridge_mode === 'nat_shared',
+    osFamily: vm.os_family === 'windows' ? 'windows' : 'linux',
+    seedIsoPath,
+    installIsoPath: isoPath,
+    driversIsoPath: vm.template_id ? null : await isoLibrary.driversIso()
+  })
+  await libvirtDomain.defineDomain(xml)
+}
+
+/**
+ * Monta un ISO como medio de arranque prioritario.
+ *
+ * El medio se inserta ademas EN CALIENTE cuando la VM esta corriendo, para que
+ * el huesped lo vea sin reiniciar (util para instalar drivers desde adentro de
+ * un Windows ya andando). Arrancar DE el si exige el ciclo de encendido: un
+ * sistema ya arrancado no puede cambiar de donde arranco.
+ */
+async function mountIso (vm, isoFilename, { restartNow = false } = {}) {
+  const isoPath = await isoLibrary.resolve(isoFilename)
+
+  await redefinirConIso(vm, isoPath)
+  await db('vms').where({ id: vm.id }).update({ mounted_iso: isoFilename, updated_at: db.fn.now() })
+
+  const corriendo = (await libvirtDomain.domainState(vm.name)) === 'running'
+  if (corriendo) {
+    // Best-effort: si falla, el medio igual quedo en la configuracion persistente
+    // y va a estar en el proximo arranque, que es lo que de verdad importa.
+    await libvirtDomain.insertMedia(vm.name, isoPath).catch((err) => {
+      console.warn(`[iso] ${vm.name}: no se pudo insertar el medio en caliente -- ${err.message}`)
+    })
+  }
+
+  if (restartNow) await hardCycle(vm.id, vm.name)
+  return { mounted_iso: isoFilename, restarted: Boolean(restartNow) }
+}
+
+/** Expulsa el ISO y devuelve la prioridad de arranque al disco interno. */
+async function ejectIso (vm, { restartNow = false } = {}) {
+  await redefinirConIso(vm, null)
+  await db('vms').where({ id: vm.id }).update({ mounted_iso: null, updated_at: db.fn.now() })
+
+  const corriendo = (await libvirtDomain.domainState(vm.name)) === 'running'
+  if (corriendo) {
+    await libvirtDomain.ejectMedia(vm.name).catch((err) => {
+      console.warn(`[iso] ${vm.name}: no se pudo expulsar el medio en caliente -- ${err.message}`)
+    })
+  }
+
+  if (restartNow) await hardCycle(vm.id, vm.name)
+  return { mounted_iso: null, restarted: Boolean(restartNow) }
+}
+
+/* --- Migracion del modelo viejo (dedicated_ip) a NAT compartida ------------
+ *
+ * En el modelo viejo la IP publica esta configurada ADENTRO del huesped, asi que
+ * sacarla no es cambiar reglas del host: hay que reconfigurarle la red al
+ * sistema operativo invitado. Por eso esto no entra en el lote automatico y
+ * tiene su propio camino, con la VM apagada y con instrucciones para terminar
+ * por consola.
+ *
+ * El XML se toca con `update-device` -- solo la interfaz -- y no regenerandolo:
+ * estas VMs suelen ser adoptadas del host y tienen configuracion que el
+ * generador del panel no conoce.
+ */
+
+/** Lo que hay que revisar ANTES de mover una VM legacy. Nunca escribe. */
+async function previewMigracionLegacy (vm) {
+  const problemas = []
+  const avisos = []
+
+  const bridge = vm.network_bridge_id
+    ? await db('network_bridges').where({ id: vm.network_bridge_id }).first()
+    : null
+  if (!bridge || bridge.mode !== 'dedicated_ip') {
+    problemas.push('Esta VM no está en el modelo anterior: no hay nada que migrar por acá.')
+  }
+
+  const destino = await db('network_bridges').where({ mode: 'nat_shared', enabled: true }).orderBy('is_default', 'desc').first()
+  if (!destino) problemas.push('No hay ningún bridge de NAT compartida habilitado al cual mover la VM.')
+  else if (!destino.subnet_cidr) problemas.push(`El bridge "${destino.name}" no tiene subnet_cidr configurado: no se le puede asignar una IP privada.`)
+
+  const estado = await vmState.estadoReal(vm).catch(() => vm.last_known_state)
+  if (estado !== 'shut off') {
+    problemas.push('La VM tiene que estar apagada: el cambio le toca la interfaz de red al sistema operativo de adentro.')
+  }
+
+  if (!vm.ip_pool_id) avisos.push('Esta VM no tiene una IP pública asignada en el panel; igual se la mueve de bridge.')
+
+  avisos.push(
+    'Después de aplicar, la red de adentro del huésped queda apuntando a la IP pública vieja y la VM va a arrancar SIN RED. ' +
+    'Hay que entrar por la consola del panel —que funciona sin red— y reconfigurarla con la IP privada nueva.'
+  )
+
+  const forwards = await db('vm_port_forwards').where({ vm_id: vm.id }).count({ n: '*' }).first()
+  if (Number(forwards.n) > 0) {
+    avisos.push(`Se van a borrar ${forwards.n} puerto(s) publicado(s): sin IP pública no hay nada que publicar.`)
+  }
+
+  return {
+    aplicable: problemas.length === 0,
+    problemas,
+    avisos,
+    destino: destino ? { id: destino.id, name: destino.name, subnet_cidr: destino.subnet_cidr, gateway_ip: destino.gateway_ip } : null
+  }
+}
+
+/** Mueve una VM legacy a NAT compartida. Exige la VM apagada. */
+async function migrarLegacyANat (vm) {
+  const pre = await previewMigracionLegacy(vm)
+  if (!pre.aplicable) throw ApiError.badRequest(pre.problemas.join(' '))
+
+  const destino = await db('network_bridges').where({ id: pre.destino.id }).first()
+
+  const settings = await billing.getSettings()
+  const plan = vm.plan_id ? await db('plans').where({ id: vm.plan_id }).first() : null
+  const exempt = Boolean(vm.billing_exempt)
+  const nextRate = exempt
+    ? 0
+    : billing.rateFor({
+      plan, vcpus: vm.vcpus, memoryMb: vm.memory_mb, diskGb: vm.disk_gb, hasPublicIp: false, exempt
+    }, settings)
+
+  // Liquidar a la tarifa vieja antes de bajarla, igual que `editVm`.
+  await billing.settleVm(vm.id)
+
+  let privateIp = null
+  let ipLiberada = null
+  await db.transaction(async (trx) => {
+    privateIp = await privateIpAllocator.allocatePrivateIp(destino, trx)
+
+    if (vm.ip_pool_id) {
+      const fila = await trx('ip_pool').where({ id: vm.ip_pool_id }).first()
+      ipLiberada = fila ? fila.ip_address : null
+      await trx('ip_pool').where({ id: vm.ip_pool_id })
+        .update({ status: 'free', assigned_vm_id: null, updated_at: trx.fn.now() })
+    }
+    await trx('vm_port_forwards').where({ vm_id: vm.id }).del()
+
+    await trx('vms').where({ id: vm.id }).update({
+      network_bridge_id: destino.id,
+      bridge: destino.name,
+      private_ip: privateIp,
+      ip_pool_id: null,
+      hourly_rate: nextRate,
+      updated_at: trx.fn.now()
+    })
+  })
+
+  // El XML: SOLO la interfaz. El `<address>` PCI se conserva para que el huesped
+  // siga viendo la misma placa y no le aparezca una interfaz nueva con otro
+  // nombre, que es lo que convertiria una reconfiguracion en un rompecabezas.
+  const iface =
+    `<interface type='bridge'>\n` +
+    `  <mac address='${vm.mac_address}'/>\n` +
+    `  <source bridge='${destino.name}'/>\n` +
+    `  <model type='virtio'/>\n` +
+    '  <port isolated=\'yes\'/>\n' +
+    '</interface>\n'
+  await libvirtDomain.updateDevice(vm.name, iface)
+
+  await networkEngine.syncAllRules().catch((err) => {
+    console.error(`[network] no se pudo reconciliar el ruleset tras migrar ${vm.name}: ${err.message}`)
+  })
+
+  return {
+    private_ip: privateIp,
+    freed_ip: ipLiberada,
+    bridge: destino.name,
+    old_rate: Number(vm.hourly_rate),
+    new_rate: nextRate,
+    gateway_ip: destino.gateway_ip
+  }
+}
+
+/**
+ * ¿Se le puede sacar la IP publica a esta VM sin intervencion humana?
+ *
+ * Pura a proposito: es la unica parte de la migracion masiva que se puede
+ * probar sin base ni libvirt, y es donde estan todas las decisiones.
+ */
+function clasificarParaMigracion (vm, bridge) {
+  if (!vm) return 'not_found'
+  if (['provisioning', 'deleting'].includes(vm.last_known_state)) return 'operation_in_progress'
+  if (!vm.ip_pool_id) return 'no_public_ip'
+  // Modelo viejo: la direccion publica esta configurada ADENTRO del huesped, asi
+  // que soltarla no es cambiar reglas del host sino reconfigurarle la red al
+  // sistema operativo. Eso es una migracion aparte, con la VM apagada y por
+  // consola serie -- `switchNetwork` la rechaza por lo mismo.
+  if (bridge && bridge.mode === 'dedicated_ip') return 'legacy_dedicated_ip'
+  return 'ok'
+}
+
+/**
+ * Saca a UNA VM de su IP publica y la deja en NAT compartida, con la tarifa al
+ * dia. La llama `POST /network/dedicated-ip/migrate`, una vez por VM.
+ *
+ * Cada VM va en su propia transaccion corta: si una falla, no le traba la
+ * migracion a las demas. Y se relee adentro con `forUpdate` porque entre el
+ * listado y el momento de tocarla alguien pudo borrarla, editarla o soltarle la
+ * IP -- en ese caso se saltea (`raced`) en vez de escribir sobre un estado que
+ * ya no es el que se leyo.
+ *
+ * NO exige la VM apagada, al reves que `editVm`: en el modelo nuevo la publica
+ * es un NAT 1:1 del host y soltarla no toca la interfaz del huesped. Pedir
+ * apagado seria cortarle el servicio a un cliente por una operacion que no lo
+ * necesita.
+ */
+async function migrateVmOffDedicatedIp (vmId) {
+  const vm = await db('vms').where({ id: vmId }).first()
+  const bridge = vm && vm.network_bridge_id
+    ? await db('network_bridges').where({ id: vm.network_bridge_id }).first()
+    : null
+
+  const clase = clasificarParaMigracion(vm, bridge)
+  if (clase !== 'ok') return { vmId, name: vm ? vm.name : null, skipped: clase }
+
+  // La tarifa nueva se calcula ANTES de abrir la transaccion: `rateFor` necesita
+  // los ajustes y el plan, y no hay por que sostener el candado de la fila
+  // mientras se leen dos tablas que no cambian en el medio.
+  const settings = await billing.getSettings()
+  const plan = vm.plan_id ? await db('plans').where({ id: vm.plan_id }).first() : null
+  const exempt = Boolean(vm.billing_exempt)
+  const nextRate = exempt
+    ? 0
+    : billing.rateFor({
+      plan,
+      vcpus: vm.vcpus,
+      memoryMb: vm.memory_mb,
+      diskGb: vm.disk_gb,
+      hasPublicIp: false,
+      exempt
+    }, settings)
+
+  // Se liquida a la tarifa VIEJA -- con IP-- antes de bajarla. Mismo orden que
+  // `editVm`: al reves, el cliente dejaria de pagar retroactivamente el tiempo
+  // en que si tuvo la direccion.
+  await billing.settleVm(vm.id)
+
+  let resultado = null
+  await db.transaction(async (trx) => {
+    const fresca = await trx('vms').where({ id: vmId }).forUpdate().first()
+    const bridgeFresco = fresca && fresca.network_bridge_id
+      ? await trx('network_bridges').where({ id: fresca.network_bridge_id }).first()
+      : null
+    if (clasificarParaMigracion(fresca, bridgeFresco) !== 'ok') {
+      resultado = { vmId, name: vm.name, skipped: 'raced' }
+      return
+    }
+
+    const fila = await trx('ip_pool').where({ id: fresca.ip_pool_id }).first()
+    await switchNetwork(fresca, false, trx)
+    await trx('vms').where({ id: vmId }).update({ hourly_rate: nextRate, updated_at: trx.fn.now() })
+
+    resultado = {
+      vmId,
+      name: vm.name,
+      migrated: true,
+      freedIp: fila ? fila.ip_address : null,
+      oldRate: Number(vm.hourly_rate),
+      newRate: nextRate
+    }
+  })
+
+  return resultado
+}
+
 module.exports = {
   createVm, reinstallVm, deleteVm, editVm, transferVm, reassignIp,
-  beginOp, windowsHostname
+  beginOp, windowsHostname, migrateVmOffDedicatedIp,
+  mountIso, ejectIso, hardCycle,
+  previewMigracionLegacy, migrarLegacyANat,
+  // Se exportan para poder probarlas sin base ni libvirt: son las dos reglas
+  // puras de todo este modulo.
+  pidePublica, clasificarParaMigracion
 }

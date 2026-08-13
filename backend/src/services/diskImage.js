@@ -31,6 +31,18 @@ async function cloneFromTemplate (templatePath, destPath) {
   await exec('qemu-img', ['create', '-f', 'qcow2', '-b', templatePath, '-F', 'qcow2', destPath])
 }
 
+/**
+ * Disco vacio, sin backing file: es el de una VM sin plantilla.
+ *
+ * `cloneFromTemplate` no sirve para esto porque su `-b` exige una imagen de la
+ * cual colgar, y el punto de una VM vacia es justamente que no hay ninguna: el
+ * sistema operativo lo instala una persona desde un ISO.
+ */
+async function createBlankDisk (destPath, sizeGb) {
+  assertInsideImages(destPath)
+  await exec('qemu-img', ['create', '-f', 'qcow2', destPath, `${sizeGb}G`])
+}
+
 /** Solo permite crecer: achicar un qcow2 en uso puede corromper el filesystem del guest. */
 async function resizeDisk (diskPath, newSizeGb) {
   assertInsideImages(diskPath)
@@ -79,6 +91,7 @@ module.exports = {
   vmDiskPath,
   vmDiskTempPath,
   cloneFromTemplate,
+  createBlankDisk,
   resizeDisk,
   deleteDisk,
   promoteDisk,

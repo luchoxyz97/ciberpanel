@@ -123,6 +123,11 @@ module.exports = {
     // Seeds NoCloud (cloud-init) generados al aprovisionar; conviven con los
     // qcow2 pero en su propia carpeta para no ensuciar el listado de discos.
     seedIsoPath: process.env.SEED_ISO_PATH || '/var/lib/libvirt/images/seeds',
+    // Biblioteca de ISOs de instalacion y rescate. El panel SOLO LEE de aca: los
+    // archivos se dejan por scp y aparecen en el selector. No hay alta por HTTP
+    // -- son varios GB por request-- ni catalogo en base que mantener en sincro
+    // con lo que realmente hay en el disco.
+    isosPath: process.env.ISOS_PATH || '/var/lib/libvirt/isos',
     dnsServers: (process.env.VM_DNS_SERVERS || '1.1.1.1,1.0.0.1').split(',').map(s => s.trim()).filter(Boolean),
     virshTimeoutMs: Number(process.env.VIRSH_TIMEOUT_MS || 15000),
     virshShutdownTimeoutMs: Number(process.env.VIRSH_SHUTDOWN_TIMEOUT_MS || 30000)

@@ -11,7 +11,8 @@
     "rollback": "knex migrate:rollback",
     "seed": "knex seed:run",
     "ips:import": "node scripts/import-ips.js",
-    "ports:backfill": "node scripts/backfill-legacy-ports.js"
+    "ports:backfill": "node scripts/backfill-legacy-ports.js",
+    "ip:regularizar": "node scripts/regularizar-cargo-ip.js"
   },
   "keywords": [],
   "author": "",

@@ -25,6 +25,7 @@ const billing = require('../services/billing')
 const cloudInit = require('../services/cloudInit')
 const vpnEligibility = require('../services/vpnEligibility')
 const trialAccounts = require('../services/trialAccounts')
+const networkSettings = require('../services/networkSettings')
 const wgEngine = require('../services/wgEngine')
 const mailer = require('../services/mailer')
 const mailQueue = require('../services/mailQueue')
@@ -130,7 +131,12 @@ const nameSchema = z.string().regex(/^[a-z0-9-]{3,64}$/, 'Solo minusculas, digit
 // dato es como se termina cobrando un tamano y entregando otro.
 const createSchema = z.object({
   name: nameSchema,
-  template_id: z.number().int(),
+  template_id: z.number().int().optional(),
+  // VM sin sistema operativo, para instalar a mano desde un ISO. Requiere
+  // `plans.manage` (ver el handler). Es explicito y no se deduce de que falte
+  // `template_id`: un campo olvidado en el request crearia una VM vacia sin que
+  // nadie lo pidiera, y el usuario se enteraria al ver una maquina que no arranca.
+  blank: z.boolean().optional().default(false),
   plan_id: z.number().int().min(1).optional(),
   vcpus: z.number().int().min(1).max(64).optional(),
   memory_mb: z.number().int().min(256).optional(),
@@ -152,6 +158,20 @@ const createSchema = z.object({
   // VM sin cargo, para infraestructura propia. Requiere `plans.manage`.
   billing_exempt: z.boolean().optional()
 }).refine(
+  // Una u otra, nunca las dos ni ninguna. "Las dos" no tiene desempate posible
+  // (¿instala la plantilla o la deja vacía?) y "ninguna" era el request que
+  // antes fallaba solo, cuando `template_id` era obligatorio.
+  (v) => v.blank !== Boolean(v.template_id),
+  {
+    message: 'Indicá una plantilla (template_id) o "blank": true para una VM vacía, no las dos ni ninguna',
+    path: ['template_id']
+  }
+).refine(
+  // Sin cloud-init no hay quien lea la clave: aceptarla sería prometer un acceso
+  // que no va a existir.
+  (v) => !(v.blank && v.ssh_public_key),
+  { message: 'ssh_public_key no aplica a una VM vacía: no hay cloud-init que la consuma', path: ['ssh_public_key'] }
+).refine(
   (v) => v.plan_id || (v.vcpus && v.memory_mb && v.disk_gb),
   { message: 'Indicá un plan (plan_id) o los tres recursos (vcpus, memory_mb, disk_gb)' }
 ).refine(
@@ -222,6 +242,10 @@ const VM_COLUMNS = [
   'vms.vcpus', 'vms.memory_mb', 'vms.disk_gb', 'vms.ip_pool_id', 'vms.mac_address',
   'vms.bridge', 'vms.network_bridge_id', 'vms.private_ip', 'vms.internet_egress',
   'vms.admin_suspended', 'vms.suspend_reason', 'vms.vnc_port',
+  // El ISO montado y quien manda sobre el XML. Los dos los necesita la ficha:
+  // el primero decide si el boton dice «Montar» o «Expulsar», y el segundo si
+  // ese boton se muestra -- una VM adoptada del host no se puede tocar por aca.
+  'vms.mounted_iso', 'vms.xml_gestionado_por_panel',
   'vms.managed', 'vms.last_known_state', 'vms.state_synced_at', 'vms.created_at', 'vms.updated_at',
   'vms.plan_id', 'vms.hourly_rate', 'vms.billing_exempt',
   // La marca de procedencia y su fecha de vencimiento. Las dos las necesita el
@@ -284,6 +308,9 @@ function shape (row) {
     ...rest,
     admin_suspended: Boolean(rest.admin_suspended),
     managed: Boolean(rest.managed),
+    // MySQL devuelve 0/1: sin esto, un `=== true` del lado del panel daria falso
+    // y el boton de ISO no aparecería nunca.
+    xml_gestionado_por_panel: Boolean(rest.xml_gestionado_por_panel),
     internet_egress: Boolean(rest.internet_egress),
     created_by_trial: Boolean(rest.created_by_trial),
     owner: { id: ownerId, email: ownerEmail },
@@ -459,6 +486,16 @@ router.post('/', authorize('vms.create'), validate(createSchema), asyncHandler(a
     throw ApiError.forbidden('No podés crear VMs sin cargo')
   }
 
+  // Una VM vacia se entrega apagada, sin sistema operativo, sin credenciales y
+  // sin puerto de acceso: no es un producto que un usuario pueda usar solo, es
+  // una herramienta para instalar a mano. Mismo permiso que salirse del
+  // catalogo, por el mismo criterio -- decidir que maquina se arma es decidir
+  // que se factura -- y ademas evita el ticket de soporte previsible: "cree una
+  // VM y no arranca".
+  if (body.blank && !hasPermission(req.user, 'plans.manage')) {
+    throw ApiError.forbidden('Crear una VM vacía, sin sistema operativo, es una atribución de administrador')
+  }
+
   if (await db('vms').where({ name: body.name }).first()) {
     throw ApiError.conflict(`Ya existe una VM llamada "${body.name}"`)
   }
@@ -584,6 +621,12 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
     // por el DUEÑO de la VM y no por quien mira, que es lo mismo que hace el
     // apply -- si un administrador previsualiza el resize de una VM ajena, lo que
     // importa es si el dueño puede tenerla.
+    // Primero el del panel, por el mismo orden que en `editVm`: si la oferta
+    // está apagada, los otros dos motivos son ruido -- no hay IP para nadie,
+    // pague quien pague y queden las que queden.
+    if (!(await networkSettings.getSettings()).dedicated_ip_enabled) {
+      problemas.push('El panel no está entregando IP públicas dedicadas por el momento (lo decide un superadministrador).')
+    }
     if (await trialAccounts.esTrial(vm.owner_user_id)) {
       problemas.push('Las IP públicas dedicadas se habilitan con la primera compra de créditos, o a pedido por soporte.')
     }
@@ -760,6 +803,114 @@ router.post('/:id/reinstall', authorizeAny('vms.reinstall.own', 'vms.reinstall.a
     reinstalled: true
   })
 }))
+
+/* --- Migracion del modelo viejo a NAT compartida --------------------------
+ *
+ * Permiso de superadmin (`network.public_ip.manage`) y no `vms.update.*`: le
+ * cambia la direccion al cliente y le deja la VM sin red hasta que alguien
+ * entre por consola a reconfigurarla. No es editar una VM, es una operacion de
+ * infraestructura sobre una VM.
+ */
+
+router.get('/:id/migrate-to-nat/preview', authorize('network.public_ip.manage'), asyncHandler(async (req, res) => {
+  const vm = await loadVm(Number(req.params.id))
+  return ok(res, await vmProvisioning.previewMigracionLegacy(vm))
+}))
+
+router.post('/:id/migrate-to-nat', authorize('network.public_ip.manage'), asyncHandler(async (req, res) => {
+  const vm = await loadVm(Number(req.params.id))
+  assertSinOperacionEnCurso(vm)
+
+  const r = await vmProvisioning.migrarLegacyANat(vm)
+
+  await audit.record(req, {
+    action: 'vm.migrate_to_nat',
+    targetType: 'vm',
+    targetId: vm.id,
+    details: { name: vm.name, freed_ip: r.freed_ip, private_ip: r.private_ip, bridge: r.bridge }
+  })
+
+  return ok(res, {
+    ...shape(await loadVm(vm.id)),
+    migration: r,
+    // Lo que falta hacer a mano, con el dato concreto adentro: sin esto, el
+    // operador queda con una VM que no levanta y sin saber que numero poner.
+    next_steps: [
+      `Entrá por la consola del panel (funciona sin red) y configurá la interfaz con ${r.private_ip}/32, gateway ${r.gateway_ip}.`,
+      'Encendé la VM y verificá que salga a internet antes de dar por terminada la migración.',
+      `La IP ${r.freed_ip || 'pública'} volvió al pool y puede tomarla otra VM: no la reutilices adentro del huésped.`
+    ]
+  })
+}))
+
+/* --- ISO de arranque ------------------------------------------------------ */
+
+const mountIsoSchema = z.object({
+  iso_filename: z.string().min(1).max(255),
+  restart_now: z.boolean().optional().default(false)
+})
+const ejectIsoSchema = z.object({
+  restart_now: z.boolean().optional().default(false)
+})
+
+/**
+ * Las dos guardas que comparten montar y expulsar.
+ *
+ * `xml_gestionado_por_panel` es la importante: las dos operaciones reconstruyen
+ * el XML del dominio entero, y hacerlo sobre uno que escribio otro le borraria
+ * todo lo que este generador no conoce. NO alcanza con mirar `managed`: una VM
+ * adoptada del host pasa a `managed = true` cuando el panel empieza a
+ * administrarla, y su XML sigue siendo ajeno.
+ */
+function assertPuedeCambiarMedio (vm) {
+  if (!vm.xml_gestionado_por_panel) {
+    throw ApiError.conflict(
+      'El XML de esta VM no lo escribió el panel (es una máquina adoptada del host): ' +
+      'cambiarle el medio de arranque desde acá le borraría la configuración hecha a mano.'
+    )
+  }
+  if (vm.admin_suspended) {
+    throw ApiError.conflict('La VM está suspendida administrativamente')
+  }
+}
+
+router.post('/:id/iso', authorizeAny('vms.media.manage.own', 'vms.media.manage.all'),
+  validate(mountIsoSchema), asyncHandler(async (req, res) => {
+    const vm = await loadVm(Number(req.params.id))
+    assertVmAccess(req.user, vm, 'vms.media.manage.own', 'vms.media.manage.all')
+    assertSinOperacionEnCurso(vm)
+    assertPuedeCambiarMedio(vm)
+
+    const r = await vmProvisioning.mountIso(vm, req.body.iso_filename, { restartNow: req.body.restart_now })
+
+    await audit.record(req, {
+      action: 'vm.iso.mount',
+      targetType: 'vm',
+      targetId: vm.id,
+      details: { name: vm.name, iso: req.body.iso_filename, restarted: r.restarted }
+    })
+    return ok(res, { ...shape(await loadVm(vm.id)), restarted: r.restarted })
+  }))
+
+router.delete('/:id/iso', authorizeAny('vms.media.manage.own', 'vms.media.manage.all'),
+  validate(ejectIsoSchema), asyncHandler(async (req, res) => {
+    const vm = await loadVm(Number(req.params.id))
+    assertVmAccess(req.user, vm, 'vms.media.manage.own', 'vms.media.manage.all')
+    assertSinOperacionEnCurso(vm)
+    assertPuedeCambiarMedio(vm)
+
+    if (!vm.mounted_iso) throw ApiError.conflict('Esta VM no tiene ningún ISO montado')
+
+    const r = await vmProvisioning.ejectIso(vm, { restartNow: req.body.restart_now })
+
+    await audit.record(req, {
+      action: 'vm.iso.eject',
+      targetType: 'vm',
+      targetId: vm.id,
+      details: { name: vm.name, restarted: r.restarted }
+    })
+    return ok(res, { ...shape(await loadVm(vm.id)), restarted: r.restarted })
+  }))
 
 /**
  * Restablece la contrasena de acceso de la VM.

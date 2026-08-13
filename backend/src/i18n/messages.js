@@ -131,6 +131,11 @@ const MESSAGES = {
     // existe. La única que sabe qué canales hay es «Cargar saldo», así que el
     // mensaje delega ahí en vez de prometer un medio concreto.
     'errors.vm.trialNoPublicIp': 'Las IP públicas dedicadas se habilitan con la primera recarga de créditos acreditada en tu cuenta. Entrá a «Cargar saldo» y ahí vas a ver las formas de recarga disponibles en este panel. Si de verdad necesitás una antes, abrí un ticket de soporte y la reservamos a mano. Mientras tanto tu máquina no queda aislada: entrás por la consola del panel y por VPN, con todos sus puertos.',
+    // A propósito NO dice «esperá a que se libere una»: el pool puede estar
+    // lleno y la respuesta sería la misma. Acá no hay nada que el usuario pueda
+    // hacer ni nada que esperar solo, así que lo único útil es decirle que
+    // pregunte, y que su máquina sigue siendo alcanzable igual.
+    'errors.vm.publicIpOfferingDisabled': 'Este panel no está entregando IP públicas dedicadas por el momento. No es un problema de tu cuenta ni de saldo: es una decisión del operador, así que esperar no lo destraba. Si necesitás una, abrí un ticket de soporte y te contamos cuándo vuelven a estar disponibles. Tu máquina no queda aislada: entrás por la consola del panel y por VPN, con todos sus puertos.',
     // Mismo criterio que el de arriba: el tope con su numero, y las DOS formas de
     // salir. La primera es la que nadie adivina -- que borrar la que ya tenes
     // libera el lugar-- porque el mensaje se lee justo cuando la persona esta
@@ -301,6 +306,7 @@ const MESSAGES = {
     'errors.vm.diskShrink': 'The disk cannot be shrunk',
     'errors.vm.needsPlan': 'You have to choose a plan',
     'errors.vm.trialNoPublicIp': 'Dedicated public IPs unlock with the first credit top-up credited to your account. Go to «Add credits» and you will see the top-up options this panel offers. If you genuinely need one sooner, open a support ticket and we will reserve it by hand. In the meantime your machine is not cut off: you reach it through the panel console and over VPN, on every port.',
+    'errors.vm.publicIpOfferingDisabled': 'This panel is not handing out dedicated public IPs at the moment. It is not about your account or your balance: it is an operator decision, so waiting will not unblock it. If you need one, open a support ticket and we will tell you when they are available again. Your machine is not cut off: you reach it through the panel console and over VPN, on every port.',
     'errors.vm.trialMaxVms': 'Trial accounts can have up to {tope} machine(s) at a time, and you have reached that limit. You can delete one of the machines you already have to make room, or add credits: with the first credited top-up the account stops being a trial and the limit goes away. «Add credits» lists the top-up options this panel offers.',
     'errors.vm.trialPlanNotAllowed': 'The "{plan}" plan is not available to trial accounts. You can pick any of the ones that are, or add credits: with the first credited top-up the account stops being a trial and the full catalogue opens up. «Add credits» lists the top-up options this panel offers.',
 

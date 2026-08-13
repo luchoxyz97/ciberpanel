@@ -28,6 +28,8 @@ export const qk = {
   bridges: ['bridges'] as const,
   networkOptions: ['network-options'] as const,
   hostCapacity: ['host-capacity'] as const,
+  /** Los ISOs del host. Cambian cuando alguien deja un archivo por scp, no solos. */
+  hostIsos: ['host-isos'] as const,
   billingSettings: ['billing-settings'] as const,
   /** El saldo del usuario de la sesión. Antes convivía con `['usage', id]`, que traía lo mismo. */
   billingMe: ['billing', 'me'] as const,
@@ -39,6 +41,9 @@ export const qk = {
    * va `ipPool(status)`, que sí distingue qué trae cada una.
    */
   ipPoolAll: ['ip-pool'] as const,
+  /** Estado del interruptor de IP pública dedicada y sus contadores. */
+  dedicatedIp: ['dedicated-ip'] as const,
+  dedicatedIpPreview: ['dedicated-ip', 'preview'] as const,
   vpnNetworks: ['vpn-networks'] as const,
   vpnNetwork: (id: number) => ['vpn-network', id] as const,
   vpnPeers: (networkId: number) => ['vpn-peers', networkId] as const,

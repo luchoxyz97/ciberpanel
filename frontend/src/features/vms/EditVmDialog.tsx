@@ -299,6 +299,13 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
             {!form.public_ip && netOptions.data?.public_ip.reason === 'trial' && (
               <Alert severity="info" sx={{ mt: 1 }}>{t('vms.wizard.trialNoIp')}</Alert>
             )}
+            {/* El operador apagó la oferta: acá importa MÁS que en el alta,
+                porque esta VM ya existe y su dueño puede estar intentando
+                agregarle la pública justo ahora. Sin este cartel, el check
+                aparece deshabilitado y sin explicación. */}
+            {!form.public_ip && netOptions.data?.public_ip.reason === 'disabled' && (
+              <Alert severity="info" sx={{ mt: 1 }}>{t('vms.wizard.dedicatedIpDisabled')}</Alert>
+            )}
           </Box>
         </Stack>
 

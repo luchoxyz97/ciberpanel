@@ -5,6 +5,7 @@ const { z } = require('zod')
 const db = require('../db/knex')
 const audit = require('../middleware/audit')
 const hostCapacity = require('../services/hostCapacity')
+const isoLibrary = require('../services/isoLibrary')
 const { authenticate, authorize, hasPermission } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
 const { ok, asyncHandler } = require('../utils/http')
@@ -68,6 +69,17 @@ router.put('/capacity', authorize('settings.manage'), validate(topesSchema), asy
   // leen siempre de la base--, asi que no hay nada que invalidar. Se devuelve el
   // estado entero igual para que la pantalla no tenga que pedirlo de nuevo.
   return ok(res, await hostCapacity.estado())
+}))
+
+/**
+ * Los ISOs que hay para montar.
+ *
+ * Mismo criterio de autorizacion que el catalogo de plantillas: quien puede
+ * crear VMs puede ver que hay para instalarles. Los nombres de archivo no son
+ * un secreto y no dicen nada del host mas alla de que sistemas ofrece.
+ */
+router.get('/isos', authorize('vms.create'), asyncHandler(async (req, res) => {
+  return ok(res, await isoLibrary.list())
 }))
 
 module.exports = router

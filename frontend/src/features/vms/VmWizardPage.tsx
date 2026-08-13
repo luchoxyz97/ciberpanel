@@ -79,6 +79,10 @@ export function VmWizardPage () {
   // VM a medida no sale de un plan sino de los precios por unidad. El backend
   // lo vuelve a comprobar, esto solo evita mostrar un camino que va a fallar.
   const canCustom = hasPermission('plans.manage')
+  // Mismo permiso que salirse del catálogo, por el mismo criterio: una VM vacía
+  // se entrega apagada, sin sistema operativo y sin credenciales, así que no es
+  // un producto que un usuario pueda usar solo.
+  const canBlank = hasPermission('plans.manage')
 
   // `custom` es explícito y no se deduce de `plan_id === ''`: si se dedujera,
   // el estado inicial (sin plan elegido todavía) se leería como "a medida" y el
@@ -86,7 +90,7 @@ export function VmWizardPage () {
   const [advanced, setAdvanced] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState({
-    name: '', template_id: '', plan_id: '', custom: false, billing_exempt: false,
+    name: '', template_id: '', blank: false, plan_id: '', custom: false, billing_exempt: false,
     vcpus: 2, memory_mb: 4096, disk_gb: 40,
     // Sin tildar = IP privada con NAT compartida, el modo por defecto.
     public_ip: false, ip_pool_id: '', ssh_public_key: '', owner_user_id: ''
@@ -116,7 +120,8 @@ export function VmWizardPage () {
     onMutate: () => provisioning.start(form.name),
     mutationFn: () => vmsApi.create({
       name: form.name,
-      template_id: Number(form.template_id),
+      // Una u otra: el backend rechaza las dos juntas y también ninguna.
+      ...(form.blank ? { blank: true } : { template_id: Number(form.template_id) }),
       // Con plan, los recursos NO se mandan: los pone el servidor desde el plan.
       // Mandarlos igual abriría la puerta a pedir un plan barato con recursos
       // de uno caro.
@@ -244,7 +249,7 @@ export function VmWizardPage () {
   const nameValid = /^[a-z0-9-]{3,64}$/.test(form.name)
   // La validación de los cuatro pasos viejos, ahora junta: el formulario es uno
   // solo, así que la condición para crear también.
-  const canCreate = nameValid && Boolean(form.template_id) && afford && hayLugar && customEntra &&
+  const canCreate = nameValid && (Boolean(form.template_id) || form.blank) && afford && hayLugar && customEntra &&
     (form.custom
       ? form.vcpus > 0 && form.memory_mb > 0 && form.disk_gb > 0
       : Boolean(form.plan_id))
@@ -278,11 +283,11 @@ export function VmWizardPage () {
                 )}
                 <Grid container spacing={1.5}>
                   {(templates.data || []).filter((p) => p.enabled).map((plantilla: OsTemplate) => {
-                    const selected = String(plantilla.id) === form.template_id
+                    const selected = String(plantilla.id) === form.template_id && !form.blank
                     return (
                       <Grid size={{ xs: 12, sm: 6 }} key={plantilla.id}>
                         <Card sx={{ borderColor: selected ? 'primary.main' : undefined, borderWidth: selected ? 2 : 1 }}>
-                          <CardActionArea onClick={() => setForm({ ...form, template_id: String(plantilla.id) })}>
+                          <CardActionArea onClick={() => setForm({ ...form, template_id: String(plantilla.id), blank: false })}>
                             <CardContent sx={{ py: 1.5 }}>
                               <Stack direction="row" spacing={1.5} alignItems="center">
                                 <Typography sx={{ fontSize: 26 }}>{OS_ICON[plantilla.os_variant || ''] || '💿'}</Typography>
@@ -299,7 +304,35 @@ export function VmWizardPage () {
                       </Grid>
                     )
                   })}
+
+                  {/* Máquina vacía: una opción más al lado de las plantillas y no
+                      un interruptor aparte, porque es la misma decisión -- «qué
+                      sistema le pongo» -- y una de sus respuestas es «ninguno,
+                      lo instalo yo». */}
+                  {canBlank && (
+                    <Grid size={{ xs: 12, sm: 6 }}>
+                      <Card sx={{ borderColor: form.blank ? 'primary.main' : undefined, borderWidth: form.blank ? 2 : 1 }}>
+                        <CardActionArea onClick={() => setForm({ ...form, blank: true, template_id: '' })}>
+                          <CardContent sx={{ py: 1.5 }}>
+                            <Stack direction="row" spacing={1.5} alignItems="center">
+                              <Typography sx={{ fontSize: 26 }}>📀</Typography>
+                              <Box sx={{ minWidth: 0 }}>
+                                <Typography variant="body2" fontWeight={500} noWrap>{t('vms.wizard.blankVm')}</Typography>
+                                <Typography variant="caption" color="text.secondary">
+                                  {t('vms.wizard.blankVmSpecs')}
+                                </Typography>
+                              </Box>
+                            </Stack>
+                          </CardContent>
+                        </CardActionArea>
+                      </Card>
+                    </Grid>
+                  )}
                 </Grid>
+
+                {form.blank && (
+                  <Alert severity="info" sx={{ mt: 1.5 }}>{t('vms.wizard.blankVmHint')}</Alert>
+                )}
               </Section>
 
               <Section title={t('vms.wizard.plan')}>
@@ -459,7 +492,15 @@ export function VmWizardPage () {
                   // mal, es una función que todavía no está habilitada y que se
                   // habilita sola pagando. Pintarlo de amarillo lo haría leer
                   // como una falla del panel.
-                  <Alert severity={publicIpReason === 'trial' ? 'info' : 'warning'} sx={{ mt: 1 }}>
+                  //
+                  // `disabled` va en el mismo grupo por la misma razón: es una
+                  // decisión deliberada del operador, no algo roto. Se quedan en
+                  // amarillo los dos que sí son una carencia -- no queda ninguna
+                  // dirección libre, o falta configurar el bridge.
+                  <Alert
+                    severity={publicIpReason === 'trial' || publicIpReason === 'disabled' ? 'info' : 'warning'}
+                    sx={{ mt: 1 }}
+                  >
                     {publicIpReason === 'trial' && (
                       <>
                         {t('vms.wizard.trialNoIp')}
@@ -469,7 +510,13 @@ export function VmWizardPage () {
                       </>
                     )}
                     {publicIpReason === 'no_bridge' && t('vms.wizard.noBridge')}
-                    {publicIpReason !== 'trial' && publicIpReason !== 'no_bridge' && t('vms.wizard.noFreeIps')}
+                    {publicIpReason === 'disabled' && t('vms.wizard.dedicatedIpDisabled')}
+                    {/* Un caso por motivo, y NO un `else` que se lleve todo lo que
+                        sobre: cuando esto era una lista negra, cada motivo nuevo
+                        caía en «no hay IPs libres» -- el mensaje que manda a
+                        esperar a que se libere una, que es justo lo que no
+                        destraba ni a `trial` ni a `disabled`. */}
+                    {publicIpReason === 'no_ips' && t('vms.wizard.noFreeIps')}
                   </Alert>
                 )}
 

@@ -23,12 +23,14 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopyOutlined'
 import CpuIcon from '@mui/icons-material/MemoryOutlined'
 import RamIcon from '@mui/icons-material/DeveloperBoardOutlined'
 import DiskIcon from '@mui/icons-material/StorageOutlined'
+import AlbumIcon from '@mui/icons-material/AlbumOutlined'
 import { vmsApi, usersApi, ipPoolApi, MAX_PAGE_LIMIT } from '../../api/endpoints'
 import { ApiError } from '../../api/client'
 import { useAuthStore } from '../../auth/store'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { CredentialsBanner } from './CredentialsBanner'
 import { EditVmDialog } from './EditVmDialog'
+import { IsoMountDialog } from './IsoMountDialog'
 import { useProvisioningStore } from './provisioningStore'
 import { rememberVm, forgetVm } from '../dashboard/recentVms'
 import { OS_LABEL, REFRESCO_ESTADO_MS } from '../../shared/constants'
@@ -339,6 +341,7 @@ export function VmDetailPage () {
   const [suspendReason, setSuspendReason] = useState('')
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [reinstallOpen, setReinstallOpen] = useState(false)
+  const [isoOpen, setIsoOpen] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
   const [transferOpen, setTransferOpen] = useState(false)
   const [transferTo, setTransferTo] = useState('')
@@ -391,6 +394,10 @@ export function VmDetailPage () {
   const canSuspend = hasPermission('vms.suspend')
   const canTransfer = hasPermission('vms.transfer')
   const canEditIp = hasPermission('ippool.write')
+  const canMedia = hasPermission('vms.media.manage.own') || hasPermission('vms.media.manage.all')
+  // El XML tiene que ser del panel: en una VM adoptada del host, regenerarlo le
+  // borraría lo que se configuró a mano. `managed` no sirve para distinguirlas.
+  const puedeCambiarMedio = canMedia && vm.xml_gestionado_por_panel && !vm.admin_suspended
   const dedicated = vm.network.mode === 'dedicated_ip'
   /**
    * Publicar un puerto es, y es solo, exponerlo a internet: por eso la solapa
@@ -429,6 +436,15 @@ export function VmDetailPage () {
         {vm.created_by_trial && (
           <Tooltip title={t('vms.detail.trialChipHelp')}>
             <Chip size="small" variant="outlined" color="info" label={t('vms.detail.trialChip')} />
+          </Tooltip>
+        )}
+        {/* Con un ISO montado la máquina arranca del CD y no de su disco, que
+            explica solo el «instalé algo y sigue apareciendo el instalador».
+            Por eso va acá arriba y no escondido en una solapa. */}
+        {vm.mounted_iso && (
+          <Tooltip title={t('vms.detail.isoMountedHelp', { name: vm.mounted_iso })}>
+            <Chip size="small" variant="outlined" color="warning" icon={<AlbumIcon />}
+              label={t('vms.detail.isoMounted')} />
           </Tooltip>
         )}
       </Stack>
@@ -509,6 +525,16 @@ export function VmDetailPage () {
                     onClick={() => setResetOpen(true)}>{t('vms.actions.resetPassword')}</Button>
                 </span>
               </Tooltip>
+            )}
+            {/* Un solo botón que alterna: si no hay nada montado ofrece montar,
+                y si hay algo ofrece expulsarlo. Dos botones fijos obligarían a
+                deshabilitar uno de los dos siempre, que dice lo mismo con más
+                ruido. */}
+            {puedeCambiarMedio && (
+              <Button variant="text" color="inherit" startIcon={<AlbumIcon />}
+                onClick={() => setIsoOpen(true)}>
+                {vm.mounted_iso ? t('vms.actions.ejectIso') : t('vms.actions.mountIso')}
+              </Button>
             )}
             {canReinstall && vm.managed && (
               <Button variant="text" color="warning" startIcon={<ReinstallIcon />}
@@ -1036,6 +1062,13 @@ export function VmDetailPage () {
         open={editOpen}
         onClose={() => setEditOpen(false)}
         onDone={(mensaje) => { setEditOpen(false); invalidate(); setToast(mensaje) }}
+      />
+
+      <IsoMountDialog
+        vm={vm}
+        open={isoOpen}
+        onClose={() => setIsoOpen(false)}
+        onDone={(mensaje) => { setIsoOpen(false); invalidate(); setToast(mensaje) }}
       />
 
       <Dialog open={ipOpen} onClose={() => setIpOpen(false)} fullWidth maxWidth="xs">

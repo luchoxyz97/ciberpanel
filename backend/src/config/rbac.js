@@ -53,6 +53,11 @@ const PERMISSIONS = {
   // puede querer una sin la otra.
   'vms.password.reset.own': 'Restablecer la contrasena de acceso de las VMs propias',
   'vms.password.reset.all': 'Restablecer la contrasena de acceso de cualquier VM',
+  // Montar un ISO no destruye nada -- el disco queda intacto-- pero cambia de
+  // que arranca la maquina, asi que tampoco es `vms.power.*`: apagar y encender
+  // no decide QUE se ejecuta al encender. Por eso un permiso propio.
+  'vms.media.manage.own': 'Montar y expulsar ISOs de arranque en las VMs propias',
+  'vms.media.manage.all': 'Montar y expulsar ISOs de arranque en cualquier VM',
   'vms.suspend': 'Suspender o reanudar cualquier VM de forma administrativa',
   'vms.transfer': 'Transferir la propiedad de una VM a otro usuario',
   'console.own': 'Acceder a la consola VNC/SSH/RDP de las VMs propias',
@@ -71,6 +76,11 @@ const PERMISSIONS = {
   'network.egress.toggle.all': 'Habilitar o deshabilitar la salida a internet de cualquier VM',
   'network.resync': 'Forzar la reconciliacion completa de reglas de red (soporte/debug)',
   'network.cutover': 'Ejecutar el corte a deny-by-default del firewall (operacion critica, una vez)',
+  // Separado de `network.bridges.manage` por la misma razon que `network.cutover`
+  // esta separado: tocan la misma tabla, pero apagar la oferta de IPs publicas
+  // -- y sobre todo migrar a NAT las VMs que ya tienen una, que les cambia la
+  // direccion a clientes reales-- es de otra magnitud que editar un bridge.
+  'network.public_ip.manage': 'Activar o desactivar la oferta de IP publica dedicada, y migrar VMs a NAT compartida',
   // VPN WireGuard de acceso. Una red y sus integrantes son del usuario que la
   // crea; los `.all` existen para soporte, no para operacion normal.
   'vpn.read.own': 'Ver las redes VPN propias y sus integrantes',
@@ -113,6 +123,10 @@ const USER_PERMISSIONS = [
   'vms.reinstall.own',
   'vms.password.reset.own',
   'vms.power.own',
+  // Mismo criterio que reinstalar: si puede formatear su VM entera, negarle
+  // montar un ISO no la protege de nada y solo la deja sin forma de arreglarla
+  // -- un live-CD de rescate es justamente lo que se usa cuando el SO no arranca.
+  'vms.media.manage.own',
   'console.own',
   'network.ports.manage.own',
   'network.egress.toggle.own',
@@ -150,6 +164,7 @@ const ADMIN_PERMISSIONS = [
   'vms.reinstall.all',
   'vms.password.reset.all',
   'vms.power.all',
+  'vms.media.manage.all',
   'vms.suspend',
   'vms.transfer',
   'console.all',
@@ -168,11 +183,14 @@ const ADMIN_PERMISSIONS = [
   // util para el negocio: quien atiende sabe que le cotizaron a cada cliente.
   'quotes.read.all',
   'quotes.manage.all'
-  // network.bridges.manage, network.cutover, billing.manage y settings.manage
-  // quedan deliberadamente afuera: la infraestructura del host, el corte a
-  // deny-by-default, los precios base y la identidad del panel son exclusivos de
-  // Super Administrador. Un Administrador administra planes y acredita saldo,
-  // pero no fija cuanto vale una vCPU ni como se llama el producto.
+  // network.bridges.manage, network.cutover, network.public_ip.manage,
+  // billing.manage y settings.manage quedan deliberadamente afuera: la
+  // infraestructura del host, el corte a deny-by-default, la oferta de IPs
+  // publicas, los precios base y la identidad del panel son exclusivos de Super
+  // Administrador. Un Administrador administra planes y acredita saldo, pero no
+  // fija cuanto vale una vCPU ni como se llama el producto -- ni decide que el
+  // panel deje de entregar direcciones publicas, que le cambia el producto a
+  // todos los clientes a la vez.
 ]
 
 const SUPERADMIN_PERMISSIONS = Object.keys(PERMISSIONS)

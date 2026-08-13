@@ -312,3 +312,109 @@ con `ping` ni `curl` desde el host**: la regla `iifname wanip drop` descarta la 
 
 Es el MTU. Desde el cliente, `ping -M do -s 1312` tiene que pasar y `-s 1313` fallar. Si pasa
 cualquier tamaño, el `.conf` se importó sin la línea `MTU = 1340` y hay que volver a bajarlo.
+
+---
+
+## Apagar la oferta de IP pública dedicada
+
+Cuando el rango de IPs deja de estar disponible —se cae el proveedor del túnel, se vence el
+alquiler, queda solo el internet residencial— el panel tiene que dejar de entregarlas. Son **dos
+operaciones distintas** y en ese orden:
+
+### 1. Cortar la entrega (instantáneo y reversible)
+
+**Pool de IPs → «Oferta de IP pública dedicada»**, interruptor. Requiere `network.public_ip.manage`
+(solo superadmin).
+
+Apagarlo NO le saca la IP a nadie: deja de asignarlas en altas y en cambios de red. El asistente
+muestra el motivo `disabled`, que es distinto de «no hay IPs libres» a propósito: al usuario no lo
+destraba ni pagar ni esperar.
+
+Por API:
+
+```bash
+curl -sX PUT https://api-vms.luchoxyz97.com/api/network/dedicated-ip \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"enabled": false}'
+```
+
+### 2. Mover las VMs que ya tienen una
+
+**«Revisar impacto y migrar a NAT compartida»**. Muestra a cuántas VMs y a cuántos clientes afecta
+antes de tocar nada, y **no se deshace**: la dirección vuelve al pool y puede tomarla otra cuenta,
+así que quien la vuelva a pedir va a recibir una distinta. Avisar antes si hay DNS o listas de
+permitidos apuntando a la actual.
+
+No exige apagar las VMs: en el modelo nuevo la pública es un NAT 1:1 del host y sacarla no toca la
+interfaz del huésped. La tarifa se liquida al precio viejo y recién después baja.
+
+## Migrar una VM del modelo anterior (`dedicated_ip`)
+
+Las VMs cuyo bridge es `dedicated_ip` **no entran** en la migración automática: ahí la IP pública
+está configurada *adentro* del huésped, así que sacarla es reconfigurarle la red al sistema
+operativo invitado. La migración las salta con `legacy_dedicated_ip` y hay que hacerlas una por una.
+
+> **Esta VM va a quedar sin red hasta que termines el paso 4.** No empieces sin acceso a la consola
+> del panel y sin un respaldo del disco.
+
+### Paso a paso
+
+1. **Preflight.** Dice si se puede y qué va a pasar. No escribe nada.
+
+   ```bash
+   curl -s https://api-vms.luchoxyz97.com/api/vms/<ID>/migrate-to-nat/preview \
+     -H "Authorization: Bearer $TOKEN"
+   ```
+
+   Con la VM encendida devuelve `aplicable: false`. Es a propósito.
+
+2. **Apagar la VM** desde el panel (o `virsh shutdown <nombre>`).
+
+3. **Aplicar.** Asigna una IP privada, mueve la interfaz al bridge `vmlan` con `virsh update-device`
+   —solo la interfaz, no se regenera el XML: estas VMs suelen ser adoptadas y tienen configuración
+   que el generador del panel no conoce—, libera la pública al pool, borra los puertos publicados y
+   recalcula la tarifa.
+
+   ```bash
+   curl -sX POST https://api-vms.luchoxyz97.com/api/vms/<ID>/migrate-to-nat \
+     -H "Authorization: Bearer $TOKEN"
+   ```
+
+   La respuesta trae `next_steps` con la IP privada y el gateway concretos.
+
+4. **Reconfigurar la red adentro del huésped, por consola.** El sistema operativo sigue teniendo
+   escrita la IP pública vieja, así que va a arrancar sin red. La consola del panel funciona igual
+   porque no depende de la red de la VM.
+
+   En Debian/Ubuntu con netplan, reemplazar el contenido de `/etc/netplan/*.yaml`:
+
+   ```yaml
+   network:
+     version: 2
+     ethernets:
+       enp1s0:
+         addresses: [<IP_PRIVADA>/32]
+         routes:
+           - to: default
+             via: <GATEWAY>
+             on-link: true
+         nameservers:
+           addresses: [1.1.1.1, 1.0.0.1]
+   ```
+
+   y `netplan apply`. El `/32` con `on-link` no es un capricho: es el mismo esquema que usan las VMs
+   nuevas (ver `## VMs en NAT compartida` más arriba).
+
+5. **Verificar** antes de darla por migrada: encenderla, `ping 1.1.1.1` desde adentro, y confirmar en
+   el panel que la ficha muestra la IP privada y ninguna pública.
+
+### Si quedó sin red y la consola tampoco responde
+
+La consola serie es independiente de la red, así que si tampoco entra el problema no es esta
+migración. Ver `## Rollback` más arriba.
+
+### Volver atrás
+
+No hay endpoint de vuelta, y la IP vieja puede haberla tomado otra VM. Para devolverle una pública:
+editar la VM desde el panel y tildar «IP pública» —le va a tocar **otra** dirección— y después
+reconfigurar la red adentro del huésped otra vez.

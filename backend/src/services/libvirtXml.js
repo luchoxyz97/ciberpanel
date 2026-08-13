@@ -43,11 +43,14 @@ function escapeXmlAttr (value) {
  * @param {'linux'|'windows'} [opts.osFamily='linux']
  * @param {string} [opts.vncListenAddr='127.0.0.1']
  * @param {string} [opts.seedIsoPath] - si se pasa, agrega un cdrom con el seed NoCloud
+ * @param {string} [opts.installIsoPath] - ISO de instalacion montada en la bandeja `sdc`
+ * @param {string} [opts.driversIsoPath] - ISO de drivers virtio, bandeja fija `sdd`
  */
 function buildDomainXml (opts) {
   const {
     name, uuid, vcpus, memoryMb, diskPath, mac, bridge, isolated = false,
-    osFamily = 'linux', vncListenAddr = '127.0.0.1', seedIsoPath
+    osFamily = 'linux', vncListenAddr = '127.0.0.1', seedIsoPath,
+    installIsoPath = null, driversIsoPath = null
   } = opts
 
   // Aislamiento de puerto del bridge: la VM no puede hablar en L2 con las otras
@@ -98,6 +101,45 @@ function buildDomainXml (opts) {
     </disk>`
     : ''
 
+  // ---- Arranque: orden POR DISPOSITIVO, no `<os><boot dev='hd'/>` ----------
+  //
+  // El modelo global permite un solo orden para todo el dominio y hay que
+  // reescribir el bloque `<os>` entero para cambiarlo. Con el orden declarado en
+  // cada disco, montar un ISO es mover un numero, y ademas es el modelo que ya
+  // usan las VMs adoptadas del host -- asi que deja de haber dos formas.
+  //
+  // Los targets son fijos y no se pisan: `sdb` es del seed de cloud-init (que ya
+  // existia), `sdc` la bandeja de instalacion y `sdd` la de drivers.
+  const discoOrden = installIsoPath ? 2 : 1
+
+  // La bandeja de instalacion va SIEMPRE, aunque este vacia. Es lo que permite
+  // insertar un medio despues sin agregarle un dispositivo a un dominio vivo:
+  // `change-media` cambia el contenido de una bandeja que ya existe, y eso si
+  // funciona en caliente. Sin la bandeja, montar exigiria `attach-device`.
+  const installCdromXml = `
+    <disk type='file' device='cdrom'>
+      <driver name='qemu' type='raw'/>${installIsoPath ? `
+      <source file='${escapeXmlAttr(installIsoPath)}'/>` : ''}
+      <target dev='sdc' bus='sata'/>
+      <readonly/>${installIsoPath ? `
+      <boot order='1'/>` : ''}
+    </disk>`
+
+  // Los drivers virtio, para las VMs vacias. El disco sigue siendo virtio -- que
+  // es el rapido--, y un instalador de Windows no ve un disco virtio sin cargar
+  // antes el driver: con esta segunda bandeja lo carga desde ahi, sin tener que
+  // expulsar el instalador. Sin `<boot order>` a proposito: nunca se arranca de
+  // aca.
+  const driversCdromXml = driversIsoPath
+    ? `
+    <disk type='file' device='cdrom'>
+      <driver name='qemu' type='raw'/>
+      <source file='${escapeXmlAttr(driversIsoPath)}'/>
+      <target dev='sdd' bus='sata'/>
+      <readonly/>
+    </disk>`
+    : ''
+
   return `<domain type='kvm'>
   <name>${escapeXmlAttr(name)}</name>
   <uuid>${escapeXmlAttr(uuid)}</uuid>
@@ -106,7 +148,6 @@ function buildDomainXml (opts) {
   <vcpu placement='static'>${vcpus}</vcpu>
   <os>
     <type arch='x86_64' machine='pc-q35-10.0'>hvm</type>
-    <boot dev='hd'/>
   </os>
   <features>
     <acpi/>
@@ -126,7 +167,8 @@ function buildDomainXml (opts) {
       <driver name='qemu' type='qcow2' discard='unmap'/>
       <source file='${escapeXmlAttr(diskPath)}'/>
       <target dev='vda' bus='virtio'/>
-    </disk>${seedDiskXml}
+      <boot order='${discoOrden}'/>
+    </disk>${seedDiskXml}${installCdromXml}${driversCdromXml}
     <interface type='bridge'>
       <source bridge='${escapeXmlAttr(bridge)}'/>
       <mac address='${escapeXmlAttr(mac)}'/>
