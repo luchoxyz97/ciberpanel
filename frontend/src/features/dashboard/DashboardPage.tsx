@@ -19,6 +19,7 @@ import { formatBalance } from '../billing/formatBalance'
 import { describeRunway } from '../billing/runway'
 import { gb } from '../../shared/format'
 import { envolverMoneda, useFormato } from '../../i18n/format'
+import { useUnidadDePrecio } from '../../shared/useUnidadDePrecio'
 import { useT } from '../../i18n/t'
 import { Trans } from '../../i18n/Trans'
 
@@ -77,6 +78,7 @@ export function DashboardPage () {
   const t = useT()
   const navigate = useNavigate()
   const { credito } = useFormato()
+  const { etiqueta, precio, equivalencia } = useUnidadDePrecio()
   const user = useAuthStore((s) => s.user)
   const hasPermission = useAuthStore((s) => s.hasPermission)
   const canIps = hasPermission('ippool.read')
@@ -257,15 +259,18 @@ export function DashboardPage () {
                   </Alert>
                 )}
 
+                {/* El consumo en la unidad de venta del panel, con la
+                    equivalencia debajo. Antes eran dos filas fijas -«Por día» y
+                    «Por mes»- y la segunda decía «(30 días)» mientras el número
+                    salía de un mes de 730 h: el rótulo contradecía a la cifra. */}
                 <Divider sx={{ mb: 1.5 }} />
-                <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.5 }}>
-                  <Typography variant="body2" color="text.secondary">{t('dashboard.perDay')}</Typography>
-                  <Typography variant="body2">{credito(usage.data.daily_burn)}</Typography>
-                </Stack>
                 <Stack direction="row" justifyContent="space-between">
-                  <Typography variant="body2" color="text.secondary">{t('dashboard.perMonth')}</Typography>
-                  <Typography variant="body2">{credito(usage.data.monthly_burn)}</Typography>
+                  <Typography variant="body2" color="text.secondary">{t('dashboard.burn', { unit: etiqueta })}</Typography>
+                  <Typography variant="body2">{precio(usage.data.hourly_burn)}</Typography>
                 </Stack>
+                <Typography variant="caption" color="text.secondary" display="block" align="right">
+                  {equivalencia(usage.data.hourly_burn)}
+                </Typography>
               </>
             ) : (
               <Typography variant="body2" color="text.secondary">{t('common.state.loading')}</Typography>

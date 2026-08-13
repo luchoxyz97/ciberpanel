@@ -1,5 +1,6 @@
 import { apiRequest, apiRequestWithMeta, apiDownload } from './client'
 import type { AuthUser, Role } from '../auth/store'
+import type { Periodo } from '../shared/constants'
 
 // --- Auth ---------------------------------------------------------------
 
@@ -533,10 +534,15 @@ export interface BillingSummary {
    * que es exactamente lo que el trial es.
    */
   is_trial: boolean
+  /**
+   * El consumo por hora, y solo ese.
+   *
+   * Venían también `minute_burn`, `daily_burn` y `monthly_burn` —el mismo número
+   * por un factor de tabla—, y con la unidad de venta elegible la lista tendría
+   * que crecer una entrada por unidad. La conversión la hace
+   * `useUnidadDePrecio`, que ya tiene la tabla.
+   */
   hourly_burn: number
-  minute_burn: number
-  daily_burn: number
-  monthly_burn: number
   /** `null` = sin consumo, o sea autonomía indefinida. */
   runway_hours: number | null
   usage: { vms: number, vcpus: number, memory_mb: number, disk_gb: number }
@@ -570,9 +576,11 @@ export interface Plan {
   vcpus: number
   memory_mb: number
   disk_gb: number
+  /**
+   * La tarifa, siempre por hora: es la unidad en la que se guarda y se cobra.
+   * Para mostrarla en la unidad de venta del panel va `useUnidadDePrecio`.
+   */
   price_per_hour: number
-  /** Derivado en el servidor con 730 h (el mes promedio), no 720. */
-  price_per_month: number
   /**
    * Precio de la IP pública SOLO para este plan. `null` = el plan no opina y
    * sigue al global de facturación, que no es lo mismo que 0 ("la IP va
@@ -581,7 +589,6 @@ export interface Plan {
    */
   price_per_public_ip_hour: number | null
   effective_public_ip_price_per_hour: number
-  effective_public_ip_price_per_month: number
   enabled: boolean
   /**
    * Si una cuenta de prueba puede elegirlo. Distinto de `enabled`, que saca el
@@ -640,6 +647,18 @@ export interface BillingSettings {
    * delante, y del texto no se puede deducir sin adivinar.
    */
   currency_position: 'prefix' | 'suffix'
+  /**
+   * En qué unidad de tiempo se escribe y se muestra un precio en este panel.
+   *
+   * **No cambia lo que se cobra**: la tarifa se guarda por hora y se cobra
+   * prorrateada por segundo. Un plan de 10 por mes pasa a leerse 0,0137 por hora
+   * y sigue costando exactamente lo mismo.
+   *
+   * Va junto a `currency_position` porque es la misma clase de decisión: cómo se
+   * escribe un importe en este panel. No se lee directo desde una pantalla — va
+   * `useUnidadDePrecio`, que además trae los formateadores.
+   */
+  price_unit: Periodo
   suspend_below: number
 }
 
@@ -762,8 +781,8 @@ export interface NetworkOptions {
      * que se destrabe pagando, esperando ni preguntando.
      */
     reason: 'trial' | 'no_ips' | 'no_bridge' | 'disabled' | 'homelab' | null
+    /** Siempre por hora. La unidad de venta la aplica `useUnidadDePrecio`. */
     price_per_hour: number
-    price_per_month: number
     /** Solo para quien administra el pool: al usuario le alcanza `available`. */
     free_ips?: number
   }
@@ -1457,8 +1476,16 @@ export const vpnApi = {
 
 // --- Presupuestos ----------------------------------------------------------
 
-/** Las unidades de tiempo que el panel sabe cotizar. */
-export type QuotePeriodo = 'minute' | 'hour' | 'day' | 'month' | 'year'
+/**
+ * Las unidades de tiempo que el panel sabe cotizar.
+ *
+ * Alias de `Periodo`, que sale de la TABLA de conversión y no de una lista
+ * escrita a mano: acá había una segunda declaración con las mismas cinco
+ * cadenas, y una lista que se copia es una lista que se separa —el día que se
+ * agregue «semana», el presupuestador la aceptaría y el resto del panel no
+ * sabría convertirla—.
+ */
+export type QuotePeriodo = Periodo
 
 /** Un concepto cotizable, según lo declara el registro del backend. */
 export interface QuoteKind {

@@ -3,7 +3,7 @@ import {
   FormLabel, Grid2 as Grid, MenuItem, Radio, RadioGroup, Stack, Switch, TextField, Typography
 } from '@mui/material'
 
-import { HORAS_MES } from '../../shared/constants'
+import { porPeriodo } from '../../shared/tarifas'
 import { useFormato } from '../../i18n/format'
 import { useT } from '../../i18n/t'
 import { gb } from '../../shared/format'
@@ -27,9 +27,12 @@ import type { EditorProps } from './cotizables'
  *    backend lo rechaza de todas formas, y ofrecer un campo que va a dar 403 es
  *    peor que no ofrecerlo.
  */
-export function EditorVm ({ item, onChange, catalog, customAllowed, items, enlazados, onEnlaces, onCrearRedYEnlazar }: EditorProps) {
+export function EditorVm ({ item, onChange, catalog, customAllowed, items, enlazados, onEnlaces, onCrearRedYEnlazar, unidad }: EditorProps) {
   const t = useT()
   const { conMoneda } = useFormato()
+  // El precio en la unidad que el presupuesto eligió arriba, no en meses.
+  const enUnidad = (hourly: number) => conMoneda(
+    porPeriodo(hourly, unidad, 1), catalog.settings.currency, catalog.settings.currency_position)
   const cfg = item.config as {
     plan_id?: number | null
     vcpus?: number
@@ -86,7 +89,7 @@ export function EditorVm ({ item, onChange, catalog, customAllowed, items, enlaz
                         {`${p.vcpus} vCPU · ${gb(p.memory_mb)} GB RAM · ${p.disk_gb} GB`}
                       </Typography>
                       <Typography variant="body2" fontWeight={500} sx={{ mt: 0.5 }}>
-                        {conMoneda(p.price_per_hour * HORAS_MES, catalog.settings.currency, catalog.settings.currency_position)}
+                        {enUnidad(p.price_per_hour)}
                       </Typography>
                     </CardContent>
                   </CardActionArea>
@@ -130,7 +133,7 @@ export function EditorVm ({ item, onChange, catalog, customAllowed, items, enlaz
             <Box>
               <Typography variant="body2">{t('quotes.vm.publicIp')}</Typography>
               <Typography variant="caption" color="text.secondary">
-                {t('quotes.vm.publicIpHint', { price: conMoneda(precioIp * HORAS_MES, catalog.settings.currency, catalog.settings.currency_position) })}
+                {t('quotes.vm.publicIpHint', { price: enUnidad(precioIp), unit: t(`common.period.per.${unidad}`) })}
               </Typography>
             </Box>
           } />
@@ -167,7 +170,7 @@ export function EditorVm ({ item, onChange, catalog, customAllowed, items, enlaz
       )}
 
       <Box>
-        <Chip size="small" label={`${conMoneda(total * HORAS_MES, catalog.settings.currency, catalog.settings.currency_position)} / ${t('quotes.period.month_one')}`} />
+        <Chip size="small" label={`${enUnidad(total)} ${t(`common.period.per.${unidad}`)}`} />
       </Box>
     </Stack>
   )

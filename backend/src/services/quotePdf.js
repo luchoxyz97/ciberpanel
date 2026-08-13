@@ -155,7 +155,7 @@ function t (locale, key, vars) {
  * impresos en un documento que se le manda a un cliente.
  */
 function unidad (locale, unit, count) {
-  return t(locale, `quotes.period.${unit}${Number(count) === 1 ? '_one' : '_other'}`)
+  return t(locale, `common.period.${unit}${Number(count) === 1 ? '_one' : '_other'}`)
 }
 
 /**

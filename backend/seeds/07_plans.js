@@ -10,11 +10,20 @@
  *
  *   precio_por_hora = precio_mensual / 730     (730 = 365*24/12, el mes promedio)
  *
+ * El mes es solo la escala en la que estan PENSADOS estos numeros; con que
+ * unidad los muestra el panel lo decide `billing_settings.price_unit`, cuyo
+ * valor de fabrica es tambien el mes.
+ *
+ * `DECIMALES_TARIFA` y no `.toFixed(6)`, que era lo que habia: 5/730 redondeado
+ * a seis decimales vuelve a leerse 4,999770, o sea que el catalogo de fabrica
+ * arrancaba mostrando un precio que nadie escribio. Con diez, vuelve 5. Ver
+ * `migrations/20260813000007_tarifas_mas_finas.js`.
+ *
  * Idempotente: si un plan con ese nombre ya existe no se toca, asi reejecutar
  * los seeds no pisa precios que alguien ajusto a mano.
  */
 
-const { HORAS_MES } = require('../src/utils/schemas')
+const { HORAS_MES, DECIMALES_TARIFA } = require('../src/utils/schemas')
 
 /**
  * `trial_allowed` se siembra explicito aunque la columna tenga DEFAULT `true`, y
@@ -46,7 +55,7 @@ exports.seed = async function seed (knex) {
     const { mensual, ...rest } = plan
     await knex('plans').insert({
       ...rest,
-      price_per_hour: Number((mensual / HORAS_MES).toFixed(6)),
+      price_per_hour: Number((mensual / HORAS_MES).toFixed(DECIMALES_TARIFA)),
       enabled: true
     })
     console.log(`[seed] plan "${plan.name}" creado (${mensual}/mes)`)
@@ -58,15 +67,15 @@ exports.seed = async function seed (knex) {
   const settings = await knex('billing_settings').where({ id: 1 }).first()
   if (settings && Number(settings.price_per_vcpu_hour) === 0) {
     await knex('billing_settings').where({ id: 1 }).update({
-      price_per_vcpu_hour: Number((2.5 / HORAS_MES).toFixed(6)),
-      price_per_gb_ram_hour: Number((1.0 / HORAS_MES).toFixed(6)),
-      price_per_gb_disk_hour: Number((0.05 / HORAS_MES).toFixed(6)),
+      price_per_vcpu_hour: Number((2.5 / HORAS_MES).toFixed(DECIMALES_TARIFA)),
+      price_per_gb_ram_hour: Number((1.0 / HORAS_MES).toFixed(DECIMALES_TARIFA)),
+      price_per_gb_disk_hour: Number((0.05 / HORAS_MES).toFixed(DECIMALES_TARIFA)),
       // La IP publica NO se deriva de los planes: es un recurso escaso e
       // independiente del computo -son 17 IPv4 en total y no se fabrican mas-.
       // 8 por mes la deja por encima del plan mas barato a proposito, para que
       // pedirla sea una decision y no un "por las dudas". Un plan puede pisar
       // este valor con su propia `price_per_public_ip_hour`.
-      price_per_public_ip_hour: Number((8.0 / HORAS_MES).toFixed(6)),
+      price_per_public_ip_hour: Number((8.0 / HORAS_MES).toFixed(DECIMALES_TARIFA)),
       updated_at: knex.fn.now()
     })
     console.log('[seed] precios por unidad inicializados')
@@ -86,7 +95,7 @@ exports.seed = async function seed (knex) {
   const vpn = await knex('billing_settings').where({ id: 1 }).first()
   if (vpn && Number(vpn.price_per_vpn_network_hour) === 0) {
     await knex('billing_settings').where({ id: 1 }).update({
-      price_per_vpn_network_hour: Number((3.0 / HORAS_MES).toFixed(6)),
+      price_per_vpn_network_hour: Number((3.0 / HORAS_MES).toFixed(DECIMALES_TARIFA)),
       updated_at: knex.fn.now()
     })
     console.log('[seed] precio de la red VPN inicializado (3/mes)')

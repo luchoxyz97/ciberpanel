@@ -20,6 +20,7 @@ import { useAuthStore } from '../../../auth/store'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
 import { describeRunway } from '../../billing/runway'
 import { useFormato } from '../../../i18n/format'
+import { useUnidadDePrecio } from '../../../shared/useUnidadDePrecio'
 import { errorMessage, erroresPorCampo } from '../../../shared/errorMessage'
 import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
@@ -48,6 +49,7 @@ const KIND_LABEL: Record<CreditTransaction['kind'], string> = {
 
 export function UsersPage () {
   const { credito } = useFormato()
+  const { etiqueta, precio } = useUnidadDePrecio()
   const t = useT()
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('md'))
@@ -426,7 +428,7 @@ export function UsersPage () {
                 )}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                {t('users.dailyBurn', { amount: credito(summaryQuery.data.daily_burn) })}
+                {t('users.burn', { amount: precio(summaryQuery.data.hourly_burn), unit: etiqueta })}
                 {summaryQuery.data.runway_hours !== null && <>{t('users.runwayLeft', { runway: describeRunway(summaryQuery.data.runway_hours) })}</>}
               </Typography>
               {/* Acá va el saldo REAL con su signo: esta pantalla es

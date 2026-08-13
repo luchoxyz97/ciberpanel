@@ -3,8 +3,6 @@
   "dashboard.allOperational": "Todos los servicios operativos",
   "dashboard.quickAccess": "Acceso rápido",
   "dashboard.credits": "Créditos",
-  "dashboard.perDay": "Por día",
-  "dashboard.perMonth": "Por mes (30 días)",
   "dashboard.resources": "Recursos aprovisionados",
   "dashboard.machines": "máquinas",
   "dashboard.vcpus": "vCPUs",
@@ -27,5 +25,6 @@
   "dashboard.visited": "Visitada {when}",
   "dashboard.setupMode.title": "Falta decidir qué es este panel",
   "dashboard.setupMode.body": "Está funcionando como proveedor, que es el valor de fábrica: reparte IPs públicas de un pool. Si en cambio lo instalaste en tu casa, sobre tu propia red y sin direcciones públicas, elegí el modo laboratorio. Guardar cualquiera de los dos hace desaparecer este aviso.",
-  "dashboard.setupMode.action": "Elegir el modo"
+  "dashboard.setupMode.action": "Elegir el modo",
+  "dashboard.burn": "Consumo {unit}"
 }

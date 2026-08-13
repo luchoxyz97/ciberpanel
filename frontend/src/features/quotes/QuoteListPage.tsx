@@ -127,7 +127,7 @@ export function QuoteListPage () {
                       </TableCell>
                     )}
                     <TableCell>
-                      {f.period_count} {t(`quotes.period.${f.period_unit}`, { count: f.period_count })}
+                      {f.period_count} {t(`common.period.${f.period_unit}`, { count: f.period_count })}
                     </TableCell>
                     <TableCell align="right">
                       <Typography variant="body2" fontWeight={500}>{conMoneda(f.period_total, f.currency, f.currency_position)}</Typography>

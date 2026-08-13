@@ -3,8 +3,6 @@
   "dashboard.allOperational": "All services operational",
   "dashboard.quickAccess": "Quick access",
   "dashboard.credits": "Credits",
-  "dashboard.perDay": "Per day",
-  "dashboard.perMonth": "Per month (30 days)",
   "dashboard.resources": "Provisioned resources",
   "dashboard.machines": "machines",
   "dashboard.vcpus": "vCPUs",
@@ -27,5 +25,6 @@
   "dashboard.visited": "Visited {when}",
   "dashboard.setupMode.title": "Nobody has decided what this panel is",
   "dashboard.setupMode.body": "It is running as a provider, which is the factory default: it hands out public IPs from a pool. If you installed it at home instead, on your own network and with no public addresses, pick lab mode. Saving either one makes this notice go away.",
-  "dashboard.setupMode.action": "Pick the mode"
+  "dashboard.setupMode.action": "Pick the mode",
+  "dashboard.burn": "Spend {unit}"
 }

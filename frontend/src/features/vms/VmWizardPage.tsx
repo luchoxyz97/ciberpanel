@@ -19,8 +19,8 @@ import { qk } from '../../shared/queryKeys'
 import { useOperationMode } from '../../shared/useOperationMode'
 import { errorMessage } from '../../shared/errorMessage'
 import { ErrorAlert } from '../../shared/ErrorAlert'
-import { gb, porMes, porMinuto } from '../../shared/format'
-import { HORAS_MES } from '../../shared/constants'
+import { gb } from '../../shared/format'
+import { useUnidadDePrecio } from '../../shared/useUnidadDePrecio'
 import { useFormato } from '../../i18n/format'
 import { useT } from '../../i18n/t'
 import { Trans } from '../../i18n/Trans'
@@ -39,16 +39,18 @@ const OS_ICON: Record<string, string> = {
 
 
 /**
- * Un precio, en las dos escalas que le sirven al usuario: el mensual para
- * comparar y el por minuto porque es la cadencia real del cobro (el ciclo corre
- * cada minuto y prorratea por segundo). El mensual va grande porque es el único
- * de los dos que se puede tener en la cabeza.
+ * La referencia en otra cadencia, debajo del precio grande.
+ *
+ * Era un «por minuto» fijo. Ahora la escala grande la elige quien vende
+ * (`billing_settings.price_unit`) y ésta muestra las otras dos que sirven para
+ * saber si algo es caro: nadie compra por minuto sin querer saber cuánto sale
+ * el mes.
  */
-function PorMinuto ({ hourly }: { hourly: number }) {
-  const t = useT()
+function Equivalencia ({ hourly }: { hourly: number }) {
+  const { equivalencia } = useUnidadDePrecio()
   return (
     <Typography variant="caption" color="text.secondary" display="block">
-      {t('vms.wizard.perMinute', { price: porMinuto(hourly) })}
+      {equivalencia(hourly)}
     </Typography>
   )
 }
@@ -65,6 +67,7 @@ function Section ({ title, children }: { title: string, children: React.ReactNod
 
 export function VmWizardPage () {
   const t = useT()
+  const { precio, precioConMoneda, etiqueta, equivalencia } = useUnidadDePrecio()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
@@ -434,13 +437,12 @@ export function VmWizardPage () {
                                 </Box>
                                 <Box sx={{ textAlign: 'right', flexShrink: 0, pl: 1 }}>
                                   <Typography variant="body2" fontWeight={500}>
-                                    {credito(p.price_per_month)}
+                                    {precio(p.price_per_hour)}
                                   </Typography>
-                                  <Typography variant="caption" color="text.secondary" display="block">{t('vms.wizard.perMonth')}</Typography>
-                                  {/* El mensual es el que se puede tener en la
-                                      cabeza; el por minuto es la cadencia real
-                                      del cobro. Los dos, en ese orden. */}
-                                  <PorMinuto hourly={p.price_per_hour} />
+                                  <Typography variant="caption" color="text.secondary" display="block">{etiqueta}</Typography>
+                                  {/* La unidad de venta va grande; las otras
+                                      cadencias, debajo. En ese orden. */}
+                                  <Equivalencia hourly={p.price_per_hour} />
                                 </Box>
                               </Stack>
                             </CardContent>
@@ -459,11 +461,11 @@ export function VmWizardPage () {
                   <Alert severity={afford ? 'info' : 'warning'} sx={{ mt: 2 }}>
                     {t('vms.wizard.balance')} <b>{conMoneda(summary.data.balance, summary.data.currency, summary.data.currency_position)}</b>
                     {hourlyRate > 0 && (
-                      <Trans k="vms.wizard.costsPerMonth" c={{ b: <b /> }}
-                        v={{ month: porMes(hourlyRate), minute: porMinuto(hourlyRate) }} />
+                      <Trans k="vms.wizard.costs" c={{ b: <b /> }}
+                        v={{ price: precio(hourlyRate), unit: etiqueta, equivalence: equivalencia(hourlyRate) }} />
                     )}
                     {ipRate > 0 && computeRate > 0 && (
-                      <>{t('vms.wizard.costBreakdown', { plan: porMes(computeRate), ip: porMes(ipRate) })}</>
+                      <>{t('vms.wizard.costBreakdown', { plan: precio(computeRate), ip: precio(ipRate) })}</>
                     )}
                     {!afford && <>{t('vms.wizard.notEnoughBalance')}</>}
                   </Alert>
@@ -509,7 +511,7 @@ export function VmWizardPage () {
                     <Box sx={{ pt: 1 }}>
                       <Typography variant="body2">
                         {t('vms.wizard.dedicatedIp')}
-                        {ipRateLabel > 0 && <Trans k="vms.wizard.dedicatedIpPrice" c={{ b: <b /> }} v={{ price: porMes(ipRateLabel) }} />}
+                        {ipRateLabel > 0 && <Trans k="vms.wizard.dedicatedIpPrice" c={{ b: <b /> }} v={{ price: precio(ipRateLabel), unit: etiqueta }} />}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
                         {t('vms.wizard.dedicatedIpHelp')}
@@ -666,7 +668,7 @@ export function VmWizardPage () {
                         </Grid>
                         <Alert severity="info" sx={{ mt: 2 }}>
                           <Trans k="vms.wizard.unitPricing" c={{ b: <b /> }}
-                            v={{ month: porMes(hourlyRate), hour: credito(hourlyRate) }} />
+                            v={{ price: precio(hourlyRate), unit: etiqueta, hour: credito(hourlyRate) }} />
                         </Alert>
                       </Collapse>
                     </Box>
@@ -754,21 +756,21 @@ export function VmWizardPage () {
                     <>
                       <Typography variant="body2">
                         {hourlyRate > 0
-                          ? t('vms.wizard.perMonthWithCurrency', {
-                            price: conMoneda(hourlyRate * HORAS_MES, summary.data?.currency, summary.data?.currency_position)
+                          ? t('vms.wizard.priceWithCurrency', {
+                            price: precioConMoneda(hourlyRate), unit: etiqueta
                           })
                           : '—'}
                       </Typography>
-                      {hourlyRate > 0 && <PorMinuto hourly={hourlyRate} />}
+                      {hourlyRate > 0 && <Equivalencia hourly={hourlyRate} />}
                       {/* El desglose importa: la IP pública cuesta casi como un
                           plan chico, y sin verlo separado parece que el plan
                           subió de precio. */}
                       {ipRate > 0 && computeRate > 0 && (
                         <Typography variant="caption" color="text.secondary" display="block">
                           {t('vms.wizard.costSplit', {
-                            compute: porMes(computeRate),
+                            compute: precio(computeRate),
                             what: form.custom ? t('vms.wizard.compute') : t('vms.wizard.planWord'),
-                            ip: porMes(ipRate)
+                            ip: precio(ipRate)
                           })}
                         </Typography>
                       )}

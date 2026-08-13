@@ -1,4 +1,4 @@
-import { HORAS_MES } from './constants'
+import { HORAS_POR_UNIDAD, type Periodo } from './constants'
 
 /**
  * Las conversiones que el panel hace en todas partes.
@@ -35,16 +35,18 @@ export function gb (mb: number): number {
 export const DECIMALES_CREDITO = 6
 
 /**
- * El precio por hora, en mensual. Es la escala en la que se compara un plan:
- * nadie tiene idea de si 0,0137 por hora es caro.
+ * El precio por hora, escrito en la unidad de venta del panel.
+ *
+ * Reemplaza a `porMes` y `porMinuto`, que eran esta misma función con la unidad
+ * clavada. Nadie tiene idea de si 0,0137 por hora es caro: la escala en la que
+ * se compara un plan la elige quien vende, en
+ * `billing_settings.price_unit`.
+ *
+ * **Casi ninguna pantalla llama a esto directo**: va `useUnidadDePrecio`, que ya
+ * sabe cuál es la unidad vigente. Esto es la primitiva de abajo.
  */
-export function porMes (hourly: number, decimales = DECIMALES_CREDITO): string {
-  return (hourly * HORAS_MES).toFixed(decimales)
-}
-
-/** El precio por hora, en la cadencia real del cobro. */
-export function porMinuto (hourly: number): string {
-  return (hourly / 60).toFixed(DECIMALES_CREDITO)
+export function porUnidad (hourly: number, unidad: Periodo, decimales = DECIMALES_CREDITO): string {
+  return (hourly * HORAS_POR_UNIDAD[unidad]).toFixed(decimales)
 }
 
 /** Una fecha ISO del backend, en la zona del navegador. */

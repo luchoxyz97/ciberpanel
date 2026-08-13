@@ -14,6 +14,7 @@ const { authenticate, authorize } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
 const { ok, asyncHandler, pagination, pageMeta } = require('../utils/http')
 const { ApiError } = require('../utils/errors')
+const { UNIDADES_DE_PERIODO } = require('../utils/schemas')
 
 /**
  * Creditos, movimientos y precios base.
@@ -156,6 +157,20 @@ const settingsSchema = z.object({
   // Dónde va la etiqueta respecto del número: «créditos» va detrás y «$»
   // delante, y del texto no se puede deducir sin adivinar.
   currency_position: z.enum(['prefix', 'suffix']).optional(),
+  /**
+   * En qué unidad de tiempo se escribe y se muestra un precio en este panel.
+   *
+   * **No cambia lo que se cobra.** La tarifa se guarda por hora y se cobra
+   * prorrateada por segundo; esto decide cómo se ESCRIBE. Un plan de 10 por mes
+   * pasa a leerse 0,0137 por hora y sigue costando exactamente lo mismo. Ver el
+   * docblock de `migrations/20260813000006_unidad_de_precio.js`.
+   *
+   * Va junto a `currency_position` porque es la misma clase de decisión: cómo se
+   * escribe un importe en este panel. La lista sale de `utils/schemas.js` y no se
+   * copia: dos listas que se separan hacen que una unidad válida acá sea inválida
+   * en un presupuesto.
+   */
+  price_unit: z.enum(UNIDADES_DE_PERIODO).optional(),
   suspend_below: z.coerce.number().optional(),
   /**
    * Cuánta PLATA cuesta un crédito, y en qué moneda se cobra.

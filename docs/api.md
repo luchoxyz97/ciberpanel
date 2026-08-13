@@ -583,17 +583,35 @@ servidor, no del usuario, y vive en §3.16.
 ```json
 { "data": {
   "balance": 37.5, "currency": "créditos", "suspend_below": 0,
-  "hourly_burn": 0.0137, "minute_burn": 0.000228, "daily_burn": 0.3288, "monthly_burn": 10.0,
+  "hourly_burn": 0.0137,
   "runway_hours": 2737.2, "is_trial": false,
   "usage": { "vms": 2, "vcpus": 3, "memory_mb": 6144, "disk_gb": 60 }
 } }
 ```
-`runway_hours` en `null` significa **sin consumo** (autonomía indefinida), no cero. `monthly_burn`
-usa 730 h (el mes promedio), el mismo número con el que se muestra el precio de los planes.
+`runway_hours` en `null` significa **sin consumo** (autonomía indefinida), no cero.
+
+El consumo viaja **solo por hora**. Salían también `minute_burn`, `daily_burn` y `monthly_burn`
+—el mismo número por un factor de tabla—, y desde que la unidad de venta se elige
+(`billing_settings.price_unit`) la lista tendría que crecer una entrada por unidad. El frontend
+tiene la tabla de conversión y muestra la que corresponda.
 
 `is_trial` viaja acá y no en `GET /auth/me` porque esta respuesta ya es «las condiciones económicas
 de esta cuenta», que es exactamente lo que el trial es. Lo usa el asistente de alta para avisar que
 la máquina se borra si la cuenta se queda sin saldo.
+
+**`price_unit`** (en `GET`/`PUT /billing/settings`) — `minute` · `hour` · `day` · `month` · `year`,
+por defecto `month`. Decide en qué unidad de tiempo se **escribe y se muestra** un precio en todo el
+panel: catálogo, asistente de alta, detalle de una VM, resize y tablero.
+
+**No cambia lo que se cobra.** La tarifa se guarda siempre por hora (`plans.price_per_hour`,
+`vms.hourly_rate`) y se cobra prorrateada por segundo. Un plan de 10 por mes pasa a leerse 0,0137
+por hora y sigue costando exactamente lo mismo. Va en `billing_settings` junto a
+`currency_position` porque es la misma clase de decisión: cómo se escribe un importe acá.
+
+Las tarifas se guardan con `decimal(18,10)` y no `(12,6)`: escribir un precio en una unidad grande
+lo DIVIDE para llegar a la horaria, y con seis decimales «5 por mes» volvía a leerse 4,999770. Los
+importes de dinero (`users.credits`, `credit_transactions.amount`) siguen con seis, que es la
+escala de la plata.
 
 El ciclo de cobro corre **cada minuto** y prorratea por segundo. Aparte corre el barrido de VMs de prueba vencidas, cada `TRIAL_SWEEP_INTERVAL_MS` (1 h por defecto) — pero lo que decide **cuándo** se borra una VM es su `trial_delete_after`, no esa cadencia; la cadencia solo dice cuánto tarda en ejecutarse algo ya vencido. Ver §5.
 
@@ -603,9 +621,9 @@ el libro se ordena por `COALESCE(updated_at, created_at)`: la fila del día se s
 después de creada.
 
 **`GET /plans`** — cada plan trae `price_per_public_ip_hour` (su propio precio de IP pública, o
-`null` si sigue al global) más `effective_public_ip_price_per_hour` / `_per_month`, que es el valor
-ya resuelto. Para mostrar un precio usar siempre los `effective_*`: la regla de herencia la
-resuelve el servidor. En `PATCH`, mandar `null` limpia el override — que **no** es lo mismo que
+`null` si sigue al global) más `effective_public_ip_price_per_hour`, que es el valor ya resuelto.
+Para mostrar un precio usar siempre el `effective_*`: la regla de herencia la resuelve el servidor.
+Todos los precios viajan **por hora**; la conversión a la unidad de venta la hace el frontend. En `PATCH`, mandar `null` limpia el override — que **no** es lo mismo que
 mandar `0` («la IP va incluida en este plan»).
 
 Cada plan trae además `trial_allowed` y, ya resuelto para **quien pregunta**, `selectable` +
@@ -658,7 +676,7 @@ gateways, la IP de salida compartida) nunca sale del backend.
 
 ```json
 { "data": {
-  "public_ip": { "available": true, "reason": null, "price_per_hour": 0.010959, "price_per_month": 8.0 },
+  "public_ip": { "available": true, "reason": null, "price_per_hour": 0.010959 },
   "private": { "available": true },
   "operation_mode": "provider"
 } }
@@ -1061,7 +1079,7 @@ roles ──< role_permissions >── permissions
 | `mail_queue` | Cola de envío con reintentos. `variables` puede contener un token, así que ningún endpoint la expone |
 | `support_tickets` / `..._messages` / `..._attachments` | Soporte. Los mensajes son append-only y los adjuntos van como blob |
 | `plans` | Catálogo de planes: recursos y `price_per_hour`. `enabled` lo saca del catálogo; `trial_allowed` (DEFAULT `true`) lo deja visible pero no elegible por una cuenta de prueba |
-| `billing_settings` | Fila única: precios por unidad, moneda, umbral de suspensión |
+| `billing_settings` | Fila única: precios por unidad, moneda, `price_unit` (en qué unidad de tiempo se escriben y se muestran los precios), umbral de suspensión |
 | `credit_transactions` | Libro mayor del saldo: el porqué de cada movimiento |
 | `refresh_tokens` | Sesiones; se guarda el SHA-256, nunca el token |
 | `os_templates` | Catálogo qcow2 |

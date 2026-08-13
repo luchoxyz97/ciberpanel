@@ -12,23 +12,44 @@ import { plansApi, billingApi, settingsApi, type Plan, type BillingSettings } fr
 import { useAuthStore } from '../../../auth/store'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
 import { usePanelName, usePublicSettings, PANEL_NAME_QUERY_KEY } from '../../../app/usePanelName'
-// El backend usa el mismo número para derivar `price_per_month`; si acá se
-// usaran 720, el precio que se escribe y el que devuelve la API no coincidirían
-// y parecería un bug de redondeo.
-import { HORAS_MES, MINUTOS_MES } from '../../../shared/constants'
+import { DECIMALES_TARIFA, PERIODOS, type Periodo } from '../../../shared/constants'
 import { CATALOGO_STALE_MS } from '../../../app/queryClient'
 import { errorMessage } from '../../../shared/errorMessage'
 import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
 import { PageHeader } from '../../../shared/PageHeader'
-import { gb, porMes, porMinuto, DECIMALES_CREDITO } from '../../../shared/format'
+import { gb } from '../../../shared/format'
+import { aTarifaHoraria, montoEnUnidad } from '../../../shared/tarifas'
+import { useUnidadDePrecio } from '../../../shared/useUnidadDePrecio'
 import { qk } from '../../../shared/queryKeys'
 import { useFormato } from '../../../i18n/format'
 import { useT } from '../../../i18n/t'
 import { Trans } from '../../../i18n/Trans'
 
 /**
- * `price_per_public_ip_month` es string y arranca vacío porque tiene TRES
+ * Los precios por unidad de una VM a medida. Se editan juntos y se convierten
+ * juntos, así que la lista vive en una constante: sumar uno y olvidarse de la
+ * conversión lo dejaría guardándose en horas mientras los otros cuatro se
+ * guardan en la unidad de venta, y ese precio saldría 730 veces más caro.
+ */
+const CAMPOS_TARIFA = [
+  'price_per_vcpu_hour',
+  'price_per_gb_ram_hour',
+  'price_per_gb_disk_hour',
+  'price_per_public_ip_hour',
+  'price_per_vpn_network_hour'
+] as const
+type CampoTarifa = typeof CAMPOS_TARIFA[number]
+type Tarifas = Record<CampoTarifa, string>
+
+const TARIFAS_VACIAS = Object.fromEntries(CAMPOS_TARIFA.map((c) => [c, ''])) as Tarifas
+
+/**
+ * Los dos precios del diálogo se escriben en la UNIDAD DE VENTA del panel
+ * (`billing_settings.price_unit`), no en meses: por eso ya no se llaman
+ * `*_month`. Lo que se guarda sigue siendo la tarifa horaria.
+ *
+ * `price_per_public_ip_amount` es string y arranca vacío porque tiene TRES
  * estados, no dos: vacío = «este plan no opina, seguí el precio global» (se
  * guarda `null`), y `0` = «en este plan la IP va incluida». Con un número a
  * secas las dos cosas serían el mismo 0 y subir el precio global no alcanzaría a
@@ -36,7 +57,7 @@ import { Trans } from '../../../i18n/Trans'
  */
 const EMPTY = {
   name: '', description: '', vcpus: 2, memory_mb: 4096, disk_gb: 40,
-  price_per_month: 10, price_per_public_ip_month: '' as string | number,
+  price_per_amount: 10, price_per_public_ip_amount: '' as string | number,
   enabled: true, trial_allowed: true, sort_order: 0
 }
 
@@ -53,6 +74,7 @@ export function PlansPage () {
   const [deleting, setDeleting] = useState<Plan | null>(null)
   const { setToast, toast } = useToast()
   const { conMoneda, credito, monto } = useFormato()
+  const { unidad, etiqueta, precio, equivalencia, valor } = useUnidadDePrecio()
   const [error, setError] = useState<string | null>(null)
 
   const plans = useQuery({ queryKey: qk.plans, queryFn: plansApi.list, staleTime: CATALOGO_STALE_MS })
@@ -60,6 +82,54 @@ export function PlansPage () {
 
   const [priceForm, setPriceForm] = useState<Partial<BillingSettings>>({})
   useEffect(() => { if (settings.data) setPriceForm(settings.data) }, [settings.data])
+
+  /**
+   * Los precios por unidad se editan como TEXTO y en la unidad de venta, no
+   * como número derivado de la tarifa horaria.
+   *
+   * Derivarlos en cada tecla hacía que escribir «0,» se convirtiera a 0 y
+   * volviera como «0», comiéndose la coma antes de poder escribir el decimal.
+   * Se guardan tal cual se escriben y se convierten una sola vez, al guardar.
+   */
+  const [tarifas, setTarifas] = useState<Tarifas>(TARIFAS_VACIAS)
+  useEffect(() => {
+    if (!settings.data) return
+    const u = settings.data.price_unit ?? 'month'
+    setTarifas(Object.fromEntries(
+      CAMPOS_TARIFA.map((c) => [c, String(montoEnUnidad(Number(settings.data![c]) || 0, u))])
+    ) as Tarifas)
+  }, [settings.data])
+
+  /**
+   * La unidad que está eligiendo el formulario, que puede no ser la guardada.
+   *
+   * Las etiquetas de los cinco campos van con ESTA y no con la del hook: si no,
+   * cambiar el selector reescribiría los números y dejaría los rótulos diciendo
+   * la unidad anterior, que es la peor combinación posible.
+   */
+  const unidadForm: Periodo = priceForm.price_unit ?? 'month'
+  const etiquetaForm = t(`common.period.per.${unidadForm}`)
+
+  /**
+   * Cambiar la unidad reescribe los precios EN PANTALLA, sin tocar lo que valen.
+   *
+   * Es la demostración en vivo de lo único que hay que entender de este campo:
+   * «0,0034 por hora» pasa a decir «2,50 por mes» y nadie pagó ni cobró un peso
+   * de más. Dejar los números como estaban al cambiar la unidad sería lo
+   * contrario — multiplicaría el precio por 730 sin avisar.
+   */
+  function cambiarUnidad (nueva: Periodo) {
+    setTarifas(Object.fromEntries(
+      CAMPOS_TARIFA.map((c) => [c, String(montoEnUnidad(aTarifaHoraria(Number(tarifas[c]) || 0, unidadForm), nueva))])
+    ) as Tarifas)
+    setPriceForm({ ...priceForm, price_unit: nueva })
+  }
+
+  const campoTarifa = (campo: CampoTarifa, label: string, ayuda?: string) => (
+    <TextField fullWidth type="number" label={label} helperText={ayuda}
+      value={tarifas[campo]}
+      onChange={(e) => setTarifas({ ...tarifas, [campo]: e.target.value })} />
+  )
 
   const panelName = usePanelName()
   const publicSettings = usePublicSettings()
@@ -73,22 +143,26 @@ export function PlansPage () {
 
   const save = useMutation({
     mutationFn: () => {
-      // Se escribe en mensual porque es como se piensa un plan, pero lo que se
-      // guarda es el precio por hora, que es la unidad real de cobro.
+      // Se escribe en la unidad de venta, que es como se piensa un plan; lo que
+      // se guarda es SIEMPRE el precio por hora, que es la unidad real de cobro.
+      //
+      // `DECIMALES_TARIFA` y no seis: escribir en una unidad grande DIVIDE
+      // para llegar a la horaria, y con seis decimales «5 por mes» se guardaba
+      // 0,006849 y volvía a la pantalla como 4,999770.
       const body = {
         name: form.name,
         description: form.description || null,
         vcpus: form.vcpus,
         memory_mb: form.memory_mb,
         disk_gb: form.disk_gb,
-        price_per_hour: Number((form.price_per_month / HORAS_MES).toFixed(6)),
+        price_per_hour: Number(aTarifaHoraria(form.price_per_amount, unidad).toFixed(DECIMALES_TARIFA)),
         // Vacío va como `null`, no como 0: el backend distingue «seguí al
         // global» de «la IP va incluida» y el formulario tiene que hacer lo
         // mismo, o mandar 0 dejaría al plan regalando la IP sin que nadie lo
         // haya pedido.
-        price_per_public_ip_hour: form.price_per_public_ip_month === ''
+        price_per_public_ip_hour: form.price_per_public_ip_amount === ''
           ? null
-          : Number((Number(form.price_per_public_ip_month) / HORAS_MES).toFixed(6)),
+          : Number(aTarifaHoraria(Number(form.price_per_public_ip_amount), unidad).toFixed(DECIMALES_TARIFA)),
         enabled: form.enabled,
         trial_allowed: form.trial_allowed,
         sort_order: form.sort_order
@@ -131,7 +205,15 @@ export function PlansPage () {
   })
 
   const savePrices = useMutation({
-    mutationFn: () => billingApi.updateSettings(priceForm),
+    // Los cinco precios por unidad se convierten a tarifa horaria acá y no en
+    // cada `onChange`: es el único momento en que el valor deja de ser lo que
+    // alguien está escribiendo y pasa a ser lo que se guarda.
+    mutationFn: () => billingApi.updateSettings({
+      ...priceForm,
+      ...Object.fromEntries(CAMPOS_TARIFA.map((c) => [
+        c, Number(aTarifaHoraria(Number(tarifas[c]) || 0, unidadForm).toFixed(DECIMALES_TARIFA))
+      ]))
+    }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.billingSettings })
       // Y la de la pantalla de recarga, que es OTRA clave: sin esto, el
@@ -151,22 +233,23 @@ export function PlansPage () {
       vcpus: plan.vcpus,
       memory_mb: plan.memory_mb,
       disk_gb: plan.disk_gb,
-      // Con la escala del credito y no con dos decimales, que es lo que habia:
-      // esto no es display sino el valor que se REESCRIBE al guardar, asi que
-      // redondearlo acá truncaba el precio del plan con solo abrir y aceptar.
-      price_per_month: Number(plan.price_per_month.toFixed(DECIMALES_CREDITO)),
+      // `montoEnUnidad` y no la multiplicación pelada: esto no es display sino
+      // el valor que se REESCRIBE al guardar, y `hourly * horas` devuelve
+      // 5,000000023 donde alguien había escrito 5.
+      price_per_amount: montoEnUnidad(plan.price_per_hour, unidad),
       // El camino inverso del guardado: `null` vuelve a ser el campo vacío, o
       // sea «sigue al global».
-      price_per_public_ip_month: plan.price_per_public_ip_hour === null
+      price_per_public_ip_amount: plan.price_per_public_ip_hour === null
         ? ''
-        : Number(porMes(plan.price_per_public_ip_hour)),
+        : montoEnUnidad(plan.price_per_public_ip_hour, unidad),
       enabled: plan.enabled,
       trial_allowed: plan.trial_allowed,
       sort_order: plan.sort_order
     })
   }
 
-  const globalIpMonthly = (settings.data?.price_per_public_ip_hour ?? 0) * HORAS_MES
+  const globalIpHora = settings.data?.price_per_public_ip_hour ?? 0
+  const globalIpEnUnidad = montoEnUnidad(globalIpHora, unidad)
 
   const dialogOpen = creating || Boolean(editing)
 
@@ -192,8 +275,7 @@ export function PlansPage () {
             <TableRow>
               <TableCell>{t('plans.plan')}</TableCell>
               <TableCell>{t('plans.resources')}</TableCell>
-              <TableCell align="right">{t('plans.perMinute')}</TableCell>
-              <TableCell align="right">{t('plans.perMonth')}</TableCell>
+              <TableCell align="right">{t('plans.priceIn', { unit: etiqueta })}</TableCell>
               <TableCell align="right">{t('plans.publicIp')}</TableCell>
               <TableCell>{t('plans.status')}</TableCell>
               {canManage && <TableCell align="right" />}
@@ -209,14 +291,19 @@ export function PlansPage () {
                 <TableCell>
                   {p.vcpus} vCPU · {gb(p.memory_mb)} GB RAM · {p.disk_gb} GB
                 </TableCell>
-                {/* Por minuto y no por hora: es la cadencia real del cobro
-                    (el ciclo corre cada minuto y prorratea por segundo). */}
-                <TableCell align="right"><code style={{ fontSize: 12 }}>{porMinuto(p.price_per_hour)}</code></TableCell>
-                <TableCell align="right"><b>{credito(p.price_per_month)}</b></TableCell>
+                {/* El precio en la unidad de venta, y debajo la referencia en
+                    otra cadencia: quien vende por minuto igual tiene que poder
+                    ver de un vistazo cuánto sale el mes. */}
+                <TableCell align="right">
+                  <b>{precio(p.price_per_hour)}</b>
+                  <Typography variant="caption" color="text.secondary" display="block">
+                    {equivalencia(p.price_per_hour)}
+                  </Typography>
+                </TableCell>
                 <TableCell align="right">
                   {p.price_per_public_ip_hour === null
-                    ? <Typography variant="caption" color="text.secondary">global ({credito(p.effective_public_ip_price_per_month)})</Typography>
-                    : <b>{credito(p.effective_public_ip_price_per_month)}</b>}
+                    ? <Typography variant="caption" color="text.secondary">{t('plans.followsGlobal', { price: precio(p.effective_public_ip_price_per_hour) })}</Typography>
+                    : <b>{precio(p.effective_public_ip_price_per_hour)}</b>}
                 </TableCell>
                 <TableCell>
                   <Chip size="small" variant="outlined" label={p.enabled ? 'activo' : 'deshabilitado'}
@@ -276,32 +363,23 @@ export function PlansPage () {
             </Typography>
             <Grid container spacing={2}>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <TextField fullWidth type="number" label={t('plans.perVcpuHour')} value={priceForm.price_per_vcpu_hour ?? ''}
-                  onChange={(e) => setPriceForm({ ...priceForm, price_per_vcpu_hour: Number(e.target.value) })} />
+                {campoTarifa('price_per_vcpu_hour', t('plans.perVcpu', { unit: etiquetaForm }))}
               </Grid>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <TextField fullWidth type="number" label={t('plans.perGbRamHour')} value={priceForm.price_per_gb_ram_hour ?? ''}
-                  onChange={(e) => setPriceForm({ ...priceForm, price_per_gb_ram_hour: Number(e.target.value) })} />
+                {campoTarifa('price_per_gb_ram_hour', t('plans.perGbRam', { unit: etiquetaForm }))}
               </Grid>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <TextField fullWidth type="number" label={t('plans.perGbDiskHour')} value={priceForm.price_per_gb_disk_hour ?? ''}
-                  onChange={(e) => setPriceForm({ ...priceForm, price_per_gb_disk_hour: Number(e.target.value) })} />
+                {campoTarifa('price_per_gb_disk_hour', t('plans.perGbDisk', { unit: etiquetaForm }))}
               </Grid>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <TextField fullWidth type="number" label={t('plans.perPublicIpHour')}
-                  helperText={t('plans.ipMonthlyHint', { price: porMes(priceForm.price_per_public_ip_hour ?? 0) })}
-                  value={priceForm.price_per_public_ip_hour ?? ''}
-                  onChange={(e) => setPriceForm({ ...priceForm, price_per_public_ip_hour: Number(e.target.value) })} />
+                {campoTarifa('price_per_public_ip_hour', t('plans.perPublicIp', { unit: etiquetaForm }), t('plans.besidesPlanHint'))}
               </Grid>
               {/* Se cobra por RED, no por integrante ni por máquina alcanzada:
                   lo que reserva un bloque del rango y escribe en el kernel del
                   host es la red. Faltaba este campo, así que el precio quedaba
                   en 0 sin que nadie tuviera cómo cambiarlo desde el panel. */}
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <TextField fullWidth type="number" label={t('plans.perVpnNetworkHour')}
-                  helperText={t('plans.vpnMonthlyHint', { price: porMes(priceForm.price_per_vpn_network_hour ?? 0) })}
-                  value={priceForm.price_per_vpn_network_hour ?? ''}
-                  onChange={(e) => setPriceForm({ ...priceForm, price_per_vpn_network_hour: Number(e.target.value) })} />
+                {campoTarifa('price_per_vpn_network_hour', t('plans.perVpnNetwork', { unit: etiquetaForm }), t('plans.vpnPerNetworkHint'))}
               </Grid>
             </Grid>
 
@@ -325,6 +403,19 @@ export function PlansPage () {
                   onChange={(e) => setPriceForm({ ...priceForm, currency_position: e.target.value as 'prefix' | 'suffix' })}>
                   <MenuItem value="suffix">{t('plans.currencySuffix')}</MenuItem>
                   <MenuItem value="prefix">{t('plans.currencyPrefix')}</MenuItem>
+                </TextField>
+              </Grid>
+              {/* La unidad de venta va con la moneda y no en una pantalla
+                  aparte: es la misma decisión —cómo se escribe un importe en
+                  este panel— y se toma junto con ella. */}
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <TextField select fullWidth label={t('plans.priceUnit')}
+                  helperText={t('plans.priceUnitHint')}
+                  value={unidadForm}
+                  onChange={(e) => cambiarUnidad(e.target.value as Periodo)}>
+                  {PERIODOS.map((u) => (
+                    <MenuItem key={u} value={u}>{t(`common.period.per.${u}`)}</MenuItem>
+                  ))}
                 </TextField>
               </Grid>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
@@ -415,8 +506,9 @@ export function PlansPage () {
               <Alert severity="info" sx={{ mt: 2 }}>
                 {t('plans.creditPriceExample', {
                   plan: plans.data[0].name,
-                  credits: porMes(plans.data[0].price_per_hour),
-                  money: `${monto(plans.data[0].price_per_month * (priceForm.credit_price ?? 0))} ${priceForm.payment_currency || 'ARS'}`
+                  credits: precio(plans.data[0].price_per_hour),
+                  unit: etiqueta,
+                  money: `${monto(valor(plans.data[0].price_per_hour) * (priceForm.credit_price ?? 0))} ${priceForm.payment_currency || 'ARS'}`
                 })}
               </Alert>
             )}
@@ -465,12 +557,12 @@ export function PlansPage () {
                   onChange={(e) => setForm({ ...form, disk_gb: Number(e.target.value) })} />
               </Grid>
             </Grid>
-            <TextField fullWidth type="number" label={t('plans.pricePerMonth')} value={form.price_per_month}
+            <TextField fullWidth type="number" label={t('plans.priceIn', { unit: etiqueta })} value={form.price_per_amount}
               helperText={t('plans.priceStoredAs', {
-                hour: credito(form.price_per_month / HORAS_MES),
-                minute: credito(form.price_per_month / MINUTOS_MES)
+                hour: credito(aTarifaHoraria(form.price_per_amount, unidad)),
+                minute: credito(aTarifaHoraria(form.price_per_amount, unidad) / 60)
               })}
-              onChange={(e) => setForm({ ...form, price_per_month: Number(e.target.value) })} />
+              onChange={(e) => setForm({ ...form, price_per_amount: Number(e.target.value) })} />
             {/* La IP pública se cobra APARTE del plan: el plan pone el cómputo y
                 la IPv4 es un recurso escaso e independiente. Este campo solo
                 existe para pisar el precio global en este plan; dejarlo vacío
@@ -479,13 +571,13 @@ export function PlansPage () {
                 vive adentro de un `type="number"`, y el separador del idioma
                 pondría «8,000000», que es justo lo que ese input rechaza. Misma
                 razón por la que no se formatea un `value` (ver `format.ts`). */}
-            <TextField fullWidth type="number" label={t('plans.publicIpPerMonth')}
-              placeholder={globalIpMonthly.toFixed(DECIMALES_CREDITO)}
-              value={form.price_per_public_ip_month}
-              helperText={form.price_per_public_ip_month === ''
-                ? t('plans.ipEmptyHint', { price: credito(globalIpMonthly) })
-                : t('plans.ipOverrideHint', { hour: credito(Number(form.price_per_public_ip_month) / HORAS_MES) })}
-              onChange={(e) => setForm({ ...form, price_per_public_ip_month: e.target.value })} />
+            <TextField fullWidth type="number" label={t('plans.publicIpIn', { unit: etiqueta })}
+              placeholder={String(globalIpEnUnidad)}
+              value={form.price_per_public_ip_amount}
+              helperText={form.price_per_public_ip_amount === ''
+                ? t('plans.ipEmptyHint', { price: credito(globalIpEnUnidad), unit: etiqueta })
+                : t('plans.ipOverrideHint', { hour: credito(aTarifaHoraria(Number(form.price_per_public_ip_amount), unidad)) })}
+              onChange={(e) => setForm({ ...form, price_per_public_ip_amount: e.target.value })} />
             <TextField fullWidth type="number" label={t('plans.order')} value={form.sort_order}
               helperText={t('plans.orderHint')}
               onChange={(e) => setForm({ ...form, sort_order: Number(e.target.value) })} />

@@ -3,7 +3,7 @@ import {
 } from '@mui/material'
 
 import { useT } from '../../i18n/t'
-import { PERIODOS } from '../../shared/tarifas'
+import { PERIODOS, type Periodo } from '../../shared/constants'
 import { useFormato } from '../../i18n/format'
 import type { QuoteReport } from '../../api/endpoints'
 
@@ -99,7 +99,7 @@ export function Informe ({ report, compacto = false }: { report: QuoteReport, co
           <Typography variant="subtitle2">
             {t('quotes.report.total', {
               count: report.period.count,
-              unit: t(`quotes.period.${report.period.unit}`, { count: report.period.count })
+              unit: t(`common.period.${report.period.unit}`, { count: report.period.count })
             })}
           </Typography>
           <Typography variant="h6">{importe(report.totals.period_total)}</Typography>
@@ -137,10 +137,10 @@ export function Informe ({ report, compacto = false }: { report: QuoteReport, co
             {t('quotes.report.equivalences')}
           </Typography>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5 }}>
-            {PERIODOS.map((u) => (
+            {PERIODOS.map((u: Periodo) => (
               <Box key={u} sx={{ minWidth: 74 }}>
                 <Typography variant="caption" color="text.secondary" display="block">
-                  {t(`quotes.period.${u}`, { count: 1 })}
+                  {t(`common.period.${u}`, { count: 1 })}
                 </Typography>
                 <Typography variant="body2" fontWeight={500}>{credito(report.totals.equivalencias[u])}</Typography>
               </Box>

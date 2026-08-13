@@ -780,11 +780,13 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
       cambia: quierePublica !== teniaPublica
     },
     puertos,
+    // Solo la horaria. Aca vivia ademas el par `*_por_mes`, con el 730 escrito a
+    // mano -- el unico sitio del backend fuera de la constante --, y ahora la
+    // unidad la elige `billing_settings.price_unit`: la convierte la pantalla,
+    // que es la que sabe en que unidad esta mostrando todo lo demas.
     tarifa: {
       antes_por_hora: Number(vm.hourly_rate),
-      despues_por_hora: nextRate,
-      antes_por_mes: Number(vm.hourly_rate) * 730,
-      despues_por_mes: nextRate * 730
+      despues_por_hora: nextRate
     },
     renombra: patch.name && patch.name !== vm.name ? { de: vm.name, a: patch.name } : null
   })

@@ -17,7 +17,6 @@ const { validate } = require('../middleware/validate')
 const { authenticate, authorize, hasPermission } = require('../middleware/auth')
 const { ApiError } = require('../utils/errors')
 const { ok, asyncHandler } = require('../utils/http')
-const { HORAS_MES } = require('../utils/schemas')
 
 /**
  * Operaciones de red que no cuelgan de una VM particular. `resync` es
@@ -104,8 +103,9 @@ router.get('/options', authorize('vms.create'), asyncHandler(async (req, res) =>
       reason,
       // Precio BASE. Un plan puede pisarlo con el suyo: el desglose fino sale de
       // `effective_public_ip_price_per_hour` de cada plan (ver routes/plans.js).
+      // Solo la horaria: la unidad de venta la aplica el frontend, que ya tiene
+      // la tabla de conversion. Ver el comentario de `routes/plans.js`.
       price_per_hour: pricePerHour,
-      price_per_month: pricePerHour * HORAS_MES,
       // Cuantas quedan es informacion de capacidad: se le da a quien administra
       // el pool. Al usuario le alcanza con el booleano de arriba.
       free_ips: hasPermission(req.user, 'ippool.read') ? Number(free) : undefined

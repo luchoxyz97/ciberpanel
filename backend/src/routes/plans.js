@@ -11,7 +11,6 @@ const { authenticate, authorize } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
 const { ok, created, asyncHandler } = require('../utils/http')
 const { ApiError } = require('../utils/errors')
-const { HORAS_MES } = require('../utils/schemas')
 
 /**
  * Catalogo de planes: la unidad que se cobra.
@@ -68,18 +67,21 @@ function serialize (row, settings, esTrial = false) {
 
   return {
     ...row,
+    // La tarifa horaria es lo unico que se manda, y en la unidad de venta la
+    // convierte el frontend con su `HORAS_POR_UNIDAD`.
+    //
+    // Antes viajaba tambien `price_per_month`, ya multiplicado por 730. Eso dejo
+    // de tener sentido cuando la unidad se elige (`billing_settings.price_unit`):
+    // un campo que se llama "per_month" y trae minutos miente, y quitarle el
+    // nombre lo deja siendo "la tarifa por el factor de una tabla que el
+    // frontend ya tiene". No es una regla de negocio, es una multiplicacion.
+    //
+    // La herencia del precio de IP SI es una regla, y por eso `effective_*` se
+    // queda: replicarla en la pantalla es donde una copia se desincronizaria.
     price_per_hour: Number(row.price_per_hour),
-    // El precio por hora es la verdad, pero nadie razona en esa escala: el panel
-    // muestra el mensual y con 730 h (365*24/12) da el promedio real, no los
-    // 720 de un mes de 30 dias.
-    price_per_month: Number(row.price_per_hour) * HORAS_MES,
-    // `null` = el plan no fija precio de IP y sigue al global. Se manda ademas
-    // el valor EFECTIVO para que el frontend no tenga que replicar la regla de
-    // herencia: el asistente de alta ya la necesita para el desglose de precio,
-    // y ahi es justo donde una copia se desincronizaria.
+    // `null` = el plan no fija precio de IP y sigue al global.
     price_per_public_ip_hour: ownIpRate,
     effective_public_ip_price_per_hour: effectiveIpRate,
-    effective_public_ip_price_per_month: effectiveIpRate * HORAS_MES,
     // Los booleanos van DESPUES del spread: MariaDB los devuelve como 0/1 y el
     // `...row` de arriba trae el crudo. Es la misma correccion que ya tenia
     // `enabled`, y el motivo por el que conviene que sigan juntos.

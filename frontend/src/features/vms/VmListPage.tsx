@@ -26,20 +26,22 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { VmStateIcon } from '../dashboard/VmStateIcon'
 import { forgetVm } from '../dashboard/recentVms'
 import { conCola } from '../../shared/conCola'
-import { HORAS_MES, OS_LABEL, REFRESCO_ESTADO_MS } from '../../shared/constants'
+import { OS_LABEL, REFRESCO_ESTADO_MS } from '../../shared/constants'
 import { openConsoleWindow } from './consoleWindow'
 import { errorMessage } from '../../shared/errorMessage'
 import { useToast } from '../../shared/useToast'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { PageHeader } from '../../shared/PageHeader'
 import { EmptyState } from '../../shared/EmptyState'
-import { gb, porMes } from '../../shared/format'
+import { gb } from '../../shared/format'
+import { useUnidadDePrecio } from '../../shared/useUnidadDePrecio'
 import { qk } from '../../shared/queryKeys'
 import { useWindowFocused } from '../../shared/useWindowFocused'
 import { useT } from '../../i18n/t'
 
 export function VmListPage () {
   const t = useT()
+  const { precio, corta, valor } = useUnidadDePrecio()
   const navigate = useNavigate()
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('md'))
@@ -175,13 +177,15 @@ export function VmListPage () {
       field: 'hourly_rate',
       headerName: t('vms.columns.cost'),
       width: 130,
-      // Por mes y no por hora: la tarifa real es horaria, pero nadie razona en
-      // esa escala. Acá va `HORAS_MES` y no `porMes` porque el ordenamiento de
-      // la columna necesita un número; el texto formateado lo pone la celda.
-      valueGetter: (_v, row) => (row.billing_exempt ? -1 : row.hourly_rate * HORAS_MES),
+      // En la unidad de venta del panel. Va `valor()` y no el texto formateado
+      // porque el ordenamiento de la columna necesita un número; el texto lo
+      // pone la celda.
+      valueGetter: (_v, row) => (row.billing_exempt ? -1 : valor(row.hourly_rate)),
       renderCell: (p) => (p.row.billing_exempt
         ? <Chip size="small" variant="outlined" color="success" label={t('vms.list.noCharge')} />
-        : <Typography variant="body2">{porMes(p.row.hourly_rate)}<Typography component="span" variant="caption" color="text.secondary">/mes</Typography></Typography>)
+        // El sufijo sale del catálogo y ya no es un «/mes» escrito en el JSX,
+        // que era el único texto de esta pantalla fuera de i18n.
+        : <Typography variant="body2">{precio(p.row.hourly_rate)}<Typography component="span" variant="caption" color="text.secondary">{corta}</Typography></Typography>)
     },
     {
       field: 'actions',

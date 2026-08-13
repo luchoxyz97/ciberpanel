@@ -822,6 +822,16 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   <span class="eyebrow">Créditos</span>
   <h2>Créditos y planes</h2>
   <p>Todo se cobra en <strong>créditos</strong>, prorrateados por segundo. El ciclo corre cada minuto: cambiar esa cadencia no cambia el total, sólo cada cuánto se entera el usuario.</p>
+
+  <h3>La unidad de precio</h3>
+  <p>La tarifa se guarda siempre <strong>por hora</strong> y se cobra al segundo, pero <strong>en qué unidad se escribe y se muestra lo elegís vos</strong>: por minuto, por hora, por día, por mes o por año. Se configura en <strong>Planes → Precios por unidad → Unidad de precio</strong> y rige para todo el panel — el catálogo, el asistente de alta, el detalle de una máquina, el redimensionado y el tablero.</p>
+  <div class="note"><span class="t">Cambiar la unidad no cambia ningún precio</span>
+    <p>Un plan que valía 10 por mes pasa a leerse 0,0137 por hora y sigue costando exactamente lo mismo por segundo. Nadie paga ni cobra un peso de más: lo único que cambia es cómo está escrito el número.</p>
+    <p>Debajo de cada precio va la equivalencia en otra cadencia, así que vender por minuto no esconde cuánto sale el mes.</p>
+  </div>
+  <p>Si lo que ofrecés son <strong>servicios de prueba</strong> —máquinas que se usan un rato y se apagan—, la unidad natural es la hora o el minuto: el motor ya cobraba así, sólo faltaba poder decirlo. El saldo mínimo para crear una máquina es, de hecho, <strong>un minuto</strong> de tarifa.</p>
+
+  <p>La tabla de abajo está en la unidad de fábrica, el mes:</p>
   <div class="tw"><table>
     <tr><th>Plan</th><th>vCPU</th><th>Memoria</th><th>Disco</th><th>Por mes</th></tr>
     <tr><td>Básico</td><td class="num">1</td><td class="num">2 GB</td><td class="num">20 GB</td><td class="num">5</td></tr>
@@ -1560,6 +1570,8 @@ cd /opt/vpscp/backend &amp;&amp; node --test "test/*.test.js"</code></pre>
     ['permisos', 'roles'], ['ping a una VM', 'consola'], ['plan', 'creditos'],
     ['plantillas', 'capacidad'], ['policy routing', 'ruteo'], ['puerto 80 (certbot)', 'certificado'],
     ['precio del crédito', 'recarga'], ['presupuestos', 'soporte'],
+    ['unidad de precio', 'creditos'], ['vender por hora', 'creditos'],
+    ['vender por minuto', 'creditos'], ['cobrar por hora', 'creditos'],
     ['puertos publicados', 'puertos'], ['puertos ofuscados', 'puertos'],
     ['quedarse afuera', 'emergencias'], ['QR de VPN', 'vpn'],
     ['recarga manual', 'recarga'], ['recuperación (accesos de)', 'entrar'],

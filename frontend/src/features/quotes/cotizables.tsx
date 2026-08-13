@@ -4,6 +4,7 @@ import VpnKeyIcon from '@mui/icons-material/VpnKeyOutlined'
 import ExtensionIcon from '@mui/icons-material/ExtensionOutlined'
 
 import type { QuoteCatalog, QuoteItemInput } from '../../api/endpoints'
+import type { Periodo } from '../../shared/constants'
 import { EditorVm } from './EditorVm'
 import { EditorVpn } from './EditorVpn'
 
@@ -27,6 +28,15 @@ export interface EditorProps {
   item: QuoteItemInput
   onChange: (config: Record<string, unknown>) => void
   catalog: QuoteCatalog
+  /**
+   * La unidad elegida arriba, en «¿Por cuánto tiempo?».
+   *
+   * Los editores mostraban sus precios clavados en meses, así que un
+   * presupuesto de dos horas se armaba leyendo tarifas mensuales. La unidad la
+   * manda el presupuesto y no `billing_settings.price_unit`: acá el usuario ya
+   * declaró en qué escala está pensando, y es más específica que la del panel.
+   */
+  unidad: Periodo
   /** Si este usuario puede pedir la variante fuera del catálogo. */
   customAllowed: boolean
   /** Los otros ítems del presupuesto: los enlaces se eligen entre ellos. */

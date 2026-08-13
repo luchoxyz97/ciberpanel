@@ -16,7 +16,7 @@ import { ErrorAlert } from '../../shared/ErrorAlert'
 import { PageHeader } from '../../shared/PageHeader'
 import { useToast } from '../../shared/useToast'
 import { useDebounced } from '../../shared/useDebounced'
-import { PERIODOS } from '../../shared/tarifas'
+import { PERIODOS, type Periodo } from '../../shared/constants'
 import { useT } from '../../i18n/t'
 import { COTIZABLES, iconoDe } from './cotizables'
 import { Informe } from './Informe'
@@ -182,8 +182,8 @@ export function QuoteBuilderPage () {
                   select size="small" label={t('quotes.period.unit')} sx={{ width: 200 }}
                   value={unidad} onChange={(e) => setUnidad(e.target.value as QuotePeriodo)}
                 >
-                  {PERIODOS.map((u) => (
-                    <MenuItem key={u} value={u}>{t(`quotes.period.${u}`, { count: cantidad })}</MenuItem>
+                  {PERIODOS.map((u: Periodo) => (
+                    <MenuItem key={u} value={u}>{t(`common.period.${u}`, { count: cantidad })}</MenuItem>
                   ))}
                 </TextField>
               </Stack>
@@ -233,6 +233,7 @@ export function QuoteBuilderPage () {
                             <cot.Editor
                               item={item}
                               catalog={catalog.data}
+                              unidad={unidad}
                               customAllowed={Boolean(kindInfo?.custom_allowed)}
                               items={items}
                               enlazados={enlacesDe(item)}

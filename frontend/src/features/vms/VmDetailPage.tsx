@@ -38,7 +38,7 @@ import { openConsoleWindow } from './consoleWindow'
 import { useWindowFocused } from '../../shared/useWindowFocused'
 import { errorMessage } from '../../shared/errorMessage'
 import { useToast } from '../../shared/useToast'
-import { porMes, porMinuto } from '../../shared/format'
+import { useUnidadDePrecio } from '../../shared/useUnidadDePrecio'
 import { qk } from '../../shared/queryKeys'
 import { useOperationMode } from '../../shared/useOperationMode'
 import { vpcApi } from '../../api/endpoints'
@@ -136,6 +136,7 @@ function ConsumoTile ({ icon, label, detail, percent }: {
 
 export function VmDetailPage () {
   const t = useT()
+  const { precio, etiqueta, equivalencia } = useUnidadDePrecio()
   // Fecha y hora completas, no la corta: lo que la persona necesita saber es hasta
   // qué hora del día tiene para recargar.
   const { fecha: fechaDeBorrado } = useFormato()
@@ -798,14 +799,13 @@ export function VmDetailPage () {
                         {vm.billing_exempt
                           ? <Chip size="small" variant="outlined" color="success" label={t('vms.list.noCharge')} />
                           : <>
-                              {t('vms.detail.perMonth', { price: porMes(vm.hourly_rate) })}
-                              {/* Por minuto porque es la cadencia real del cobro:
-                                  el ciclo corre cada minuto y prorratea por
-                                  segundo. La tarifa se congela al crear la VM,
-                                  así que no tiene por qué coincidir con el
-                                  precio actual del plan. */}
+                              {t('vms.detail.priceIn', { price: precio(vm.hourly_rate), unit: etiqueta })}
+                              {/* La equivalencia en otra cadencia, y el aviso de
+                                  que esta tarifa se congeló al crear la VM: no
+                                  tiene por qué coincidir con el precio actual
+                                  del plan, y sin decirlo parece un error. */}
                               <Typography variant="caption" color="text.secondary" display="block">
-                                {t('vms.detail.perMinuteFixed', { price: porMinuto(vm.hourly_rate) })}
+                                {t('vms.detail.rateFixed', { equivalence: equivalencia(vm.hourly_rate) })}
                               </Typography>
                               {tienePublica && (
                                 <Typography variant="caption" color="text.secondary" display="block">

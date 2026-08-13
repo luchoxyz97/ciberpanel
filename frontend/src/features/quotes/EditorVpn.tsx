@@ -1,6 +1,6 @@
 import { Alert, Box, Chip, Stack, Typography } from '@mui/material'
 
-import { HORAS_MES } from '../../shared/constants'
+import { porPeriodo } from '../../shared/tarifas'
 import { useFormato } from '../../i18n/format'
 import { useT } from '../../i18n/t'
 import type { EditorProps } from './cotizables'
@@ -15,9 +15,12 @@ import type { EditorProps } from './cotizables'
  * aclaración, ver una sola línea de red para cinco máquinas parece un error de
  * cálculo.
  */
-export function EditorVpn ({ item, catalog, items, enlazados }: EditorProps) {
+export function EditorVpn ({ item, catalog, items, enlazados, unidad }: EditorProps) {
   const t = useT()
   const { conMoneda } = useFormato()
+  // El precio en la unidad que el presupuesto eligió arriba, no en meses.
+  const enUnidad = (hourly: number) => conMoneda(
+    porPeriodo(hourly, unidad, 1), catalog.settings.currency, catalog.settings.currency_position)
   const alcanza = items.filter((i) => enlazados.includes(i.ref))
 
   return (
@@ -39,7 +42,7 @@ export function EditorVpn ({ item, catalog, items, enlazados }: EditorProps) {
       <Box>
         <Chip
           size="small"
-          label={`${conMoneda(catalog.settings.price_per_vpn_network_hour * HORAS_MES, catalog.settings.currency, catalog.settings.currency_position)} / ${t('quotes.period.month_one')}`}
+          label={`${enUnidad(catalog.settings.price_per_vpn_network_hour)} ${t(`common.period.per.${unidad}`)}`}
         />
       </Box>
     </Stack>

@@ -2312,6 +2312,22 @@ no se ofrece aunque el token esté puesto — un precio en cero regalaría el sa
 estado inicial. La pantalla de Planes muestra un plan real convertido al lado del campo, porque un
 cero de más ahí vende barato todo el catálogo y no hay forma de que el panel lo valide.
 
+### La unidad de venta es un ajuste, no una constante
+
+La tarifa se guarda **siempre por hora** (`plans.price_per_hour`, `vms.hourly_rate`) y se cobra
+prorrateada por segundo. En qué unidad se **escribe y se muestra** lo decide
+`billing_settings.price_unit` — `minute` · `hour` · `day` · `month` · `year`, por defecto `month`—
+y rige para todo el panel. Cambiarla no cambia ningún precio: un plan de 10 por mes pasa a leerse
+0,0137 por hora y sigue costando lo mismo por segundo.
+
+Vive junto a `currency_position` porque es la misma clase de decisión: cómo se escribe un importe
+acá. Y es una sola para todo el catálogo a propósito — con una unidad por plan, dos planes dejarían
+de poder compararse de un vistazo.
+
+Las tarifas se guardan con `decimal(18,10)`: escribir un precio en una unidad grande lo DIVIDE para
+llegar a la horaria, y con seis decimales «5 por mes» volvía a leerse **4,999770**. Los importes de
+plata (`users.credits`, `credit_transactions.amount`) siguen con seis, que es la escala del dinero.
+
 ### El catálogo está en dólares, y `credit_price` es la cotización
 
 Nunca se escribió en ningún lado, pero **un crédito es un dólar**. Se ve multiplicando cualquier

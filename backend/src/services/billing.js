@@ -6,7 +6,6 @@ const db = require('../db/knex')
 // facturacion. Si algun dia lo hiciera, este `require` es el que se rompe.
 const trialAccounts = require('./trialAccounts')
 const { ApiError } = require('../utils/errors')
-const { HORAS_MES } = require('../utils/schemas')
 
 /**
  * Creditos y facturacion.
@@ -355,14 +354,12 @@ async function getSummary (userId) {
     // cadencia del ciclo, que vive en una variable de entorno del backend que el
     // navegador no puede leer.
     min_hours_to_create: HORAS_POR_CICLO,
+    // Solo el horario. Salian ademas `minute_burn`, `daily_burn` y
+    // `monthly_burn`, las tres el mismo numero por un factor de tabla, y con la
+    // unidad de venta elegible (`billing_settings.price_unit`) la lista tendria
+    // que crecer una entrada por unidad. El frontend tiene la misma tabla
+    // (`shared/tarifas.ts`) y muestra la que corresponda.
     hourly_burn: burn,
-    minute_burn: burn / 60,
-    daily_burn: burn * 24,
-    // 730 h (365*24/12) y no 24*30: es el mismo mes promedio con el que el panel
-    // muestra el precio de los planes. Con 720 el "gasto mensual" del tablero no
-    // coincidia con la suma de los precios de las VMs y parecia un error de
-    // calculo.
-    monthly_burn: burn * HORAS_MES,
     // Sin consumo no hay autonomia que calcular: `null` es "indefinido", y el
     // panel lo muestra como ∞ en vez de inventar un numero enorme.
     runway_hours: burn > 0 ? Math.max(0, usable / burn) : null,

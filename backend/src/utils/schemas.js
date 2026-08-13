@@ -30,13 +30,26 @@ function nonEmptyPatch (schema) {
 /**
  * El mes promedio (365*24/12).
  *
- * El precio real de cobro es el horario; el mensual es como se lo piensa. Esta
- * constante es el puente entre los dos y estaba declarada en tres archivos del
- * backend y cuatro del frontend. Que una copia dijera 720 no rompe nada: solo
- * hace que el precio que se escribe y el que se cobra no coincidan, y que
- * parezca un error de redondeo.
+ * El precio real de cobro es el horario; el mes es una de las unidades en las
+ * que se lo puede escribir, y hoy la de fabrica (`billing_settings.price_unit`).
+ * Esta constante es el puente y estaba declarada en tres archivos del backend y
+ * cuatro del frontend. Que una copia dijera 720 no rompe nada: solo hace que el
+ * precio que se escribe y el que se cobra no coincidan, y que parezca un error
+ * de redondeo.
  */
 const HORAS_MES = 730
+
+/**
+ * Los decimales con los que se guarda una TARIFA horaria: la escala real de las
+ * columnas `*_hour` / `hourly_rate`, que son `decimal(18,10)`.
+ *
+ * No son los del dinero. `users.credits` y los importes del libro mayor siguen
+ * teniendo seis, porque son plata y no se multiplican por tiempo. Una tarifa si,
+ * y por eso necesita mas: un precio escrito por MES se divide por 730 para
+ * guardarlo, y con seis decimales "5 por mes" volvia a leerse 4,999770. Ver
+ * `migrations/20260813000007_tarifas_mas_finas.js`.
+ */
+const DECIMALES_TARIFA = 10
 
 /**
  * Cuantas horas tiene cada unidad de tiempo que el panel sabe cotizar.
@@ -62,4 +75,11 @@ const HORAS_POR_UNIDAD = {
 /** Las unidades en orden creciente: es el orden en que se ofrecen. */
 const UNIDADES_DE_PERIODO = ['minute', 'hour', 'day', 'month', 'year']
 
-module.exports = { paginationSchema, nonEmptyPatch, HORAS_MES, HORAS_POR_UNIDAD, UNIDADES_DE_PERIODO }
+module.exports = {
+  paginationSchema,
+  nonEmptyPatch,
+  HORAS_MES,
+  DECIMALES_TARIFA,
+  HORAS_POR_UNIDAD,
+  UNIDADES_DE_PERIODO
+}
