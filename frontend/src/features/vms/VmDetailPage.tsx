@@ -48,6 +48,29 @@ const TABS = ['overview', 'access', 'network', 'ports'] as const
 type TabKey = typeof TABS[number]
 
 /**
+ * Cómo instalar el qemu-guest-agent en el sistema que se detectó.
+ *
+ * Se da el comando concreto y no un «instalá el guest agent» genérico: el
+ * usuario que llega acá acaba de instalar un sistema a mano y lo que necesita es
+ * poder copiar y pegar, no ponerse a buscar cómo se llama el paquete en su
+ * distribución.
+ *
+ * La variante viene de `virt-inspector`, que usa el mismo vocabulario que las
+ * plantillas: `ubuntu`, `debian` y `redhat-based` cubren todo lo que hay en la
+ * biblioteca de ISOs del host.
+ */
+function comandoDelAgente (osFamily: string, variant: string | null): string {
+  if (osFamily === 'windows') {
+    // En una VM vacía el virtio-win.iso ya está montado en la segunda unidad, así
+    // que el instalador está a mano y no hay nada que descargar.
+    return 'Abrí la unidad de drivers (virtio-win) y ejecutá:\n  guest-agent\\qemu-ga-x86_64.msi'
+  }
+  if (variant === 'redhat-based') return 'sudo dnf install -y qemu-guest-agent\nsudo systemctl enable --now qemu-guest-agent'
+  // Debian, Ubuntu y cualquier otro Linux: apt es lo que van a tener.
+  return 'sudo apt update && sudo apt install -y qemu-guest-agent\nsudo systemctl enable --now qemu-guest-agent'
+}
+
+/**
  * Indicador de consumo: cuánto de lo asignado está usando la VM ahora.
  *
  * El porcentaje va dos veces —en el título y en grande abajo— porque cumplen
@@ -731,7 +754,29 @@ export function VmDetailPage () {
             {vm.os_family === 'unknown' && (
               <Alert severity="warning" sx={{ mb: 2 }}
                 action={<Button size="small" onClick={() => detectOsMutation.mutate()}>{t('vms.detail.detect')}</Button>}>
-                {t('vms.detail.osUnknownAlert')}
+                {esVacia ? t('vms.detail.osUnknownBlankAlert') : t('vms.detail.osUnknownAlert')}
+              </Alert>
+            )}
+
+            {/* De dónde salió el dato. Leer el disco dice qué hay INSTALADO, que
+                no siempre es lo que arrancó, así que se aclara en vez de
+                afirmar de más. */}
+            {conn?.os_detected_source === 'disk' && (
+              <Alert severity="info" sx={{ mb: 2 }}>
+                {t('vms.detail.osFromDisk', { name: conn.os_name || conn.os_family })}
+              </Alert>
+            )}
+
+            {/* Sin el agente no hay reconfiguración de red ni reseteo de
+                contraseña en caliente. Se dice acá, con el comando exacto para
+                el sistema detectado, en vez de dejar que el usuario descubra
+                solo por qué esos botones no le funcionan. */}
+            {conn?.agente === 'ausente' && (
+              <Alert severity="warning" sx={{ mb: 2 }}>
+                {t('vms.detail.agentMissing')}
+                <Box component="pre" sx={{ m: 0, mt: 1, p: 1, borderRadius: 1, bgcolor: 'action.hover', fontSize: 12, overflowX: 'auto' }}>
+                  {comandoDelAgente(conn.os_family, conn.os_variant)}
+                </Box>
               </Alert>
             )}
             <Stack spacing={2}>
@@ -827,11 +872,18 @@ export function VmDetailPage () {
                     <Chip size="small" variant="outlined"
                       label={netQuery.data.source === 'guest-agent' ? t('vms.detail.readFromVm') : t('vms.detail.perPanel')} />
                   )}
-                  {/* Windows: cloudbase-init a veces no aplica la red en el
-                      primer arranque y la VM queda con una APIPA 169.254.x.x.
-                      Esto la reconfigura por el guest agent, que funciona
-                      aunque la VM no tenga red. */}
-                  {vm.os_family === 'windows' && canUpdate && (
+                  {/* Reconfigura la red por el guest agent, que funciona aunque
+                      la VM no tenga red — que es justamente el caso a reparar.
+
+                      Sirve para los dos sistemas, por motivos distintos: en
+                      Windows porque cloudbase-init a veces no aplica la red en
+                      el primer arranque y queda una APIPA 169.254.x.x; en Linux
+                      porque cloud-init solo la escribe en el primer arranque, y
+                      una VM creada vacía nunca tuvo cloud-init.
+
+                      Con el SO sin detectar no se ofrece: el script que se manda
+                      es distinto en cada uno y el backend lo rechaza. */}
+                  {(vm.os_family === 'windows' || vm.os_family === 'linux') && canUpdate && (
                     <Tooltip title={t('vms.detail.reapplyNetwork')}>
                       <span>
                         <Button size="small" variant="outlined" disabled={reapplyNetMutation.isPending}

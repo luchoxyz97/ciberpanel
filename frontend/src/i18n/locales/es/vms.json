@@ -325,5 +325,8 @@
   "vms.format.keepsIso": "El ISO «{name}» queda montado, así que al terminar la máquina arranca del instalador.",
   "vms.format.noIso": "No hay ningún ISO montado, así que la máquina va a quedar apagada: montale uno para instalar un sistema.",
   "vms.errors.formatFailed": "No se pudo formatear",
-  "vms.toast.formatted": "Disco formateado"
+  "vms.toast.formatted": "Disco formateado",
+  "vms.detail.osUnknownBlankAlert": "Esta máquina se creó vacía y todavía no se le detectó ningún sistema operativo. Si ya instalaste uno, apagala y tocá «Detectar»: el panel lee el disco, así que no hace falta que la VM colabore.",
+  "vms.detail.osFromDisk": "Se detectó «{name}» leyendo el disco. Eso es lo que está instalado; si la máquina arranca otra cosa, instalá el agente y volvé a detectar.",
+  "vms.detail.agentMissing": "Falta el qemu-guest-agent adentro de esta máquina. Sin él el panel no puede reconfigurarle la red ni restablecer la contraseña con la VM encendida. Instalalo desde la consola:"
 }

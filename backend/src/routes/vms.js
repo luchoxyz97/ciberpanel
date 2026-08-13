@@ -12,7 +12,6 @@ const vmProvisioning = require('../services/vmProvisioning')
 const networkEngine = require('../services/networkEngine')
 const consoleTickets = require('../services/consoleTickets')
 const guestAgent = require('../services/guestAgent')
-const windowsNetwork = require('../services/windowsNetwork')
 const windowsCredentials = require('../services/windowsCredentials')
 const linuxCredentials = require('../services/linuxCredentials')
 const diskImage = require('../services/diskImage')
@@ -238,6 +237,9 @@ const consoleTicketSchema = z.object({ kind: z.enum(['vnc', 'ssh']) })
 const VM_COLUMNS = [
   'vms.id', 'vms.libvirt_uuid', 'vms.name', 'vms.owner_user_id', 'vms.template_id',
   'vms.os_family', 'vms.os_name', 'vms.remote_port', 'vms.os_detected_at',
+  // Lo que se detecto y por que canal. `os_detected_source` es lo que permite
+  // que la ficha diga «esto lo lei del disco» en vez de afirmar de mas.
+  'vms.os_variant', 'vms.windows_branch', 'vms.os_detected_source',
   'vms.windows_credentials_status', 'vms.windows_credentials_detail', 'vms.windows_credentials_at',
   'vms.vcpus', 'vms.memory_mb', 'vms.disk_gb', 'vms.ip_pool_id', 'vms.mac_address',
   'vms.bridge', 'vms.network_bridge_id', 'vms.private_ip', 'vms.internet_egress',
@@ -1379,12 +1381,29 @@ router.post('/:id/network/reapply', authorizeAny('vms.update.own', 'vms.update.a
 
   const net = shape(vm).network
   if (!net.guest_ip) throw ApiError.badRequest('La VM no tiene una IP asignada')
-  if (vm.os_family !== 'windows') {
-    throw ApiError.badRequest('Solo aplica a VMs Windows: en Linux la red la reconfigura cloud-init')
+
+  // Antes esto rechazaba todo lo que no fuera Windows, con el motivo "en Linux
+  // la red la reconfigura cloud-init". Eso dejo de ser cierto en dos casos, y el
+  // segundo es el que importa:
+  //
+  //  - cloud-init solo escribe la red en el PRIMER arranque (cachea contra el
+  //    `instance-id`), asi que a una VM ya creada no le entra por ahi. Para eso
+  //    existe `linuxNetwork`, que es el gemelo de `windowsNetwork` y ya corre
+  //    solo en cada `POST /:id/start` -- lo unico que faltaba era el boton.
+  //  - una VM creada VACIA nunca tuvo cloud-init: nadie le va a configurar la
+  //    red si no es por aca.
+  //
+  // Lo que si hace falta es saber QUE sistema tiene, porque el script que se
+  // manda es distinto: PowerShell en Windows, `ip` + netplan/nmcli en Linux.
+  if (vm.os_family !== 'windows' && vm.os_family !== 'linux') {
+    throw ApiError.badRequest(
+      'Todavía no se sabe qué sistema operativo tiene esta VM, y la red se configura distinto en cada uno. ' +
+      'Usá «Detectar sistema operativo» primero.'
+    )
   }
 
   // Plazo corto: es una accion interactiva, la VM ya deberia estar arrancada.
-  const result = await windowsNetwork.ensureNetwork(vm.name, {
+  const result = await guestNetwork.ensureNetwork(vm.name, vm.os_family, {
     ipAddress: net.guest_ip,
     prefixLen: net.prefix_len,
     gatewayIp: net.guest_gateway,
@@ -1524,10 +1543,29 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
     })
   }
 
+  // Si el qemu-guest-agent contesta. Es el unico canal por el que el panel puede
+  // entrar a la VM sin depender de su red, y de el dependen tres cosas que el
+  // usuario va a buscar y no va a encontrar si falta: reconfigurar la red,
+  // restablecer la contrasena con la VM encendida, y la deteccion fina del SO.
+  //
+  // Solo se pregunta con la VM prendida: apagada la respuesta seria siempre "no
+  // responde", que no informa nada y ademas cuesta 5 segundos de timeout.
+  //
+  // Importa sobre todo en las VMs instaladas a mano: las imagenes cloud traen el
+  // agente, un ISO de instalacion no.
+  const agente = running ? (await guestAgent.isResponsive(vm.name) ? 'ok' : 'ausente') : 'desconocido'
+
   return ok(res, {
     os_family: vm.os_family,
     os_name: vm.os_name,
+    os_variant: vm.os_variant,
+    windows_branch: vm.windows_branch,
     os_detected_at: vm.os_detected_at,
+    // De donde salio el dato: no es lo mismo que lo haya dicho el sistema que
+    // corre a que se haya leido del disco. La pantalla lo aclara en vez de
+    // afirmar de mas.
+    os_detected_source: vm.os_detected_source,
+    agente,
     methods
   })
 }))

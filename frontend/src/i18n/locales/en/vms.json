@@ -325,5 +325,8 @@
   "vms.format.keepsIso": "The «{name}» ISO stays mounted, so the machine boots the installer when it finishes.",
   "vms.format.noIso": "No ISO is mounted, so the machine will stay powered off: mount one to install a system.",
   "vms.errors.formatFailed": "Could not format it",
-  "vms.toast.formatted": "Disk formatted"
+  "vms.toast.formatted": "Disk formatted",
+  "vms.detail.osUnknownBlankAlert": "This machine was created empty and no operating system has been detected yet. If you already installed one, power it off and hit «Detect»: the panel reads the disk, so the VM does not have to cooperate.",
+  "vms.detail.osFromDisk": "«{name}» was detected by reading the disk. That is what is installed; if the machine boots something else, install the agent and detect again.",
+  "vms.detail.agentMissing": "The qemu-guest-agent is missing inside this machine. Without it the panel cannot reconfigure its network or reset the password while the VM is running. Install it from the console:"
 }

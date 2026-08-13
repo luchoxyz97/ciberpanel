@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<operatingsystems>
+  <operatingsystem>
+    <root>/dev/almalinux/root</root>
+    <name>linux</name>
+    <arch>x86_64</arch>
+    <distro>redhat-based</distro>
+    <product_name>AlmaLinux release 10.2 (Lavender Lion)</product_name>
+    <major_version>10</major_version>
+    <minor_version>2</minor_version>
+    <package_format>rpm</package_format>
+    <package_management>dnf</package_management>
+    <hostname>luchoxyz97.com</hostname>
+    <osinfo>redhat-based10.2</osinfo>
+    <mountpoints>
+      <mountpoint dev="/dev/almalinux/root">/</mountpoint>
+      <mountpoint dev="/dev/sda2">/boot</mountpoint>
+      <mountpoint dev="/dev/almalinux/home">/home</mountpoint>
+    </mountpoints>
+    <filesystems>
+      <filesystem dev="/dev/almalinux/home">
+        <type>xfs</type>
+        <uuid>068a432e-f134-4696-ab42-6fc8c67d0ee2</uuid>
+      </filesystem>
+      <filesystem dev="/dev/almalinux/root">
+        <type>xfs</type>
+        <uuid>b1451cb7-b3d7-41e3-9c72-7e031654d866</uuid>
+      </filesystem>
+      <filesystem dev="/dev/almalinux/swap">
+        <type>swap</type>
+        <uuid>c51a489d-c184-49ec-8a70-39cc8555affd</uuid>
+      </filesystem>
+      <filesystem dev="/dev/sda2">
+        <type>xfs</type>
+        <uuid>375a03ea-74c5-4d39-a7c2-878bd3536ad3</uuid>
+      </filesystem>
+    </filesystems>
+  </operatingsystem>
+</operatingsystems>

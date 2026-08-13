@@ -197,6 +197,22 @@ export interface ConnectionInfo {
   os_family: OsFamily
   os_name: string | null
   os_detected_at: string | null
+  /** `ubuntu`, `debian`, `redhat-based`… Mismo vocabulario que las plantillas. */
+  os_variant: string | null
+  /** Solo Windows: rama cliente o servidor, tal como la reporta el disco. */
+  windows_branch: 'client' | 'server' | null
+  /**
+   * De dónde salió el dato. No valen lo mismo: `guest-agent` lo dijo el sistema
+   * que está corriendo, `disk` es lo que hay instalado (que puede no ser lo que
+   * arrancó), y `template` ni siquiera miró la máquina.
+   */
+  os_detected_source: 'guest-agent' | 'disk' | 'template' | null
+  /**
+   * Si el qemu-guest-agent responde. `desconocido` con la VM apagada, donde
+   * preguntarlo no informa nada. Sin él no hay reconfiguración de red ni
+   * reseteo de contraseña en caliente.
+   */
+  agente: 'ok' | 'ausente' | 'desconocido'
   methods: ConnectionMethod[]
 }
 
