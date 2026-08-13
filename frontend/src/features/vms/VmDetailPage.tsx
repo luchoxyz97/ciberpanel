@@ -511,6 +511,27 @@ export function VmDetailPage () {
       {/* Credenciales del alta: arriba de todo y una sola vez. */}
       {freshCreds && <CredentialsBanner creds={freshCreds} credentials={vm.credentials} />}
 
+      {/* El equivalente para una VM vacía: en vez de una contraseña que anotar,
+          lo que hay que HACER. Ocupa el mismo lugar y el mismo amarillo porque
+          cumple la misma función —decir qué sigue apenas se crea la máquina—
+          pero no es de una sola vez: es una lista de pendientes que sigue
+          valiendo hasta que haya un sistema instalado, y se va sola cuando
+          «Detectar» encuentra uno. */}
+      {sinSistema && (
+        <Alert severity="warning" icon={<AlbumIcon />} sx={{ mb: 3 }}>
+          <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 0.5 }}>
+            {t('vms.blank.title')}
+          </Typography>
+          <Typography variant="body2" sx={{ mb: 1 }}>{t('vms.blank.intro')}</Typography>
+          <Box component="ol" sx={{ m: 0, pl: 2.5, '& li': { mb: 0.5 } }}>
+            <li>{t('vms.blank.step1')}</li>
+            <li>{t('vms.blank.step2')}</li>
+            <li>{t('vms.blank.step3')}</li>
+            <li>{t('vms.blank.step4')}</li>
+          </Box>
+        </Alert>
+      )}
+
       {vm.admin_suspended && (
         <Alert severity="error" sx={{ mb: 2 }}>
           {t('vms.detail.adminSuspendedAlert')}
@@ -796,10 +817,15 @@ export function VmDetailPage () {
       {solapa === 'access' && (
         <Card variant="outlined">
           <CardContent>
-            {vm.os_family === 'unknown' && (
+            {/* Solo para las VMs que TIENEN un sistema sin identificar todavía
+                —las adoptadas del host—, donde el problema es que no se sabe cuál
+                de las dos vías sirve. Las vacías ya tienen arriba el cartel con
+                la lista completa de lo que falta, y repetirlo acá sería decir lo
+                mismo dos veces con menos contexto. */}
+            {vm.os_family === 'unknown' && !sinSistema && (
               <Alert severity="warning" sx={{ mb: 2 }}
                 action={<Button size="small" onClick={() => detectOsMutation.mutate()}>{t('vms.detail.detect')}</Button>}>
-                {esVacia ? t('vms.detail.osUnknownBlankAlert') : t('vms.detail.osUnknownAlert')}
+                {t('vms.detail.osUnknownAlert')}
               </Alert>
             )}
 

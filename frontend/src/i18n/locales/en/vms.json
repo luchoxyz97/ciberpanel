@@ -326,12 +326,17 @@
   "vms.format.noIso": "No ISO is mounted, so the machine will stay powered off: mount one to install a system.",
   "vms.errors.formatFailed": "Could not format it",
   "vms.toast.formatted": "Disk formatted",
-  "vms.detail.osUnknownBlankAlert": "This machine was created empty and no operating system has been detected yet. If you already installed one, power it off and hit «Detect»: the panel reads the disk, so the VM does not have to cooperate.",
   "vms.detail.osFromDisk": "«{name}» was detected by reading the disk. That is what is installed; if the machine boots something else, install the agent and detect again.",
   "vms.detail.agentMissing": "The qemu-guest-agent is missing inside this machine. Without it the panel cannot reconfigure its network or reset the password while the VM is running. Install it from the console:",
   "vms.actions.detectOs": "Detect operating system",
   "vms.resetPassword.needsManaged": "This VM is not managed by the panel.",
   "vms.resetPassword.needsAgent": "The qemu-guest-agent is missing inside the VM, and on Windows it is the only way to change the password. Install it from the console and try again.",
   "vms.resetPassword.needsAgentOrOff": "The qemu-guest-agent is missing inside the VM. Install it from the console, or power the machine off: with the VM off the panel writes the password straight to the disk.",
-  "vms.detail.repairNeedsAgent": "The qemu-guest-agent is missing inside the VM: it is the only channel the panel can use to configure its network. Install it from the console and try again."
+  "vms.detail.repairNeedsAgent": "The qemu-guest-agent is missing inside the VM: it is the only channel the panel can use to configure its network. Install it from the console and try again.",
+  "vms.blank.title": "This machine is empty: everything has to be installed by hand",
+  "vms.blank.intro": "It was created with a blank disk and powered off. It has no operating system, no user and no password: none of that exists yet. The steps are:",
+  "vms.blank.step1": "Mount an ISO with «Mount ISO» and power the machine on to boot the installer. The VNC console is the only way in until there is a system.",
+  "vms.blank.step2": "Install the operating system and create the user and password there. The panel does not set them and does not know them, so write them down: there is no way to recover them from here.",
+  "vms.blank.step3": "Install qemu-guest-agent inside. Without it the panel cannot configure its network or reset the password while the machine is running.",
+  "vms.blank.step4": "Hit «Detect operating system». Only then does the panel know what you installed and enable SSH or RDP access, the matching port and the rest of the actions."
 }
