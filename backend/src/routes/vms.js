@@ -428,7 +428,25 @@ router.get('/:id', authorizeAny('vms.read.own', 'vms.read.all'), asyncHandler(as
   // `estadoReal` ademas sincroniza: este endpoint ya preguntaba a libvirt y
   // tiraba la respuesta sin guardarla.
   const liveState = await vmState.estadoReal(row)
-  return ok(res, { ...shape(row), last_known_state: liveState, live_state: liveState })
+
+  // Si el agente contesta. La ficha lo necesita para no ofrecer acciones que van
+  // a fallar seguro -- restablecer la contrasena de una VM encendida, o repararle
+  // la red-- porque las dos entran EXCLUSIVAMENTE por ese canal.
+  //
+  // Con timeout corto y solo si la VM esta prendida: apagada la respuesta es
+  // siempre "no" y no informa nada, y el default de 5 s se pagaria entero cada
+  // vez que se abre una maquina sin agente, que es justo el caso a detectar. Un
+  // agente vivo contesta en milisegundos.
+  const guestAgentStatus = liveState === 'running'
+    ? (await guestAgent.isResponsive(row.name, { timeoutS: 2 }) ? 'ok' : 'ausente')
+    : 'desconocido'
+
+  return ok(res, {
+    ...shape(row),
+    last_known_state: liveState,
+    live_state: liveState,
+    guest_agent: guestAgentStatus
+  })
 }))
 
 // --- Alta, edicion y baja ----------------------------------------------------

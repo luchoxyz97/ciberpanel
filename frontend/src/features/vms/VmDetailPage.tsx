@@ -413,21 +413,46 @@ export function VmDetailPage () {
   const canPower = hasPermission('vms.power.own') || hasPermission('vms.power.all')
   const canDelete = hasPermission('vms.delete.own') || hasPermission('vms.delete.all')
   const canReinstall = hasPermission('vms.reinstall.own') || hasPermission('vms.reinstall.all')
+  // Sin plantilla de origen: se creó vacía. Y si además no se le detectó nada,
+  // no hay sistema operativo adentro — varias acciones de la ficha dejan de
+  // tener sentido, no solo de nombre.
+  const esVacia = !vm.template
+  const sinSistema = esVacia && vm.os_family === 'unknown'
+
   const canResetPassword = hasPermission('vms.password.reset.own') || hasPermission('vms.password.reset.all')
-  // En Windows el reseteo necesita el guest agent, y el guest agent necesita la
-  // VM encendida. Decirlo con el botón deshabilitado y un tooltip es mejor que
-  // dejar que lo intente y comerse un 409.
-  const puedeResetear = canResetPassword && vm.managed &&
-    (running || (vm.template?.os_family || vm.os_family) !== 'windows')
+  const familia = vm.template?.os_family || vm.os_family
+  const agenteAusente = vm.guest_agent === 'ausente'
+
+  /**
+   * Por qué NO se puede restablecer la contraseña, o `null` si se puede.
+   *
+   * Son tres motivos distintos y cada uno se arregla de una forma, así que se
+   * distinguen en vez de deshabilitar el botón sin decir nada:
+   *
+   *  - `sinSistema`: no hay ningún sistema operativo instalado, así que no hay
+   *    cuenta que cambiar. Acá el botón directamente NO SE MUESTRA: deshabilitado
+   *    seguiría sugiriendo que existe una contraseña.
+   *  - Windows apagada: en Windows sólo hay camino online (guest agent), y el
+   *    agente necesita la VM encendida.
+   *  - Agente ausente con la VM encendida: el camino online no tiene por dónde
+   *    entrar. En Linux hay salida —apagarla y usar el camino offline, que
+   *    escribe el /etc/shadow con libguestfs—, y el tooltip lo dice.
+   */
+  const motivoSinReseteo = (() => {
+    if (!vm.managed) return 'vms.resetPassword.needsManaged'
+    if (running && agenteAusente) {
+      return familia === 'windows' ? 'vms.resetPassword.needsAgent' : 'vms.resetPassword.needsAgentOrOff'
+    }
+    if (!running && familia === 'windows') return 'vms.resetPassword.needsRunning'
+    return null
+  })()
+  const puedeResetear = canResetPassword && !motivoSinReseteo
   const canUpdate = hasPermission('vms.update.own') || hasPermission('vms.update.all')
   const canPorts = hasPermission('network.ports.manage.own') || hasPermission('network.ports.manage.all')
   const canEgress = hasPermission('network.egress.toggle.own') || hasPermission('network.egress.toggle.all')
   const canSuspend = hasPermission('vms.suspend')
   const canTransfer = hasPermission('vms.transfer')
   const canEditIp = hasPermission('ippool.write')
-  // Sin plantilla de origen: se creó vacía. No tiene sistema operativo ni
-  // contraseña, así que varias cosas de la ficha cambian de nombre y de texto.
-  const esVacia = !vm.template
   const canMedia = hasPermission('vms.media.manage.own') || hasPermission('vms.media.manage.all')
   // El XML tiene que ser del panel: en una VM adoptada del host, regenerarlo le
   // borraría lo que se configuró a mano. `managed` no sirve para distinguirlas.
@@ -551,8 +576,28 @@ export function VmDetailPage () {
               <Button variant="text" color="inherit" startIcon={<SwapIcon />}
                 onClick={() => setTransferOpen(true)}>{t('vms.actions.transfer')}</Button>
             )}
-            {canResetPassword && vm.managed && (
-              <Tooltip title={puedeResetear ? '' : t('vms.resetPassword.needsRunning')}>
+            {/* Detectar qué sistema tiene. Es un botón con TEXTO y no solo la
+                lupa que había en la tarjeta Sistema: en una VM recién instalada
+                a mano es la acción principal —de ella dependen el puerto de
+                acceso, la consola y el reseteo de contraseña— y estaba escondida
+                detrás de un ícono sin etiqueta. */}
+            {canUpdate && (
+              <Tooltip title={t('vms.detail.redetect')}>
+                <span>
+                  <Button variant="text" color={sinSistema ? 'primary' : 'inherit'} startIcon={<SearchIcon />}
+                    disabled={detectOsMutation.isPending}
+                    onClick={() => detectOsMutation.mutate()}>
+                    {t('vms.actions.detectOs')}
+                  </Button>
+                </span>
+              </Tooltip>
+            )}
+            {/* Sin sistema operativo NO se muestra: no hay ninguna cuenta cuya
+                contraseña cambiar, y un botón deshabilitado seguiría sugiriendo
+                que existe una. Cuando sí hay sistema pero la acción no va a
+                funcionar, se deshabilita diciendo por qué. */}
+            {canResetPassword && vm.managed && !sinSistema && (
+              <Tooltip title={motivoSinReseteo ? t(motivoSinReseteo) : ''}>
                 <span>
                   <Button variant="text" color="inherit" startIcon={<KeyIcon />}
                     disabled={!puedeResetear || resetPasswordMutation.isPending}
@@ -884,9 +929,13 @@ export function VmDetailPage () {
                       Con el SO sin detectar no se ofrece: el script que se manda
                       es distinto en cada uno y el backend lo rechaza. */}
                   {(vm.os_family === 'windows' || vm.os_family === 'linux') && canUpdate && (
-                    <Tooltip title={t('vms.detail.reapplyNetwork')}>
+                    // Mismo criterio que el reseteo de contraseña: reparar la red
+                    // entra por el guest agent y por ningún otro lado, así que sin
+                    // agente el botón dice por qué en vez de fallar al apretarlo.
+                    <Tooltip title={agenteAusente ? t('vms.detail.repairNeedsAgent') : t('vms.detail.reapplyNetwork')}>
                       <span>
-                        <Button size="small" variant="outlined" disabled={reapplyNetMutation.isPending}
+                        <Button size="small" variant="outlined"
+                          disabled={reapplyNetMutation.isPending || agenteAusente}
                           onClick={() => reapplyNetMutation.mutate()}>
                           {reapplyNetMutation.isPending ? t('common.state.applying') : t('vms.detail.repairNetwork')}
                         </Button>

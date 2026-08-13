@@ -127,6 +127,13 @@ export interface Vm {
   xml_gestionado_por_panel: boolean
   last_known_state: string
   live_state?: string | null
+  /**
+   * Si el qemu-guest-agent contesta. Solo lo trae `GET /vms/:id` y solo con la
+   * VM encendida (`desconocido` si no). Restablecer la contraseña en caliente y
+   * reparar la red entran EXCLUSIVAMENTE por ese canal, así que sin él esas dos
+   * acciones fallan seguro y no hay que ofrecerlas.
+   */
+  guest_agent?: 'ok' | 'ausente' | 'desconocido'
   owner: { id: number, email: string }
   /** Solo VMs Windows; `null` cuando no hay reconciliación de credenciales que reportar. */
   credentials?: CredentialsState | null

@@ -21,13 +21,13 @@ const exec = promisify(execFile)
 // para siempre y se lleva puesto el request HTTP que lo invoco.
 const AGENT_TIMEOUT_S = 5
 
-async function command (domain, payload) {
+async function command (domain, payload, { timeoutS = AGENT_TIMEOUT_S } = {}) {
   try {
     const { stdout } = await exec('virsh', [
       '-c', config.infra.libvirtUri,
-      'qemu-agent-command', '--timeout', String(AGENT_TIMEOUT_S),
+      'qemu-agent-command', '--timeout', String(timeoutS),
       domain, JSON.stringify(payload)
-    ], { timeout: (AGENT_TIMEOUT_S + 3) * 1000, maxBuffer: 4 * 1024 * 1024 })
+    ], { timeout: (timeoutS + 3) * 1000, maxBuffer: 4 * 1024 * 1024 })
 
     const parsed = JSON.parse(stdout)
     return parsed.return !== undefined ? parsed.return : parsed
@@ -36,9 +36,21 @@ async function command (domain, payload) {
   }
 }
 
-/** True si el agente contesta un ping. Barato: sirve de guard antes de insistir. */
-async function isResponsive (domain) {
-  return (await command(domain, { execute: 'guest-ping' })) !== null
+/**
+ * True si el agente contesta un ping. Barato: sirve de guard antes de insistir.
+ *
+ * `timeoutS` se puede acortar para los sondeos que cuelgan de una PANTALLA. El
+ * default de 5 s esta pensado para operaciones que ya decidieron esperar al
+ * agente; en la ficha de una VM, en cambio, se paga entero cada vez que se abre
+ * una maquina sin agente -- que es justo el caso que hay que detectar-- y ahi
+ * cinco segundos de espera son cinco segundos de pantalla en blanco.
+ *
+ * Un agente vivo contesta el ping en milisegundos, asi que acortar no produce
+ * falsos negativos salvo que el huesped este tan cargado que tampoco vaya a
+ * poder atender lo que se le iba a pedir despues.
+ */
+async function isResponsive (domain, { timeoutS } = {}) {
+  return (await command(domain, { execute: 'guest-ping' }, { timeoutS })) !== null
 }
 
 /**
