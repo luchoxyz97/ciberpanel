@@ -760,6 +760,25 @@ router.post('/:id/reinstall', authorizeAny('vms.reinstall.own', 'vms.reinstall.a
   if (req.body.confirm !== vm.name) {
     throw ApiError.badRequest('Para reinstalar hay que confirmar con el nombre exacto de la VM')
   }
+
+  // VM sin plantilla: "reinstalar" es FORMATEAR. No hay imagen a la cual volver,
+  // asi que no hay sistema operativo ni contraseña que devolver -- queda el disco
+  // vacio y despues se instala desde un ISO. Sale por acá y no por un endpoint
+  // aparte porque para quien lo usa es el mismo boton: "dejámela como nueva".
+  if (!vm.template_id) {
+    if (!vm.xml_gestionado_por_panel) {
+      throw ApiError.conflict('El XML de esta VM no lo escribió el panel: no se la puede formatear desde acá')
+    }
+    const r = await vmProvisioning.formatBlankVm(vm)
+    await audit.record(req, {
+      action: 'vm.format',
+      targetType: 'vm',
+      targetId: vm.id,
+      details: { name: vm.name, disk_gb: r.disk_gb, mounted_iso: r.mounted_iso }
+    })
+    return ok(res, { ...shape(await loadVm(vm.id)), formatted: true, booted_from_iso: r.booted_from_iso })
+  }
+
   if (!vm.managed) {
     throw ApiError.conflict('Esta VM no la gestiona el panel: no tiene plantilla ni seed con los que reinstalarla')
   }
@@ -889,7 +908,7 @@ router.post('/:id/iso', authorizeAny('vms.media.manage.own', 'vms.media.manage.a
       targetId: vm.id,
       details: { name: vm.name, iso: req.body.iso_filename, restarted: r.restarted }
     })
-    return ok(res, { ...shape(await loadVm(vm.id)), restarted: r.restarted })
+    return ok(res, { ...shape(await loadVm(vm.id)), restarted: r.restarted, hot_applied: r.hot_applied })
   }))
 
 router.delete('/:id/iso', authorizeAny('vms.media.manage.own', 'vms.media.manage.all'),
@@ -909,7 +928,7 @@ router.delete('/:id/iso', authorizeAny('vms.media.manage.own', 'vms.media.manage
       targetId: vm.id,
       details: { name: vm.name, restarted: r.restarted }
     })
-    return ok(res, { ...shape(await loadVm(vm.id)), restarted: r.restarted })
+    return ok(res, { ...shape(await loadVm(vm.id)), restarted: r.restarted, hot_applied: r.hot_applied })
   }))
 
 /**
@@ -1431,12 +1450,39 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
   // del panel.
   const reachable = Boolean(publicIp)
 
+  // Una VM que el panel creo VACIA y a la que todavia no se le detecto nada: no
+  // hay sistema operativo adentro, ni instalandose siquiera hasta que alguien
+  // arranque un ISO.
+  //
+  // Se distingue de `os_family = 'unknown'` a secas, que es otra cosa: una VM
+  // ADOPTADA del host antes de que corriera la deteccion SI tiene un sistema, y
+  // ahi ofrecer las dos vias es lo correcto -- una de las dos va a andar. Aca no
+  // va a andar ninguna: no hay nada escuchando en el 22 ni en el 3389, y
+  // anunciarlos manda al usuario a un cliente que va a dar "conexion rechazada"
+  // sin explicarle que el problema es que su maquina esta vacia.
+  //
+  // `xml_gestionado_por_panel` es lo que separa "la creo el panel" de "estaba en
+  // el host": sin eso, una VM adoptada recien inventariada caeria aca tambien.
+  const sinSistema = Boolean(vm.xml_gestionado_por_panel) && !vm.template_id && vm.os_family === 'unknown'
+
   const methods = []
 
   // VNC siempre: es out-of-band, funciona aunque la red del huesped este rota.
-  methods.push({ type: 'vnc', label: 'Consola VNC', available: running, in_browser: true })
+  // En una VM vacia es ADEMAS la unica via: es la pantalla del hipervisor, asi
+  // que muestra el instalador desde el primer segundo, sin depender de que haya
+  // un sistema operativo ni un servicio escuchando.
+  methods.push({
+    type: 'vnc',
+    label: 'Consola VNC',
+    available: running,
+    in_browser: true,
+    note: sinSistema
+      ? 'Esta máquina todavía no tiene sistema operativo, así que la consola gráfica es la única forma de entrar. Montale un ISO y encendela para instalar uno.'
+      : undefined,
+    recommended: sinSistema
+  })
 
-  if (vm.os_family === 'windows' || vm.os_family === 'unknown') {
+  if (!sinSistema && (vm.os_family === 'windows' || vm.os_family === 'unknown')) {
     // Un forward cerrado a mano no esta en nftables: anunciarlo como disponible
     // manda al usuario contra un puerto que no responde.
     const cerrado = Boolean(rdpForward && !rdpForward.enabled)
@@ -1454,7 +1500,7 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
     })
   }
 
-  if (vm.os_family === 'linux' || vm.os_family === 'unknown') {
+  if (!sinSistema && (vm.os_family === 'linux' || vm.os_family === 'unknown')) {
     // La terminal del panel NO es un cliente SSH: es la consola serie de libvirt
     // (ver services/serialConsole.js), tan out-of-band como el VNC. Por eso
     // `available` mira si la VM esta encendida y no si tiene IP publica: sin esa

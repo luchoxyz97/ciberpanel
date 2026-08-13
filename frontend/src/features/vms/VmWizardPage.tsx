@@ -141,6 +141,21 @@ export function VmWizardPage () {
       // La VM nueva ya consume hierro: sin esto, volver al asistente dentro de
       // los 30 s del `staleTime` ofrecería planes contra la capacidad de antes.
       qc.invalidateQueries({ queryKey: qk.hostCapacity })
+
+      // Una VM vacía no aprovisiona NADA: no se clona un disco, no se genera un
+      // seed y no arranca. Ya está lista —apagada— cuando el POST vuelve.
+      //
+      // Por eso se cierra el diálogo en vez de adjuntarle un trabajo: el
+      // «Creando…» se quedaba girando contra un proceso que no existe, esperando
+      // un guest agent de un sistema operativo que nadie instaló todavía. Y sin
+      // adjuntar credenciales desaparece de paso el cartel de «guardá esta
+      // contraseña ahora», que anunciaba una contraseña que no existe.
+      if (!vm.template) {
+        provisioning.clear()
+        navigate(`/vms/${vm.id}`, { replace: true })
+        return
+      }
+
       provisioning.attach({
         vmId: vm.id,
         vmName: vm.name,

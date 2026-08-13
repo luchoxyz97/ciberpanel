@@ -316,5 +316,14 @@
   "vms.toast.isoEjected": "ISO ejected",
   "vms.wizard.blankVm": "Blank machine",
   "vms.wizard.blankVmSpecs": "No operating system",
-  "vms.wizard.blankVmHint": "It is created with an empty disk and POWERED OFF: no operating system, no credentials. Afterwards, from its page, mount an ISO and power it on to install. If you are installing Windows, a second drive with the virtio drivers is attached automatically so the installer can see the disk."
+  "vms.wizard.blankVmHint": "It is created with an empty disk and POWERED OFF: no operating system, no credentials. Afterwards, from its page, mount an ISO and power it on to install. If you are installing Windows, a second drive with the virtio drivers is attached automatically so the installer can see the disk.",
+  "vms.actions.format": "Format",
+  "vms.actions.formatConfirm": "Format the disk",
+  "vms.format.title": "Format {name}",
+  "vms.format.body": "The {disk} GB disk is wiped and left empty, just like the day the machine was created.",
+  "vms.format.warning": "Everything you installed inside is lost and cannot be recovered.",
+  "vms.format.keepsIso": "The «{name}» ISO stays mounted, so the machine boots the installer when it finishes.",
+  "vms.format.noIso": "No ISO is mounted, so the machine will stay powered off: mount one to install a system.",
+  "vms.errors.formatFailed": "Could not format it",
+  "vms.toast.formatted": "Disk formatted"
 }

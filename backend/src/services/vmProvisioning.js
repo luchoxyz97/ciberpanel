@@ -677,16 +677,70 @@ async function cargarRedDeVm (vmId) {
   return net
 }
 
-async function reinstallVm (vm, { sshPublicKey = null } = {}) {
-  // Distinto de "la plantilla ya no existe": esta VM nacio sin ninguna. No hay
-  // nada a lo que volver, asi que el mensaje tiene que mandar al camino que si
-  // sirve en vez de sugerir que se rompio algo.
-  if (!vm.template_id) {
-    throw ApiError.badRequest(
-      'Esta VM se creó vacía, sin plantilla de origen: no hay nada que reinstalar. ' +
-      'Montá un ISO desde su ficha e instalá el sistema operativo a mano.'
-    )
+/**
+ * Formatea una VM vacia: le deja el disco en blanco, como el dia que nacio.
+ *
+ * Es el equivalente de "reinstalar" para una maquina sin plantilla. No hay
+ * imagen a la cual volver ni seed que regenerar, asi que no hay usuario ni
+ * contraseña que devolver: lo que hay es un disco de N GB sin una particion
+ * adentro, y despues alguien instala lo que quiera desde un ISO.
+ *
+ * El disco se borra y se vuelve a crear en vez de escribirle ceros: con qcow2
+ * es instantaneo y ademas devuelve el espacio al host, que `dd if=/dev/zero`
+ * haria justo al reves.
+ */
+async function formatBlankVm (vm) {
+  if (vm.template_id) {
+    throw ApiError.badRequest('Esta VM tiene plantilla de origen: lo que corresponde es reinstalarla, no formatearla')
   }
+
+  await beginOp(vm.id, 'provisioning')
+
+  try {
+    const estado = await libvirtDomain.domainState(vm.name)
+    if (estado === 'running') {
+      const { stopped } = await libvirtDomain.shutdownDomain(vm.name, { waitMs: 20000 })
+      if (!stopped) await libvirtDomain.destroyDomain(vm.name)
+    }
+
+    const diskPath = diskImage.vmDiskPath(vm.name)
+    await diskImage.deleteDisk(diskPath)
+    await diskImage.createBlankDisk(diskPath, vm.disk_gb)
+
+    // El ISO montado se CONSERVA: quien formatea casi siempre lo hace para
+    // volver a instalar, y expulsarle el instalador de la bandeja seria pedirle
+    // que lo monte de nuevo para hacer lo que ya venia a hacer.
+    const isoPath = vm.mounted_iso
+      ? await isoLibrary.resolve(vm.mounted_iso).catch(() => null)
+      : null
+    await redefinirConIso(vm, isoPath)
+
+    // Solo arranca sola si hay un instalador puesto. Sin ISO volveria al bucle
+    // de "no bootable device", que es lo mismo que le pasa recien creada.
+    if (isoPath) await libvirtDomain.startDomain(vm.name)
+
+    await db('vms').where({ id: vm.id }).update({
+      last_known_state: isoPath ? 'running' : 'shut off',
+      state_synced_at: db.fn.now(),
+      // Se borro el disco: lo que se hubiera detectado ahi ya no existe.
+      os_family: 'unknown',
+      os_name: null,
+      os_detected_at: null,
+      remote_port: null,
+      updated_at: db.fn.now()
+    })
+
+    return { formatted: true, disk_gb: vm.disk_gb, booted_from_iso: Boolean(isoPath), mounted_iso: vm.mounted_iso }
+  } catch (err) {
+    // Que no quede en `provisioning` para siempre: sin esto, un fallo a mitad de
+    // camino deja la VM con todas las acciones bloqueadas por
+    // `assertSinOperacionEnCurso`.
+    await db('vms').where({ id: vm.id }).update({ last_known_state: 'shut off', updated_at: db.fn.now() })
+    throw err
+  }
+}
+
+async function reinstallVm (vm, { sshPublicKey = null } = {}) {
   const template = await db('os_templates').where({ id: vm.template_id, enabled: true }).first()
   if (!template) throw ApiError.badRequest('La plantilla de esta VM ya no existe o esta deshabilitada')
 
@@ -1291,17 +1345,20 @@ async function mountIso (vm, isoFilename, { restartNow = false } = {}) {
   await redefinirConIso(vm, isoPath)
   await db('vms').where({ id: vm.id }).update({ mounted_iso: isoFilename, updated_at: db.fn.now() })
 
+  // `hot_applied` se DEVUELVE en vez de solo loguearse: si el cambio no entro en
+  // la VM viva, la base dice un ISO y la maquina esta corriendo otro. Callarlo
+  // deja al usuario mirando un nombre que no es el que su VM tiene puesto.
+  let hotApplied = null
   const corriendo = (await libvirtDomain.domainState(vm.name)) === 'running'
   if (corriendo) {
-    // Best-effort: si falla, el medio igual quedo en la configuracion persistente
-    // y va a estar en el proximo arranque, que es lo que de verdad importa.
-    await libvirtDomain.insertMedia(vm.name, isoPath).catch((err) => {
-      console.warn(`[iso] ${vm.name}: no se pudo insertar el medio en caliente -- ${err.message}`)
+    hotApplied = await libvirtDomain.insertMedia(vm.name, isoPath).then(() => true).catch((err) => {
+      console.warn(`[iso] ${vm.name}: no se pudo cambiar el medio en caliente -- ${err.message}`)
+      return false
     })
   }
 
   if (restartNow) await hardCycle(vm.id, vm.name)
-  return { mounted_iso: isoFilename, restarted: Boolean(restartNow) }
+  return { mounted_iso: isoFilename, restarted: Boolean(restartNow), hot_applied: hotApplied }
 }
 
 /** Expulsa el ISO y devuelve la prioridad de arranque al disco interno. */
@@ -1309,15 +1366,20 @@ async function ejectIso (vm, { restartNow = false } = {}) {
   await redefinirConIso(vm, null)
   await db('vms').where({ id: vm.id }).update({ mounted_iso: null, updated_at: db.fn.now() })
 
+  let hotApplied = null
   const corriendo = (await libvirtDomain.domainState(vm.name)) === 'running'
   if (corriendo) {
-    await libvirtDomain.ejectMedia(vm.name).catch((err) => {
+    // Expulsar puede fallar legitimamente: si el huesped tiene el CD montado,
+    // mantiene la bandeja trabada. No se fuerza -- sacarle el sistema de archivos
+    // de abajo a un proceso que esta leyendo es peor que no expulsar.
+    hotApplied = await libvirtDomain.ejectMedia(vm.name).then(() => true).catch((err) => {
       console.warn(`[iso] ${vm.name}: no se pudo expulsar el medio en caliente -- ${err.message}`)
+      return false
     })
   }
 
   if (restartNow) await hardCycle(vm.id, vm.name)
-  return { mounted_iso: null, restarted: Boolean(restartNow) }
+  return { mounted_iso: null, restarted: Boolean(restartNow), hot_applied: hotApplied }
 }
 
 /* --- Migracion del modelo viejo (dedicated_ip) a NAT compartida ------------
@@ -1537,7 +1599,7 @@ async function migrateVmOffDedicatedIp (vmId) {
 module.exports = {
   createVm, reinstallVm, deleteVm, editVm, transferVm, reassignIp,
   beginOp, windowsHostname, migrateVmOffDedicatedIp,
-  mountIso, ejectIso, hardCycle,
+  mountIso, ejectIso, hardCycle, formatBlankVm,
   previewMigracionLegacy, migrarLegacyANat,
   // Se exportan para poder probarlas sin base ni libvirt: son las dos reglas
   // puras de todo este modulo.

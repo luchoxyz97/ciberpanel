@@ -129,7 +129,15 @@ async function stopForSuspension (name) {
  * apuntarle a `vda` -- el disco -- desde una ruta HTTP.
  */
 async function insertMedia (name, isoPath) {
-  await runVirsh(['change-media', name, 'sdc', '--insert', isoPath, '--live'])
+  // `--update` y NO `--insert`: `--insert` exige la bandeja vacia y falla con
+  // "The disk device 'sdc' already has media" apenas hay algo puesto, que es el
+  // caso normal cuando se cambia de un ISO a otro. `--update` expulsa y mete en
+  // una sola operacion, y anda igual con la bandeja vacia.
+  //
+  // Sin `--force` a proposito: si el huesped tiene el CD montado, mantiene la
+  // bandeja trabada y forzarla le saca el sistema de archivos de abajo. Es
+  // preferible que falle y se lo cuente al usuario.
+  await runVirsh(['change-media', name, 'sdc', '--update', isoPath, '--live'])
 }
 
 async function ejectMedia (name) {

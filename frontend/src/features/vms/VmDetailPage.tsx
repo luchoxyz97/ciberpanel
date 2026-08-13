@@ -257,6 +257,14 @@ export function VmDetailPage () {
     mutationFn: () => vmsApi.reinstall(vmId, vm!.name),
     onSuccess: (r) => {
       invalidate()
+      // Formatear una VM vacía no instala nada ni genera contraseña: no hay
+      // progreso que seguir ni credenciales que mostrar. Adjuntar el trabajo
+      // dejaba el «Reinstalando…» esperando un guest agent que no va a existir.
+      if (!r.template) {
+        provisioning.clear()
+        setToast(t('vms.toast.formatted'))
+        return
+      }
       provisioning.attach({
         vmId: r.id,
         vmName: r.name,
@@ -394,6 +402,9 @@ export function VmDetailPage () {
   const canSuspend = hasPermission('vms.suspend')
   const canTransfer = hasPermission('vms.transfer')
   const canEditIp = hasPermission('ippool.write')
+  // Sin plantilla de origen: se creó vacía. No tiene sistema operativo ni
+  // contraseña, así que varias cosas de la ficha cambian de nombre y de texto.
+  const esVacia = !vm.template
   const canMedia = hasPermission('vms.media.manage.own') || hasPermission('vms.media.manage.all')
   // El XML tiene que ser del panel: en una VM adoptada del host, regenerarlo le
   // borraría lo que se configuró a mano. `managed` no sirve para distinguirlas.
@@ -539,7 +550,9 @@ export function VmDetailPage () {
             {canReinstall && vm.managed && (
               <Button variant="text" color="warning" startIcon={<ReinstallIcon />}
                 disabled={vm.admin_suspended || reinstallMutation.isPending}
-                onClick={() => setReinstallOpen(true)}>{t('vms.actions.reinstall')}</Button>
+                onClick={() => setReinstallOpen(true)}>
+                {esVacia ? t('vms.actions.format') : t('vms.actions.reinstall')}
+              </Button>
             )}
             {canDelete && (
               <Button variant="text" color="error" startIcon={<DeleteIcon />}
@@ -1001,18 +1014,29 @@ export function VmDetailPage () {
         decir con todas las letras, porque es la razón para elegir esto en vez de
         borrar y crear de nuevo.
       */}
+      {/* Sin plantilla no hay nada que "reinstalar": formatear deja el disco
+          vacío y listo. El texto tiene que decir eso y no prometer un sistema
+          operativo ni una contraseña nueva, que es lo que decía el de siempre. */}
       <ConfirmDialog
         open={reinstallOpen}
-        title={t('vms.reinstall.title', { name: vm.template?.name || vm.name })}
+        title={esVacia
+          ? t('vms.format.title', { name: vm.name })
+          : t('vms.reinstall.title', { name: vm.template?.name || vm.name })}
         confirmText={vm.name}
-        confirmLabel={t('vms.actions.reinstallConfirm')}
+        confirmLabel={esVacia ? t('vms.actions.formatConfirm') : t('vms.actions.reinstallConfirm')}
         loading={reinstallMutation.isPending}
-        error={reinstallMutation.isError ? errorMessage(reinstallMutation.error, t('vms.errors.reinstallFailed')) : null}
-        message={<>
-          {t('vms.reinstall.body', { template: vm.template?.name || '—' })}{' '}
-          <b>{t('vms.reinstall.warning')}</b>{' '}
-          {t('vms.reinstall.keeps')}
-        </>}
+        error={reinstallMutation.isError ? errorMessage(reinstallMutation.error, t(esVacia ? 'vms.errors.formatFailed' : 'vms.errors.reinstallFailed')) : null}
+        message={esVacia
+          ? <>
+              {t('vms.format.body', { disk: vm.disk_gb })}{' '}
+              <b>{t('vms.format.warning')}</b>{' '}
+              {vm.mounted_iso ? t('vms.format.keepsIso', { name: vm.mounted_iso }) : t('vms.format.noIso')}
+            </>
+          : <>
+              {t('vms.reinstall.body', { template: vm.template?.name || '—' })}{' '}
+              <b>{t('vms.reinstall.warning')}</b>{' '}
+              {t('vms.reinstall.keeps')}
+            </>}
         onConfirm={() => reinstallMutation.mutate()}
         onClose={() => setReinstallOpen(false)}
       />

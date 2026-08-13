@@ -316,5 +316,14 @@
   "vms.toast.isoEjected": "ISO expulsado",
   "vms.wizard.blankVm": "Máquina vacía",
   "vms.wizard.blankVmSpecs": "Sin sistema operativo",
-  "vms.wizard.blankVmHint": "Se crea con el disco en blanco y APAGADA: no trae sistema operativo ni credenciales. Después, desde su ficha, montale un ISO y encendela para instalar. Si vas a instalar Windows, se le agrega sola una segunda unidad con los drivers virtio para que el instalador vea el disco."
+  "vms.wizard.blankVmHint": "Se crea con el disco en blanco y APAGADA: no trae sistema operativo ni credenciales. Después, desde su ficha, montale un ISO y encendela para instalar. Si vas a instalar Windows, se le agrega sola una segunda unidad con los drivers virtio para que el instalador vea el disco.",
+  "vms.actions.format": "Formatear",
+  "vms.actions.formatConfirm": "Formatear el disco",
+  "vms.format.title": "Formatear {name}",
+  "vms.format.body": "El disco de {disk} GB se borra y vuelve a quedar vacío, como el día que se creó la máquina.",
+  "vms.format.warning": "Todo lo que hayas instalado adentro se pierde y no se puede recuperar.",
+  "vms.format.keepsIso": "El ISO «{name}» queda montado, así que al terminar la máquina arranca del instalador.",
+  "vms.format.noIso": "No hay ningún ISO montado, así que la máquina va a quedar apagada: montale uno para instalar un sistema.",
+  "vms.errors.formatFailed": "No se pudo formatear",
+  "vms.toast.formatted": "Disco formateado"
 }
