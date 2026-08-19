@@ -14,6 +14,7 @@ const assert = require('node:assert/strict')
 
 const libvirtDomain = require('../src/services/libvirtDomain')
 const guestAgent = require('../src/services/guestAgent')
+const guestNetwork = require('../src/services/guestNetwork')
 const provisioningStatus = require('../src/services/provisioningStatus')
 
 /** Deja el sistema en un estado dado y devuelve las IPs que se le preguntaron. */
@@ -90,4 +91,63 @@ test('con una operacion del panel en curso, un dominio apagado NO es "detenida"'
 
   const quieta = await provisioningStatus.status({ name: 'x', last_known_state: 'shut off' })
   assert.equal(quieta.phase, 'detenida')
+})
+
+/** Una VM NAT con su IP ya adentro, que es cuando se mira la puerta de enlace. */
+const CON_IP_ADENTRO = {
+  name: 'ltsc',
+  os_family: 'windows',
+  private_ip: '172.20.0.3',
+  bridge_gateway: '172.20.0.1'
+}
+
+test('con la IP puesta pero sin puerta de enlace, la VM NO esta lista', async () => {
+  // Es el caso de `desarollo-lucho` (2026-08-18): Windows arranco con su IP y sin
+  // ruta por defecto -- el reinicio de cloudbase-init se llevo la que el panel le
+  // habia puesto--. Mirando solo la direccion, el panel la dio por lista y el
+  // usuario se entero de que no tenia internet por su cuenta.
+  conHuesped({ ipsDelHuesped: ['172.20.0.3'] })
+  const original = guestNetwork.estadoDeRed
+  guestNetwork.estadoDeRed = async () => ({ ip: true, gateway: false, gatewayObservado: null })
+
+  try {
+    const r = await provisioningStatus.status(CON_IP_ADENTRO)
+    assert.equal(r.phase, 'configurando')
+    assert.equal(r.ready, false)
+    assert.match(r.detail, /puerta de enlace \(172\.20\.0\.1\)/)
+  } finally {
+    guestNetwork.estadoDeRed = original
+  }
+})
+
+test('si no se pudo comprobar la ruta, la VM se informa lista igual', async () => {
+  // "No se pudo saber" no es "falta": dejar el alta clavada en configurando por
+  // un sondeo que no contesto seria peor que el problema que resuelve.
+  conHuesped({ ipsDelHuesped: ['172.20.0.3'] })
+  const original = guestNetwork.estadoDeRed
+  guestNetwork.estadoDeRed = async () => ({ ip: true, gateway: null, gatewayObservado: null })
+
+  try {
+    assert.equal((await provisioningStatus.status(CON_IP_ADENTRO)).phase, 'lista')
+  } finally {
+    guestNetwork.estadoDeRed = original
+  }
+})
+
+test('sin saber que sistema tiene, no se sondea la ruta', async () => {
+  // El sondeo es un script distinto en cada familia: sobre una VM en
+  // "sistema desconocido" no hay cual mandar, y correr el de Linux en un Windows
+  // solo agrega un `guest-exec` que falla.
+  conHuesped({ ipsDelHuesped: ['172.20.0.3'] })
+  const original = guestNetwork.estadoDeRed
+  let sondeos = 0
+  guestNetwork.estadoDeRed = async () => { sondeos++; return null }
+
+  try {
+    const r = await provisioningStatus.status({ ...CON_IP_ADENTRO, os_family: 'unknown' })
+    assert.equal(r.phase, 'lista')
+    assert.equal(sondeos, 0)
+  } finally {
+    guestNetwork.estadoDeRed = original
+  }
 })

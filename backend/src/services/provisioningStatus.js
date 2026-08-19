@@ -2,6 +2,7 @@
 
 const libvirtDomain = require('./libvirtDomain')
 const guestAgent = require('./guestAgent')
+const guestNetwork = require('./guestNetwork')
 
 /**
  * Estado real del aprovisionamiento de una VM recien creada.
@@ -117,8 +118,40 @@ async function status (vm) {
   if (!expectedIp) return result('lista', { guest_agent: true, detail: 'La VM arranco y responde' })
 
   const hasIp = await guestHasIp(vm.name, expectedIp)
-  if (hasIp === true) return result('lista', { guest_agent: true })
-  return result('configurando', { guest_agent: true })
+  if (hasIp !== true) return result('configurando', { guest_agent: true })
+
+  // La IP sola NO alcanza para decir "lista". La VM «desarollo-lucho»
+  // (2026-08-18, Windows 10 LTSC) arranco con su IP y sin ruta por defecto -- el
+  // reinicio de cloudbase-init se llevo la que el panel le habia puesto-- y como
+  // aca solo se miraba la direccion, el panel la dio por lista y el usuario
+  // descubrio que no tenia internet. El detalle esta en services/windowsNetwork.js.
+  //
+  // El sondeo cuesta un `guest-exec`, asi que se hace SOLO en este punto: con la
+  // IP ya adentro, o sea una vez por alta y en el ultimo tramo.
+  const gatewayIp = guestNetwork.gatewayDelHuesped({
+    privateIp: vm.private_ip, gateway: vm.gateway, bridgeGateway: vm.bridge_gateway
+  })
+  // Sin gateway conocido no hay nada que comprobar, y sin saber que sistema tiene
+  // no hay con que: el sondeo es un script distinto en cada familia.
+  if (!gatewayIp || (vm.os_family !== 'windows' && vm.os_family !== 'linux')) {
+    return result('lista', { guest_agent: true })
+  }
+
+  const estado = await guestNetwork.estadoDeRed(
+    vm.name, vm.os_family, { ipAddress: expectedIp, gatewayIp }, { timeoutMs: 20_000 }
+  ).catch(() => null)
+
+  // Solo un `false` -- "mire y no esta"-- frena la barra. Un `null` es "no se
+  // pudo saber", y eso no puede dejar el alta clavada en configurando para
+  // siempre: se informa lista, como antes de que este sondeo existiera.
+  if (estado && estado.gateway === false) {
+    return result('configurando', {
+      guest_agent: true,
+      detail: `La IP ya esta puesta; falta la puerta de enlace (${gatewayIp})`
+    })
+  }
+
+  return result('lista', { guest_agent: true })
 }
 
 module.exports = { status, guestHasIp }

@@ -170,7 +170,15 @@ export interface NetworkAdapter {
   ip_address: string | null
   prefix_len: number | null
   netmask: string | null
+  /** La que el panel le asignó: la que el huésped DEBERÍA tener. */
   gateway: string | null
+  /**
+   * La ruta por defecto que el huésped tiene puesta de verdad, sondeada por el
+   * guest agent. `null` si no se pudo averiguar o si no tiene ninguna — que es
+   * el caso que hay que poder ver: una VM con IP y sin salida se veía igual que
+   * una sana, porque esta tabla mostraba lo que dice la base.
+   */
+  gateway_activo: string | null
   mtu: number | null
   bridge: string | null
   ipv6: string[]
@@ -185,6 +193,8 @@ export interface VmNetworkInfo {
   gateway: string | null
   mtu: number | null
   dns_servers: string[]
+  /** `true` la ruta está puesta, `false` falta, `null` no se pudo comprobar. */
+  gateway_aplicado: boolean | null
   adapters: NetworkAdapter[]
 }
 

@@ -35,8 +35,35 @@ function ensureNetworkInBackground (domain, osFamily, params) {
   return driverFor(osFamily).ensureNetworkInBackground(domain, params)
 }
 
-function hasExpectedIp (domain, osFamily, ipAddress) {
-  return driverFor(osFamily).hasExpectedIp(domain, ipAddress)
+/**
+ * Que tiene puesto el huesped ahora mismo: `{ip, gateway, gatewayObservado}`.
+ *
+ * `gateway` es `null` cuando el agente contesta pero no se pudo sondear, y todo
+ * el objeto es `null` cuando el agente no contesta. Son tres respuestas
+ * distintas -- "esta", "no esta", "no se sabe"-- y confundirlas es justo lo que
+ * hacia que una VM sin puerta de enlace pasara por sana.
+ *
+ * @param {{ipAddress:string, gatewayIp:string|null}} params
+ */
+function estadoDeRed (domain, osFamily, params, opts) {
+  return driverFor(osFamily).estadoDeRed(domain, params, opts)
 }
 
-module.exports = { ensureNetwork, ensureNetworkInBackground, hasExpectedIp, driverFor }
+/**
+ * Que puerta de enlace va ADENTRO del huesped.
+ *
+ * La regla vive aca, con el resto de lo que decide que se le escribe a una VM,
+ * porque la tienen que contestar igual el alta, la reinstalacion, la ficha y la
+ * barra de progreso. Estaba copiada en cada uno de esos lugares y la copia que
+ * se olvida de un caso no falla: configura una VM con la puerta de enlace de
+ * otro modo de red y la deja sin salida, con el panel mostrando todo bien.
+ *
+ * La invariante que la hace tan corta: una VM `nat_shared` SIEMPRE tiene privada
+ * y sale por el gateway de SU BRIDGE; una legacy `dedicated_ip` nunca la tiene y
+ * sale por el del pool.
+ */
+function gatewayDelHuesped ({ privateIp, gateway, bridgeGateway }) {
+  return (privateIp ? (bridgeGateway || gateway) : (gateway || bridgeGateway)) || null
+}
+
+module.exports = { ensureNetwork, ensureNetworkInBackground, estadoDeRed, gatewayDelHuesped, driverFor }

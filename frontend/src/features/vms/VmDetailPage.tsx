@@ -1088,6 +1088,15 @@ export function VmDetailPage () {
               {netQuery.data && netQuery.data.adapters.length === 0 && (
                 <Alert severity="info">{t('vms.detail.noIpYet')}</Alert>
               )}
+              {/* La VM tiene su IP y no tiene por dónde salir. Antes esto no se
+                  veía: la tabla mostraba la puerta de enlace de la base, así que
+                  una VM sin ruta por defecto se veía igual que una sana y el
+                  síntoma aparecía recién adentro, sin internet. */}
+              {netQuery.data?.gateway_aplicado === false && (
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                  {t('vms.detail.gatewayMissing', { gateway: netQuery.data.gateway || '—' })}
+                </Alert>
+              )}
               {netQuery.data && netQuery.data.adapters.length > 0 && (
                 <Box sx={{ overflowX: 'auto' }}>
                   <Table size="small">
@@ -1113,7 +1122,19 @@ export function VmDetailPage () {
                           </TableCell>
                           <TableCell><code>{a.ip_address || '—'}</code></TableCell>
                           <TableCell><code>{a.netmask || '—'}</code>{a.prefix_len != null && <Typography variant="caption" color="text.secondary"> /{a.prefix_len}</Typography>}</TableCell>
-                          <TableCell><code>{a.gateway || '—'}</code></TableCell>
+                          <TableCell>
+                            <code>{a.gateway || '—'}</code>
+                            {/* Solo cuando no coinciden: lo normal es que el
+                                huésped tenga puesta la que el panel le asignó, y
+                                repetirla al lado no aporta nada. */}
+                            {a.primary && a.gateway && a.gateway_activo !== a.gateway && (
+                              <Typography variant="caption" color="warning.main" display="block">
+                                {a.gateway_activo
+                                  ? t('vms.detail.gatewayActual', { gateway: a.gateway_activo })
+                                  : t('vms.detail.gatewayNone')}
+                              </Typography>
+                            )}
+                          </TableCell>
                           <TableCell>{a.mtu || '—'}</TableCell>
                           <TableCell><code style={{ fontSize: 11 }}>{a.mac || '—'}</code></TableCell>
                         </TableRow>

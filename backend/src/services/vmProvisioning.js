@@ -24,6 +24,7 @@ const networkEngine = require('./networkEngine')
 const vpnEligibility = require('./vpnEligibility')
 const wgEngine = require('./wgEngine')
 const windowsNetwork = require('./windowsNetwork')
+const guestNetwork = require('./guestNetwork')
 const windowsCredentials = require('./windowsCredentials')
 const windowsFirstBoot = require('./windowsFirstBoot')
 const { ApiError } = require('../utils/errors')
@@ -430,7 +431,7 @@ async function createVm ({ ownerId, body }) {
   // nuevo elimino, porque es lo que obligaba a reconfigurar la VM para poner o
   // sacar la publica.
   const ipAddress = privateIp || (ipPoolRow ? ipPoolRow.ip_address : null)
-  const gatewayIp = privateIp ? bridge.gateway_ip : (ipPoolRow ? ipPoolRow.gateway : bridge.gateway_ip)
+  const gatewayIp = guestNetwork.gatewayDelHuesped({ privateIp, gateway: ipPoolRow ? ipPoolRow.gateway : null, bridgeGateway: bridge.gateway_ip })
   // /32 tambien en NAT, no el /24 de la subred del bridge. No es cosmetico: con
   // /24 dos VMs del mismo bridge son on-link entre si, el switch las conecta en
   // L2 y el paquete NUNCA pasa por el hook `forward` del host (y `br_netfilter`
@@ -781,7 +782,7 @@ async function reinstallVm (vm, { sshPublicKey = null } = {}) {
   const ipAddress = vm.private_ip || net.pool_ip
   if (!ipAddress) throw ApiError.badRequest('La VM no tiene ninguna direccion IP asignada')
   const prefixLen = vm.private_ip ? 32 : (net.prefix_len || 32)
-  const gatewayIp = vm.private_ip ? (net.bridge_gateway || net.gateway) : (net.gateway || net.bridge_gateway)
+  const gatewayIp = guestNetwork.gatewayDelHuesped({ privateIp: vm.private_ip, gateway: net.gateway, bridgeGateway: net.bridge_gateway })
   const mtu = net.mtu || net.bridge_mtu || config.infra.mtu
 
   const osFamily = template.os_family

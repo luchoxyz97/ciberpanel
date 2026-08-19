@@ -22,6 +22,7 @@ const { execFile } = require('node:child_process')
 const { promisify } = require('node:util')
 
 const config = require('../config')
+const windowsNetwork = require('./windowsNetwork')
 
 const exec = promisify(execFile)
 
@@ -191,6 +192,18 @@ function buildNetworkConfig ({
  * alcanzable on-link (NextHop 0.0.0.0) y recien despues la ruta por defecto
  * colgando de el, que es la unica secuencia que Windows acepta.
  */
+/**
+ * Mete un bloque de PowerShell adentro del `else` del user-data.
+ *
+ * Existe para poder COMPARTIR el bloque de rutas con `windowsNetwork` en vez de
+ * copiarlo: son dos scripts distintos que hacen el mismo procedimiento, y esa
+ * parte -- la de los dos almacenes de rutas-- es la que ya se pago cara una vez.
+ */
+function sangrar (texto, espacios) {
+  const relleno = ' '.repeat(espacios)
+  return texto.split('\n').map((l) => (l ? relleno + l : l)).join('\n')
+}
+
 function buildWindowsUserData ({
   hostname, adminUser = 'Administrator', password,
   ipAddress, prefixLen, gatewayIp, mtu = config.infra.mtu,
@@ -243,24 +256,21 @@ if (-not $nic) {
     $idx = $nic.ifIndex
     Write-Output "[vpscp] adaptador: $($nic.Name) (ifIndex=$idx)"
 
-    # Partir de cero: sin DHCP y sin restos de una config previa (incluida la
-    # APIPA que Windows se autoasigna cuando el DHCP falla).
+    # PONER primero, SACAR despues. Este script corre en el primer arranque, que
+    # es justo cuando Windows se reinicia solo (el Rename-Computer de arriba, mas
+    # el reinicio con el que cloudbase-init termina), y el reinicio lo mata a
+    # mitad de camino: en la VM «desarollo-lucho» (2026-08-18, Windows 10 LTSC) el
+    # transcript se corta en "The pipeline has been stopped" un segundo despues de
+    # detectar la placa.
+    #
+    # Cuando este bloque abria borrando, ese corte dejaba a la VM con IP -- que
+    # vuelve sola al arrancar, es configuracion persistente-- y SIN puerta de
+    # enlace, que era lo unico que el borrado se habia llevado. Todo lo de aca es
+    # idempotente, asi que ponerlo primero no cuesta nada y cierra la ventana.
+    # El caso completo esta en el encabezado de services/windowsNetwork.js.
     Set-NetIPInterface -InterfaceIndex $idx -Dhcp Disabled -ErrorAction SilentlyContinue
-    Get-NetIPAddress -InterfaceIndex $idx -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-        Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
-    Get-NetRoute -InterfaceIndex $idx -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-        Where-Object { $_.DestinationPrefix -eq '0.0.0.0/0' } |
-        Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue
-
     New-NetIPAddress -InterfaceIndex $idx -IPAddress '${ipAddress}' -PrefixLength ${prefixLen} -ErrorAction SilentlyContinue | Out-Null
-${gatewayIp
-    ? `
-    # El gateway ${gatewayIp} queda fuera de la subred /${prefixLen}: primero se
-    # lo declara alcanzable on-link (NextHop 0.0.0.0) y recien ahi se puede
-    # colgar la default de el. Es lo que cloudbase-init NO sabe hacer.
-    New-NetRoute -InterfaceIndex $idx -DestinationPrefix '${gatewayIp}/32' -NextHop '0.0.0.0' -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
-    New-NetRoute -InterfaceIndex $idx -DestinationPrefix '0.0.0.0/0' -NextHop '${gatewayIp}' -Confirm:$false -ErrorAction SilentlyContinue | Out-Null`
-    : ''}
+${gatewayIp ? sangrar(windowsNetwork.bloqueDeRutas(gatewayIp, prefixLen), 4) : ''}
 
     Set-DnsClientServerAddress -InterfaceIndex $idx -ServerAddresses @(${dnsList}) -ErrorAction SilentlyContinue
 
@@ -269,17 +279,46 @@ ${gatewayIp
     Set-NetIPInterface -InterfaceIndex $idx -NlMtuBytes ${mtu} -ErrorAction SilentlyContinue
     netsh interface ipv4 set subinterface $idx mtu=${mtu} store=persistent | Out-Null
 
-    # Verificacion: si la IP no quedo puesta, se reintenta una vez. Barato, y
-    # evita tener que entrar por consola a arreglarlo a mano.
-    $ok = Get-NetIPAddress -InterfaceIndex $idx -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-          Where-Object { $_.IPAddress -eq '${ipAddress}' }
-    if (-not $ok) {
+    # Y recien ahora, lo que sobra: las OTRAS direcciones del adaptador (la APIPA
+    # 169.254.x.x que Windows se autoasigna cuando el DHCP falla) y las rutas por
+    # defecto que apunten a otro lado. La configuracion del panel nunca entra en
+    # estos filtros.
+    Get-NetIPAddress -InterfaceIndex $idx -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.IPAddress -ne '${ipAddress}' } |
+        Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
+${gatewayIp
+    ? `    foreach ($store in 'ActiveStore', 'PersistentStore') {
+        Get-NetRoute -InterfaceIndex $idx -AddressFamily IPv4 -PolicyStore $store -ErrorAction SilentlyContinue |
+            Where-Object { $_.DestinationPrefix -eq '0.0.0.0/0' -and $_.NextHop -ne '${gatewayIp}' } |
+            Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue
+    }`
+    : ''}
+
+    # Verificacion: se miran los DOS hechos, la IP y la puerta de enlace. Con la
+    # IP sola, una VM que quedo sin ruta por defecto pasa por sana -- que es
+    # exactamente como se escapo el bug de LTSC. Si falta alguna se reintenta una
+    # vez: barato, y evita entrar por consola a arreglarlo a mano.
+    $ipOk = [bool](Get-NetIPAddress -InterfaceIndex $idx -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.IPAddress -eq '${ipAddress}' })
+    $default = Get-NetRoute -InterfaceIndex $idx -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.DestinationPrefix -eq '0.0.0.0/0' } | Select-Object -First 1
+    $gwOk = ${gatewayIp ? `[bool]($default -and $default.NextHop -eq '${gatewayIp}')` : '$true'}
+    if (-not $ipOk) {
         Write-Output '[vpscp] la IP no quedo aplicada, reintentando'
         Start-Sleep -Seconds 5
         New-NetIPAddress -InterfaceIndex $idx -IPAddress '${ipAddress}' -PrefixLength ${prefixLen} -ErrorAction SilentlyContinue | Out-Null
     }
+${gatewayIp
+    ? `    if (-not $gwOk) {
+        Write-Output '[vpscp] la ruta por defecto no quedo aplicada, reintentando'
+        Start-Sleep -Seconds 5
+${sangrar(windowsNetwork.bloqueDeRutas(gatewayIp, prefixLen), 8)}
+    }`
+    : ''}
     Write-Output '[vpscp] configuracion de red aplicada:'
     Get-NetIPAddress -InterfaceIndex $idx -AddressFamily IPv4 | Format-Table IPAddress,PrefixLength -AutoSize | Out-String
+    Get-NetRoute -InterfaceIndex $idx -AddressFamily IPv4 | Where-Object { $_.DestinationPrefix -eq '0.0.0.0/0' } |
+        Format-Table DestinationPrefix,NextHop -AutoSize | Out-String
 }
 
 # --- Acceso remoto ----------------------------------------------------------

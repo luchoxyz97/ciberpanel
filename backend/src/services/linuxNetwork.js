@@ -15,10 +15,40 @@
  * reparar, porque una VM que acaba de cambiar de bridge arranca con la
  * configuracion vieja y sin salida.
  *
- * Es idempotente: si la IP ya esta puesta, no hace nada.
+ * Es idempotente: si la IP y la ruta por defecto ya estan puestas, no hace nada.
+ * Y, como en Windows, PONE antes de SACAR: un script que muere a la mitad -- un
+ * reinicio, un plazo agotado-- tiene que dejar la red como estaba, nunca peor.
+ * El motivo largo esta en el encabezado de `windowsNetwork.js`.
  */
 
 const guestAgent = require('./guestAgent')
+
+/** Marca de la salida que leen `leerVeredicto` y los dos scripts. */
+const VEREDICTO = /VPSCP ip=([01]) gw=([01]) nh=(\S+)/
+
+/**
+ * La interfaz que lleva la red del panel. Comun a los dos scripts: el que aplica
+ * y el que solo mira tienen que elegir LA MISMA, o el sondeo estaria verificando
+ * una placa distinta de la que se configuro.
+ */
+const BLOQUE_INTERFAZ = `
+IF=$(ip -o link show | awk -F': ' '$2 !~ /^(lo|docker|veth|br-)/ {print $2; exit}')
+if [ -z "$IF" ]; then echo SIN-ADAPTADOR; exit 1; fi`.trim()
+
+/**
+ * Lo que el panel necesita saber del huesped, en una linea:
+ * `VPSCP ip=1 gw=0 nh=-`. Mismo formato que en Windows, y por el mismo motivo:
+ * "la IP entro pero la ruta no" es un estado que hay que poder nombrar.
+ */
+function bloqueDeVerificacion ({ ipAddress, gatewayIp }) {
+  return `
+if ip -4 -o addr show dev "$IF" | grep -q " ${ipAddress}/"; then IPOK=1; else IPOK=0; fi
+NH=$(ip -4 route show default 2>/dev/null | head -1 | sed -n 's/.* via \\([0-9.]*\\).*/\\1/p')
+${gatewayIp
+    ? `if [ "$NH" = "${gatewayIp}" ]; then GWOK=1; else GWOK=0; fi`
+    : 'GWOK=1'}
+echo "VPSCP ip=$IPOK gw=$GWOK nh=\${NH:--}"`.trim()
+}
 
 /**
  * Script que deja la interfaz con IP estatica, ruta on-link, MTU y DNS.
@@ -47,8 +77,7 @@ function buildConfigScript ({ ipAddress, prefixLen, gatewayIp, mtu, dnsServers }
   const dns = dnsServers.join(' ')
   return `
 set -u
-IF=$(ip -o link show | awk -F': ' '$2 !~ /^(lo|docker|veth|br-)/ {print $2; exit}')
-if [ -z "$IF" ]; then echo SIN-ADAPTADOR; exit 1; fi
+${BLOQUE_INTERFAZ}
 
 # --- La red pasa a ser del panel ---------------------------------------------
 # Forma soportada de que cloud-init deje de gestionar la red. Sin esto, en el
@@ -58,16 +87,28 @@ mkdir -p /etc/cloud/cloud.cfg.d
 printf 'network: {config: disabled}\\n' > /etc/cloud/cloud.cfg.d/99-vpscp-network.cfg
 rm -f /etc/netplan/50-cloud-init.yaml
 
-# --- Inmediato ---------------------------------------------------------------
-# Se limpian direcciones Y rutas: dejar las viejas mezcladas con las nuevas es
-# justamente el estado ambiguo que hay que evitar.
-ip addr flush dev "$IF" 2>/dev/null || true
-ip route flush dev "$IF" 2>/dev/null || true
-ip addr add ${ipAddress}/${prefixLen} dev "$IF" 2>/dev/null || true
+# --- Inmediato: poner --------------------------------------------------------
+# 'replace' y no 'add': es idempotente, y va ANTES de cualquier borrado para que
+# una interrupcion no deje al huesped sin red.
+ip addr replace ${ipAddress}/${prefixLen} dev "$IF" 2>/dev/null || true
 ip link set dev "$IF" mtu ${mtu} up 2>/dev/null || true
 ${gatewayIp
     ? `ip route replace ${gatewayIp}/32 dev "$IF" scope link 2>/dev/null || true
 ip route replace default via ${gatewayIp} dev "$IF" onlink 2>/dev/null || true`
+    : '# Sin gateway conocido no se toca ninguna ruta: ni se pone ni se saca.'}
+
+# --- Inmediato: y recien ahora sacar lo que sobra -----------------------------
+# Las OTRAS direcciones de la interfaz (la vieja tras un cambio de bridge, una
+# APIPA). La nuestra nunca entra en este filtro.
+for DIR in $(ip -4 -o addr show dev "$IF" 2>/dev/null | awk '{print $4}'); do
+  if [ "$DIR" != "${ipAddress}/${prefixLen}" ]; then ip addr del "$DIR" dev "$IF" 2>/dev/null || true; fi
+done
+${gatewayIp
+    ? `# Y las defaults que apunten a otro lado: dos rutas por defecto es el estado
+# ambiguo que hay que evitar.
+ip -4 route show default 2>/dev/null | grep -v " via ${gatewayIp} " | while read -r RUTA; do
+  ip route del $RUTA 2>/dev/null || true
+done`
     : ''}
 
 # --- Persistencia ------------------------------------------------------------
@@ -124,34 +165,63 @@ ${gatewayIp
 fi
 
 # --- Verificacion ------------------------------------------------------------
-if ip -4 -o addr show dev "$IF" | grep -q " ${ipAddress}/"; then echo OK; else echo FALLO; fi
+${bloqueDeVerificacion({ ipAddress, gatewayIp })}
 `.trim()
 }
 
 /**
- * True si el huesped ya tiene la IP esperada **y ninguna otra** en esa interfaz.
- *
- * La exclusividad no es un lujo: netplan fusiona archivos, asi que un cambio de
- * red mal aplicado deja la interfaz con la IP nueva Y la vieja, y con dos rutas
- * por defecto. Preguntando solo "¿esta la IP que espero?" ese estado sucio pasa
- * por bueno y la reconciliacion no vuelve a correr nunca -- que es exactamente
- * lo que paso al probarlo. Comprobando que sea la unica, converge.
+ * Script de SOLO LECTURA con el mismo veredicto que el de arriba: el agente
+ * informa las direcciones IP pero no las rutas, asi que la puerta de enlace no
+ * hay otra forma de averiguarla sin volver a aplicar toda la configuracion.
  */
-async function hasExpectedIp (domain, ipAddress) {
+function buildProbeScript ({ ipAddress, gatewayIp }) {
+  return `
+${BLOQUE_INTERFAZ}
+${bloqueDeVerificacion({ ipAddress, gatewayIp })}
+`.trim()
+}
+
+/** `'VPSCP ip=1 gw=0 nh=-'` -> `{ ip: true, gateway: false, gatewayObservado: null }`. */
+function leerVeredicto (out) {
+  const m = VEREDICTO.exec(out || '')
+  if (!m) return null
+  return { ip: m[1] === '1', gateway: m[2] === '1', gatewayObservado: m[3] === '-' ? null : m[3] }
+}
+
+/**
+ * Que tiene puesto el huesped ahora mismo.
+ *
+ * La IP se exige **exclusiva**, y no es un lujo: netplan fusiona archivos, asi
+ * que un cambio de red mal aplicado deja la interfaz con la IP nueva Y la vieja,
+ * y con dos rutas por defecto. Preguntando solo "¿esta la IP que espero?" ese
+ * estado sucio pasa por bueno y la reconciliacion no vuelve a correr nunca --
+ * que es exactamente lo que paso al probarlo. Comprobando que sea la unica,
+ * converge.
+ *
+ * @returns {Promise<null|{ip:boolean, gateway:boolean|null, gatewayObservado:string|null}>}
+ */
+async function estadoDeRed (domain, { ipAddress, gatewayIp }, { timeoutMs = 60_000 } = {}) {
   const ifaces = await guestAgent.networkInterfaces(domain)
   if (!ifaces) return null // el agente no contesta: no se puede saber
 
   const portadora = ifaces.find((i) => i.addresses.some((a) => a.family === 'ipv4' && a.address === ipAddress))
-  if (!portadora) return false
-
   // Solo la interfaz que lleva la IP del panel. Las demas (docker0, veth, lo)
   // son del usuario y no son asunto nuestro.
-  const otras = portadora.addresses.filter((a) => a.family === 'ipv4' && a.address !== ipAddress)
-  return otras.length === 0
+  const ip = Boolean(portadora) &&
+    portadora.addresses.filter((a) => a.family === 'ipv4' && a.address !== ipAddress).length === 0
+
+  if (!gatewayIp) return { ip, gateway: true, gatewayObservado: null }
+
+  const r = await guestAgent.guestExec(domain, '/bin/sh', ['-c', buildProbeScript({ ipAddress, gatewayIp })], { timeoutMs })
+  const veredicto = r && !r.gone ? leerVeredicto(r.out) : null
+  if (!veredicto) return { ip, gateway: null, gatewayObservado: null }
+
+  return { ip, gateway: veredicto.gateway, gatewayObservado: veredicto.gatewayObservado }
 }
 
 /**
- * Espera al agente, comprueba la IP y la aplica si falta.
+ * Espera al agente, comprueba IP y puerta de enlace, y las aplica si falta
+ * alguna.
  *
  * `timeoutMs` es el presupuesto TOTAL, igual que en `windowsNetwork.ensureNetwork`
  * y por el mismo motivo: hoy no lo llama ninguna ruta interactiva, pero dejar las
@@ -166,15 +236,27 @@ async function ensureNetwork (domain, params, { timeoutMs = 420_000 } = {}) {
   const ready = await guestAgent.waitUntilReady(domain, { timeoutMs })
   if (!ready) return { status: 'sin-agente', detail: 'el qemu-guest-agent no respondio a tiempo' }
 
-  if (await hasExpectedIp(domain, params.ipAddress)) return { status: 'ok' }
+  const estado = await estadoDeRed(domain, params, { timeoutMs: Math.max(15_000, Math.floor((vence - Date.now()) / 3)) })
+  if (estado && estado.ip && estado.gateway) return { status: 'ok' }
 
   const restante = Math.max(5_000, vence - Date.now())
   const result = await guestAgent.guestExec(domain, '/bin/sh', ['-c', buildConfigScript(params)], { timeoutMs: restante })
   if (!result) return { status: 'fallo', detail: 'no se pudo ejecutar el script en el huesped (¿guest-exec deshabilitado?)' }
+  if (result.gone) return { status: 'fallo', detail: 'la VM dejo de responder mientras se aplicaba' }
 
   const out = (result.out || '').trim()
   if (out.includes('SIN-ADAPTADOR')) return { status: 'fallo', detail: 'la VM no tiene una interfaz de red utilizable' }
-  if (!out.includes('OK')) return { status: 'fallo', detail: out || result.err || 'salida inesperada' }
+
+  const veredicto = leerVeredicto(out)
+  if (!veredicto) return { status: 'fallo', detail: out || result.err || 'salida inesperada' }
+  if (!veredicto.ip) return { status: 'fallo', detail: `la IP ${params.ipAddress} no quedo aplicada` }
+  if (!veredicto.gateway) {
+    return {
+      status: 'fallo',
+      detail: `la IP quedo puesta pero la ruta por defecto hacia ${params.gatewayIp} no entro` +
+        (veredicto.gatewayObservado ? ` (el huesped sale por ${veredicto.gatewayObservado})` : ' (el huesped no tiene ninguna)')
+    }
+  }
 
   return { status: 'reparada' }
 }
@@ -195,4 +277,11 @@ function ensureNetworkInBackground (domain, params) {
     .catch((err) => console.warn(`[linux-net] ${domain}: error inesperado -- ${err.message}`))
 }
 
-module.exports = { ensureNetwork, ensureNetworkInBackground, buildConfigScript, hasExpectedIp }
+module.exports = {
+  ensureNetwork,
+  ensureNetworkInBackground,
+  buildConfigScript,
+  buildProbeScript,
+  leerVeredicto,
+  estadoDeRed
+}

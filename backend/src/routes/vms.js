@@ -346,7 +346,10 @@ function shape (row) {
   // contesta por la privada, y el DNAT entrega a una direccion que ya no existe.
   // El panel sigue mostrando todo bien.
   const guestIp = privateIp || ip || null
-  const guestGateway = privateIp ? (bridgeGateway || gateway) : (gateway || bridgeGateway)
+  // La regla vive en `guestNetwork`: la comparten el alta, la reinstalacion y la
+  // barra de progreso, y tres copias de la misma precedencia es una que se
+  // olvida de un caso y configura la VM con la puerta de enlace del otro modo.
+  const guestGateway = guestNetwork.gatewayDelHuesped({ privateIp, gateway, bridgeGateway })
   // /32 en los dos modos. En NAT no es el prefijo de la subred del bridge sino
   // el que se le inyecta al huesped: con /24 las VMs quedarian on-link entre si
   // y el firewall este-oeste no llegaria a evaluarse (ver vmProvisioning).
@@ -1439,6 +1442,18 @@ router.get('/:id/network', authorizeAny('vms.read.own', 'vms.read.all'), asyncHa
   const net = shaped.network
   const guestIfaces = await guestAgent.networkInterfaces(vm.name)
 
+  // La ruta por defecto que el huesped tiene PUESTA. No la informa el agente
+  // -- solo da direcciones-- asi que sale de un sondeo aparte, y es el dato que
+  // faltaba: una VM sin puerta de enlace se veia igual que una sana, porque esta
+  // tabla pintaba lo que dice la base. Con el agente caido no se pregunta.
+  const observado = guestIfaces && net.guest_ip && (vm.os_family === 'windows' || vm.os_family === 'linux')
+    ? await guestNetwork.estadoDeRed(
+      vm.name, vm.os_family,
+      { ipAddress: net.guest_ip, gatewayIp: net.guest_gateway },
+      { timeoutMs: 20_000 }
+    ).catch(() => null)
+    : null
+
   let adapters
   if (guestIfaces && guestIfaces.length) {
     adapters = guestIfaces
@@ -1456,7 +1471,16 @@ router.get('/:id/network', authorizeAny('vms.read.own', 'vms.read.all'), asyncHa
           netmask: v4 ? cloudInit.prefixToNetmask(v4.prefix_len) : null,
           // Gateway y MTU no vienen del agente: son datos del panel y aplican
           // al adaptador conectado al bridge de la VM.
-          gateway: isPrimary ? net.gateway : null,
+          //
+          // Va `guest_gateway` y no `gateway`: el segundo es el del pool, y una
+          // VM NAT con IP publica sale por el de su bridge. Esta tabla mostraba
+          // 10.0.0.3 sobre una VM que adentro tiene 172.20.0.1 -- y encima la
+          // rama de abajo, la que corre sin agente, ya mostraba el correcto: la
+          // misma VM cambiaba de puerta de enlace segun si el agente contestaba.
+          gateway: isPrimary ? net.guest_gateway : null,
+          // Lo que el huesped tiene DE VERDAD, para poder contrastarlo con lo de
+          // arriba. `null` cuando no se pudo averiguar.
+          gateway_activo: isPrimary && observado ? observado.gatewayObservado : null,
           mtu: isPrimary ? net.mtu : null,
           bridge: isPrimary ? net.bridge_name : null,
           ipv6: iface.addresses.filter((a) => a.family === 'ipv6').map((a) => `${a.address}/${a.prefix_len}`),
@@ -1472,6 +1496,7 @@ router.get('/:id/network', authorizeAny('vms.read.own', 'vms.read.all'), asyncHa
           prefix_len: net.prefix_len,
           netmask: net.netmask,
           gateway: net.guest_gateway,
+          gateway_activo: null,
           mtu: net.mtu,
           bridge: net.bridge_name,
           ipv6: [],
@@ -1485,9 +1510,12 @@ router.get('/:id/network', authorizeAny('vms.read.own', 'vms.read.all'), asyncHa
     guest_agent: Boolean(guestIfaces),
     mode: net.mode,
     bridge: net.bridge_name,
-    gateway: net.gateway,
+    gateway: net.guest_gateway,
     mtu: net.mtu,
     dns_servers: config.infra.dnsServers,
+    // Tres estados y no dos: `true` la ruta esta puesta, `false` falta -- y ahi
+    // el panel ofrece «Reparar red»--, `null` no se pudo comprobar.
+    gateway_aplicado: observado ? observado.gateway : null,
     adapters
   })
 }))
