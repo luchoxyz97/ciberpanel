@@ -397,6 +397,14 @@ cualquier tamaño, el `.conf` se importó sin la línea `MTU = 1340` y hay que v
 
 ## Después de un reinicio del host
 
+> **Comprobado el 2026-08-19**, reiniciando el host a propósito a las 12:32 —la única prueba de
+> todo esto que no se puede simular—. Fue el primer arranque desde el 17/08 en que `wg2` sube sola:
+> `wg0` terminó a las 12:32:24.524 y `wg2` arrancó en ese mismo milisegundo y terminó 76 ms después,
+> con la tabla 101 ya ruteando por `src 38.180.185.97`. En el arranque anterior, sin el drop-in, la
+> misma unidad moría a los 43 ms con `Invalid prefsrc address` y se llevaba puesta la interfaz. Las
+> dos VMs con la bandera —`desarollo-lucho` y `luchoxyz97`— volvieron solas y sin que nadie las
+> tocara; `laboratorioii-oracle`, que estaba apagada, se quedó apagada. `systemctl --failed` vacío.
+
 Cuatro capas encadenadas, y **el orden importa**: cada una necesita algo que puso la anterior.
 
 | # | Qué levanta | Quién | Necesita de la anterior |
