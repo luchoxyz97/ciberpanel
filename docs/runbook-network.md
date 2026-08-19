@@ -377,6 +377,12 @@ con `ping` ni `curl` desde el host**: la regla `iifname wanip drop` descarta la 
 ### Si nadie puede conectarse
 
 1. `ip link show wg2` — ¿está levantada? Si no: `wg-quick up wg2`.
+   **Si el host se reinició hace poco, empezá por acá**: `systemctl status wg-quick@wg2`. El modo de
+   falla es `Error: Invalid prefsrc address` seguido de `ip link delete dev wg2`, o sea que la
+   unidad arrancó antes que `wg0` y se borró la interfaz al fallar. El arreglo permanente es el
+   drop-in `wg-quick@wg2.service.d/orden.conf` (plantilla en `deploy/network/`, el porqué en el
+   README, «VPN de acceso»); para el momento, `systemctl start wg-quick@wg2` alcanza, porque a esa
+   altura `wg0` ya puso la dirección.
 2. `iptables -L INPUT -n --line-numbers` — el `ACCEPT` del UDP 29000 tiene que estar en la
    **posición 2**, después del `DROP` de `wanip` y antes del catch-all de la IP del panel.
 3. `wg show wg2 peers | wc -l` contra las filas de `vpn_peers` — si no coinciden, el reconcile no
@@ -386,6 +392,44 @@ con `ping` ni `curl` desde el host**: la regla `iifname wanip drop` descarta la 
 
 Es el MTU. Desde el cliente, `ping -M do -s 1312` tiene que pasar y `-s 1313` fallar. Si pasa
 cualquier tamaño, el `.conf` se importó sin la línea `MTU = 1340` y hay que volver a bajarlo.
+
+---
+
+## Después de un reinicio del host
+
+Cuatro capas encadenadas, y **el orden importa**: cada una necesita algo que puso la anterior.
+
+| # | Qué levanta | Quién | Necesita de la anterior |
+|---|---|---|---|
+| 1 | `wanip` y `vmlan` | `networking.service` (ifupdown) | — |
+| 2 | `wg-quick@wg0` | systemd | los bridges: le agrega `38.180.185.97/32` a `wanip`, las 16 rutas `/32` y todo el `iptables` |
+| 3 | `wg-quick@wg2` | systemd, **ordenado con el drop-in** | la dirección del punto 2, para el `src` de su tabla 101 |
+| 4 | `vpscp-backend` | systemd | la base y libvirt; repone los peers de la VPN en el kernel |
+| 5 | Las VMs | libvirtd, por la bandera `autostart` | — |
+
+Verificación de una pasada:
+
+```bash
+systemctl is-active networking wg-quick@wg0 wg-quick@wg2 vpscp-backend
+ip route show table 101 | grep 38.180.185.97      # la VPN de acceso rutea
+virsh list --all --autostart --name               # las que tienen que volver solas
+virsh list --state-running --name                 # las que volvieron
+journalctl -u vpscp-backend -b | grep -E 'vpn|autostart'
+```
+
+Las dos listas de `virsh` tienen que coincidir. Si una VM figura con autostart y no está corriendo,
+libvirtd no pudo arrancarla: `journalctl -u libvirtd -b` y el log de la VM en
+`/var/log/libvirt/qemu/<nombre>.log`. Y si una VM que tenía que volver **no** figura en la primera
+lista, es que se redefinió a mano (`virsh define` no repone la bandera): se arregla encendiéndola
+una vez desde el panel.
+
+Lo que el backend loguea al arrancar, y qué significa:
+
+| Línea | Qué pasó |
+|---|---|
+| `[vpn] sin reponer peers al arrancar: la interfaz wg2 no existe` | el punto 3 falló; ver «VPN de acceso (wg2)» acá arriba |
+| `[autostart] <vm>: encendida y sin arranque automatico...` | le puso la bandera a una VM que no la tenía; normal la primera vez |
+| `[vm] <vm> habia quedado trabada en una operacion a medio terminar` | el host se cayó en medio de un alta o un borrado |
 
 ---
 

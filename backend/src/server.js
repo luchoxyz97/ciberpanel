@@ -21,6 +21,7 @@ const mailQueue = require('./services/mailQueue')
 const authTokens = require('./services/authTokens')
 const trialAccounts = require('./services/trialAccounts')
 const vmProvisioning = require('./services/vmProvisioning')
+const vmAutostart = require('./services/vmAutostart')
 const audit = require('./middleware/audit')
 const payments = require('./routes/payments')
 
@@ -65,6 +66,11 @@ async function destrabarOperacionesColgadas () {
 
 destrabarOperacionesColgadas().catch((err) =>
   console.error(`[vm] no se pudieron destrabar las operaciones colgadas: ${err.message}`))
+
+// Que las VMs encendidas vuelvan solas si se reinicia el host. Solo agrega la
+// bandera, nunca la saca: el porque esta en `services/vmAutostart.js`.
+vmAutostart.reconciliarAlArrancar().catch((err) =>
+  console.error(`[autostart] no se pudo reconciliar el arranque automatico: ${err.message}`))
 
 /**
  * Ciclo de cobro de creditos.

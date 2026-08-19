@@ -1218,6 +1218,34 @@ Eso es lo que hace que el panel ofrezca **SSH en Linux y RDP en Windows** en vez
 Ofrecer un `.rdp` contra un huésped Linux era lo que producía el "error de autenticación"
 reportado: `luchoxyz97` y `pterodactyl` corren AlmaLinux 10.
 
+### Si se reinicia el host, la VM vuelve al estado en que la dejaste
+
+Una VM que el panel encendió **vuelve sola** cuando arranca el host —un corte de luz, un kernel
+nuevo, un `reboot`—; una que el panel apagó, no. Lo aplica libvirt con su bandera `autostart`, y esa
+bandera es a propósito el único lugar donde vive ese «estado deseado»: la pone `virsh` al arrancar
+libvirtd, sin depender de que el backend esté vivo ni de que llegue a tiempo. Una columna nuestra
+solo serviría si algo la leyera después del corte, y justo después de un corte no hay nada nuestro
+corriendo.
+
+La bandera sigue a la **intención**, no al estado observado, y por eso se pone y se saca en
+`libvirtDomain` —donde pasan todos los caminos— y no en cada ruta: encender es pedir que la VM esté
+encendida; apagar, suspender por mora o suspender administrativamente es pedir que se quede apagada.
+Un `reboot` o un ciclo para tomar un ISO no cambian nada, porque no son un cambio de intención.
+
+> Esto **no** lo cubría `<on_reboot>restart</on_reboot>` del XML: eso es el reinicio pedido desde
+> *adentro* del huésped. Hasta el 2026-08-19 el panel no tocaba `autostart` en ningún lado, así que
+> un corte de luz apagaba a todos los clientes y nadie los volvía a encender: el panel solo anotaba
+> «shut off» la próxima vez que alguien abría el listado.
+
+Al arrancar, el backend hace una pasada que **solo agrega** la bandera —las VMs encendidas que no la
+tengan, salvo las suspendidas—. Que sea asimétrica es deliberado: el momento en que más VMs se ven
+apagadas es justo después de un corte, y una pasada simétrica ahí les borraría la intención a todas,
+dejando el próximo corte peor que este. Sacar la bandera queda reservado a un apagado **pedido** por
+el panel.
+
+Consecuencia práctica: una VM redefinida a mano (`virsh define`, restauración de un respaldo) queda
+sin bandera. Se repone encendiéndola una vez desde el panel.
+
 ## Rango de puertos públicos
 
 En esta infraestructura **no llega tráfico por encima del puerto 35565**. Tanto los puertos que
@@ -1632,6 +1660,11 @@ wg genkey                       # va en /etc/wireguard/wg2.conf
 wg-quick up wg2 && systemctl enable wg-quick@wg2
 # El puerto UDP, en la POSICIÓN 2 de INPUT:
 iptables -I INPUT 2 -d 38.180.185.97/32 -p udp --dport 29000 -j ACCEPT
+# Y el orden de arranque, que ese `enable` por sí solo deja mal (ver abajo):
+mkdir -p /etc/systemd/system/wg-quick@wg2.service.d
+cp deploy/network/wg-quick@wg2.service.d-orden.conf \
+   /etc/systemd/system/wg-quick@wg2.service.d/orden.conf
+systemctl daemon-reload
 ```
 
 > **La posición 2 no es un detalle.** La regla 1 de `INPUT` es `-i wanip -j DROP`, puesta a
@@ -1678,6 +1711,46 @@ Marca y tabla **propias** (`0x2` / `101`) a propósito: la tabla 100 sostiene la
 y la salida a internet de todas las VMs, y no hay motivo para tocarla por esto. El `ip rule add` va
 guardado con un `grep -q` porque **no es idempotente**: sin la guarda, cada `wg-quick up wg2` suma
 una regla duplicada y nadie se entera.
+
+### El `enable` por sí solo la deja rota: wg2 tiene que arrancar **después** de wg0
+
+`systemctl enable wg-quick@wg2` es la mitad del trabajo, y la que falta no se nota hasta el
+siguiente reinicio del host. La plantilla `/usr/lib/systemd/system/wg-quick@.service` solo declara
+`After=network-online.target`, así que systemd arranca **todas** las instancias en paralelo. Y `wg2`
+no puede: su `PostUp` pide `src 38.180.185.97`, una dirección que no pone ifupdown sino el propio
+`wg0`, con su `PostUp = ip addr add 38.180.185.97/32 dev wanip`.
+
+Es una carrera, y `wg2` la pierde por milisegundos:
+
+```
+10:09:09 Starting wg-quick@wg0.service ...
+10:09:09 Starting wg-quick@wg2.service ...
+10:09:09 wg-quick[1479]: Error: Invalid prefsrc address.
+10:09:09 Finished wg-quick@wg0.service.          ← llegó tarde por un pelo
+10:09:09 Failed to start wg-quick@wg2.service.
+```
+
+El final es peor que un error suelto: `wg-quick` **borra la interfaz que acababa de crear**, así que
+después del arranque no queda ni `wg2` ni rastro visible del problema en el panel. El backend lo
+dice una vez —`[vpn] sin reponer peers al arrancar: la interfaz wg2 no existe en el host`— y después
+solo repite un `[vpn] reconcile omitido` cada 15 minutos. Nadie mira eso: el síntoma que se ve es
+que la VPN dejó de funcionar «desde que se reinició el server».
+
+La cadena real de dependencias es `wanip` → `wg0` (direcciones, rutas /32 y todo el `iptables`) →
+`wg2` → `vpscp-backend` (que repone los peers). Se le enseña a systemd con un drop-in:
+
+```ini
+# /etc/systemd/system/wg-quick@wg2.service.d/orden.conf  (plantilla en deploy/network/)
+[Unit]
+After=wg-quick@wg0.service
+Requires=wg-quick@wg0.service
+```
+
+`Requires` además del `After`: sin `wg0` esta interfaz no tiene ruteo posible, y es mejor que falle
+temprano y con el motivo correcto que quedar levantada y muda. Ordenar contra `networking.service`
+**no** alcanza — `wanip` ya está arriba cuando `wg2` corre; lo que falta es la dirección que le pone
+`wg0`. Y el drop-in va en `/etc/systemd/system/`, no editando la plantilla de `wireguard-tools`, que
+se pisa en cada `apt upgrade`.
 
 ## Redes internas (VPC): dos VMs tuyas no se ven por serlo
 

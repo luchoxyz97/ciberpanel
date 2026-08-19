@@ -76,12 +76,55 @@ function extractName (xml) {
   return m[1]
 }
 
+/**
+ * Bandera de arranque automatico del dominio (`virsh autostart`), que es la que
+ * decide si la VM vuelve sola cuando se reinicia el HOST.
+ *
+ * Es a proposito que el "estado deseado" de encendido viva aca y no en una
+ * columna de la base: lo aplica libvirtd al arrancar, sin que el backend tenga
+ * que estar vivo ni llegar a tiempo. Una columna nuestra solo serviria si algo
+ * la leyera despues de un corte de luz, y justo despues de un corte de luz no
+ * hay nada nuestro corriendo.
+ *
+ * `on_reboot=restart` del XML (`libvirtXml.js`) NO cubre esto: es el reinicio
+ * pedido desde ADENTRO del huesped.
+ */
+async function setAutostart (name, activo) {
+  await runVirsh(['autostart', name, ...(activo ? [] : ['--disable'])])
+}
+
+/** Los dominios que hoy tienen el arranque automatico puesto. */
+async function autostartDomains () {
+  const out = await runVirsh(['list', '--all', '--autostart', '--name'])
+  return new Set(out.split('\n').map(l => l.trim()).filter(Boolean))
+}
+
+/**
+ * La bandera sigue a la INTENCION, y por eso se marca aca abajo y no en cada
+ * ruta: encender por el panel es pedir que la VM este encendida, y apagarla por
+ * el panel es pedir que se quede apagada. Puesto en las rutas, el proximo camino
+ * que llame a `startDomain` se olvida y nadie se entera hasta el siguiente corte
+ * de luz.
+ *
+ * Nunca tumba la operacion: que no se pueda escribir un symlink en
+ * /etc/libvirt/qemu/autostart no es motivo para que falle un encendido.
+ */
+async function marcarArranqueAutomatico (name, activo) {
+  try {
+    await setAutostart(name, activo)
+  } catch (err) {
+    console.warn(`[autostart] ${name}: no se pudo ${activo ? 'poner' : 'sacar'} el arranque automatico: ${err.message}`)
+  }
+}
+
 async function startDomain (name) {
   await runVirsh(['start', name])
+  await marcarArranqueAutomatico(name, true)
 }
 
 async function destroyDomain (name) {
   await runVirsh(['destroy', name])
+  await marcarArranqueAutomatico(name, false)
 }
 
 async function rebootDomain (name) {
@@ -91,6 +134,9 @@ async function rebootDomain (name) {
 /** Apagado ordenado, con espera activa hasta `shut off` o timeout (sin forzar). */
 async function shutdownDomain (name, { waitMs = config.infra.virshShutdownTimeoutMs, pollMs = 2000 } = {}) {
   await runVirsh(['shutdown', name])
+  // Antes de la espera: la intencion ya esta expresada, y si el huesped tarda
+  // mas que el timeout -Windows lo hace- la VM termina apagada igual.
+  await marcarArranqueAutomatico(name, false)
   const deadline = Date.now() + waitMs
   while (Date.now() < deadline) {
     const state = await hostInventory.domainState(name)
@@ -111,6 +157,10 @@ async function shutdownDomain (name, { waitMs = config.infra.virshShutdownTimeou
  */
 async function stopForSuspension (name) {
   const state = await hostInventory.domainState(name)
+  // La bandera se saca SIEMPRE, incluso si ya estaba apagada: una VM suspendida
+  // no puede volver sola en el proximo reinicio del host, y llegar aca con la
+  // VM ya apagada es justo el caso en que nadie mas la iba a sacar.
+  await marcarArranqueAutomatico(name, false)
   if (state !== 'running') return { alreadyStopped: true }
   const { stopped } = await shutdownDomain(name, { waitMs: 10000 })
   if (!stopped) await destroyDomain(name)
@@ -190,6 +240,8 @@ async function renameDomain (oldName, newName, replacements = []) {
 module.exports = {
   renameDomain,
   runVirsh,
+  setAutostart,
+  autostartDomains,
   defineDomain,
   startDomain,
   destroyDomain,

@@ -180,9 +180,17 @@ cat <<'FIN'
        cp deploy/network/interfaces.d-wanip /etc/network/interfaces.d/wanip
        cp deploy/network/interfaces.d-vmlan /etc/network/interfaces.d/vmlan
        ifup wanip && ifup vmlan
-  3. Cargar tus IPs publicas al pool:  npm run ips:import  (en backend/)
-  4. Los vhosts de nginx (deploy/nginx/*.example) y certbot.
-  5. Crear el primer superadministrador:
+  3. La VPN de acceso (wg2), si vas a usar redes cerradas hacia las VMs.
+     Ademas del wg2.conf, hace falta el drop-in que la ordena DESPUES de wg0:
+       mkdir -p /etc/systemd/system/wg-quick@wg2.service.d
+       cp deploy/network/wg-quick@wg2.service.d-orden.conf \
+          /etc/systemd/system/wg-quick@wg2.service.d/orden.conf
+       systemctl daemon-reload && systemctl enable --now wg-quick@wg2
+     Sin ese drop-in, wg2 arranca en paralelo con wg0 y falla en cada reinicio
+     con "Invalid prefsrc address": ver README, «VPN de acceso».
+  4. Cargar tus IPs publicas al pool:  npm run ips:import  (en backend/)
+  5. Los vhosts de nginx (deploy/nginx/*.example) y certbot.
+  6. Crear el primer superadministrador:
        cd backend && node scripts/create-admin.js
 
  Paso a paso, con las verificaciones de cada punto:  docs/instalacion.md

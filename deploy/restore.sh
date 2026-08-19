@@ -70,15 +70,21 @@ cat <<FIN
 
  Compara y copia a mano lo que corresponda:
    - interfaces.d/wanip y interfaces.d/vmlan  -> /etc/network/interfaces.d/
-   - wireguard/wg0.conf                       -> /etc/wireguard/
+   - wireguard/wg0.conf y wireguard/wg2.conf  -> /etc/wireguard/
    - iptables.rules                           -> revisar contra iptables-save
 
- Despues:  ifup wanip && ifup vmlan && systemctl restart wg-quick@wg0
+ Despues, y EN ESTE ORDEN (wg2 necesita la direccion que le pone wg0):
+   ifup wanip && ifup vmlan
+   systemctl restart wg-quick@wg0
+   systemctl restart wg-quick@wg2   # si usas la VPN de acceso; ver install.sh
+                                    # punto 3 para el drop-in que la ordena
  Y reconciliar el firewall del panel:
    curl -X POST http://<host>:8080/api/network/resync -H 'Authorization: Bearer <token>'
 
  Las VMs: si los qcow2 siguen en /var/lib/libvirt/images, se redefinen con
    for f in $SRC/libvirt/*.xml; do virsh define "\$f"; done
+ Un `define` no repone el autostart, asi que las que tenian que volver solas
+ tras un reinicio hay que encenderlas una vez desde el panel: eso lo remarca.
 ======================================================================
 
 FIN
