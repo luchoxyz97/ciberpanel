@@ -270,6 +270,16 @@ export interface EditPreview {
   problemas: string[]
   /** Consecuencias que conviene conocer pero no bloquean. */
   avisos: string[]
+  /**
+   * La excepción de superadministrador a la regla de cuentas de prueba, en dos
+   * booleanos y no en una frase adentro de `avisos`: el diálogo necesita un
+   * contrato para saber cuándo pedir la confirmación y cuándo mandar
+   * `override_trial_ip`, y una cadena en español no lo es.
+   *
+   * `necesaria` es del DUEÑO de la VM (¿su cuenta es de prueba?); `disponible`
+   * es de QUIEN MIRA (¿tiene el permiso para exceptuarla?).
+   */
+  excepcion_trial_ip: { necesaria: boolean, disponible: boolean }
   plan: { id: number, name: string } | null
   a_medida: boolean
   recursos: { vcpus: number, memory_mb: number, disk_gb: number }

@@ -167,8 +167,20 @@ export function ConsolePage () {
 
   const rdpMethod = conn?.methods.find((m) => m.type === 'rdp')
   const sshMethod = conn?.methods.find((m) => m.type === 'ssh')
-  const availableModes: Mode[] = ['vnc', ...(conn?.methods.some((m) => m.type === 'ssh') ? ['ssh' as Mode] : []),
-    ...(conn?.methods.some((m) => m.type === 'rdp') ? ['rdp' as Mode] : [])]
+  // Que el metodo EXISTA para este sistema operativo, que es lo que decide si
+  // la pestaña se ve.
+  const availableModes: Mode[] = ['vnc', ...(sshMethod ? ['ssh' as Mode] : []), ...(rdpMethod ? ['rdp' as Mode] : [])]
+
+  // Y aparte: si HAY POR DONDE. Un RDP contra una VM sin IP publica no tiene
+  // destino -- el backend ya contesta `available: false`, `host: null` y una
+  // nota que lo explica-- y esta pantalla lo ignoraba: mostraba la direccion
+  // como `:3389` y un boton de descarga que disparaba un 400 que nadie veia.
+  //
+  // Se grisa en vez de esconderse, que es el criterio del resto del panel (el
+  // plan vedado a una cuenta de prueba tampoco se esconde, se grisa con el
+  // motivo): quien busca RDP porque sabe que existe merece leer por que no esta,
+  // no encontrar la pestaña desaparecida.
+  const rdpAlcanzable = Boolean(rdpMethod?.available)
 
   // Si el SO detectado no ofrece el modo activo (ej. RDP en una VM Linux), se
   // vuelve a VNC en vez de mostrar una pestana rota.
@@ -224,8 +236,14 @@ export function ConsolePage () {
 
         <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_e, v) => v && setMode(v)}>
           <ToggleButton value="vnc">VNC</ToggleButton>
-          {availableModes.includes('ssh') && <ToggleButton value="ssh">SSH</ToggleButton>}
-          {availableModes.includes('rdp') && <ToggleButton value="rdp">RDP</ToggleButton>}
+          {/* La etiqueta la manda el backend: el `kind: 'ssh'` del panel es la
+              consola SERIE de libvirt, y cuando la VM no tiene una via de
+              entrada externa se llama «Terminal del panel». Decirle SSH ahi hace
+              creer que el SSH esta roto, cuando lo que no hay es por donde. */}
+          {sshMethod && <ToggleButton value="ssh">{sshMethod.label}</ToggleButton>}
+          {rdpMethod && (
+            <ToggleButton value="rdp" disabled={!rdpAlcanzable}>{rdpMethod.label}</ToggleButton>
+          )}
         </ToggleButtonGroup>
 
         {mode === 'vnc' && (
@@ -269,7 +287,14 @@ export function ConsolePage () {
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                   <Trans k="console.rdpHelp" c={{ c: <code /> }} />
                 </Typography>
-                <Table size="small">
+                {/* Sin destino no hay tarjeta de datos: la nota del backend dice
+                    por que y a donde ir. Va como TEXTO y no como tooltip de la
+                    pestaña gris -- en un telefono no hay hover, y un tooltip es
+                    una explicacion que nadie lee. */}
+                {!rdpAlcanzable && (
+                  <Alert severity="info">{rdpMethod?.note || t('console.rdpUnreachable')}</Alert>
+                )}
+                {rdpAlcanzable && <Table size="small">
                   <TableBody>
                     <TableRow>
                       <TableCell>{t('console.address')}</TableCell>
@@ -294,10 +319,14 @@ export function ConsolePage () {
                       <TableCell>{t('console.passwordHint')}</TableCell>
                     </TableRow>
                   </TableBody>
-                </Table>
+                </Table>}
                 <Button
                   sx={{ mt: 2 }} variant="contained" startIcon={<DownloadIcon />}
-                  onClick={() => vmsApi.downloadRdp(vmId, vm?.name || `vm-${vmId}`)}
+                  disabled={!rdpAlcanzable}
+                  // Con `.catch`, como en la pantalla de detalle: sin el, el 400
+                  // del backend quedaba en una promesa rechazada suelta y el
+                  // boton parecia no hacer nada.
+                  onClick={() => vmsApi.downloadRdp(vmId, vm?.name || `vm-${vmId}`).catch((e) => setError(errorMessage(e, t('console.rdpDownloadFailed'))))}
                 >
                   {t('common.actions.download', { what: '.rdp' })}
                 </Button>

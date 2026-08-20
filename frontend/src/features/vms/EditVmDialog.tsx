@@ -45,6 +45,10 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
   const canCustom = hasPermission('plans.manage')
 
   const [error, setError] = useState<string | null>(null)
+  // El consentimiento explícito para exceptuar la regla de cuentas de prueba.
+  // Vive acá y no en `form` porque no es parte del cambio pedido: es la
+  // confirmación de quien lo aplica, y no se previsualiza.
+  const [excepcionTrial, setExcepcionTrial] = useState(false)
   const [modo, setModo] = useState<'plan' | 'medida'>(vm.plan ? 'plan' : 'medida')
   const [form, setForm] = useState({
     plan_id: vm.plan ? String(vm.plan.id) : '',
@@ -60,6 +64,9 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
   useEffect(() => {
     if (!open) return
     setError(null)
+    // Un consentimiento que sobrevive a un «Cancelar» es un consentimiento que
+    // nadie dio en esta sesión.
+    setExcepcionTrial(false)
     setModo(vm.plan ? 'plan' : 'medida')
     setForm({
       plan_id: vm.plan ? String(vm.plan.id) : '',
@@ -130,14 +137,24 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
     staleTime: 30_000
   })
 
+  // Se lee antes de `p` a propósito: `mutationFn` corre cuando el usuario
+  // aprieta, no en el render, así que toma el valor vigente en ese momento.
+  const mandaExcepcion = Boolean(excepcionTrial && preview.data?.excepcion_trial_ip?.necesaria)
+
   const guardar = useMutation({
-    mutationFn: () => vmsApi.resize(vm.id, cambios),
+    // El consentimiento se manda acá y no en `patch()`: si entrara en los
+    // cambios, tildar la casilla dispararía una previsualización nueva de algo
+    // que no cambió.
+    mutationFn: () => vmsApi.resize(vm.id, mandaExcepcion ? { ...cambios, override_trial_ip: true } : cambios),
     onSuccess: () => onDone(t('vms.edit.toastUpdated')),
     onError: (e) => setError(errorMessage(e, t('vms.edit.applyFailed')))
   })
 
   const p = preview.data
-  const puedeGuardar = hayCambios && Boolean(p?.aplicable) && !guardar.isPending
+  // Que el servidor diga que la excepción hace falta Y que quien mira pueda
+  // hacerla. Con una sola de las dos no hay nada que confirmar.
+  const requiereConsentimiento = Boolean(p?.excepcion_trial_ip?.necesaria && p.excepcion_trial_ip.disponible)
+  const puedeGuardar = hayCambios && Boolean(p?.aplicable) && (!requiereConsentimiento || excepcionTrial) && !guardar.isPending
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="md">
@@ -306,6 +323,37 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
             {!form.public_ip && netOptions.data?.public_ip.reason === 'disabled' && (
               <Alert severity="info" sx={{ mt: 1 }}>{t('vms.wizard.dedicatedIpDisabled')}</Alert>
             )}
+
+            {/* El dueño es una cuenta de prueba. Los carteles de arriba no
+                cubren este caso: se calculan para QUIEN MIRA, y a un
+                administrador nunca le aparecen. Este sale del preview, que
+                pregunta por el dueño. */}
+            {p?.excepcion_trial_ip?.necesaria && !p.excepcion_trial_ip.disponible && (
+              <Alert severity="info" sx={{ mt: 1 }}>{t('vms.trialException.noPermission')}</Alert>
+            )}
+            {requiereConsentimiento && (
+              <Alert severity="warning" sx={{ mt: 1 }}>
+                <Trans k="vms.trialException.owner" c={{ b: <b /> }} v={{ email: vm.owner.email }} />
+                <FormControlLabel
+                  sx={{ alignItems: 'flex-start', ml: 0, mt: 1 }}
+                  control={<Checkbox checked={excepcionTrial} onChange={(e) => setExcepcionTrial(e.target.checked)} />}
+                  label={
+                    <Box sx={{ pt: 1 }}>
+                      <Typography variant="body2">{t('vms.trialException.consent')}</Typography>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {t('vms.trialException.stillTrial')}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {t('vms.trialException.sweepRisk')}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {t('vms.trialException.audited')}
+                      </Typography>
+                    </Box>
+                  }
+                />
+              </Alert>
+            )}
           </Box>
         </Stack>
 
@@ -390,6 +438,13 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
         )}
       </DialogContent>
       <DialogActions>
+        {/* Un botón deshabilitado sin explicación es el bug que este diálogo ya
+            arregló para todo lo demás. */}
+        {requiereConsentimiento && !excepcionTrial && (
+          <Typography variant="caption" color="text.secondary" sx={{ mr: 'auto', ml: 1 }}>
+            {t('vms.trialException.needsConsent')}
+          </Typography>
+        )}
         <Button onClick={onClose} disabled={guardar.isPending}>{t('common.actions.cancel')}</Button>
         <Button variant="contained" disabled={!puedeGuardar} onClick={() => { setError(null); guardar.mutate() }}>
           {guardar.isPending ? t('common.state.applying') : t('common.actions.apply')}

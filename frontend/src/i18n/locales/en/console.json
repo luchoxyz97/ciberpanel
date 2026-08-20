@@ -21,6 +21,8 @@
   "console.connected": "Connected",
   "console.error": "Error",
   "console.rdpHelp": "RDP doesn't run inside the browser: download the <c>.rdp</c> file — it already carries the right address, port and username — or use this data in your Remote Desktop client.",
+  "console.rdpUnreachable": "This VM does not take connections from the internet, so there is no remote desktop address to give you. Use the VNC console, which works anyway. Enabling RDP requires the VM to have a dedicated public IP.",
+  "console.rdpDownloadFailed": "The .rdp file could not be generated",
   "console.noConnection": "No active connection",
   "console.connect": "Connect",
   "console.serialHelp": "The VM's serial console (it works even when its network is down). For a real SSH from your own machine:",

@@ -68,16 +68,61 @@ async function esTrial (userId, trx = db, { bloquear = false } = {}) {
 
 /**
  * Puerta de las dos operaciones que le dan una IP publica a una VM: el alta y el
- * resize que la agrega.
+ * resize que la agrega. Pregunta por el DUEÑO de la VM y no por quien manda el
+ * pedido, que no son lo mismo cuando el que edita es un administrador.
  *
  * El mensaje --que vive en i18n-- da las dos salidas en vez de negar y punto:
  * comprar creditos habilita la opcion sola, y si de verdad hace falta antes, un
  * ticket de soporte. Sin eso el usuario no tiene forma de saber que el bloqueo
  * tiene una puerta, ni cual.
+ *
+ * ------------------------------------------------------------------------
+ * LA EXCEPCION DEL SUPERADMINISTRADOR
+ * ------------------------------------------------------------------------
+ *
+ * `puedeExceptuar` es del ACTOR --el permiso `network.public_ip.manage`-- y
+ * `pidioExcepcion` es lo que vino en el pedido. Hacen falta LOS DOS, porque un
+ * permiso no es un acto: si alcanzara con tenerlo, el checkbox de IP publica
+ * pasaria a significar otra cosa para el superadmin en TODAS las VMs --incluida
+ * la suya y la de un cliente que ya pago, donde la excepcion ni siquiera hace
+ * falta-- y la bitacora terminaria registrando excepciones que su autor no sabe
+ * que provoco. Con el pedido explicito, todo lo que hoy funciona recorre el
+ * mismo camino: el campo ausente es el default, y el default es la regla.
+ *
+ * Que las cuatro respuestas vivan aca --y no repartidas entre la ruta y el
+ * servicio-- es lo mismo que hace que el predicado y el assert vivan juntos: una
+ * segunda version de esta regla escrita en otro archivo es una que se
+ * desincroniza.
+ *
+ * Devuelve `{ excepcionUsada }` y no `true` porque quien llama tiene que poder
+ * auditar la excepcion que se uso DE VERDAD --dueño trial Y flag-- sin volver a
+ * preguntar `is_trial` por su cuenta, que seria justamente esa segunda version.
+ * Un flag mandado de mas sobre un dueño que ya pago no ensucia la bitacora.
+ *
+ * Lo que la excepcion NO destraba: `networkSettings.assertPuedeOfrecerIpPublica`.
+ * Con la oferta del panel apagada no hay direccion para nadie, y el superadmin
+ * que quiera una la enciende con este mismo permiso. Por eso el campo se llama
+ * `override_trial_ip` y no `override_ip`.
  */
-async function assertPuedeTomarIpPublica (userId, trx = db) {
-  if (!(await esTrial(userId, trx))) return true
-  throw ApiError.badRequestKey('errors.vm.trialNoPublicIp')
+async function assertPuedeTomarIpPublica (userId, trx = db, { puedeExceptuar = false, pidioExcepcion = false } = {}) {
+  if (!(await esTrial(userId, trx))) return { excepcionUsada: false }
+
+  if (!pidioExcepcion) {
+    // Dos textos distintos para la misma regla, y esa es la mitad del arreglo:
+    // el del cliente habla de recargar creditos, y leido por un administrador
+    // manda a resolver una falta de saldo que no existe. Paso de verdad.
+    throw puedeExceptuar
+      ? ApiError.badRequestKey('errors.vm.trialNoPublicIpAdmin', { userId })
+      : ApiError.badRequestKey('errors.vm.trialNoPublicIp')
+  }
+
+  // La ruta ya rebota el pedido de quien no puede, antes de llegar hasta aca.
+  // Esto es el invariante para el proximo llamador, que puede no acordarse.
+  if (!puedeExceptuar) {
+    throw ApiError.forbidden('Hacer una excepcion a la regla de cuentas de prueba para entregar una IP publica dedicada es atribucion exclusiva de un superadministrador')
+  }
+
+  return { excepcionUsada: true }
 }
 
 /**

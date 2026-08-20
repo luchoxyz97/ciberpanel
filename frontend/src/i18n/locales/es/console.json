@@ -21,6 +21,8 @@
   "console.connected": "Conectado",
   "console.error": "Error",
   "console.rdpHelp": "RDP no corre dentro del navegador: descargá el archivo <c>.rdp</c> — ya viene con la dirección, el puerto y el usuario correctos— o usá estos datos en tu cliente de Escritorio Remoto.",
+  "console.rdpUnreachable": "Esta VM no recibe conexiones desde internet, así que no hay una dirección de escritorio remoto que darte. Entrá por la consola VNC, que funciona igual. Para habilitar RDP hace falta que la VM tenga una IP pública dedicada.",
+  "console.rdpDownloadFailed": "No se pudo generar el archivo .rdp",
   "console.noConnection": "Sin conexión activa",
   "console.connect": "Conectar",
   "console.serialHelp": "Consola serie de la VM (funciona aunque su red esté caída). Para un SSH real desde tu equipo:",

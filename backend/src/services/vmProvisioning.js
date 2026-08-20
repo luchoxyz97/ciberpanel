@@ -251,7 +251,7 @@ async function resolveSizingAndRate (body, bridgeMode, ownerId) {
   return { plan, sizing, hourlyRate, exempt }
 }
 
-async function createVm ({ ownerId, body }) {
+async function createVm ({ ownerId, body, puedeExceptuar = false }) {
   // VM vacia: sin plantilla, sin SO y sin seed. La pide un administrador para
   // instalar a mano desde un ISO. `blank` es explicito y no se deduce de que
   // falte `template_id`, que podria ser un campo olvidado en el request.
@@ -299,6 +299,9 @@ async function createVm ({ ownerId, body }) {
   const osFamily = template ? template.os_family : 'unknown'
 
   let vmId, bridge, ipPoolRow, privateIp
+  // Si la publica salio por la excepcion del superadministrador. La ruta la
+  // audita aparte, y solo cuando de verdad se uso.
+  let excepcionTrialIp = false
   await db.transaction(async (trx) => {
     // Crear pide TRES condiciones, y son preguntas distintas: si el usuario
     // puede pagarlo (saldo para al menos una hora), si el host puede
@@ -342,16 +345,24 @@ async function createVm ({ ownerId, body }) {
       //
       // Se pregunta por el DUEÑO y no por quien manda el pedido, igual que
       // `assertCanAfford` unas lineas mas arriba: la IP la va a retener la cuenta
-      // que recibe la VM. Un administrador que quiera darle una a un trial le
-      // saca el estado de trial primero -- un clic en el panel-- y asi la cuenta
-      // queda diciendo la verdad, en vez de tener dos mecanismos que otorgan lo
-      // mismo y un flag que miente.
+      // que recibe la VM.
+      //
+      // Un superadministrador puede otorgarla igual, pidiendolo explicitamente
+      // (`override_trial_ip`). Antes la unica via era sacar a la cuenta del
+      // trial, y eso es peor de lo que parece: `salirDeTrial` tambien le borra
+      // `created_by_trial` a TODAS sus VMs, o sea que para dar una direccion se
+      // terminaba ascendiendo al cliente a cuenta que pago -- sin borrado
+      // automatico y con el catalogo entero de planes--. Paso de verdad.
       // Primero el limite del PANEL y despues el de la CUENTA. Cuando los dos
       // aplican, el que hay que contar es el que el usuario no puede accionar:
       // decirle "sos trial" a alguien que no va a conseguir una IP ni pagando lo
       // manda a comprar creditos para desbloquear algo que no se desbloquea asi.
       await networkSettings.assertPuedeOfrecerIpPublica(trx)
-      await trialAccounts.assertPuedeTomarIpPublica(ownerId, trx)
+      const excepcion = await trialAccounts.assertPuedeTomarIpPublica(ownerId, trx, {
+        puedeExceptuar,
+        pidioExcepcion: body.override_trial_ip === true
+      })
+      excepcionTrialIp = excepcion.excepcionUsada
 
       // `ip_pool_id` explicito es la via del administrador (elige cual IP dar);
       // sin el, se toma la primera libre -que es el camino del usuario comun,
@@ -607,7 +618,10 @@ async function createVm ({ ownerId, body }) {
     // cuando el puerto es realmente ofuscado: en NAT no hay ofuscacion que
     // anunciar y el cartel de credenciales no debe ofrecer un destino externo.
     obfuscated_ssh_port: access && access.obfuscated ? access.port : null,
-    access_port: access ? access.port : null
+    access_port: access ? access.port : null,
+    // Para que la ruta pueda auditar la excepcion sin volver a preguntar si el
+    // dueño es trial, que seria una segunda copia de la misma regla.
+    trial_ip_override: excepcionTrialIp
     // El estado de la credencial NO se devuelve aca: ya viaja en la fila, y el
     // llamador vuelve a leerla con `loadVm` para armar la respuesta. Duplicarlo
     // seria una segunda fuente del mismo dato, que es como se desincronizan.
@@ -1080,7 +1094,7 @@ async function switchNetwork (vm, wantPublic, trx) {
  * El orden importa: primero se liquida lo devengado con la tarifa VIEJA, porque
  * si no todo el tiempo corrido desde el ultimo ciclo se cobraria al precio nuevo.
  */
-async function editVm (vm, patch) {
+async function editVm (vm, patch, { puedeExceptuar = false } = {}) {
   // El estado se le pregunta a libvirt, no a `vm.last_known_state`: esa columna
   // es un cache que se quedaba viejo y dejaba la edicion bloqueada para siempre.
   // Ver el encabezado de `services/vmState.js`.
@@ -1100,9 +1114,17 @@ async function editVm (vm, patch) {
   // se crea la VM en NAT --que a una cuenta trial se le permite-- y se la agranda
   // enseguida pidiendo la publica. Es GANARLA lo que se bloquea, no tenerla: una
   // VM que ya la tiene puede seguir editandose (y si la suelta, la suelta).
+  let excepcionTrialIp = false
   if (quierePublica && !teniaPublica) {
     await networkSettings.assertPuedeOfrecerIpPublica()
-    await trialAccounts.assertPuedeTomarIpPublica(vm.owner_user_id)
+    // Igual que en el alta: pregunta por el DUEÑO, y un superadministrador puede
+    // exceptuarla pidiendolo explicitamente, sin tener que sacar a la cuenta del
+    // trial -- que ademas le borraria la marca de origen a todas sus VMs--.
+    const excepcion = await trialAccounts.assertPuedeTomarIpPublica(vm.owner_user_id, db, {
+      puedeExceptuar,
+      pidioExcepcion: patch.override_trial_ip === true
+    })
+    excepcionTrialIp = excepcion.excepcionUsada
   }
 
   const nextName = patch.name && patch.name !== vm.name ? patch.name : null
@@ -1223,7 +1245,9 @@ async function editVm (vm, patch) {
     network_changed: cambiaRed,
     renamed_from: nextName ? oldName : null,
     name: finalName,
-    notes
+    notes,
+    // Ver el comentario del mismo campo en `createVm`.
+    trial_ip_override: excepcionTrialIp
   }
 }
 

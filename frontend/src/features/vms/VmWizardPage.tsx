@@ -93,12 +93,20 @@ export function VmWizardPage () {
   // formulario mostraría los campos de recursos apenas se abre.
   const [advanced, setAdvanced] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // El consentimiento para exceptuar la regla de cuentas de prueba. Fuera de
+  // `form` porque no describe la VM que se pide, sino lo que confirma quien la
+  // crea.
+  const [excepcionTrial, setExcepcionTrial] = useState(false)
   const [form, setForm] = useState({
     name: '', template_id: '', blank: false, plan_id: '', custom: false, billing_exempt: false,
     vcpus: 2, memory_mb: 4096, disk_gb: 40,
     // Sin tildar = IP privada con NAT compartida, el modo por defecto.
     public_ip: false, ip_pool_id: '', ssh_public_key: '', owner_user_id: ''
   })
+
+  // Un consentimiento pegado entre dos dueños es una excepción que nadie dio
+  // para ESA persona: cambiar de dueño, o soltar la IP pública, lo destildan.
+  useEffect(() => { setExcepcionTrial(false) }, [form.owner_user_id, form.public_ip])
 
   const templates = useQuery({ queryKey: qk.templates, queryFn: templatesApi.list, staleTime: CATALOGO_STALE_MS })
   const plans = useQuery({ queryKey: qk.plans, queryFn: plansApi.list, staleTime: CATALOGO_STALE_MS })
@@ -136,6 +144,9 @@ export function VmWizardPage () {
       // Un booleano y no un id de bridge: el backend resuelve el bridge a partir
       // del modo pedido. El usuario no conoce -ni tiene por qué- la topología.
       public_ip: form.public_ip,
+      // Solo cuando de verdad hace falta: mandarlo siempre convertiría la
+      // excepción explícita en una implícita de hecho.
+      override_trial_ip: requiereExcepcionTrial && excepcionTrial ? true : undefined,
       ip_pool_id: form.public_ip && form.ip_pool_id ? Number(form.ip_pool_id) : undefined,
       ssh_public_key: form.ssh_public_key || undefined,
       owner_user_id: form.owner_user_id ? Number(form.owner_user_id) : undefined
@@ -250,6 +261,15 @@ export function VmWizardPage () {
   // formulario. Cuatro de los cinco campos son de administrador y el quinto solo
   // aplica a Linux: sin este cálculo, un usuario común con plantilla Windows
   // abría un panel vacío, que es el bug que se reportó.
+  // El alta no tiene previsualización, así que el dato del DUEÑO sale de la
+  // lista de usuarios, que ya viene cargada para quien puede elegir dueño y ya
+  // trae `is_trial`. No duplica ninguna regla: quien decide sigue siendo
+  // `createVm`, que pregunta por el dueño dentro de la transacción.
+  const dueño = users.data?.data.find((u) => String(u.id) === form.owner_user_id)
+  const dueñoEsTrial = Boolean(dueño?.is_trial)
+  const puedeExceptuarTrialIp = hasPermission('network.public_ip.manage')
+  const requiereExcepcionTrial = form.public_ip && dueñoEsTrial
+
   const canPickIp = canChooseIp && form.public_ip
   const showsSshKey = selectedTemplate?.os_family === 'linux'
   const hasAdvanced = canCustom || canPickIp || showsSshKey || canAssignOwner
@@ -274,7 +294,11 @@ export function VmWizardPage () {
   const canCreate = nameValid && (Boolean(form.template_id) || form.blank) && afford && hayLugar && customEntra &&
     (form.custom
       ? form.vcpus > 0 && form.memory_mb > 0 && form.disk_gb > 0
-      : Boolean(form.plan_id))
+      : Boolean(form.plan_id)) &&
+    // Si el dueño es de prueba, o se confirma la excepción o no se puede crear.
+    // Sin esto el formulario se completa entero para comerse un 400 al final,
+    // que es lo que pasaba hasta ahora.
+    (!requiereExcepcionTrial || (puedeExceptuarTrialIp && excepcionTrial))
 
   return (
     <Box>
@@ -550,6 +574,38 @@ export function VmWizardPage () {
                         esperar a que se libere una, que es justo lo que no
                         destraba ni a `trial` ni a `disabled`. */}
                     {publicIpReason === 'no_ips' && t('vms.wizard.noFreeIps')}
+                  </Alert>
+                )}
+
+                {/* El dueño elegido es una cuenta de prueba. El cartel de arriba
+                    no lo cubre: se calcula para quien mira, y un administrador
+                    nunca es trial. Nombra el email porque el selector de dueño
+                    vive abajo, adentro de «opciones avanzadas», y se puede estar
+                    mirando esta sección sin recordar a quién se le crea la VM. */}
+                {requiereExcepcionTrial && !puedeExceptuarTrialIp && (
+                  <Alert severity="info" sx={{ mt: 1 }}>{t('vms.trialException.noPermission')}</Alert>
+                )}
+                {requiereExcepcionTrial && puedeExceptuarTrialIp && (
+                  <Alert severity="warning" sx={{ mt: 1 }}>
+                    <Trans k="vms.trialException.owner" c={{ b: <b /> }} v={{ email: dueño?.email ?? '' }} />
+                    <FormControlLabel
+                      sx={{ alignItems: 'flex-start', ml: 0, mt: 1 }}
+                      control={<Checkbox checked={excepcionTrial} onChange={(e) => setExcepcionTrial(e.target.checked)} />}
+                      label={
+                        <Box sx={{ pt: 1 }}>
+                          <Typography variant="body2">{t('vms.trialException.consent')}</Typography>
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {t('vms.trialException.stillTrial')}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {t('vms.trialException.sweepRisk')}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {t('vms.trialException.audited')}
+                          </Typography>
+                        </Box>
+                      }
+                    />
                   </Alert>
                 )}
 

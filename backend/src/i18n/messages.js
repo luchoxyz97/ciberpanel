@@ -131,6 +131,15 @@ const MESSAGES = {
     // existe. La única que sabe qué canales hay es «Cargar saldo», así que el
     // mensaje delega ahí en vez de prometer un medio concreto.
     'errors.vm.trialNoPublicIp': 'Las IP públicas dedicadas se habilitan con la primera recarga de créditos acreditada en tu cuenta. Entrá a «Cargar saldo» y ahí vas a ver las formas de recarga disponibles en este panel. Si de verdad necesitás una antes, abrí un ticket de soporte y la reservamos a mano. Mientras tanto tu máquina no queda aislada: entrás por la consola del panel y por VPN, con todos sus puertos.',
+    // La contracara de la de arriba, y la que ve un SUPERADMINISTRADOR que puede
+    // hacer la excepcion pero todavia no la pidio. Existe porque el mensaje del
+    // cliente, leido por un administrador, manda a resolver un problema que no
+    // es: paso de verdad -- se leyo "se habilitan con la primera recarga" como
+    // "al cliente le falta saldo", cuando el cliente tenia creditos y lo que lo
+    // frenaba era el flag de la cuenta--. Por eso este texto NO nombra el saldo
+    // como causa, dice cual es la puerta, y aclara que la excepcion no asciende
+    // la cuenta ni retiene la direccion para siempre.
+    'errors.vm.trialNoPublicIpAdmin': 'El dueño de esta VM (usuario {userId}) es una cuenta de prueba, y por regla una cuenta de prueba no toma una IP pública dedicada. No es falta de saldo ni un problema del pool. Como superadministrador podés hacer la excepción para esta máquina sin sacar la cuenta del trial: repetí la operación confirmando la excepción. La cuenta sigue siendo de prueba y la máquina conserva su marca de origen, así que si el plazo vence y se borra, la dirección vuelve al pool. La excepción queda registrada a tu nombre en la bitácora.',
     // A propósito NO dice «esperá a que se libere una»: el pool puede estar
     // lleno y la respuesta sería la misma. Acá no hay nada que el usuario pueda
     // hacer ni nada que esperar solo, así que lo único útil es decirle que
@@ -306,6 +315,7 @@ const MESSAGES = {
     'errors.vm.diskShrink': 'The disk cannot be shrunk',
     'errors.vm.needsPlan': 'You have to choose a plan',
     'errors.vm.trialNoPublicIp': 'Dedicated public IPs unlock with the first credit top-up credited to your account. Go to «Add credits» and you will see the top-up options this panel offers. If you genuinely need one sooner, open a support ticket and we will reserve it by hand. In the meantime your machine is not cut off: you reach it through the panel console and over VPN, on every port.',
+    'errors.vm.trialNoPublicIpAdmin': 'The owner of this VM (user {userId}) is a trial account, and by rule a trial account does not take a dedicated public IP. This is not about balance and it is not the pool. As a super administrator you can make an exception for this machine without taking the account out of the trial: repeat the operation confirming the exception. The account stays a trial and the machine keeps its origin mark, so if the deadline passes and it is deleted, the address goes back to the pool. The exception is recorded under your name in the audit log.',
     'errors.vm.publicIpOfferingDisabled': 'This panel is not handing out dedicated public IPs at the moment. It is not about your account or your balance: it is an operator decision, so waiting will not unblock it. If you need one, open a support ticket and we will tell you when they are available again. Your machine is not cut off: you reach it through the panel console and over VPN, on every port.',
     'errors.vm.trialMaxVms': 'Trial accounts can have up to {tope} machine(s) at a time, and you have reached that limit. You can delete one of the machines you already have to make room, or add credits: with the first credited top-up the account stops being a trial and the limit goes away. «Add credits» lists the top-up options this panel offers.',
     'errors.vm.trialPlanNotAllowed': 'The "{plan}" plan is not available to trial accounts. You can pick any of the ones that are, or add credits: with the first credited top-up the account stops being a trial and the full catalogue opens up. «Add credits» lists the top-up options this panel offers.',

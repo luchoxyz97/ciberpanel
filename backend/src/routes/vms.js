@@ -203,7 +203,17 @@ const createSchema = z.object({
   public_ip: z.boolean().optional(),
   network_bridge_id: z.number().int().min(1).optional(),
   // VM sin cargo, para infraestructura propia. Requiere `plans.manage`.
-  billing_exempt: z.boolean().optional()
+  billing_exempt: z.boolean().optional(),
+  // La excepcion del superadministrador a la regla de cuentas de prueba: "se
+  // que el dueño es trial, dale la IP igual". Va en el body y no se deduce del
+  // permiso porque un permiso no es un acto -- ver el encabezado de
+  // `trialAccounts.assertPuedeTomarIpPublica`--. Sin el campo, el pedido
+  // recorre exactamente el mismo camino que hoy.
+  override_trial_ip: z.boolean().optional(),
+  // Opcional a proposito: "quien y cuando" ya lo contesta la fila de auditoria
+  // sola, y un campo obligatorio de texto libre se llena con basura. Es el
+  // lugar natural para el numero de ticket.
+  override_reason: z.string().max(255).optional()
 }).refine(
   // Una u otra, nunca las dos ni ninguna. "Las dos" no tiene desempate posible
   // (¿instala la plantilla o la deja vacía?) y "ninguna" era el request que
@@ -227,6 +237,15 @@ const createSchema = z.object({
     message: 'Indicá "public_ip" o "network_bridge_id", no los dos: son dos formas de decidir lo mismo y no hay una regla razonable para desempatarlas',
     path: ['public_ip']
   }
+).refine(
+  // La excepcion solo existe atada a un pedido de IP publica. Un request que
+  // solo la lleva no tiene nada que exceptuar, y aceptarlo dejaria una
+  // confirmacion suelta que alguien manda mañana "por las dudas".
+  (v) => !v.override_trial_ip || v.public_ip === true || v.ip_pool_id !== undefined || v.network_bridge_id !== undefined,
+  {
+    message: '"override_trial_ip" es la excepción para entregar una IP pública: mandalo junto con el pedido de la IP, no solo',
+    path: ['override_trial_ip']
+  }
 )
 
 // Edicion de una VM ya creada. Reemplaza al viejo `resizeSchema`, que solo
@@ -239,9 +258,22 @@ const editSchema = nonEmptyPatch(z.object({
   memory_mb: z.number().int().min(256).optional(),
   disk_gb: z.number().int().min(1).optional(),
   public_ip: z.boolean().optional(),
-  name: nameSchema.optional()
+  name: nameSchema.optional(),
+  // Ver el mismo par de campos en `createSchema`.
+  override_trial_ip: z.boolean().optional(),
+  override_reason: z.string().max(255).optional()
 }))
 
+  .refine(
+    // Igual que en el alta, y ademas tapa un agujero de `nonEmptyPatch`: un
+    // PATCH de solo `{override_trial_ip: true}` es "no vacio" pero no cambia
+    // nada.
+    (v) => !v.override_trial_ip || v.public_ip === true,
+    {
+      message: '"override_trial_ip" es la excepción para entregar una IP pública: mandalo junto con "public_ip": true',
+      path: ['override_trial_ip']
+    }
+  )
   .refine(
     // Un plan trae sus propios recursos; mandar ademas los sueltos deja dos
     // fuentes para el mismo dato, que es como se termina cobrando un tamaño y
@@ -418,6 +450,40 @@ async function loadVm (id) {
 }
 
 /**
+ * Deja constancia de que un superadministrador le entrego una IP publica a la
+ * VM de una CUENTA DE PRUEBA, saltando la regla a proposito.
+ *
+ * Va en una accion propia y no dentro del `details` de `vm.create` / `vm.edit`
+ * -- donde el campo igual aparece-- porque `GET /audit` filtra por `action`,
+ * `target` y actor, y no busca adentro del JSON: sin fila propia, la pregunta
+ * "a quien se le hizo una excepcion y quien la hizo" solo se contesta leyendo a
+ * mano todas las ediciones de la historia.
+ *
+ * Se llama SOLO cuando la excepcion se uso de verdad -- lo decide
+ * `trialAccounts.assertPuedeTomarIpPublica`, no este archivo--: un flag mandado
+ * de mas sobre una cuenta que ya pago no tiene que ensuciar la bitacora.
+ *
+ * La direccion se guarda literal ademas del id: la fila de `ip_pool` se
+ * reasigna, y en dos años un `ip_pool_id` no dice nada.
+ */
+async function auditarExcepcionTrialIp (req, vm, { via, motivo }) {
+  await audit.record(req, {
+    action: 'network.public_ip.trial_override',
+    targetType: 'vm',
+    targetId: vm.id,
+    details: {
+      vm_name: vm.name,
+      owner_user_id: vm.owner_user_id,
+      owner_email: vm.owner_email || null,
+      ip_pool_id: vm.ip_pool_id || null,
+      ip_address: vm.ip_address || null,
+      via,
+      motivo: motivo || null
+    }
+  })
+}
+
+/**
  * Rechaza cualquier accion mientras el panel tiene una operacion de sistema en
  * curso sobre esa VM.
  *
@@ -542,6 +608,17 @@ router.post('/', authorize('vms.create'), validate(createSchema), asyncHandler(a
     throw ApiError.forbidden('No podés elegir el bridge de red: usá "public_ip" para pedir una IP pública dedicada')
   }
 
+  // Exceptuar la regla de cuentas de prueba es atribucion exclusiva del
+  // superadministrador (`network.public_ip.manage`, el mismo permiso con el que
+  // se enciende y se apaga la oferta de direcciones). Se rebota aca aunque el
+  // dueño no sea trial: es una atribucion, no una condicion. Quien decide si la
+  // excepcion hacia FALTA es `createVm`, que es el unico que sabe si el dueño es
+  // de prueba.
+  const puedeExceptuarTrialIp = hasPermission(req.user, 'network.public_ip.manage')
+  if (body.override_trial_ip && !puedeExceptuarTrialIp) {
+    throw ApiError.forbidden('Hacer una excepción a la regla de cuentas de prueba para entregar una IP pública dedicada es atribución exclusiva de un superadministrador')
+  }
+
   // Pedir una IP concreta del pool y a la vez "sin IP publica" es una
   // contradiccion, no un default que haya que resolver en silencio.
   if (body.ip_pool_id && body.public_ip === false) {
@@ -594,12 +671,17 @@ router.post('/', authorize('vms.create'), validate(createSchema), asyncHandler(a
     initial_user: initialUser,
     provisioning_notes: notes,
     obfuscated_ssh_port: sshPort,
-    access_port: accessPort
-  } = await vmProvisioning.createVm({ ownerId, body })
+    access_port: accessPort,
+    trial_ip_override: excepcionTrialIp
+  } = await vmProvisioning.createVm({ ownerId, body, puedeExceptuar: puedeExceptuarTrialIp })
 
   await audit.record(req, { action: 'vm.create', targetType: 'vm', targetId: row.id, details: { name: body.name, template_id: body.template_id, owner_user_id: ownerId } })
 
   const full = await loadVm(row.id)
+
+  // Despues del alta y en el mismo request: comparte actor e IP de origen, y el
+  // orden por id deja las dos filas contiguas y en el orden causal.
+  if (excepcionTrialIp) await auditarExcepcionTrialIp(req, full, { via: 'create', motivo: body.override_reason })
 
   // Aviso al dueño, CON la contraseña y con los accesos que le quedaron
   // habilitados. Ver el encabezado de `vm.created.*` en config/emailTemplates.js
@@ -640,11 +722,23 @@ router.patch('/:id', authorizeAny('vms.update.own', 'vms.update.all'), validate(
     throw ApiError.forbidden('No podés poner recursos a medida: elegí un plan del catálogo')
   }
 
-  const resultado = await vmProvisioning.editVm(vm, req.body)
+  // Ver el mismo control en `POST /vms`: la atribucion se comprueba aca, y si la
+  // excepcion hacia falta lo decide `editVm` preguntando por el dueño.
+  const puedeExceptuarTrialIp = hasPermission(req.user, 'network.public_ip.manage')
+  if (req.body.override_trial_ip && !puedeExceptuarTrialIp) {
+    throw ApiError.forbidden('Hacer una excepción a la regla de cuentas de prueba para entregar una IP pública dedicada es atribución exclusiva de un superadministrador')
+  }
+
+  const resultado = await vmProvisioning.editVm(vm, req.body, { puedeExceptuar: puedeExceptuarTrialIp })
   await audit.record(req, { action: 'vm.edit', targetType: 'vm', targetId: vm.id, details: req.body })
 
+  const actualizada = await loadVm(vm.id)
+  if (resultado.trial_ip_override) {
+    await auditarExcepcionTrialIp(req, actualizada, { via: 'edit', motivo: req.body.override_reason })
+  }
+
   return ok(res, {
-    ...shape(await loadVm(vm.id)),
+    ...shape(actualizada),
     // El cambio de red se escribe en frio: adentro del huesped se aplica recien
     // al encender, y el panel tiene que decirlo en vez de dejar al usuario
     // preguntandose por que la VM sigue con la IP vieja.
@@ -675,6 +769,9 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
   let plan = null
   let sizing = { vcpus: vm.vcpus, memory_mb: vm.memory_mb, disk_gb: vm.disk_gb }
   const problemas = []
+  // Declarados juntos porque el mismo motivo puede caer en una lista o en la
+  // otra segun quien mire: ver la excepcion de cuentas de prueba mas abajo.
+  const avisos = []
 
   if (patch.plan_id) {
     plan = await db('plans').where({ id: patch.plan_id, enabled: true }).first()
@@ -699,6 +796,16 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
     if (sizing.disk_gb < vm.disk_gb) problemas.push('El disco no se puede achicar.')
   } else {
     plan = vm.plan_id ? await db('plans').where({ id: vm.plan_id }).first() : null
+  }
+
+  // Forma estable, siempre presente: el dialogo pregunta por estos dos booleanos
+  // en vez de buscar una frase adentro de `avisos`, que es una cadena en español
+  // y no un contrato.
+  const excepcionTrialIp = {
+    necesaria: false,
+    // Se calcula para QUIEN MIRA -- es una atribucion suya-- a diferencia de
+    // `necesaria`, que es del DUEÑO de la VM.
+    disponible: hasPermission(req.user, 'network.public_ip.manage')
   }
 
   if (quierePublica && !teniaPublica) {
@@ -726,8 +833,25 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
     } else if (!perfilRed.ofrecePublicas) {
       problemas.push('El panel no está entregando IP públicas dedicadas por el momento (lo decide un superadministrador).')
     }
-    if (await trialAccounts.esTrial(vm.owner_user_id)) {
-      problemas.push('Las IP públicas dedicadas se habilitan con la primera compra de créditos, o a pedido por soporte.')
+    // Un superadministrador puede otorgarla igual (ver `trialAccounts`), asi que
+    // para el esto es un AVISO y no un impedimento: si siguiera en `problemas`,
+    // `aplicable` quedaria en false y el boton Aplicar del dialogo estaria
+    // muerto para la unica persona que puede destrabarlo. Para todos los demas
+    // no cambia nada.
+    //
+    // Y el texto tambien cambia: el del cliente habla de comprar creditos, y a
+    // un administrador eso lo manda a resolver una falta de saldo que no existe.
+    excepcionTrialIp.necesaria = await trialAccounts.esTrial(vm.owner_user_id)
+    if (excepcionTrialIp.necesaria) {
+      if (excepcionTrialIp.disponible) {
+        avisos.push(
+          'El dueño de esta VM es una cuenta de prueba. Aplicar el cambio va a ser una excepción tuya a esa regla: ' +
+          'la cuenta sigue siendo de prueba y la máquina conserva su marca de origen, así que si el plazo vence y se ' +
+          'borra, la IP vuelve al pool. Queda registrado a tu nombre en la bitácora.'
+        )
+      } else {
+        problemas.push('Las IP públicas dedicadas se habilitan con la primera compra de créditos, o a pedido por soporte.')
+      }
     }
     const [{ libres }] = await db('ip_pool').where({ status: 'free' }).count({ libres: 'id' })
     if (Number(libres) === 0) problemas.push('No hay IPs públicas libres en el pool.')
@@ -747,7 +871,6 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
   // Es un aviso, no un impedimento: puede ser exactamente lo que el usuario
   // quiere hacer, y bloquearlo lo dejaria sin forma de mover una VM cuyo agente
   // se rompio. Pero tiene que saberlo ANTES, no descubrirlo con la VM aislada.
-  const avisos = []
   if (quierePublica !== teniaPublica) {
     const agente = await guestAgent.isResponsive(vm.name).catch(() => false)
     if (!agente) {
@@ -803,6 +926,7 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
     aplicable: problemas.length === 0,
     problemas,
     avisos,
+    excepcion_trial_ip: excepcionTrialIp,
     plan: plan ? { id: plan.id, name: plan.name } : null,
     a_medida: !plan,
     recursos: sizing,
@@ -1688,7 +1812,10 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
       // adentro -- el router tipico no hace NAT loopback --, asi que quien esta
       // ahi necesita esta.
       lan_host: alcanzable(rdpForward) ? desdeLaRed : null,
-      port: puertoDe(rdpForward, 3389),
+      // En null cuando no hay a donde conectarse, igual que `host`: un puerto
+      // suelto sin direccion es un dato huerfano, y la ventana de consola lo
+      // renderizaba como «:3389», que parece una direccion y no lo es.
+      port: alcanzable(rdpForward) ? puertoDe(rdpForward, 3389) : null,
       username: defaultUser,
       note: !alcanzable(rdpForward)
         ? sinVia

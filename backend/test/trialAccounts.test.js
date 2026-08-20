@@ -70,7 +70,21 @@ test('esTrial avisa si el usuario no existe en vez de tratarlo como no-trial', a
 })
 
 test('assertPuedeTomarIpPublica deja pasar a una cuenta que ya pago', async () => {
-  assert.equal(await trialAccounts.assertPuedeTomarIpPublica(1, trxConUsuario({ is_trial: 0 })), true)
+  assert.deepEqual(
+    await trialAccounts.assertPuedeTomarIpPublica(1, trxConUsuario({ is_trial: 0 })),
+    { excepcionUsada: false }
+  )
+})
+
+test('assertPuedeTomarIpPublica no inventa una excepcion sobre una cuenta que ya pago', async () => {
+  // El flag mandado de mas no tiene que contar como excepcion: si contara, un
+  // superadministrador editando SU PROPIA VM figuraria en la bitacora dandose
+  // una excepcion a si mismo, y la pregunta "a quien se le hizo una excepcion"
+  // dejaria de tener una respuesta util.
+  assert.deepEqual(
+    await trialAccounts.assertPuedeTomarIpPublica(1, trxConUsuario({ is_trial: 0 }), { puedeExceptuar: true, pidioExcepcion: true }),
+    { excepcionUsada: false }
+  )
 })
 
 test('assertPuedeTomarIpPublica rechaza a una cuenta de prueba con la clave traducible', async () => {
@@ -81,6 +95,41 @@ test('assertPuedeTomarIpPublica rechaza a una cuenta de prueba con la clave trad
       // Por clave y no por texto: el mensaje viaja en el idioma del pedido, y es
       // el que explica las dos salidas (pagar o soporte).
       assert.equal(err.messageKey, 'errors.vm.trialNoPublicIp')
+      return true
+    }
+  )
+})
+
+test('assertPuedeTomarIpPublica le habla distinto a quien puede hacer la excepcion', async () => {
+  // Mismo estado de la cuenta, dos mensajes: el del cliente manda a recargar
+  // creditos, y ese texto leido por un administrador lo manda a resolver una
+  // falta de saldo que no existe. Es el incidente que origino la excepcion.
+  await assert.rejects(
+    () => trialAccounts.assertPuedeTomarIpPublica(57, trxConUsuario({ is_trial: 1 }), { puedeExceptuar: true }),
+    (err) => {
+      assert.equal(err.status, 400)
+      assert.equal(err.messageKey, 'errors.vm.trialNoPublicIpAdmin')
+      // El id viaja como parametro para que el mensaje pueda nombrar al dueño.
+      assert.deepEqual(err.params, { userId: 57 })
+      return true
+    }
+  )
+})
+
+test('assertPuedeTomarIpPublica deja pasar la excepcion pedida por quien puede', async () => {
+  assert.deepEqual(
+    await trialAccounts.assertPuedeTomarIpPublica(57, trxConUsuario({ is_trial: 1 }), { puedeExceptuar: true, pidioExcepcion: true }),
+    { excepcionUsada: true }
+  )
+})
+
+test('assertPuedeTomarIpPublica rechaza la excepcion de quien no puede hacerla', async () => {
+  // La ruta ya lo rebota antes de llegar hasta aca; esto es el invariante para
+  // el proximo llamador, que puede no acordarse de mirar el permiso.
+  await assert.rejects(
+    () => trialAccounts.assertPuedeTomarIpPublica(57, trxConUsuario({ is_trial: 1 }), { pidioExcepcion: true }),
+    (err) => {
+      assert.equal(err.status, 403)
       return true
     }
   )
@@ -267,4 +316,36 @@ test('el mensaje del rechazo nombra las dos salidas y que la VM sigue siendo alc
     assert.match(texto, /soporte|support/i, `${locale}: tiene que ofrecer la via manual`)
     assert.match(texto, /VPN/, `${locale}: tiene que aclarar que la VM no queda aislada`)
   }
+})
+
+test('el mensaje para el administrador no habla de saldo y ofrece la excepcion', () => {
+  const { MESSAGES } = require('../src/i18n/messages')
+  for (const locale of ['es', 'en']) {
+    const texto = MESSAGES[locale]['errors.vm.trialNoPublicIpAdmin']
+    const delCliente = MESSAGES[locale]['errors.vm.trialNoPublicIp']
+    assert.ok(texto, `falta la clave en ${locale}`)
+
+    // Los dos rechazos son de la misma regla y tienen que sonar distinto, por el
+    // mismo motivo que el de la oferta apagada no dice lo mismo que este: si un
+    // administrador lee el texto del cliente, sale a resolver una falta de saldo
+    // que no existe. Paso de verdad: la cuenta tenia creditos de un promo y lo
+    // que la frenaba era el flag.
+    assert.notEqual(texto, delCliente, `${locale}: el admin no puede leer el texto del cliente`)
+    assert.doesNotMatch(texto, /recarga|créditos|creditos|Cargar saldo|top-up|credits/i, `${locale}: no puede sugerir que falta plata`)
+    assert.match(texto, /excepci[óo]n|exception/i, `${locale}: tiene que nombrar la puerta que si existe`)
+    assert.match(texto, /pool/i, `${locale}: tiene que decir que la direccion vuelve al pool`)
+    assert.match(texto, /\{userId\}/, `${locale}: tiene que poder nombrar al dueño`)
+  }
+})
+
+test('solo el superadministrador puede hacer la excepcion de IP publica', () => {
+  // Congela la decision, que es de politica y no de codigo: entregarle una de
+  // las 17 direcciones a una cuenta que no pago es del dueño del panel. El dia
+  // que alguien le agregue el permiso al rol Administrador "para que pueda
+  // ayudar", este test lo frena y lo obliga a discutirlo.
+  const { ROLES } = require('../src/config/rbac')
+  const permisos = (slug) => ROLES.find((r) => r.slug === slug).permissions
+
+  assert.ok(!permisos('admin').includes('network.public_ip.manage'), 'el rol Administrador no puede exceptuar')
+  assert.ok(permisos('superadmin').includes('network.public_ip.manage'), 'el Super Administrador si')
 })

@@ -12,7 +12,8 @@
     "seed": "knex seed:run",
     "ips:import": "node scripts/import-ips.js",
     "ports:backfill": "node scripts/backfill-legacy-ports.js",
-    "ip:regularizar": "node scripts/regularizar-cargo-ip.js"
+    "ip:regularizar": "node scripts/regularizar-cargo-ip.js",
+    "trial:restaurar": "node scripts/restaurar-cuenta-de-prueba.js"
   },
   "keywords": [],
   "author": "",

@@ -99,6 +99,10 @@ router.get('/options', authorize('vms.create'), asyncHandler(async (req, res) =>
       // aparecer habilitado aunque el dueño sea una cuenta de prueba: ahi decide
       // `vmProvisioning.createVm`, que pregunta por el dueño y devuelve el motivo.
       // Es una pantalla que solo ven administradores y el rechazo lo explica.
+      // La otra mitad --lo que le pasa al DUEÑO-- vive en dos lugares que ya
+      // existen y no hace falta duplicar aca: `excepcion_trial_ip` de
+      // `POST /vms/:id/edit-preview` para la edicion, y el `is_trial` de cada
+      // fila de `GET /users` para el asistente de alta.
       available: !reason,
       reason,
       // Precio BASE. Un plan puede pisarlo con el suyo: el desglose fino sale de
