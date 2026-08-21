@@ -2,7 +2,28 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+
+    <!--
+      QUE EN EL TELEFONO NO PAREZCA UNA PAGINA WEB.
+
+      Con el manifiesto y `display: standalone`, agregar el panel a la pantalla
+      de inicio lo abre SIN la barra de direcciones ni las pestañas: ocupa la
+      pantalla entera y aparece en la lista de aplicaciones como cualquier otra.
+      Es la diferencia entre «estoy en una página que muestra una VM» y «tengo la
+      VM en el teléfono», y no cuesta más que este archivo.
+
+      `theme-color` pinta la barra de estado del sistema del mismo color que el
+      panel, para que no haya una franja que delate al navegador. Lo escribe el
+      script de abajo con el color del tema elegido.
+    -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/isotipo.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="LuchoVMs" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#202124" />
 
     <!--
       El ícono de la pestaña.
@@ -58,9 +79,14 @@
       // un color guardado queda viejo si el sistema cambia con la pestaña
       // cerrada, y ahí el destello vuelve, en el otro sentido.
       try {
-        document.documentElement.style.backgroundColor =
-          localStorage.getItem('vpscp_theme_bg') ||
+        var fondo = localStorage.getItem('vpscp_theme_bg') ||
           (matchMedia('(prefers-color-scheme: dark)').matches ? '#202124' : '#F8F9FA')
+        document.documentElement.style.backgroundColor = fondo
+        // La barra de estado del sistema, del mismo color. Sin esto, en la
+        // pantalla de inicio queda una franja de otro color arriba que delata
+        // que abajo hay un navegador.
+        var meta = document.querySelector('meta[name="theme-color"]')
+        if (meta) meta.setAttribute('content', fondo)
       } catch (e) {
         // localStorage y matchMedia pueden fallar en modo privado o en un
         // navegador viejo. Que no se pueda pintar el fondo antes de tiempo no

@@ -1,0 +1,15 @@
+{
+  "name": "LuchoVMs",
+  "short_name": "LuchoVMs",
+  "description": "Panel de máquinas virtuales",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#202124",
+  "theme_color": "#202124",
+  "icons": [
+    { "src": "/isotipo.png", "sizes": "128x128", "type": "image/png" },
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

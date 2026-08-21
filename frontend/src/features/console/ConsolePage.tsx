@@ -227,6 +227,39 @@ export function ConsolePage () {
     return () => observador.disconnect()
   }, [isFullscreen, mode, status])
 
+  /**
+   * La pantalla del teléfono no se apaga mientras la consola está abierta.
+   *
+   * Es de las cosas que más delatan que esto es una página: uno está mirando el
+   * escritorio, no toca la pantalla por treinta segundos, y el teléfono la apaga
+   * como si estuviera leyendo texto. Un escritorio remoto de verdad no hace eso.
+   *
+   * El permiso se pierde si la pestaña pasa a segundo plano, así que se vuelve a
+   * pedir al volver. No está en todos los navegadores y no importa: donde no
+   * está, se comporta como antes.
+   */
+  useEffect(() => {
+    if (!enConsola || status !== 'connected') return
+    let candado: { release: () => Promise<void> } | null = null
+    let vivo = true
+
+    const pedir = async () => {
+      try {
+        const wl = (navigator as any).wakeLock
+        if (!wl || !vivo || document.visibilityState !== 'visible') return
+        candado = await wl.request('screen')
+      } catch { /* el navegador puede negarlo; no es un error del panel */ }
+    }
+    pedir()
+    document.addEventListener('visibilitychange', pedir)
+
+    return () => {
+      vivo = false
+      document.removeEventListener('visibilitychange', pedir)
+      candado?.release().catch(() => { /* ya soltado */ })
+    }
+  }, [enConsola, status])
+
   const ocultarAyuda = useCallback(() => {
     localStorage.setItem('consola.ayudaGestos', 'oculta')
     setMostrarAyuda(false)
@@ -880,7 +913,33 @@ export function ConsolePage () {
       <Box id={mensajesId} sx={{ display: 'none' }} />
 
       {/* Cuerpo */}
-      <Box ref={viewportRef} sx={{ flexGrow: 1, position: 'relative', minHeight: 0, overflow: 'hidden' }}>
+      {/*
+        EL MARCO NO SE COMPORTA COMO UNA PÁGINA WEB.
+
+        Adentro hay un escritorio, y todo lo que el navegador hace por su cuenta
+        con un dedo —tirar para recargar, rebotar al llegar al borde, acercar con
+        doble toque, seleccionar texto, abrir su propio menú al mantener
+        apretado— compite con los gestos de la consola y rompe la ilusión.
+
+        `touch-action: none` es el que más pesa: sin él, el navegador se queda
+        con el arrastre vertical antes de que llegue acá, y el scroll adentro de
+        la VM funciona a veces.
+      */}
+      <Box
+        ref={viewportRef}
+        onContextMenu={(e) => e.preventDefault()}
+        sx={{
+          flexGrow: 1, position: 'relative', minHeight: 0, overflow: 'hidden',
+          ...(enConsola && {
+            touchAction: 'none',
+            overscrollBehavior: 'none',
+            userSelect: 'none',
+            WebkitUserSelect: 'none',
+            WebkitTouchCallout: 'none',
+            WebkitTapHighlightColor: 'transparent'
+          })
+        }}
+      >
         {mode === 'rdp' ? (
           <Box sx={{
             p: { xs: 2, sm: 3 }, overflow: 'auto', height: '100%',

@@ -17,6 +17,19 @@ server {
     gzip on;
     gzip_types text/plain text/css application/javascript application/json image/svg+xml;
 
+    # El manifiesto de la aplicacion, con su tipo correcto.
+    #
+    # `mime.types` de nginx no conoce `.webmanifest`, asi que sin esto sale como
+    # `application/octet-stream` y hay navegadores que lo descartan sin decir
+    # nada -- y con el manifiesto descartado el panel deja de poder agregarse a
+    # la pantalla de inicio, que es lo unico que hace que en un telefono no
+    # parezca una pagina web.
+    location = /manifest.webmanifest {
+        types { }
+        default_type application/manifest+json;
+        add_header Cache-Control "no-cache";
+    }
+
     # Los assets llevan hash en el nombre, asi que se pueden cachear para
     # siempre. `try_files ... =404` y no el fallback a index.html: un asset que
     # no existe tiene que dar 404, no devolver HTML con un 200 -- eso hace que el
