@@ -13,7 +13,6 @@ import PlayIcon from '@mui/icons-material/PlayArrowOutlined'
 import StopIcon from '@mui/icons-material/StopOutlined'
 import PowerIcon from '@mui/icons-material/PowerSettingsNewOutlined'
 import RestartIcon from '@mui/icons-material/RestartAltOutlined'
-import PauseIcon from '@mui/icons-material/PauseCircleOutlined'
 import SwapIcon from '@mui/icons-material/SwapHorizOutlined'
 import LayersIcon from '@mui/icons-material/LayersOutlined'
 import BuildIcon from '@mui/icons-material/BuildOutlined'
@@ -115,7 +114,7 @@ export function VmDetailPage () {
   const t = useT()
   // Fecha y hora completas, no la corta: lo que la persona necesita saber es hasta
   // qué hora del día tiene para recargar.
-  const { fecha: fechaDeBorrado } = useFormato()
+  const { fecha: fechaLegible } = useFormato()
   const { id } = useParams()
   const vmId = Number(id)
   const navigate = useNavigate()
@@ -218,16 +217,6 @@ export function VmDetailPage () {
     onError
   })
 
-  const suspendMutation = useMutation({
-    mutationFn: (reason: string) => vmsApi.suspend(vmId, reason || undefined),
-    onSuccess: () => { setSuspendOpen(false); setActionError(null); invalidate(); setToast(t('vms.toast.suspended')) },
-    onError
-  })
-  const resumeMutation = useMutation({
-    mutationFn: () => vmsApi.resume(vmId),
-    onSuccess: () => { setActionError(null); invalidate(); setToast(t('vms.toast.resumed')) },
-    onError
-  })
   const deleteMutation = useMutation({
     mutationFn: () => vmsApi.remove(vmId),
     onSuccess: () => {
@@ -332,8 +321,6 @@ export function VmDetailPage () {
     },
     onError
   })
-  const [suspendOpen, setSuspendOpen] = useState(false)
-  const [suspendReason, setSuspendReason] = useState('')
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [reinstallOpen, setReinstallOpen] = useState(false)
   const [prepareOpen, setPrepareOpen] = useState(false)
@@ -407,12 +394,11 @@ export function VmDetailPage () {
   })()
   const puedeResetear = canResetPassword && !motivoSinReseteo
   const canUpdate = hasPermission('vms.update.own') || hasPermission('vms.update.all')
-  const canSuspend = hasPermission('vms.suspend')
   const canTransfer = hasPermission('vms.transfer')
   const canMedia = hasPermission('vms.media.manage.own') || hasPermission('vms.media.manage.all')
   // El XML tiene que ser del panel: en una VM adoptada del host, regenerarlo le
   // borraría lo que se configuró a mano. `managed` no sirve para distinguirlas.
-  const puedeCambiarMedio = canMedia && vm.xml_gestionado_por_panel && !vm.admin_suspended
+  const puedeCambiarMedio = canMedia && vm.xml_gestionado_por_panel
   const dedicated = vm.network.mode === 'dedicated_ip'
   /**
    * Publicar un puerto es, y es solo, exponerlo a internet: por eso la solapa
@@ -461,19 +447,6 @@ export function VmDetailPage () {
         <Chip size="small" variant="outlined"
           label={vm.os_name || OS_LABEL[vm.os_family] || vm.os_family}
           color={vm.os_family === 'unknown' ? 'warning' : 'default'} />
-        {vm.admin_suspended && (
-          <Tooltip title={vm.suspend_reason || t('vms.detail.suspendedByAdmin')}>
-            <Chip size="small" color="error" label={t('vms.detail.suspendedChip')} />
-          </Tooltip>
-        )}
-        {/* El chip está desde el día uno, mucho antes de que haya fecha: lo que
-            informa es que ESTA máquina tiene una condición distinta, no que esté
-            por vencerse. La urgencia la comunica la alerta de abajo. */}
-        {vm.created_by_trial && (
-          <Tooltip title={t('vms.detail.trialChipHelp')}>
-            <Chip size="small" variant="outlined" color="info" label={t('vms.detail.trialChip')} />
-          </Tooltip>
-        )}
         {/* Con un ISO montado la máquina arranca del CD y no de su disco, que
             explica solo el «instalé algo y sigue apareciendo el instalador».
             Por eso va acá arriba y no escondido en una solapa. */}
@@ -509,23 +482,21 @@ export function VmDetailPage () {
         </Alert>
       )}
 
-      {vm.admin_suspended && (
-        <Alert severity="error" sx={{ mb: 2 }}>
-          {t('vms.detail.adminSuspendedAlert')}
-          {vm.suspend_reason ? t('vms.detail.adminSuspendedReason', { reason: vm.suspend_reason }) : ''}
-        </Alert>
-      )}
-      {/* Va DEBAJO de la de suspensión y no arriba: primero por qué se apagó,
-          después qué pasa si no hace nada. Al revés, la fecha de borrado llega
-          antes de que se entienda de dónde salió.
+      {/* «Sin cargo» puesto: se dice en la ficha y no sólo adentro del diálogo
+          de editar. Un beneficio indefinido que hay que ir a buscar a un
+          formulario es un beneficio que nadie recuerda haber dado — y es
+          exactamente el que después aparece en una cuenta sin explicación.
 
-          `warning` y no `error` a propósito: todavía se puede evitar, y el rojo
-          está tomado por la suspensión, que ya ocurrió. */}
-      {vm.trial_delete_after && (
-        <Alert severity="warning" sx={{ mb: 2 }}>
-          {t('vms.detail.trialDeleteAlert', { date: fechaDeBorrado(vm.trial_delete_after) })}
+          `info` y no `warning`: no está mal, es una decisión que alguien tomó.
+          Lo que hace falta es que se vea. */}
+      {vm.sesion?.sin_cargo && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          Esta máquina está <b>sin cargo</b>: no vence hasta que se saque la marca.
+          {vm.sesion.vence_at && <> Debajo, la fecha real sigue guardada: <b>{fechaLegible(vm.sesion.vence_at)}</b>.</>}
+          {vm.sesion.sin_cargo_motivo && <> Motivo: {vm.sesion.sin_cargo_motivo}.</>}
         </Alert>
       )}
+
       {actionError && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setActionError(null)}>{actionError}</Alert>}
 
       {/* Barra de acciones: todo lo que se puede hacer sobre la VM, siempre
@@ -543,7 +514,7 @@ export function VmDetailPage () {
         <CardContent sx={{ py: 1, '&:last-child': { pb: 1 } }}>
           <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap alignItems="center">
             <Button variant="text" color="inherit" startIcon={<PlayIcon />}
-              disabled={!canPower || running || vm.admin_suspended || powerAction.isPending}
+              disabled={!canPower || running || powerAction.isPending}
               onClick={() => powerAction.mutate('start')}>{t('vms.actions.start')}</Button>
             {/* Sin sistema operativo, apagar y reiniciar son FORZADOS —lo decide
                 el servidor— porque el apagado ordenado lo atiende el sistema y
@@ -576,12 +547,6 @@ export function VmDetailPage () {
             <Button variant="text" color="inherit" startIcon={<TerminalIcon />}
               disabled={!running} onClick={() => openConsoleWindow(vm.id, 'console')}>{t('vms.actions.console')}</Button>
 
-            {canSuspend && (vm.admin_suspended
-              ? <Button variant="text" color="success"
-                  disabled={resumeMutation.isPending} onClick={() => resumeMutation.mutate()}>{t('vms.actions.resume')}</Button>
-              : <Button variant="text" color="inherit" startIcon={<PauseIcon />}
-                  onClick={() => setSuspendOpen(true)}>{t('vms.actions.suspend')}</Button>
-            )}
             {canUpdate && (
               <Button variant="text" color="inherit" startIcon={<TuneIcon />}
                 onClick={() => setEditOpen(true)}>
@@ -633,7 +598,7 @@ export function VmDetailPage () {
             )}
             {canReinstall && vm.managed && (
               <Button variant="text" color="warning" startIcon={<ReinstallIcon />}
-                disabled={vm.admin_suspended || reinstallMutation.isPending}
+                disabled={reinstallMutation.isPending}
                 onClick={() => setReinstallOpen(true)}>
                 {esVacia ? t('vms.actions.format') : t('vms.actions.reinstall')}
               </Button>
@@ -643,10 +608,9 @@ export function VmDetailPage () {
                 {/* Se grisa y se explica en vez de esconderse: es el criterio del
                     resto del panel. Esconder un boton deja al operador buscando
                     una funcion que sabe que existe. */}
-                <Tooltip title={vm.admin_suspended ? t('vms.detail.suspendedByAdmin') : t('templates.prepare.hint')}>
+                <Tooltip title={t('templates.prepare.hint')}>
                   <span>
                     <Button variant="text" color="inherit" startIcon={<BuildIcon />}
-                      disabled={vm.admin_suspended}
                       onClick={() => setPrepareOpen(true)}>
                       {t('templates.prepare.action')}
                     </Button>
@@ -655,7 +619,7 @@ export function VmDetailPage () {
                 <Tooltip title={vm.last_known_state === 'running' ? t('templates.publish.needsOff') : t('templates.publish.hint')}>
                   <span>
                     <Button variant="text" color="inherit" startIcon={<LayersIcon />}
-                      disabled={vm.last_known_state === 'running' || vm.admin_suspended}
+                      disabled={vm.last_known_state === 'running'}
                       onClick={() => setPublishOpen(true)}>
                       {t('templates.publish.action')}
                     </Button>
@@ -792,21 +756,6 @@ export function VmDetailPage () {
                 <Table size="small">
                   <TableBody>
                     <TableRow><TableCell>{t('vms.detail.os')}</TableCell><TableCell>{vm.os_name || OS_LABEL[vm.os_family]}</TableCell></TableRow>
-                    {/* `remote_port` es el puerto DENTRO del huesped (3389 fijo en
-                        Windows, 22 en Linux), no por donde se conecta uno: el
-                        publicado es el ofuscado de `vm_port_forwards`. Esta fila
-                        decia "Acceso remoto: puerto 3389" y mandaba a la gente a
-                        probar el 3389 contra la IP publica, que esta cerrado. El
-                        dato de conexion de verdad esta en la pestaña Acceso, que
-                        lo pide a /connection. */}
-                    <TableRow>
-                      <TableCell>{t('vms.detail.guestPort')}</TableCell>
-                      <TableCell>
-                        {vm.remote_port
-                          ? t('vms.detail.guestPortValue', { port: vm.remote_port, proto: vm.os_family === 'windows' ? 'RDP' : 'SSH' })
-                          : '—'}
-                      </TableCell>
-                    </TableRow>
                     <TableRow><TableCell>{t('vms.detail.status')}</TableCell><TableCell>{vm.live_state || vm.last_known_state}</TableCell></TableRow>
                     <TableRow><TableCell>MAC</TableCell><TableCell><code>{vm.mac_address || '—'}</code></TableCell></TableRow>
                     <TableRow><TableCell>{t('vms.detail.uuid')}</TableCell><TableCell><code style={{ fontSize: 11 }}>{vm.libvirt_uuid}</code></TableCell></TableRow>
@@ -990,21 +939,6 @@ export function VmDetailPage () {
 
       {/* --- Diálogos --- */}
 
-      <Dialog open={suspendOpen} onClose={() => setSuspendOpen(false)} fullWidth maxWidth="xs">
-        <DialogTitle>{t('vms.suspend.title')}</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            {t('vms.suspend.help')}
-          </Typography>
-          <TextField autoFocus fullWidth size="small" label={t('vms.suspend.reason')}
-            value={suspendReason} onChange={(e) => setSuspendReason(e.target.value)} />
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setSuspendOpen(false)}>{t('common.actions.cancel')}</Button>
-          <Button variant="contained" color="warning" disabled={suspendMutation.isPending}
-            onClick={() => suspendMutation.mutate(suspendReason)}>{t('vms.actions.suspend')}</Button>
-        </DialogActions>
-      </Dialog>
 
       <ConfirmDialog
         open={deleteOpen}

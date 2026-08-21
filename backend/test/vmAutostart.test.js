@@ -28,12 +28,12 @@ const ESTADOS = new Map([
 ])
 
 test('una VM encendida sin la bandera queda marcada', () => {
-  const vms = [{ name: 'web-01', admin_suspended: 0 }]
+  const vms = [{ name: 'web-01' }]
   assert.deepEqual(vmAutostart.pendientesDeMarcar(vms, ESTADOS, new Set()), ['web-01'])
 })
 
 test('la que ya tiene la bandera no se vuelve a tocar', () => {
-  const vms = [{ name: 'web-01', admin_suspended: 0 }, { name: 'win-01', admin_suspended: 0 }]
+  const vms = [{ name: 'web-01' }, { name: 'win-01' }]
   assert.deepEqual(vmAutostart.pendientesDeMarcar(vms, ESTADOS, new Set(['web-01'])), ['win-01'])
 })
 
@@ -44,28 +44,22 @@ test('la que ya tiene la bandera no se vuelve a tocar', () => {
  * a todas, dejando el proximo corte peor que este. Esta pasada solo agrega.
  */
 test('una VM apagada con la bandera puesta se deja como esta', () => {
-  const vms = [{ name: 'apagada', admin_suspended: 0 }]
+  const vms = [{ name: 'apagada' }]
   assert.deepEqual(vmAutostart.pendientesDeMarcar(vms, ESTADOS, new Set(['apagada'])), [])
 })
 
 test('la funcion nunca devuelve nada para apagar: solo nombres a marcar', () => {
   const vms = [
-    { name: 'web-01', admin_suspended: 0 },
-    { name: 'apagada', admin_suspended: 0 },
-    { name: 'morosa', admin_suspended: 1 }
+    { name: 'web-01' },
+    { name: 'apagada' }
   ]
   const salida = vmAutostart.pendientesDeMarcar(vms, ESTADOS, new Set(['apagada']))
   assert.ok(salida.every(n => typeof n === 'string'))
   assert.deepEqual(salida, ['web-01'])
 })
 
-test('una VM suspendida administrativamente no vuelve sola', () => {
-  const vms = [{ name: 'win-01', admin_suspended: 1 }]
-  assert.deepEqual(vmAutostart.pendientesDeMarcar(vms, ESTADOS, new Set()), [])
-})
-
 test('un dominio que ya no esta en libvirt no rompe la pasada', () => {
-  const vms = [{ name: 'borrada-a-mano', admin_suspended: 0 }]
+  const vms = [{ name: 'borrada-a-mano' }]
   assert.deepEqual(vmAutostart.pendientesDeMarcar(vms, ESTADOS, new Set()), [])
 })
 
@@ -130,15 +124,6 @@ test('el apagado ordenado saca la marca aunque el huesped tarde', async (t) => {
   const salida = ordenes()
   assert.match(salida[0], /\bshutdown win-01$/)
   assert.match(salida[1], /\bautostart win-01 --disable$/)
-})
-
-test('suspender una VM ya apagada igual le saca la marca', async (t) => {
-  const ordenes = conVirshFalso(t)
-  const r = await libvirtDomain.stopForSuspension('apagada')
-  assert.equal(r.alreadyStopped, true)
-  const salida = ordenes()
-  assert.ok(salida.some(o => /\bautostart apagada --disable$/.test(o)))
-  assert.ok(!salida.some(o => /\bdestroy\b/.test(o)), 'no hay que forzar una VM que ya estaba apagada')
 })
 
 /**

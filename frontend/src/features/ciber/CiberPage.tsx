@@ -8,7 +8,6 @@ import { errorMessage } from '../../shared/errorMessage'
 import { Credenciales } from './Credenciales'
 import { EnLaCola } from './EnLaCola'
 import { ComprarTiempo } from './ComprarTiempo'
-import { BarraDelCiber } from './BarraDelCiber'
 
 /**
  * La pantalla del cliente. UNA sola, con tres estados.
@@ -68,13 +67,10 @@ export function CiberPage () {
   const sesion = estado.data?.sesion || null
 
   return (
-    <>
-      {/* La misma barra que el login, para que quien viene de registrarse
-          reconozca que sigue en el mismo lugar. Lleva los minutos a favor, el
-          perfil y el cierre de sesión: sin ella esta pantalla no tiene menú de
-          ningún tipo y quien entra queda encerrado. */}
-      <BarraDelCiber />
-      <Box sx={{ maxWidth: 560, mx: 'auto', p: { xs: 2, sm: 3 }, pb: 6 }}>
+    // La barra y el ancho de página los pone `MarcoDelCliente`, en App.tsx. Acá
+    // sólo se estrecha: esta pantalla es un botón grande y un reloj, y a 900 px
+    // el botón queda perdido en el medio de la nada.
+    <Box sx={{ maxWidth: 560, mx: 'auto' }}>
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
 
       {!sesion && (
@@ -99,8 +95,7 @@ export function CiberPage () {
           onTerminar={() => terminar.mutate(sesion.id)}
         />
       )}
-      </Box>
-    </>
+    </Box>
   )
 }
 

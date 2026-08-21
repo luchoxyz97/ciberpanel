@@ -109,11 +109,7 @@ export interface Vm {
   mac_address: string | null
   os_family: OsFamily
   os_name: string | null
-  remote_port: number | null
   os_detected_at: string | null
-  internet_egress: boolean
-  admin_suspended: boolean
-  suspend_reason: string | null
   spice_port: number | null
   managed: boolean
   /** Nombre del ISO montado en la bandeja de arranque, o `null` si está vacía. */
@@ -146,6 +142,20 @@ export interface Vm {
   hourly_rate: number
   /** VM sin cargo (infraestructura propia). Sobrevive a los cambios de tamaño. */
   billing_exempt: boolean
+  /**
+   * La sesión del ciber a la que pertenece, o `null` si es una máquina de
+   * trabajo (creada desde el panel, sin reloj).
+   *
+   * `vence_at` es la fecha REAL y sigue ahí aunque `sin_cargo` esté puesto: son
+   * dos datos distintos —cuándo vence, y si ese vencimiento se aplica— y por eso
+   * viajan separados. Quitar el «sin cargo» devuelve esa fecha tal cual.
+   */
+  sesion: {
+    id: number
+    vence_at: string | null
+    sin_cargo: boolean
+    sin_cargo_motivo: string | null
+  } | null
   /**
    * Nació en una cuenta de prueba, así que se borra sola si esa cuenta se queda
    * sin saldo. La marca la apaga el primer pago aprobado, en todas las VMs del
@@ -197,29 +207,6 @@ export interface VmNetworkInfo {
   adapters: NetworkAdapter[]
 }
 
-export interface ConnectionMethod {
-  type: 'console' | 'serial' | 'rdp'
-  label: string
-  available: boolean
-  host?: string
-  /**
-   * La dirección con la que se llega DESDE LA MISMA RED que el servidor, cuando
-   * es otra que `host`.
-   *
-   * Sólo aparece en modo laboratorio con un nombre público cargado: ahí `host`
-   * es ese nombre —que sirve desde afuera— y ésta es la del servidor en la LAN.
-   * Hacen falta las dos porque el router típico no hace NAT loopback: desde la
-   * casa el nombre puede no resolver hacia adentro, y desde afuera la dirección
-   * de la LAN no funciona nunca.
-   */
-  lan_host?: string | null
-  port?: number
-  username?: string
-  in_browser?: boolean
-  /** Aclaración del método cuando no hay un destino externo que mostrar. */
-  note?: string
-  recommended?: boolean
-}
 
 /**
  * Consumo real de una VM. Cada métrica es `null` por separado cuando no se pudo
@@ -288,6 +275,16 @@ export interface CredentialsState {
 }
 
 export const vmsApi = {
+  /**
+   * Congela o descongela el vencimiento de la sesión de una VM.
+   *
+   * `ya_vencida` en la respuesta dice si, al descongelar, la fecha guardada ya
+   * quedó en el pasado —o sea, si la máquina se apaga en el próximo barrido—.
+   */
+  sinCargo: (sesionId: number, body: { activo: boolean, motivo?: string }) =>
+    apiRequest<{ id: number, sin_cargo: boolean, vence_at: string | null, ya_vencida: boolean }>(
+      `/sesiones/${sesionId}/sin-cargo`, { method: 'POST', body }
+    ),
   list: (params: { page?: number, limit?: number, owner_id?: number, managed?: boolean } = {}) =>
     apiRequestWithMeta<Vm[]>('/vms', { query: { ...params, managed: params.managed === undefined ? undefined : String(params.managed) } }),
   get: (id: number) => apiRequest<Vm>(`/vms/${id}`),
@@ -319,7 +316,6 @@ export const vmsApi = {
   poweroff: (id: number) => apiRequest<Vm>(`/vms/${id}/poweroff`, { method: 'POST' }),
   reboot: (id: number) => apiRequest<Vm>(`/vms/${id}/reboot`, { method: 'POST' }),
   suspend: (id: number, reason?: string) => apiRequest<Vm>(`/vms/${id}/suspend`, { method: 'POST', body: { reason } }),
-  resume: (id: number) => apiRequest<Vm>(`/vms/${id}/resume`, { method: 'POST' }),
   /**
    * Reinstala la MISMA plantilla sobre el disco de la VM. Devuelve la contraseña
    * nueva una sola vez, igual que el alta.

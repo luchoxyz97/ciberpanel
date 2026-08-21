@@ -44,15 +44,27 @@ const EMPTY = { subject: '', body: '', category: 'general', priority: 'normal', 
  * La MISMA pantalla sirve para el usuario y para el equipo: quien tiene
  * `support.read.all` ve los de todos y las columnas de dueño. Duplicar la
  * pantalla en dos archivos casi iguales era garantizar que se desincronicen.
+ *
+ * `soloMios` es lo que la desempata cuando quien mira es las dos cosas. Un
+ * superadmin entrando por `/ciber` es un CLIENTE en ese momento —está mirando su
+ * compu, su tiempo, su cuenta— y encontrarse ahí la bandeja de todo el mundo,
+ * titulada «Tickets de todos los usuarios», es cambiar de producto sin avisar.
+ * El marco decide, no el permiso: la misma persona ve una cosa u otra según
+ * dónde entró.
+ *
+ * Y no es sólo el título: el filtro viaja al servidor (`user_id`), así que lo
+ * que se lista son de verdad los suyos. Cambiar sólo el encabezado sería
+ * mentirle a quien mira.
  */
-export function SupportListPage () {
+export function SupportListPage ({ soloMios = false }: { soloMios?: boolean }) {
   const t = useT()
   const { fecha } = useFormato()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { toast, setToast } = useToast()
   const hasPermission = useAuthStore((s) => s.hasPermission)
-  const esStaff = hasPermission('support.read.all')
+  const yo = useAuthStore((s) => s.user)
+  const esStaff = hasPermission('support.read.all') && !soloMios
 
   const [busqueda, setBusqueda] = useState('')
   const [estado, setEstado] = useState<string>('')
@@ -61,6 +73,10 @@ export function SupportListPage () {
   const filtros: TicketFiltros = {
     ...(debounced ? { q: debounced } : {}),
     ...(estado ? { status: estado as TicketFiltros['status'] } : {}),
+    // Para quien NO ve todo, el backend ya acota por dueño y este filtro sobra
+    // —de hecho lo ignora—. Hace falta justamente en el caso contrario: alguien
+    // con `support.read.all` mirando desde `/ciber`.
+    ...(soloMios && yo ? { user_id: yo.id } : {}),
     limit: 100
   }
 
@@ -138,7 +154,12 @@ export function SupportListPage () {
       cerrar()
       qc.invalidateQueries({ queryKey: qk.supportTicketsAll })
       setToast(t('support.new.created'))
-      navigate(`/soporte/${ticket.id}`)
+      // Relativo y no `/soporte/...`: esta MISMA pantalla se monta en dos
+      // lugares —dentro del panel y bajo `/ciber` para el cliente— y una ruta
+      // absoluta mandaría al cliente al panel, donde `SoloAdministracion` lo
+      // rebota. React Router resuelve contra la ruta actual, así que la misma
+      // línea sirve para los dos marcos.
+      navigate(String(ticket.id))
     },
     onError: (e) => {
       if (e instanceof AdjuntosInvalidos) {
@@ -224,7 +245,7 @@ export function SupportListPage () {
                 {tickets.map((ticket: Ticket) => (
                   <TableRow
                     key={ticket.id} hover sx={{ cursor: 'pointer' }}
-                    onClick={() => navigate(`/soporte/${ticket.id}`)}
+                    onClick={() => navigate(String(ticket.id))}
                   >
                     <TableCell>{ticket.id}</TableCell>
                     <TableCell>{ticket.subject}</TableCell>

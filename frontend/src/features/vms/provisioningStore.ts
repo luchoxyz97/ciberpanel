@@ -134,23 +134,3 @@ export function useForgetCredentialsOnLeave () {
   }, [location.pathname, creds, forget])
 }
 
-/**
- * Comando de acceso listo para pegar, o null si no hay ninguno que dar.
- *
- * Una VM en NAT compartida no es alcanzable desde internet: un
- * `ssh usuario@172.20.0.5` no andaría desde ningún lado donde el usuario esté, y
- * ofrecerlo sería peor que no ofrecer nada. Para esas VMs el acceso son las dos
- * consolas del panel, que el cartel muestra en su lugar.
- */
-export function sshCommand (c: OneTimeCredentials): string | null {
-  if (!c.tienePublica || c.osFamily === 'windows' || !c.host) return null
-  return c.port && c.port !== 22
-    ? `ssh ${c.username}@${c.host} -p ${c.port}`
-    : `ssh ${c.username}@${c.host}`
-}
-
-/** Destino RDP listo para pegar, o null si el medio no es RDP alcanzable. */
-export function rdpTarget (c: OneTimeCredentials): string | null {
-  if (!c.tienePublica || c.osFamily !== 'windows' || !c.host) return null
-  return c.port ? `${c.host}:${c.port}` : c.host
-}

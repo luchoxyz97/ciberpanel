@@ -2,7 +2,7 @@
   "dashboard.title": "Dashboard",
   "dashboard.allOperational": "All services operational",
   "dashboard.quickAccess": "Quick access",
-  "dashboard.credits": "Credits",
+  "dashboard.credits": "Time",
   "dashboard.resources": "Provisioned resources",
   "dashboard.machines": "machines",
   "dashboard.vcpus": "vCPUs",

@@ -14,8 +14,6 @@ import PlayIcon from '@mui/icons-material/PlayArrowOutlined'
 import StopIcon from '@mui/icons-material/StopOutlined'
 import RestartIcon from '@mui/icons-material/RestartAltOutlined'
 import DeleteIcon from '@mui/icons-material/DeleteOutline'
-import PauseIcon from '@mui/icons-material/PauseCircleOutlined'
-import ResumeIcon from '@mui/icons-material/PlayCircleOutlined'
 import HubIcon from '@mui/icons-material/HubOutlined'
 import HistoryIcon from '@mui/icons-material/HistoryOutlined'
 import RefreshIcon from '@mui/icons-material/RefreshOutlined'
@@ -50,7 +48,6 @@ export function VmListPage () {
   const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null)
   const [menuVm, setMenuVm] = useState<Vm | null>(null)
   const [deleteVm, setDeleteVm] = useState<Vm | null>(null)
-  const [suspendVm, setSuspendVm] = useState<Vm | null>(null)
   const [selection, setSelection] = useState<GridRowSelectionModel>([])
   const { setToast, toast } = useToast()
   const [error, setError] = useState<string | null>(null)
@@ -85,17 +82,10 @@ export function VmListPage () {
     onSuccess: (_data, id) => { forgetVm(id); setDeleteVm(null); invalidate(); setToast(t('vms.toast.deleted')) },
     onError
   })
-  const suspend = useMutation({
-    mutationFn: ({ id, suspended }: { id: number, suspended: boolean }) =>
-      suspended ? vmsApi.resume(id) : vmsApi.suspend(id),
-    onSuccess: (_d, v) => { setSuspendVm(null); invalidate(); setToast(v.suspended ? t('vms.toast.resumedShort') : t('vms.toast.suspended')) },
-    onError
-  })
 
   const canCreate = hasPermission('vms.create')
   const canPower = hasPermission('vms.power.own') || hasPermission('vms.power.all')
   const canDelete = hasPermission('vms.delete.own') || hasPermission('vms.delete.all')
-  const canSuspend = hasPermission('vms.suspend')
   const canAudit = hasPermission('audit.read')
 
   const rows = useMemo(() => {
@@ -304,7 +294,7 @@ export function VmListPage () {
       <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
         <MenuItem onClick={() => { navigate(`/vms/${menuVm!.id}`); setMenuAnchor(null) }}>{t('vms.list.detail')}</MenuItem>
         {canPower && !menuRunning && (
-          <MenuItem disabled={menuVm?.admin_suspended}
+          <MenuItem
             onClick={() => { power.mutate({ id: menuVm!.id, action: 'start' }); setMenuAnchor(null) }}>
             <ListItemIcon><PlayIcon fontSize="small" /></ListItemIcon> {t('vms.actions.start')}
           </MenuItem>
@@ -317,14 +307,6 @@ export function VmListPage () {
             <ListItemIcon><RestartIcon fontSize="small" /></ListItemIcon> {t('vms.actions.reboot')}
           </MenuItem>
         ]}
-        {canSuspend && (
-          <MenuItem onClick={() => { setSuspendVm(menuVm); setMenuAnchor(null) }}>
-            <ListItemIcon>
-              {menuVm?.admin_suspended ? <ResumeIcon fontSize="small" /> : <PauseIcon fontSize="small" />}
-            </ListItemIcon>
-            {menuVm?.admin_suspended ? t('vms.actions.resume') : t('vms.actions.suspend')}
-          </MenuItem>
-        )}
         <Divider />
         <MenuItem onClick={() => { navigate(`/vms/${menuVm!.id}?tab=network`); setMenuAnchor(null) }}>
           <ListItemIcon><HubIcon fontSize="small" /></ListItemIcon> {t('vms.list.viewNetwork')}
@@ -353,19 +335,6 @@ export function VmListPage () {
         onClose={() => setDeleteVm(null)}
       />
 
-      <ConfirmDialog
-        open={Boolean(suspendVm)}
-        title={suspendVm?.admin_suspended ? t('vms.actions.resumeVm') : t('vms.suspend.title')}
-        confirmLabel={suspendVm?.admin_suspended ? t('vms.actions.resume') : t('vms.actions.suspend')}
-        // Reanudar no destruye nada: no corresponde el botón rojo.
-        destructive={!suspendVm?.admin_suspended}
-        loading={suspend.isPending}
-        message={suspendVm?.admin_suspended
-          ? <>{t('vms.list.resumeBody', { name: suspendVm?.name || '' })}</>
-          : <>{t('vms.list.suspendBody', { name: suspendVm?.name || '' })}</>}
-        onConfirm={() => suspend.mutate({ id: suspendVm!.id, suspended: Boolean(suspendVm!.admin_suspended) })}
-        onClose={() => setSuspendVm(null)}
-      />
 
       {toast}
     </Box>

@@ -5,7 +5,7 @@ import {
 } from '@mui/material'
 import WarningIcon from '@mui/icons-material/WarningAmberRounded'
 import ContentCopyIcon from '@mui/icons-material/ContentCopyOutlined'
-import { useProvisioningStore, sshCommand, rdpTarget, type OneTimeCredentials } from './provisioningStore'
+import { useProvisioningStore, type OneTimeCredentials } from './provisioningStore'
 import type { CredentialsState } from '../../api/endpoints'
 import { useT } from '../../i18n/t'
 import { Trans } from '../../i18n/Trans'
@@ -80,9 +80,6 @@ export function CredentialsBanner ({ creds, credentials }: {
     navigator.clipboard.writeText(v).then(() => setCopied(true)).catch(() => {})
   }
 
-  const ssh = sshCommand(creds)
-  const rdp = rdpTarget(creds)
-
   return (
     <Paper
       elevation={0}
@@ -128,24 +125,11 @@ export function CredentialsBanner ({ creds, credentials }: {
               )}
         </Stack>
 
-        {ssh && (
-          <Box sx={{ mb: 2 }}>
-            <Field label={tr('vms.credentials.ssh')} value={ssh} mono onCopy={copy} />
-          </Box>
-        )}
-        {rdp && (
-          <Box sx={{ mb: 2 }}>
-            <Field label={tr('vms.credentials.rdp')} value={rdp} mono onCopy={copy} />
-            <Typography variant="caption" sx={{ color: (t) => t.palette.banner.textMuted }}>
-              {tr('vms.credentials.rdpFileHint')}
-            </Typography>
-          </Box>
-        )}
-
-        {/* En NAT no hay comando de acceso que dar: `sshCommand` y `rdpTarget`
-            devuelven null a propósito, porque la VM no es alcanzable desde
-            internet. La IP privada se muestra igual —le sirve para configurar
-            sus propios servicios y para que la encuentren sus vecinas— pero
+        {/* No hay comando de acceso que dar, y por eso este bloque no existe:
+            no se publica un solo puerto, así que no hay SSH ni RDP a los que
+            mandar a nadie. Se entra por la consola del panel, que es la única
+            vía y no depende de la red del huésped. La IP privada se muestra
+            igual —le sirve para configurar sus propios servicios— pero
             aclarando qué alcance tiene. */}
         {!creds.tienePublica && (
           <>

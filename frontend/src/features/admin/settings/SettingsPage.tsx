@@ -13,6 +13,7 @@ import { settingsApi, type EmailTemplate } from '../../../api/endpoints'
 import { CapacidadDelHost } from './CapacidadDelHost'
 import { PresupuestoDeClases } from './PresupuestoDeClases'
 import { PaquetesDeTiempo } from './PaquetesDeTiempo'
+import { ComoSeCobra } from './ComoSeCobra'
 import { useAuthStore } from '../../../auth/store'
 import { qk } from '../../../shared/queryKeys'
 import { PANEL_NAME_QUERY_KEY } from '../../../app/usePanelName'
@@ -326,6 +327,7 @@ export function SettingsPage () {
               tocan cuando cambia el hierro, que es casi nunca. */}
           <PresupuestoDeClases onError={setError} />
           <PaquetesDeTiempo onError={setError} />
+          <ComoSeCobra onError={setError} />
           <CapacidadDelHost onError={setError} />
         </>
       )}

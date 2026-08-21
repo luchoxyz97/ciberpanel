@@ -146,26 +146,6 @@ async function shutdownDomain (name, { waitMs = config.infra.virshShutdownTimeou
   return { stopped: false }
 }
 
-/**
- * Apagado para una suspension: pide el apagado ordenado y, si el huesped no
- * responde en 10 s, lo fuerza.
- *
- * Existe como funcion propia porque hay dos caminos que suspenden -la
- * suspension manual de un administrador y la automatica por falta de creditos-
- * y tienen que apagar igual. Duplicado, uno de los dos termina forzando de mas
- * o dejando la VM encendida "suspendida".
- */
-async function stopForSuspension (name) {
-  const state = await hostInventory.domainState(name)
-  // La bandera se saca SIEMPRE, incluso si ya estaba apagada: una VM suspendida
-  // no puede volver sola en el proximo reinicio del host, y llegar aca con la
-  // VM ya apagada es justo el caso en que nadie mas la iba a sacar.
-  await marcarArranqueAutomatico(name, false)
-  if (state !== 'running') return { alreadyStopped: true }
-  const { stopped } = await shutdownDomain(name, { waitMs: 10000 })
-  if (!stopped) await destroyDomain(name)
-  return { alreadyStopped: false, forced: !stopped }
-}
 
 /**
  * Cambia el medio de la bandeja de instalacion (`sdc`) de un dominio VIVO.
@@ -247,7 +227,6 @@ module.exports = {
   destroyDomain,
   rebootDomain,
   shutdownDomain,
-  stopForSuspension,
   insertMedia,
   ejectMedia,
   updateDevice,

@@ -449,6 +449,74 @@ router.post('/', authorize('payments.create'), validate(crearSchema), asyncHandl
   return created(res, { ...shape({ ...fila, preference_id: pref.id }), init_point: pref.init_point })
 }))
 
+/**
+ * La configuracion del cobro: como se carga tiempo, y con que etiquetas.
+ *
+ * ------------------------------------------------------------------------
+ * EL INTERRUPTOR QUE IMPORTA ES `topup_mode`
+ * ------------------------------------------------------------------------
+ *
+ * Apagar la pasarela se hace ACA y no vaciando `MP_ACCESS_TOKEN`, y la
+ * diferencia no es de comodidad: sin token, el barrido de pendientes deja de
+ * funcionar, asi que un pago hecho un minuto antes del apagado no se acredita
+ * NUNCA --- plata cobrada y tiempo no entregado. Con el interruptor, la pasarela
+ * deja de ofrecerse pero lo que ya estaba en vuelo termina de conciliarse.
+ *
+ * `manual` no es una opcion paralela sino el respaldo: con la pasarela apagada,
+ * el panel ofrece pedir la carga por ticket o por correo. Lo decide
+ * `resolverDisponibilidad`, que ya mira las tres condiciones --- modo, token y
+ * que haya al menos un paquete cargado ---, y por eso no hay un cuarto estado
+ * que elegir.
+ *
+ * ------------------------------------------------------------------------
+ * DOS MONEDAS, Y NO SON LA MISMA
+ * ------------------------------------------------------------------------
+ *
+ * `payment_currency` es la moneda REAL con la que cobra Mercado Pago (ARS): un
+ * codigo ISO, y si esta mal el pago se rechaza. `currency` es la ETIQUETA que el
+ * panel escribe al lado de un importe, texto libre. Estaban juntas y se
+ * confundian; van juntas igual pero cada una dice lo suyo.
+ */
+const ajustesSchema = z.object({
+  topup_mode: z.enum(['gateway', 'manual']).optional(),
+  manual_topup_instructions: z.string().max(2000).nullable().optional(),
+  payment_currency: z.string().min(3).max(8).optional(),
+  currency: z.string().min(1).max(16).optional(),
+  currency_position: z.enum(['prefix', 'suffix']).optional()
+})
+
+function shapeAjustes (s) {
+  return {
+    topup_mode: s.topup_mode,
+    manual_topup_instructions: s.manual_topup_instructions || null,
+    payment_currency: s.payment_currency,
+    currency: s.currency,
+    currency_position: s.currency_position,
+    // No se guarda: se releva. Es la diferencia entre "esta prendida" y "puede
+    // cobrar", y sin decirla el interruptor en `gateway` sin token se ve
+    // encendido y no cobra nada.
+    mp_configurado: mercadoPago.isConfigured()
+  }
+}
+
+router.get('/settings', authorize('settings.manage'), asyncHandler(async (_req, res) => {
+  const s = await db('billing_settings').where({ id: 1 }).first()
+  return ok(res, shapeAjustes(s))
+}))
+
+router.put('/settings', authorize('settings.manage'), validate(ajustesSchema), asyncHandler(async (req, res) => {
+  const antes = await db('billing_settings').where({ id: 1 }).first()
+  await db('billing_settings').where({ id: 1 }).update({ ...req.body, updated_at: db.fn.now() })
+  await audit.record(req, {
+    action: 'billing.settings.update',
+    targetType: 'billing_settings',
+    targetId: 1,
+    details: { antes: { topup_mode: antes.topup_mode, payment_currency: antes.payment_currency }, cambios: req.body }
+  })
+  const s = await db('billing_settings').where({ id: 1 }).first()
+  return ok(res, shapeAjustes(s))
+}))
+
 router.get('/', authorizeAny(...VER), asyncHandler(async (req, res) => {
   const todos = hasPermission(req.user, 'payments.read.all')
   const { page, limit, offset } = pagination(req.query)

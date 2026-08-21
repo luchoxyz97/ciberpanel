@@ -63,10 +63,18 @@ function forma (sesion, extra = {}) {
     usuario: sesion.usuario,
     password: sesion.password,
     vence_at: sesion.vence_at,
+    // El reloj esta congelado. Va al cliente y no solo a administracion: si no
+    // se lo decimos, ve un contador que no baja y no sabe si es un regalo o un
+    // error --- y en la duda, no usa la maquina.
+    sin_cargo: Boolean(sesion.sin_cargo),
     // Lo que la pantalla necesita para el reloj, ya calculado: restar fechas en
     // el navegador depende de que el reloj del telefono este bien puesto, y a
     // menudo no lo esta.
-    segundos_restantes: sesion.vence_at
+    //
+    // `null` cuando esta sin cargo, igual que cuando no hay vencimiento: la
+    // pantalla ya sabe dibujar "sin reloj", y mandar el numero congelado seria
+    // mandar una cuenta regresiva que miente.
+    segundos_restantes: (sesion.vence_at && !sesion.sin_cargo)
       ? Math.max(0, Math.round((new Date(sesion.vence_at).getTime() - Date.now()) / 1000))
       : null,
     ...extra
@@ -187,6 +195,50 @@ router.post('/:id/ajustar', authorize('billing.manage'), validate(z.object({
     details: { minutos: req.body.minutos, motivo: req.body.motivo, usuario: sesion.user_id }
   })
   return ok(res, forma(await db('sesiones').where({ id: sesion.id }).first()))
+}))
+
+/**
+ * «Sin cargo»: congelar el vencimiento de una sesion, o descongelarlo.
+ *
+ * Es el que deja regalar tiempo INDEFINIDO y poder deshacerlo. `vence_at` no se
+ * toca: prendido, el barrido saltea la sesion; apagado, vuelve la fecha que
+ * siempre estuvo guardada y el barrido hace lo que hubiera hecho sin el regalo
+ * --- si esa fecha ya paso, la termina en la pasada siguiente, que es un minuto.
+ *
+ * Por eso la respuesta trae `ya_vencida`: quien apaga el interruptor tiene que
+ * saber si acaba de programar un apagado inmediato o si a la persona todavia le
+ * queda su hora. Que se apague una maquina que se creia viva es la sorpresa que
+ * este campo evita.
+ *
+ * Motivo obligatorio al PRENDERLO y no al apagarlo: conceder es lo que hay que
+ * poder explicar despues; sacar un beneficio es volver al estado normal.
+ */
+router.post('/:id/sin-cargo', authorize('billing.manage'), validate(z.object({
+  activo: z.boolean(),
+  motivo: z.string().max(255).optional()
+}).refine((b) => !b.activo || (b.motivo || '').trim().length >= 3, {
+  message: 'Poné un motivo: en dos meses es la única respuesta a «¿por qué esta cuenta no vencía?»',
+  path: ['motivo']
+})), asyncHandler(async (req, res) => {
+  const r = await sesiones.ponerSinCargo(Number(req.params.id), {
+    activo: req.body.activo,
+    actorId: req.user.id,
+    motivo: req.body.motivo || null
+  })
+  await audit.record(req, {
+    action: req.body.activo ? 'sesion.sin_cargo.conceder' : 'sesion.sin_cargo.quitar',
+    targetType: 'sesion',
+    targetId: r.sesion.id,
+    details: {
+      motivo: req.body.motivo || null,
+      usuario: r.sesion.user_id,
+      // La fecha que quedo guardada abajo del regalo. Es el dato que hace
+      // auditable la operacion: sin el, no se puede saber cuanto se regalo.
+      vence_at: r.sesion.vence_at,
+      ya_vencida: r.yaVencida
+    }
+  })
+  return ok(res, { ...forma(r.sesion), ya_vencida: r.yaVencida })
 }))
 
 /** El estado de las dos colas. Lo mira la pantalla de espera y la de administración. */

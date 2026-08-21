@@ -138,6 +138,7 @@ test('ninguna ruta GET del panel contesta 500', async () => {
     // --- Pagos ---
     '/api/payments',
     '/api/payments/methods',
+    '/api/payments/settings',
     // --- Soporte ---
     '/api/support/tickets',
     `/api/support/tickets/${ticketId}`

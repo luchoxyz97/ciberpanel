@@ -316,6 +316,10 @@ async function terminar (sesionId, { motivo = 'terminada', devolver = false } = 
  * extendio el unico dato correcto es el vencimiento.
  */
 function minutosSobrantes (sesion) {
+  // Una sesion sin cargo no devuelve nada: no se le descontaron minutos del
+  // banco mientras estuvo congelada, asi que no hay sobrante que acreditar.
+  // Devolver algo aca seria FABRICAR tiempo a partir de un regalo.
+  if (sesion.sin_cargo) return 0
   if (!sesion.vence_at) return 0
   const restanMs = new Date(sesion.vence_at).getTime() - Date.now()
   return Math.max(0, Math.round((restanMs / 60000) * 10000) / 10000)
@@ -352,6 +356,39 @@ async function extender (sesionId, minutos) {
   })
 }
 
+/**
+ * Prende o apaga el «sin cargo» de una sesion viva.
+ *
+ * Es reversible A PROPOSITO, y es todo el punto: `vence_at` no se toca nunca.
+ * Prendido, el barrido saltea la sesion y la maquina no vence; apagado, vuelve
+ * la fecha que siempre estuvo ahi y el barrido hace lo que hubiera hecho --- si
+ * ya paso, la termina en la pasada siguiente.
+ *
+ * Devuelve tambien si la fecha guardada ya quedo en el pasado, porque quien
+ * apaga el interruptor tiene derecho a saber que eso significa "se apaga en
+ * menos de un minuto" y no "vuelve a tener su hora".
+ */
+async function ponerSinCargo (sesionId, { activo, actorId, motivo = null }) {
+  const sesion = await db('sesiones').where({ id: sesionId }).first()
+  if (!sesion) throw ApiError.notFound(`No existe la sesión ${sesionId}`)
+  if (!['activa', 'preparando', 'en_cola'].includes(sesion.estado)) {
+    throw ApiError.conflict('La sesión ya terminó')
+  }
+
+  await db('sesiones').where({ id: sesionId }).update(activo
+    ? { sin_cargo: true, sin_cargo_por: actorId, sin_cargo_desde: db.fn.now(), sin_cargo_motivo: motivo, updated_at: db.fn.now() }
+    // Se limpia todo el juego: dejar el motivo de un beneficio que ya no esta es
+    // dejar una pantalla que dice que sigue.
+    : { sin_cargo: false, sin_cargo_por: null, sin_cargo_desde: null, sin_cargo_motivo: null, updated_at: db.fn.now() })
+
+  const fresca = await db('sesiones').where({ id: sesionId }).first()
+  return {
+    sesion: fresca,
+    // Sin `sin_cargo`, ¿ya estaria vencida?
+    yaVencida: Boolean(fresca.vence_at && new Date(fresca.vence_at).getTime() <= Date.now())
+  }
+}
+
 /** El latido de la consola. Lo llama el barrido de WebSockets. */
 async function tocar (sesionId) {
   await db('sesiones').where({ id: sesionId, estado: 'activa' })
@@ -368,8 +405,17 @@ async function tocar (sesionId) {
  *     esta esperando.
  */
 async function barrer () {
+  // `sin_cargo` deja la sesion afuera de las DOS reglas, y de las dos a
+  // proposito: una maquina regalada tampoco se recoge por estar sin latido ---
+  // el sentido de regalarla es que siga ahi cuando la persona vuelva.
+  //
+  // Se filtra por la marca y NO por `vence_at`, que sigue guardado y sin tocar.
+  // Apagar la marca devuelve la fecha original, y si ya paso, el proximo barrido
+  // --- un minuto despues --- termina la sesion. Eso es exactamente lo que se
+  // quiere: sacar el beneficio hace lo que hubiera pasado sin el.
   const vencidas = await db('sesiones')
     .whereIn('estado', ['activa', 'preparando'])
+    .where('sin_cargo', false)
     .whereNotNull('vence_at')
     .where('vence_at', '<', db.fn.now())
     .pluck('id')
@@ -377,6 +423,7 @@ async function barrer () {
   const abandonadas = await db('sesiones')
     .join('clases_de_servicio', 'clases_de_servicio.id', 'sesiones.clase_id')
     .where('sesiones.estado', 'activa')
+    .where('sesiones.sin_cargo', false)
     .where('clases_de_servicio.acredita_sobrante', false)
     .whereNotNull('sesiones.visto_at')
     .where('sesiones.visto_at', '<', db.raw('DATE_SUB(NOW(), INTERVAL ? SECOND)', [GRACIA_GRATIS_MS / 1000]))
@@ -413,6 +460,7 @@ module.exports = {
   barrer,
   sesionViva,
   minutosSobrantes,
+  ponerSinCargo,
   minutosParaLaSesion,
   nombreDeVm,
   imagenesDeLaClase,

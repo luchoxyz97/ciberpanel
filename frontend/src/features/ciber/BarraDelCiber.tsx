@@ -1,41 +1,64 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
-  AppBar, Avatar, Box, Divider, IconButton, ListItemIcon, Menu, MenuItem,
-  Toolbar, Typography
+  AppBar, Box, Button, Divider, IconButton, ListItemIcon, Menu, MenuItem,
+  Toolbar, Typography, alpha
 } from '@mui/material'
 import PersonIcon from '@mui/icons-material/PersonOutline'
 import LogoutIcon from '@mui/icons-material/LogoutOutlined'
 import DashboardIcon from '@mui/icons-material/SpaceDashboardOutlined'
 import ScheduleIcon from '@mui/icons-material/ScheduleOutlined'
+import ComputerIcon from '@mui/icons-material/ComputerOutlined'
+import SupportIcon from '@mui/icons-material/SupportAgentOutlined'
 import { useQuery } from '@tanstack/react-query'
 import { PanelBrand } from '../../shared/PanelBrand'
+import { UserAvatar } from '../../shared/UserAvatar'
 import { useAuthStore } from '../../auth/store'
 import { authApi } from '../../api/endpoints'
 import { ciberApi } from '../../api/ciber'
 import { resetAppQueries } from '../../app/queryClient'
 
 /**
- * La barra de la pantalla del cliente.
+ * La barra de la cara del cliente.
  *
- * Es la MISMA que la del login — marca a la izquierda, `color="appBar"`,
- * `position="fixed"` con su espaciador — y eso es deliberado: quien viene de
- * registrarse tiene que reconocer que sigue en el mismo lugar. Una pantalla sin
- * barra después de tres con barra se lee como que algo salió mal.
+ * ------------------------------------------------------------------------
+ * NAVEGACIÓN HORIZONTAL, NO UN CAJÓN
+ * ------------------------------------------------------------------------
  *
- * Lo que cambia es la derecha: acá hay sesión, así que en vez de los selectores
- * de idioma y tema va la cuenta — mirar el perfil, cambiar la contraseña,
- * cerrar sesión. Sin esto, alguien que entra a `/ciber` no tiene forma de salir
- * ni de tocar su cuenta: la pantalla del cliente no tiene menú lateral a
- * propósito, y sin la barra queda encerrado.
+ * El panel usa una barra lateral. Acá hay tres destinos —la máquina, el soporte
+ * y la cuenta— y una barra lateral para tres cosas es un cajón que hay que abrir
+ * para descubrir que casi no tiene nada adentro. Van horizontales y a la vista.
  *
- * No se reusó `PublicLayout` tal cual porque aquel centra un `Paper` con un
- * título — el molde de un formulario — y esta pantalla es un botón grande y un
- * reloj. Compartir el marco entero habría metido la pantalla del cliente
- * adentro de una tarjeta que no le sirve.
+ * ------------------------------------------------------------------------
+ * CÓMO ENTRA EN UN TELÉFONO
+ * ------------------------------------------------------------------------
+ *
+ * En 360 px no entran marca + dos destinos + reloj + avatar en una sola línea, y
+ * la salida fácil —esconderlos en un menú de hamburguesa— es exactamente lo que
+ * no queremos. Así que la barra tiene **dos filas en el teléfono y una sola de
+ * ahí para arriba**:
+ *
+ *   fila 1   marca · (destinos, sólo en sm+) · reloj · avatar
+ *   fila 2   los destinos, sólo en xs
+ *
+ * La segunda fila **scrollea de costado** y no se apila: es la misma regla que
+ * el resto del panel —tablas y pestañas scrollables— y evita que la barra crezca
+ * en alto cada vez que aparece un destino nuevo. El scroll va sin barra visible
+ * porque en un teléfono se arrastra con el dedo, no con la rueda.
+ *
+ * El reloj y el avatar NUNCA se van: son el saldo y la salida. Lo que se mueve
+ * de fila son los destinos, que es lo que se puede leer en dos renglones sin
+ * que nadie se pierda.
  */
+
+const DESTINOS = [
+  { a: '/ciber', texto: 'Mi compu', icono: <ComputerIcon fontSize="small" />, exacto: true },
+  { a: '/ciber/soporte', texto: 'Soporte', icono: <SupportIcon fontSize="small" />, exacto: false }
+]
+
 export function BarraDelCiber () {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const user = useAuthStore((s) => s.user)
   const clear = useAuthStore((s) => s.clear)
   const refreshToken = useAuthStore((s) => s.refreshToken)
@@ -62,41 +85,104 @@ export function BarraDelCiber () {
     navigate('/login')
   }
 
-  const inicial = (user?.full_name || user?.email || '?').trim().charAt(0).toUpperCase()
+  const activo = (d: typeof DESTINOS[number]) =>
+    d.exacto ? pathname === d.a : pathname.startsWith(d.a)
+
+  const destinos = (
+    <>
+      {DESTINOS.map((d) => (
+        <Button
+          key={d.a}
+          size="small"
+          startIcon={d.icono}
+          onClick={() => navigate(d.a)}
+          sx={{
+            color: 'inherit',
+            flexShrink: 0,
+            // Subrayado y no un color de fondo: el fondo compite con el de la
+            // barra y en el tema oscuro casi no se ve.
+            borderRadius: 0,
+            borderBottom: '2px solid',
+            borderColor: activo(d) ? 'currentColor' : 'transparent',
+            opacity: activo(d) ? 1 : 0.75,
+            fontWeight: activo(d) ? 600 : 400
+          }}
+        >
+          {d.texto}
+        </Button>
+      ))}
+    </>
+  )
 
   return (
     <>
       <AppBar position="fixed" color="appBar" sx={{ zIndex: (t) => t.zIndex.drawer + 1 }}>
-        <Toolbar sx={{ gap: 1 }}>
+        <Toolbar sx={{ gap: 1, minHeight: { xs: 56 } }}>
           <PanelBrand />
+
+          {/* En pantalla ancha, los destinos van acá mismo, al lado de la marca:
+              es donde los busca quien viene de un escritorio. */}
+          <Box sx={{ display: { xs: 'none', sm: 'flex' }, gap: 0.5, ml: 2 }}>
+            {destinos}
+          </Box>
+
           <Box sx={{ flexGrow: 1 }} />
 
           {/* Los minutos a favor. `0` también se muestra: saber que no queda
               nada es tan útil como saber cuánto queda, y esconderlo deja a
               alguien apretando un botón que no va a andar. */}
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mr: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
             <ScheduleIcon sx={{ fontSize: 18, opacity: 0.9 }} />
             <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
               {saldo.data ? `${saldo.data.minutos} min` : '—'}
             </Typography>
           </Box>
 
-          <IconButton onClick={(e) => setMenu(e.currentTarget)} size="small" sx={{ ml: 1 }}>
-            <Avatar sx={{ width: 32, height: 32, fontSize: 15 }}>{inicial}</Avatar>
+          {/* `UserAvatar` y no un `<Avatar>` con la inicial escrita a mano: es
+              el que sabe de `avatar_key` y de la URL de la foto. Escrito a mano
+              acá, la barra del cliente mostraba SIEMPRE la inicial aunque la
+              persona tuviera foto puesta —y cambiarla en «Mi cuenta» no hacía
+              nada visible—. El respaldo a la inicial lo trae solo, y también
+              cubre la foto que ya no está. */}
+          <IconButton onClick={(e) => setMenu(e.currentTarget)} size="small" sx={{ ml: 0.5, flexShrink: 0 }}
+            aria-label="Mi cuenta">
+            <UserAvatar
+              name={user?.full_name} email={user?.email} avatarKey={user?.avatar_key} size={32}
+              sx={{ bgcolor: (t) => alpha(t.palette.appBar.contrastText, 0.25), color: 'appBar.contrastText' }}
+            />
           </IconButton>
         </Toolbar>
+
+        {/* La segunda fila, sólo en el teléfono. Scrollea de costado en vez de
+            apilarse: la barra tiene que seguir midiendo lo mismo cuando aparezca
+            un destino más. */}
+        <Box sx={{
+          display: { xs: 'flex', sm: 'none' },
+          gap: 0.5,
+          px: 1,
+          pb: 0.5,
+          overflowX: 'auto',
+          // Sin barra de scroll: en un teléfono se arrastra con el dedo, y la
+          // barra le comería alto a una fila que ya es baja.
+          scrollbarWidth: 'none',
+          '&::-webkit-scrollbar': { display: 'none' }
+        }}>
+          {destinos}
+        </Box>
       </AppBar>
 
       <Menu anchorEl={menu} open={Boolean(menu)} onClose={() => setMenu(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
-        <Box sx={{ px: 2, py: 1 }}>
-          <Typography variant="body2" fontWeight={500}>{user?.full_name}</Typography>
-          <Typography variant="caption" color="text.secondary">{user?.email}</Typography>
+        <Box sx={{ px: 2, py: 1, maxWidth: 260 }}>
+          <Typography variant="body2" fontWeight={500} noWrap>{user?.full_name}</Typography>
+          <Typography variant="caption" color="text.secondary" noWrap display="block">{user?.email}</Typography>
         </Box>
         <Divider />
 
-        <MenuItem onClick={() => { setMenu(null); navigate('/profile') }}>
+        {/* `/ciber/perfil` y no `/profile`: es la MISMA pantalla, pero aquella
+            vive adentro del panel y a un cliente lo rebota `SoloAdministracion`. */}
+        <MenuItem onClick={() => { setMenu(null); navigate('/ciber/perfil') }}>
           <ListItemIcon><PersonIcon fontSize="small" /></ListItemIcon>
           Mi cuenta
         </MenuItem>
@@ -116,8 +202,10 @@ export function BarraDelCiber () {
         </MenuItem>
       </Menu>
 
-      {/* Espaciador: la barra es `fixed`, igual que en el login. */}
-      <Toolbar />
+      {/* Espaciador. Es un `<Toolbar/>` más la segunda fila cuando existe: sin
+          contarla, el contenido arranca tapado por los destinos en el teléfono. */}
+      <Toolbar sx={{ minHeight: { xs: 56 } }} />
+      <Box sx={{ display: { xs: 'block', sm: 'none' }, height: 40 }} />
     </>
   )
 }

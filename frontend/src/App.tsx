@@ -3,9 +3,10 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { Box, CircularProgress } from '@mui/material'
 import { AppShell } from './layout/AppShell'
 import { AuthGuard, PermissionGuard } from './auth/AuthGuard'
-import { Navigate } from 'react-router-dom'
+import { Navigate, Outlet } from 'react-router-dom'
 import { useAuthStore } from './auth/store'
 import { DashboardPage } from './features/dashboard/DashboardPage'
+import { BarraDelCiber } from './features/ciber/BarraDelCiber'
 
 /**
  * Lo que NO baja al entrar.
@@ -89,8 +90,26 @@ export function App () {
               mismo motivo que la consola: no tiene barra lateral, ni buscador,
               ni menú de administración. Es una pantalla y un botón. Meterla
               adentro del panel la rodearía de todo lo que el cliente no tiene
-              por qué ver — y de vocabulario que no entiende. */}
-          <Route path="/ciber" element={<AuthGuard><CiberPage /></AuthGuard>} />
+              por qué ver — y de vocabulario que no entiende.
+
+              El soporte cuelga de acá y no de `/soporte`, que vive adentro del
+              panel: son las MISMAS pantallas con otro marco. Un cliente que
+              entra a `/soporte` rebota contra `SoloAdministracion` —no tiene
+              `vms.read.all`— y termina de vuelta en `/ciber` sin haber podido
+              abrir un ticket. Que es justo cuando más lo necesita: si no puede
+              usar su máquina, el ticket es su único canal. */}
+          <Route path="/ciber" element={<AuthGuard><MarcoDelCliente /></AuthGuard>}>
+            <Route index element={<CiberPage />} />
+            {/* `soloMios`: un administrador que entra por acá está de cliente,
+                y la bandeja de todo el mundo no es lo que vino a ver. */}
+            <Route path="soporte" element={<SupportListPage soloMios />} />
+            <Route path="soporte/:id" element={<SupportTicketPage soloMios />} />
+            {/* La MISMA `ProfilePage` que usa el panel, con otro marco. Es lo
+                que React deja hacer y lo que conviene: la cuenta es la cuenta,
+                y mantener dos pantallas para editar el mismo nombre es
+                mantener dos pantallas que se van a desincronizar. */}
+            <Route path="perfil" element={<ProfilePage />} />
+          </Route>
           {/* TODO el panel queda detrás de un permiso de administración.
               No es cosmética: el cliente del ciber ya no tiene permisos sobre
               VMs (ver `USER_PERMISSIONS` en el backend), así que estas pantallas
@@ -131,6 +150,44 @@ export function App () {
         </Routes>
       </Suspense>
     </BrowserRouter>
+  )
+}
+
+/**
+ * El marco de la cara del cliente: la barra de arriba, y nada más.
+ *
+ * ------------------------------------------------------------------------
+ * NO HAY TABLERO, Y ES LA DECISIÓN
+ * ------------------------------------------------------------------------
+ *
+ * El panel tiene `AppShell`: barra lateral, buscador, menú de administración y
+ * un tablero de inicio con gráficos de capacidad. Nada de eso le sirve a alguien
+ * que vino a usar una computadora por un rato — es vocabulario y navegación de
+ * un producto distinto. Acá la barra es una sola línea y la pantalla que sigue
+ * está centrada y sola.
+ *
+ * ------------------------------------------------------------------------
+ * LAS VISTAS SON LAS MISMAS
+ * ------------------------------------------------------------------------
+ *
+ * El soporte y el perfil que cuelgan de `/ciber` son **exactamente los mismos
+ * componentes** que usa el panel; lo único que cambia es el marco. Mantener una
+ * segunda pantalla para editar el mismo nombre, o para escribir el mismo ticket,
+ * es mantener dos cosas que se desincronizan — y la que se olvida es siempre la
+ * del cliente, que es la que menos se mira.
+ *
+ * El ancho es generoso (900) porque el soporte lleva conversaciones y adjuntos;
+ * la pantalla del ciber se estrecha por su cuenta ahí adentro, que es donde esa
+ * decisión corresponde.
+ */
+function MarcoDelCliente () {
+  return (
+    <>
+      <BarraDelCiber />
+      <Box sx={{ maxWidth: 900, mx: 'auto', p: { xs: 2, sm: 3 }, pb: 6 }}>
+        <Outlet />
+      </Box>
+    </>
   )
 }
 

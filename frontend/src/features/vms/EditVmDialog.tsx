@@ -3,7 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, Stack, TextField,
   Typography, Alert, Box, Divider, Grid2 as Grid, CircularProgress, Table,
-  TableBody, TableCell, TableRow
+  TableBody, TableCell, TableRow, FormControlLabel, Switch
 } from '@mui/material'
 import { vmsApi, hostApi, type Vm, type EditPreview } from '../../api/endpoints'
 import { useDebounced } from '../../shared/useDebounced'
@@ -11,6 +11,7 @@ import { errorMessage } from '../../shared/errorMessage'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { qk } from '../../shared/queryKeys'
 import { useT } from '../../i18n/t'
+import { useFormato } from '../../i18n/format'
 import { Trans } from '../../i18n/Trans'
 
 /**
@@ -37,7 +38,10 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
   onDone: (mensaje: string) => void
 }) {
   const t = useT()
+  const { fecha } = useFormato()
   const [error, setError] = useState<string | null>(null)
+  const [motivoSinCargo, setMotivoSinCargo] = useState('')
+  const [avisoSinCargo, setAvisoSinCargo] = useState<string | null>(null)
   const [form, setForm] = useState({
     vcpus: String(vm.vcpus),
     memory_mb: String(vm.memory_mb),
@@ -101,6 +105,27 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
     staleTime: 30_000
   })
 
+  /**
+   * «Sin cargo»: congelar el vencimiento de la sesión, sin borrarlo.
+   *
+   * Va aparte de `guardar` y se aplica en el acto, sin pasar por la
+   * previsualización ni por «Aplicar». No es una inconsistencia: los otros
+   * cambios necesitan la VM apagada y tocan hierro; esto es una marca en una
+   * fila, se puede hacer con la máquina encendida y con alguien usándola —que es
+   * justamente cuando hace falta.
+   */
+  const sinCargo = useMutation({
+    mutationFn: (activo: boolean) =>
+      vmsApi.sinCargo(vm.sesion!.id, { activo, motivo: activo ? (motivoSinCargo || 'Concedido desde el panel') : undefined }),
+    onSuccess: (r) => {
+      setAvisoSinCargo(!r.sin_cargo && r.ya_vencida
+        ? 'Le quitaste el beneficio y la fecha guardada ya pasó: la máquina se apaga en el próximo barrido, que es menos de un minuto.'
+        : null)
+      onDone(r.sin_cargo ? 'La máquina ya no vence' : 'Volvió a correr el reloj')
+    },
+    onError: (e) => setError(errorMessage(e, 'No se pudo cambiar'))
+  })
+
   const guardar = useMutation({
     mutationFn: () => vmsApi.resize(vm.id, cambios),
     onSuccess: () => onDone(t('vms.edit.toastUpdated')),
@@ -159,6 +184,56 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
               </Grid>
             </Grid>
           </Box>
+          {/* --- Sin cargo ------------------------------------------------
+              Sólo si la máquina es de una sesión: las de trabajo no tienen
+              reloj, y ofrecer congelar algo que no corre es ofrecer nada.
+
+              Se aplica en el acto y con la VM encendida, a diferencia del resto
+              de este diálogo. Es a propósito: el momento en que uno quiere
+              regalar tiempo es mientras la persona está usando la máquina. */}
+          {vm.sesion && (
+            <Box>
+              <Divider sx={{ mb: 2 }} />
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={vm.sesion.sin_cargo}
+                    disabled={sinCargo.isPending}
+                    onChange={(e) => sinCargo.mutate(e.target.checked)}
+                  />
+                }
+                label={<Typography variant="subtitle2">Sin cargo (no vence)</Typography>}
+              />
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                Congela el vencimiento <b>sin borrarlo</b>. Mientras esté puesto la
+                máquina no se apaga sola; al sacarlo vuelve la fecha real y todo
+                sigue como si el beneficio no hubiera existido.
+                {vm.sesion.vence_at && (
+                  <> Vence el <b>{fecha(vm.sesion.vence_at)}</b>{vm.sesion.sin_cargo ? ' — hoy congelado.' : '.'}</>
+                )}
+              </Typography>
+              {vm.sesion.sin_cargo && vm.sesion.sin_cargo_motivo && (
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                  Motivo: {vm.sesion.sin_cargo_motivo}
+                </Typography>
+              )}
+              {/* El motivo se pide ANTES de prender, no después: una vez puesto,
+                  el interruptor ya no lo pide y quedaría sin explicación. */}
+              {!vm.sesion.sin_cargo && (
+                <TextField
+                  fullWidth size="small" sx={{ mt: 1.5 }} label="Motivo"
+                  value={motivoSinCargo}
+                  helperText="Queda en la bitácora. En dos meses es la única respuesta a «¿por qué esta cuenta no vencía?»."
+                  onChange={(e) => setMotivoSinCargo(e.target.value)}
+                />
+              )}
+              {avisoSinCargo && (
+                <Alert severity="warning" sx={{ mt: 1.5 }} onClose={() => setAvisoSinCargo(null)}>
+                  {avisoSinCargo}
+                </Alert>
+              )}
+            </Box>
+          )}
         </Stack>
 
         {/* --- Qué va a pasar --------------------------------------------- */}

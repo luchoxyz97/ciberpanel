@@ -1,29 +1,56 @@
-# LuchoVMs
+# El ciber
 
-Panel web para administrar máquinas virtuales KVM sobre este host, con RBAC, créditos y planes, catálogo de plantillas y consolas web. Especificación original en `/root/vpscp.md`.
+Un ciber virtual: se compra tiempo y se recibe una computadora de escritorio,
+que se usa **desde el navegador del teléfono**. Cada sesión es una VM de verdad
+—KVM sobre este host—, creada al momento y destruida cuando el tiempo se acaba.
 
-**Estado: Fases 1-4 en producción.** Backend Node/Express (RBAC, ABMs, motor de VMs vía libvirt, motor de red/NAT/firewall por VM, créditos y facturación por hora) corriendo como servicio systemd (`vpscp-backend`), y frontend React/MUI completo desplegado. Acceso tanto por LAN como público vía `vms.luchoxyz97.com` / `api-vms.luchoxyz97.com` (ver "Acceso al panel" más abajo).
+Es un **fork** del panel de hosting del que salió (`luchovm_cloudpanel`). El
+parentesco importa para leer el código: casi todo lo que hay acá ya estaba, y lo
+que hubo que hacer fue **borrar**, no agregar. Se fueron los puertos publicados,
+las IPs públicas dedicadas, la VPN, las redes privadas, los presupuestos, el
+catálogo de planes y los créditos. Quedó el motor de VMs, la consola y el alta
+con cloud-init.
+
+**Las dos caras.** Son dos productos distintos sobre el mismo backend, y no se
+mezclan:
+
+- **`/ciber` — el cliente.** No sabe lo que es una VM ni tiene por qué saberlo.
+  Ve un botón grande, un reloj y sus credenciales. Móvil y vertical primero.
+- **`/` — la administración.** El panel heredado: máquinas, plantillas, usuarios,
+  topes, paquetes de tiempo. Acá el usuario es el que administra.
+
+**El saldo es TIEMPO, no plata.** Se vende en paquetes (30 min, 1 h, 3 h) y se
+descuenta por segundo. Los minutos llevan origen: los **pagos** vuelven al banco
+si terminás la sesión antes; los **gratis** no vuelven nunca, y esa asimetría es
+lo que cierra el agujero de pedir una gratis, cortarla al minuto dos y acumular.
+
+**Estado:** en producción sobre `/opt/cibercp`, servicio `cibercp-backend`.
 
 ---
 
 ## Estructura
 
 ```
-/opt/vpscp
+/opt/cibercp
 ├── backend/
 │   ├── src/
 │   │   ├── config/        index.js (env) · rbac.js (roles y permisos)
+│   │   │                  emailTemplates.js (los cuerpos de fábrica)
 │   │   ├── db/            knex.js
-│   │   ├── middleware/    auth · validate · audit · errorHandler
-│   │   ├── routes/        auth · roles · users · templates · plans · billing
-│   │   │                  ipPool · vms · networkBridges · network · audit · settings
-│   │   │                  quotes (presupuestos: preview, ABM y PDF)
-│   │   ├── services/      vmProvisioning (alta, edición, REINSTALACIÓN, baja)
+│   │   ├── middleware/    auth · validate · audit · captcha · errorHandler
+│   │   ├── routes/        auth · roles · users · templates · vms · host
+│   │   │                  sesiones · tiempo · clases   ← el ciber
+│   │   │                  payments · network · support · audit · settings
+│   │   ├── services/      --- el ciber ---
+│   │   │                  sesiones (el ciclo: pedir, entregar, terminar)
+│   │   │                  presupuesto (cuánto hierro le toca a cada clase)
+│   │   │                  cola (la estimación, con el arranque adentro)
+│   │   │                  palabrasFaciles (la contraseña que se tipea con el pulgar)
+│   │   │                  --- heredado del panel ---
+│   │   │                  vmProvisioning (alta, edición, reinstalación, baja)
 │   │   │                  cloudInit (seed NoCloud) · libvirtXml/Domain · diskImage
-│   │   │                  billing (créditos, planes, cobro por hora)
-│   │   │                  trialAccounts (cuentas de prueba: sus cuatro límites)
 │   │   │                  networkEngine · nftGenerator/Apply · osDetect · guestAgent
-│   │   │                  guestNetwork → linuxNetwork/windowsNetwork (red del huésped)
+│   │   │                  guestNetwork → linuxNetwork/windowsNetwork
 │   │   │                  windowsFirstBoot  credencial escrita en el DISCO del clon
 │   │   │                                    antes del primer arranque (libguestfs)
 │   │   │                  windowsCredentials/linuxCredentials  la misma credencial
@@ -34,67 +61,49 @@ Panel web para administrar máquinas virtuales KVM sobre este host, con RBAC, cr
 │   │   │                  templateBuild · windowsUnattend (armado desatendido)
 │   │   │                  vmTyping (teclea adentro de la VM por send-key)
 │   │   │                  mailer · mailQueue · mailTemplates · secretBox
-│   │   │                  wgEngine/wgConfig/wgKeys · vpnAllocator/vpnEligibility
-│   │   │                  cotizables (registro de conceptos cotizables)
-│   │   │                  quoting (motor de presupuestos) · quotePdf
-│   │   │                  supportTickets · promoCodes · avatars · authTokens
-│   │   │                  vmUsage (consumo real) · spiceProxy · serialConsole · consolePipe
-│   │   │                  consoleTickets · hostInventory · hostRoute
-│   │   ├── utils/         errors · http
+│   │   │                  mercadoPago (la pasarela) · supportTickets · avatars
+│   │   │                  authTokens · privateIpAllocator · hostCapacity
+│   │   │                  spiceProxy · serialConsole · consolePipe · consoleTickets
+│   │   │                  hostInventory · vmState · vmUsage
+│   │   ├── utils/         errors · http · schemas
 │   │   ├── app.js
 │   │   └── server.js
-│   ├── assets/fonts/      DejaVu, embebida en el PDF de los presupuestos
-│   ├── migrations/        57 migraciones Knex
-│   ├── seeds/             roles+permisos · superadmin · plantillas · adopción · bridges
-│   │                      migración a gestionadas · planes y precios · plantillas de correo
+│   ├── migrations/        el historial completo, del panel y del ciber
+│   ├── seeds/             roles+permisos · superadmin · plantillas · bridge · correos
 │   ├── scripts/           create-admin.js (primer superadmin — la única puerta)
-│   │                      import-ips.js (carga masiva del pool, manual)
-│   │                      backfill-legacy-ports.js (puertos de las VMs pre-panel)
+│   │                      importar-vms-del-host.js (las que ya estaban en el host)
+│   ├── test/              node:test. `apiSinQuinientos` recorre TODOS los GET
 │   ├── knexfile.js
 │   └── .env               (no versionado — ver .env.example)
 ├── deploy/                Todo lo necesario para levantarlo en otra máquina
-│   ├── install.sh         Instalador de una pasada sobre Debian 13 limpio
-│   ├── backup.sh          Base + .env + red del host + XML de los dominios
-│   ├── restore.sh         Restauración sobre una instalación nueva
-│   ├── vpscp-backend.service
-│   ├── nginx/             Vhosts de ejemplo (panel y API)
-│   └── network/           Plantillas de los bridges wanip y vmlan
-├── templates/             Generacion de plantillas (scripts + guia operativa)
-│   ├── README.md          Que correr y en que orden
-│   ├── fetch-linux.sh     Descarga y verifica las imagenes cloud de Linux
-│   ├── fetch-payload.sh   Baja cloudbase-init y los drivers virtio
+│   ├── install.sh · backup.sh · restore.sh
+│   ├── nginx/             Vhost de ejemplo
+│   └── network/           Plantilla del bridge ciberlan
+├── templates/             Generación de plantillas (scripts + guía operativa)
+│   ├── fetch-linux.sh · fetch-payload.sh
 │   ├── make-unattend.sh · build-windows.sh · type-into-vm.sh
 │   └── payload/           setup.ps1 · SetupComplete.cmd · configs de cloudbase-init
 ├── docs/
 │   ├── instalacion.md     Instalar desde cero y reinstalar tras formatear
 │   ├── api.md             Esquema REST, permisos por endpoint, modelo de datos
 │   ├── plantillas.md      Cómo armar plantillas Linux y Windows
-│   ├── runbook-network.md Deny-by-default: qué filtra, cómo se verifica, rollback
-│   └── openapi.yaml       OpenAPI 3.1 (DESACTUALIZADO — ver el aviso adentro)
-└── frontend/              Vite + React + TS + MUI v6 (deployado en /var/www/vpscp-frontend)
+│   ├── runbook-network.md La única regla de red que sobrevive, y cómo se verifica
+│   └── wiki/              El manual, en HTML
+└── frontend/              Vite + React + TS + MUI v6 (en /var/www/cibercp-frontend)
     └── src/
-        ├── theme/theme.ts  Lenguaje visual de Google Cloud -- tocar ACA, no en las páginas
-        ├── layout/         AppShell (barra + cajón colapsable)
-        ├── shared/         Lo que estaba copiado 3+ veces: queryKeys (claves canónicas),
-        │                   errorMessage, constants, format, useToast, ErrorAlert,
-        │                   PageHeader, conCola, useDebounced, useWindowFocused
-        │                   tarifas (la fórmula de precio, antes copiada en el alta)
-        │                   CtaPresupuesto (la leyenda, en shared para no arrastrar
-        │                                   el chunk del simulador al alta de VM)
-        ├── auth/           store · AuthGuard · useAuthMe (reconciliación de sesión)
-        └── features/search/ Buscador global de la barra
-
-/var/lib/libvirt/
-├── templates/             Imágenes base .qcow2 del catálogo
-├── isos/                  ISOs de instalación (Windows, virtio-win)
-└── build/                 Automatización del armado de plantillas Windows
-    ├── make-unattend.sh   Genera autounattend.xml + ISO de respuestas
-    ├── build-windows.sh   Define y arranca la VM de build desatendido
-    ├── type-into-vm.sh    Tipea por virsh send-key. NO es solo un rescate: en la
-    │                      rama cliente de Windows el build SIEMPRE termina acá
-    │                      (ver docs/plantillas.md)
-    └── payload/           setup.ps1 · SetupComplete.cmd · cloudbase-init.conf
-                           CloudbaseInitSetup_x64.msi
+        ├── theme/theme.ts  El lenguaje visual — tocar ACÁ, no en las páginas
+        ├── layout/         AppShell (barra + cajón) — SOLO para administración
+        ├── shared/         queryKeys · errorMessage · format · useToast · ErrorAlert
+        │                   PageHeader · UserAvatar · Reloj (las cuatro ruedas)
+        ├── auth/           store · AuthGuard · useAuthMe
+        └── features/
+            ├── ciber/      LA CARA DEL CLIENTE: CiberPage, BarraDelCiber,
+            │               EnLaCola, Credenciales, ComprarTiempo
+            ├── console/    La consola SPICE. En el ciber no es una herramienta:
+            │               es EL producto (no hay SSH ni RDP a los que caer)
+            ├── vms/        Administración de máquinas
+            ├── admin/      users · templates · audit · settings
+            └── support/    Tickets. Se monta en los DOS marcos
 ```
 
 ## Puesta en marcha
@@ -107,42 +116,52 @@ Panel web para administrar máquinas virtuales KVM sobre este host, con RBAC, cr
 Lo de abajo es el ciclo de trabajo sobre una instalación que ya existe.
 
 ```bash
-cd /opt/vpscp/backend
+cd /opt/cibercp/backend
 npm install
 npm run migrate
-npm run ips:import -- --from-wireguard --apply   # carga inicial del pool (opcional)
-npm run seed                                     # catálogos iniciales (roles, planes, bridges)
-# ^ o solo los permisos, que es lo que hace falta cuando una versión agrega uno
-#   (la última: `network.mode.manage`). Sin esto, la pantalla que lo usa da 403:
+npm run seed                                     # roles, permisos, bridge, plantillas, correos
+# ^ o solo los permisos, que es lo que hace falta cuando una versión agrega uno.
+#   Sin esto, la pantalla que lo usa da 403:
 #   npx knex seed:run --specific=01_roles_permissions.js
 node scripts/create-admin.js --email vos@ejemplo.com   # primer superadmin
-npm start                                        # http://192.168.15.2:8080
+npm start                                        # http://192.168.15.2:8081
 ```
 
-El pool se carga antes del seed para que las VMs adoptadas queden enlazadas a su IP. Si preferís cargarlo desde el panel, corré el seed igual: las VMs se adoptan sin IP y se les asigna después.
+Si el host ya tenía VMs andando antes del panel, se importan con
+`node scripts/importar-vms-del-host.js`. Entran **gestionadas pero con el XML
+afuera**: el panel las lista, las prende y las apaga, pero no reconstruye su
+XML. Ahí adentro vive su red —túneles, rutas, la IP de adentro del huésped— y
+reescribirla las deja incomunicadas. Es idempotente y se reconoce por
+`libvirt_uuid`, no por nombre.
 
-En producción, `npm start` no se corre a mano: lo gestiona el servicio systemd `vpscp-backend`
-(`systemctl status|restart vpscp-backend`, logs con `journalctl -u vpscp-backend -f`), habilitado
-para arrancar solo en cada boot (`systemctl enable`).
+En producción, `npm start` no se corre a mano: lo gestiona el servicio systemd
+`cibercp-backend` (`systemctl status|restart cibercp-backend`, logs con
+`journalctl -u cibercp-backend -f`), habilitado para arrancar solo en cada boot.
+
+Antes de desplegar, los tres que tienen que estar en verde:
+
+```bash
+cd backend  && node --test "test/*.test.js"   # 330, incluido apiSinQuinientos
+cd frontend && npx tsc --noEmit && npm run build   # el build corre el i18n-check
+```
 
 Comprobación rápida:
 
 ```bash
-curl -s http://192.168.15.2:8080/api/health          # LAN, directo
-curl -s https://api-vms.luchoxyz97.com/api/health    # público, vía nginx
+curl -s http://192.168.15.2:8081/api/health
 ```
 
 ### Frontend
 
 `npm run build` deja el resultado en `frontend/dist`, pero **nginx no sirve desde ahí**: sirve desde
-`/var/www/vpscp-frontend`. Compilar sin publicar deja el panel viejo en vivo sin ningún síntoma
+`/var/www/cibercp-frontend`. Compilar sin publicar deja el panel viejo en vivo sin ningún síntoma
 visible, así que son un solo paso:
 
 ```bash
-cd /opt/vpscp/frontend
+cd /opt/cibercp/frontend
 npm run build
-rsync -a --delete dist/ /var/www/vpscp-frontend/
-grep -o 'assets/index-[A-Za-z0-9_-]*\.js' /var/www/vpscp-frontend/index.html   # debe coincidir con dist/index.html
+rsync -a --delete dist/ /var/www/cibercp-frontend/
+grep -o 'assets/index-[A-Za-z0-9_-]*\.js' /var/www/cibercp-frontend/index.html   # debe coincidir con dist/index.html
 ```
 
 **El `--delete` reemplazó a un `cp -a dist/.`, y es un cambio de criterio.** Antes los bundles de
@@ -163,32 +182,40 @@ nginx: son archivos estáticos.
 
 ## Acceso al panel
 
-El panel ya **no** es solo-LAN: además del acceso directo por `http://192.168.15.2:8080` (backend)
-y el dev server del frontend, hay acceso público real:
+Además del acceso directo por `http://192.168.15.2:8081` (backend), hay acceso público real:
+
+> **Los nombres son todavía los del panel de hosting.** Se heredaron con el fork
+> y siguen andando; cuando el ciber tenga nombre propio se cambian el
+> `server_name` del vhost y los certificados, y nada más — el backend no los
+> conoce salvo para armar los enlaces de los correos (`PANEL_PUBLIC_URL`).
 
 | | |
 |---|---|
-| Frontend | `https://vms.luchoxyz97.com` — build de Vite servido por nginx desde `/var/www/vpscp-frontend` |
-| API | `https://api-vms.luchoxyz97.com` — nginx hace reverse proxy a `http://192.168.15.2:8080` (backend) |
-| IP dedicada | `38.180.185.97` — asignada al **host** (no a una VM), reservada en `ip_pool` (`status='reserved'`) para que el panel no la ofrezca nunca a una VM |
+| Frontend | `https://vms.luchoxyz97.com` — build de Vite servido por nginx desde `/var/www/cibercp-frontend` |
+| API | `https://api-vms.luchoxyz97.com` — nginx hace reverse proxy a `http://192.168.15.2:8081` |
+| IP dedicada | `38.180.185.97` — asignada al **host**, no a una VM. En el ciber ninguna VM recibe una dirección pública: es del host y punto |
 | TLS | Let's Encrypt vía certbot, renovación automática (`certbot.timer`), aviso de vencimiento a `lucianoahelguero@gmail.com` |
 | Firewall de esa IP | Restringida a `tcp/80,443` únicamente (`iptables INPUT`, ver `/etc/wireguard/wg0.conf`) — ningún otro puerto del host (SSH incluido) se expone por ahí |
 
+Y esa IP es la **única** dirección pública del sistema. No hay pool, no hay
+DNAT y no hay un solo puerto de VM publicado: una sesión del ciber sale a
+internet por NAT y no recibe nada de afuera. Ver «La red del ciber».
+
 Esta IP se gestiona igual que las otras del bloque (rutas `PostUp`/`PreDown` en `wg0.conf`), pero como
-**dirección propia del host** (`ip addr add .../32 dev wanip`) en vez de ruta hacia una VM, más el
+**dirección propia del host** (`ip addr add .../32 dev wanip`), más el
 marcado `OUTPUT -s 38.180.185.97 -m addrtype ! --dst-type LOCAL` para que la respuesta salga por el
 túnel (`fwmark 1` → tabla 100 → `wg0`) sin romper el tráfico local del propio host hacia sí mismo.
 
-El `BIND_ADDR` del backend (`.env`) sigue en `192.168.15.2` (LAN) — nginx le hace proxy a esa misma
-IP:puerto, no a `127.0.0.1`, porque el backend no escucha en loopback.
+El `BIND_ADDR` del backend (`.env`) es `192.168.15.2` (LAN) — nginx le hace proxy a esa misma
+IP:puerto, no a `127.0.0.1`, porque el backend **no escucha en loopback**. Es la razón por la que un
+`curl http://127.0.0.1:8081` desde el host da «connection refused» y parece que el servicio está
+caído cuando no lo está.
 
 ### Cloudflare
 
 Los dos nombres van **proxeados** por Cloudflare (nube naranja). El origen sigue siendo alcanzable
 por IP: el proxy es por el CDN y por no publicar el panel a un escaneo de puertos, **no** para
-esconder `38.180.185.97`, que queda expuesta igual por el endpoint de la VPN wg2 (UDP 29000, escrito
-en el `.conf` de cada cliente) y por los puertos publicados de las VMs. Cloudflare solo cubre
-HTTP/HTTPS; TCP/UDP arbitrario es Spectrum, de pago.
+esconder `38.180.185.97`. Cloudflare solo cubre HTTP/HTTPS; TCP/UDP arbitrario es Spectrum, de pago.
 
 Lo que hay que sostener del lado del panel:
 
@@ -234,283 +261,68 @@ Cloudflare, además, rechaza con 403 a quien intente fijar `CF-Connecting-IP` po
 
 ## Infraestructura de este host
 
-> Esta tabla describe **este** host, que corre en modo `provider`. La otra topología soportada —NAT
-> puro sobre una red privada, sin ninguna IP pública— está en «Modo de operación», más abajo.
-
 | | |
 |---|---|
 | Hipervisor | KVM/QEMU vía libvirt (`qemu:///system`) |
-| Bridge de VMs | `wanip` — sin puertos físicos, MTU 1400 |
-| Gateway de las VMs | `10.0.0.3` (dirección del host en el bridge, on-link) |
-| Salida a internet | WireGuard `wg0` → peer `38.180.185.94:21937`, routing por `fwmark 1` / tabla 100 |
-| IPs públicas | 17 `/32` **no contiguas**, ruteadas al bridge desde los `PostUp` de `/etc/wireguard/wg0.conf`. Dos están `reserved` en el pool y nunca se entregan: la del host y la de salida NAT. Cuál es la de salida se elige con un check al editar la IP; la fuente de verdad es `network_bridges.nat_gateway_ip` |
-| Pool del panel | Tabla `ip_pool` — es la fuente de verdad, independiente de `wg0.conf` |
-| Base de datos | MariaDB, base `luchovm` en `127.0.0.1:3306` |
-| Pools libvirt | `default` (discos) · `ISOs` · `templates` (vacío) |
+| Bridge de las sesiones | `ciberlan` — sin puertos físicos, MTU 1400, `172.21.0.0/24` |
+| Gateway de las sesiones | `172.21.0.1` (dirección del host en el bridge) |
+| Salida a internet | WireGuard `wg0` → routing por `fwmark 1` / tabla 100 |
+| Direcciones públicas | Una sola, la del host. Ninguna VM recibe una |
+| Base de datos | MariaDB, base `cibercp` en `127.0.0.1:3306` |
+| Discos | `/var/lib/cibercp/images` · seeds en `.../images/seeds` · plantillas en `/var/lib/cibercp/templates` |
+| Tabla de nftables | `cibercp`, reglas en `/etc/cibercp/rules.nft` |
 
-El MTU 1400 y el MSS clamp a 1360 vienen impuestos por el túnel WireGuard: cualquier VM que use un MTU mayor va a tener conexiones que se cuelgan.
+El MTU 1400 y el MSS clamp a 1360 vienen impuestos por el túnel WireGuard:
+cualquier VM que use un MTU mayor va a tener conexiones que se cuelgan.
 
-**El panel no lee ni modifica `wg0.conf`, ni toca las reglas de firewall del host.** El pool vive en la base y se administra desde el panel; el ruteo real vive en `wg0.conf` y se administra a mano. Son dos cosas separadas: agregar una IP al pool no la rutea, y hay que sumar su `ip route add <ip>/32 dev wanip` aparte.
+**El panel no lee ni modifica `wg0.conf`, ni toca las reglas de firewall del
+host.** Genera **su propia tabla** de nftables (`cibercp`) y la reemplaza entera
+en cada resync — `delete table` y redefinir, nunca `flush`. Es la razón por la
+que el nombre de la tabla es lo primero que se cambia al forkear: dos paneles
+apuntando al mismo nombre se borran las reglas mutuamente.
 
-Para la carga inicial o lotes grandes está `scripts/import-ips.js`, una herramienta manual y puramente aditiva (nunca modifica ni resucita lo que borraste desde el panel):
+### Las máquinas que estaban antes
 
-```bash
-npm run ips:import -- --ips 1.2.3.4,5.6.7.8 --apply
-npm run ips:import -- --from-file ips.txt --apply
-npm run ips:import -- --from-wireguard           # simulación; agregá --apply para escribir
-```
+En este host viven dos VMs que **no son sesiones del ciber**: máquinas de
+trabajo, anteriores al panel. Están importadas —se las ve, se prenden y se
+apagan desde «Máquinas virtuales»— pero con `xml_gestionado_por_panel = 0`.
 
-## Modo de operación: proveedor o laboratorio
+Esa marca es la línea que protege su red. Su conexión no la genera el panel:
+viene del `PostUp` de `/etc/wireguard/wg0.conf` y de la configuración de adentro
+del huésped, y vive en el `<interface>` del XML. Con la marca en cero, el panel
+nunca reconstruye ese XML y nunca les reescribe la red por el guest agent —ni al
+arrancarlas, ni con «reparar red», que el backend rechaza con un 409—. En la
+ficha aparece dicho, no escondido.
 
-Todo lo que sigue en «Infraestructura de este host» y «Modelo de red vigente» describe **una**
-topología: un túnel WireGuard por el que llegan 17 IPv4 públicas, un bridge `wanip` con rutas /32,
-ruteo por marca y un techo de puerto impuesto por esa red. Nada de eso existe en un hipervisor común
-de casa —y sin embargo el resto del producto (planes, créditos, plantillas, consolas, VPN, soporte,
-presupuestos) funciona ahí exactamente igual.
+El hierro que ocupan **sí se cuenta**: `hostCapacity.recursosDelHost()` mira
+`virsh`, no la tabla, así que el presupuesto de las clases ya las descuenta.
 
-El panel tiene entonces **dos modos de operación**, y se alternan desde
-**Administración → Ajustes → Modo de operación** (permiso `network.mode.manage`, solo superadmin):
+## La red del ciber: una sola regla
 
-| | `provider` | `homelab` |
-|---|---|---|
-| IPs públicas | pool de `/32` en `ip_pool`, una por VM | **ninguna. No hay pool.** |
-| Salida a internet de las VMs | `snat` a una pública conocida, por `wg0` | `masquerade` por la NIC del host |
-| Ruteo | `fwmark 1` → tabla 100 → `wg0` | la única ruta por defecto del host |
-| Publicar un puerto | en la IP pública de **esa** VM | en **la dirección del host en la LAN**, la misma para todas |
-| Colisión de puertos | imposible (cada VM tiene su IP) | el puerto es único en todo el panel |
-| Techo de puerto | 35565 (lo impone la red) | 65535 |
-| Llegar desde internet | lo decide el panel | lo decide **tu router**, reenviando el puerto |
-| MTU de la VPN | 1340 (viaja dentro de `wg0`) | 1420 |
+Toda la red configurable del panel de hosting desapareció: puertos publicados,
+IP pública dedicada, redes privadas, VPN. Una PC del ciber tiene exactamente dos
+permisos: **salir a internet** y **hablar con nadie más**.
 
-**El modo por defecto es `provider`, y una instalación existente no cambia en nada al desplegar
-esto.** La migración deja `operation_mode='provider'` y todas las columnas nuevas en `NULL`, y cada
-`NULL` resuelve al valor que el código tenía escrito a mano: el `oifname "wg0"` de `nftGenerator`, el
-`PUBLIC_PORT_MAX` y el `VPN_ENDPOINT_HOST`/`VPN_MTU` del `.env`. Se verificó de la forma que
-importa: **el ruleset generado por el código nuevo sobre esta base es byte a byte idéntico al
-`/etc/vpscp/rules.nft` que estaba vigente**.
+El aislamiento se sostiene en dos capas y hacen falta las dos:
 
-### Qué configura el operador, y por qué está en la base y no en el `.env`
+1. **`<port isolated='yes'/>`** en el XML del dominio (`libvirtXml.js`). Es la
+   real: el bridge no reenvía un solo cuadro entre puertos aislados, así que dos
+   sesiones no se ven ni por ARP.
+2. **Un `drop` en la cadena `forward`** de la tabla `cibercp`. Es el respaldo, y
+   está para el día en que alguien defina un dominio a mano sin la primera.
 
-Todos los campos tienen hoy un equivalente en variables de entorno. El problema no es dónde viven
-sino que **alternar de modo significa cambiarlos todos juntos y de forma coherente**: un `.env` a
-medio editar deja el panel diciendo que es un laboratorio mientras genera reglas de proveedor. En la
-fila única de `network_settings` son una transacción, se editan desde el panel y el código tiene un
-solo lugar donde preguntar —`networkSettings.getPerfilDeRed()`.
+`nftGenerator` quedó en 164 líneas y, lo que importa más, su ruleset es de
+**tamaño constante**: toma el bridge y el perfil, no la lista de VMs. Antes
+crecía con cada máquina y cada puerto publicado; ahora cien sesiones generan las
+mismas reglas que una.
 
-| Campo | Para qué | Vacío significa |
-|---|---|---|
-| `uplink_interface` | Por dónde sale el host a internet. Acota el `masquerade`/`snat`. | `wg0` |
-| `publish_address` | La IP del host en la LAN. Ahí publican las VMs que no tienen una propia. **Tiene que ser una IPv4**: va literal adentro de un `ip daddr` de nftables. | — (obligatorio en laboratorio) |
-| `public_hostname` | Con qué dirección se llega **desde internet**: un dominio o un DDNS. Es de exhibición, **nunca entra al ruleset**. | el panel anuncia la de la LAN |
-| `trusted_cidrs` | Redes que llegan a las VMs sin puerto publicado, como una VPN. | nadie |
-| `public_port_max` | Techo de puerto publicable. | 35565 / 65535 según el modo |
-| `reserved_host_ports` | Puertos de **otros** servicios del host que el panel no debe entregar. | solo los del panel |
-| `vpn_endpoint_host` | El `Endpoint` de los `.conf` de la VPN. Típicamente un DDNS. | `VPN_ENDPOINT_HOST` |
-| `vpn_mtu` | El `MTU` de esos mismos `.conf`. | `VPN_MTU` / 1420 |
-
-Los dos primeros son **obligatorios** para pasar a laboratorio y el `PUT` los exige: sin la interfaz
-de salida las máquinas se quedan sin internet, y sin la dirección de publicación no hay dónde
-publicarles un puerto. Cualquiera de los dos faltando deja un panel que desde la pantalla se ve
-igual que uno que funciona.
-
-La pantalla ofrece las interfaces del host con sus IPv4 (`GET /network/host-interfaces`, que lee
-`ip -j -4 addr`) en vez de pedir que se escriban a mano. No es comodidad: un nombre de interfaz mal
-tipeado **no falla al guardar**, falla después, con el `masquerade` acotado a algo que no existe y
-nada que lo relacione con ese formulario. Por lo mismo, guardar devuelve `warnings` cuando la
-interfaz no existe en el host, cuando la dirección de publicación no está puesta en ninguna
-interfaz, y cuando quedan VMs con IP pública o en el bridge legacy.
-
-### Dos direcciones, y son dos cosas distintas
-
-`publish_address` es donde el **firewall recibe** y tiene que ser una IPv4: se interpola cruda en
-`ip daddr … dnat to …`, y nftables no sabe re-resolver un nombre. Uno que no resuelva no rompe una
-regla: **invalida el ruleset completo** al validar, `nftApply` deja la tabla vigente intacta y el
-panel cree que aplicó.
-
-`public_hostname` es lo que el panel **le dice a una persona**, y por eso sí acepta un nombre. Se
-usa en la información de conexión, el `.rdp` y el correo de alta; el generador de reglas ni lo
-recibe, y hay un test que comprueba que no aparece en el ruleset.
-
-Hacen falta las dos porque el router hogareño típico no hace NAT loopback: desde la casa el nombre
-público puede no resolver hacia adentro, y desde afuera la dirección de la LAN no funciona nunca. El
-panel muestra las dos etiquetadas cuando difieren.
-
-El panel **no mantiene el registro DDNS** —no guarda tokens ni escribe en Cloudflare o DuckDNS—. Lo
-único que hace es decir, al guardar, a qué dirección resuelve hoy, para que un nombre mal tipeado se
-vea en el acto.
-
-### NAT, con direcciones de la LAN opcionales
-
-Toda VM nace en el bridge NAT con su privada fija y sale a internet por `masquerade`. Se llega a
-ella por cuatro caminos:
-
-1. **La consola del panel** (la gráfica y la terminal serie), que anda aunque la VM no tenga red.
-2. **Un puerto publicado**, que sale en `publish_address:<puerto>`. El puerto de acceso (22/3389) se
-   sortea al crear la VM igual que en proveedor —pero ahí el sorteo esconde el puerto de los
-   escaneos de internet, y acá es **la única forma de que cada máquina tenga el suyo**: todas
-   publican sobre la misma dirección, así que el 22 le puede tocar a una sola.
-3. **Una dirección de la propia LAN**, si el operador cargó un rango al pool. Ahí la VM deja de
-   compartir la del servidor: publica sobre la suya y dos máquinas pueden tener las dos el 443. Es
-   el mismo modelo de IP dedicada del modo proveedor —incluido su `default-deny` por máquina: se
-   abren los puertos que se publican, no todos—, con la diferencia de que el host **toma** la
-   dirección en su NIC (`ip addr add <ip>/32`) para responder su ARP, en vez de rutearla a un
-   bridge. Antes de aceptar una, el panel pregunta por ARP si ya hay alguien usándola y se niega si
-   contesta alguien.
-4. **La VPN**, o una red de confianza, que llegan a la máquina entera.
-
-Para que una red de confianza funcione hace falta algo que el panel no puede hacer: **una ruta en tu
-router** hacia la subred de las VMs (`ip route add 172.20.0.0/24 via <ip-del-host>`). Sin eso, los
-equipos de la casa mandan ese tráfico a su gateway y nunca llega. El panel lo documenta y no lo
-intenta: no administra el router de nadie.
-
-Tampoco hay **NAT loopback**: desde adentro de una VM no se llega a otra por
-`publish_address:<puerto>` —el paquete vuelve por el bridge y la respuesta sale con la privada, que
-no es la dirección a la que el cliente escribió. Es el mismo comportamiento de cualquier router
-hogareño. Entre VMs propias se usa la IP privada directamente, que ya está permitida.
-
-### Lo que se apaga, y lo que no se borra
-
-Alternar a laboratorio **no le saca la IP pública a nadie**: las filas de `ip_pool` y los
-`vms.ip_pool_id` quedan como estaban, y volver a proveedor los devuelve tal cual. Lo que se apaga es
-su **uso**: `nftGenerator` vacía `legacyVms` y `natVmsConPublica` en laboratorio, porque emitir su
-`snat to <pública>` pondría un origen que ese host no tiene —el kernel acepta la regla sin chistar y
-las conexiones salen y no vuelve nada, con un síntoma que no apunta a ningún lado.
-
-Del lado del panel: la pantalla del pool se conserva pero explica el modo y apaga las escrituras
-(`assertPoolAdministrable` las rechaza igual en el backend), el ítem «IPs públicas» sale del menú, y
-el asistente de alta reemplaza el checkbox de IP pública por la explicación de cómo se llega a la
-máquina —un control deshabilitado que hay que leer y descartar en cada alta es peor que no tenerlo.
-
-El rechazo de una IP pública tiene **su propio mensaje** (`errors.vm.publicIpNotInHomelab`) y no
-reusa el de «la oferta está apagada». Aquel dice «por el momento», porque el operador puede volver a
-encenderla; acá no hay ninguna dirección que esperar, y prometerla mandaría a la gente a abrir un
-ticket por algo que no va a pasar. Por lo mismo hay una tercera plantilla de correo de alta,
-`vm.created.homelab`: la pública promete «desde internet» y la privada asegura que no se llega desde
-afuera y ofrece agregar una IP pública que ese panel no tiene para dar.
-
-### El firewall, lado a lado
-
-```
-PROVEEDOR                                  LABORATORIO
-postrouting                                postrouting
-  saddr <privada> oifname "wg0"              saddr <subred> oifname "eno1"
-    snat to <pública de la VM>                 masquerade
-  saddr <subred> oifname "wg0"
-    snat to <pública del bridge>
-
-premark                                    premark
-  iifname "vmlan" daddr != @internos         (vacía: hay una sola ruta por defecto)
-    meta mark set 1
-
-prerouting                                 prerouting
-  daddr <pública de la VM> dport N           daddr <publish_address> dport N
-    dnat to <privada>:<puerto>                 dnat to <privada>:<puerto>
-```
-
-El resto —el aislamiento entre VMs por dueño, los `origenes_vm<N>` con `/32`, los cortes de la VPN,
-el `ct state invalid drop`, el corte de egress— es **idéntico en los dos modos**. Es el mismo motor
-con otra topología, no dos motores.
-
-Una precaución que se paga cara si falta: los `set` con `flags interval` **rechazan elementos
-solapados**, y un set inválido no tumba una regla sino el ruleset *entero* al validar —`nftApply`
-deja la tabla vigente intacta y el panel cree que aplicó. Las redes de confianza vuelven eso
-alcanzable (alguien escribe `192.168.0.0/16` y ahí adentro caen las `/32` de sus VMs), así que hay
-dos defensas: el `PUT` rechaza los solapamientos que puede ver y **nombra cuál es el CIDR**, y el
-generador filtra los que queden con `sinSolapamientos()` —para la VM que se crea *después*, cuando
-no hay ninguna pantalla mirando.
-
-## Modelo de red vigente
-
-### La regla fundamental: adentro del huésped siempre va la IP privada
-
-**La placa de red del sistema operativo lleva siempre la IP privada** (`172.20.0.x`), tenga la VM
-una IP pública o no. La pública **no se le configura nunca al huésped**: vive en el host y es
-únicamente un DNAT en el firewall. De esa sola regla salen las tres propiedades que definen el
-modelo:
-
-1. **Alta con IP pública** → se le configura la privada al SO y se publica el acceso (RDP/SSH)
-   como un DNAT en un **puerto sorteado** sobre la IP pública. El 22 y el 3389 no se exponen nunca
-   en su valor real.
-2. **La regla pública se borra y se rearma cuando el usuario quiera.** Cerrar el acceso publicado
-   es una acción normal, y volver a abrirlo sortea un puerto nuevo — `openPort` detecta que el
-   puerto pedido es el de acceso y lo ofusca solo, sin que haya que pedir nada especial.
-3. **Alternar pública ↔ privada no toca la red de adentro.** Como el huésped nunca tuvo la pública,
-   ponerla o sacarla es agregar o quitar reglas en el host: el acceso por la IP privada —LAN y
-   VPN— **sigue intacto** en las dos direcciones del cambio.
-
-> **Por qué está escrito tan grande.** Escribirle la pública al huésped lo deja sin red y de la
-> peor manera posible: responde ARP por una dirección que el host rutea a otro bridge, nadie
-> contesta por la privada, el DNAT entrega a una IP que no existe — y el panel sigue mostrando
-> todo bien. Pasó: ver el commit *«Al huesped se le escribia la IP publica y lo dejaba sin red»*.
-> El valor que va adentro es `network.guest_ip`, **nunca** `effective_ip`, que es la de mostrar.
-
-La IP pública se pide con un checkbox al crear la VM y **se cobra aparte**: son 17 IPv4 en total y
-no se fabrican más.
-
-Motor de NAT/firewall por VM (`vm_port_forwards`, `internet_egress`) en
-`src/services/networkEngine.js`/`nftGenerator.js` — gestiona su propia tabla `inet vpscp`, separada
-del firewall del host (`ip filter`/`ip mangle`) que usa este README para el acceso público del panel.
-
-| | Sin IP pública | Con IP pública |
-|---|---|---|
-| IP en el huésped | privada `172.20.0.x` | **la misma privada** |
-| Desde internet | inalcanzable, sin excepción | los puertos publicados, con DNAT 1:1 |
-| Puertos | no tiene ni puede tener | qué llega **desde internet** |
-| Desde la red interna | las otras VMs del dueño y las VPN que la autoricen | igual |
-| Acceso del dueño | consola local, terminal del panel, VPN | + RDP/SSH en el puerto sorteado |
-| Costo | solo el plan | plan **+ IP** |
-
-**Una VM sin IP pública no tiene puertos ni puede tenerlos**: ya es alcanzable entera desde sus
-orígenes de confianza, así que pedirle además una lista de puertos para su propia red interna sería
-una segunda lista que dice lo mismo y que se olvida de actualizar.
-
-### Deshabilitar internet: la pública muere entera, la privada queda solo entrante
-
-El toggle de salida a internet corta **dos cosas distintas**, y la diferencia importa:
-
-| | con internet deshabilitado |
-|---|---|
-| IP pública | **sin conectividad ninguna**, en los dos sentidos |
-| IP privada | **solo entrante**: se la alcanza, pero no inicia nada |
-
-La VM sigue siendo alcanzable desde los orígenes de confianza de su dueño —sus otras máquinas y las
-redes VPN que la autoricen— porque es justamente por ahí por donde se entra a arreglarla. Lo que
-pierde es la capacidad de **iniciar**: ni a internet, ni a sus vecinas, ni a los peers de la VPN.
-Antes la regla llevaba `ip daddr != @internos` y la VM podía seguir abriendo conexiones hacia
-adentro; quedó afuera a propósito, porque «solo entrante» no admite excepciones y el caso en que se
-apaga el egress es el de una VM en la que ya no se confía.
-
-Tres detalles de implementación que no son opcionales:
-
-- **El corte de la pública se matchea con `ct original ip daddr`**, no con `ip daddr`. La cadena
-  `forward` corre después del DNAT, así que cuando el paquete llega el destino ya es la privada —
-  el mismo motivo por el que los puertos publicados usan `ct original proto-dst`. Como el tuple
-  original define al **flujo** y no al paquete, una sola línea alcanza los dos sentidos.
-- **Va antes del `accept` de `established`**; el corte saliente va después y con `ct state new`.
-  Si el de la pública fuera después, cualquier conexión ya abierta lo esquivaría; si el saliente
-  fuera antes o sin `ct state new`, se llevaría puestas las respuestas de la VM a lo que le entra y
-  «conectividad entrante» no significaría nada.
-- **Las conexiones ya establecidas se cortan aparte**, con `conntrack -D` (`dropEstablishedEgress`):
-  el ruleset solo decide sobre lo nuevo. Se borra todo lo que la VM originó (`-s <ip del huésped>`)
-  y todo lo que entró por la pública (`-d <pública>`), y **no** se toca lo que entró por la privada.
-  En conntrack los flujos que origina una VM NAT aparecen con su **privada** como origen: el SNAT
-  1:1 corre en `postrouting`, después de que la entrada ya quedó creada.
-
-Eso último **no funcionaría solo con reglas de nftables**: dos VMs del mismo bridge con `/24` son
-on-link entre sí y su tráfico nunca pasa por el host (`br_netfilter` tampoco está cargado acá). Por
-eso cada VM NAT lleva `<port isolated='yes'/>` en su interfaz libvirt **y** prefijo `/32` en el
-huésped. Detalle completo y verificación en **`docs/runbook-network.md`**.
-
-**El deny-by-default entrante está activo desde el 2026-08-07.** Toda VM con IP pública dedicada
-sólo acepta conexiones nuevas en los puertos que tenga registrados en `vm_port_forwards`; el resto
-se descarta. Procedimiento, puertos preservados, verificación y rollback: **`docs/runbook-network.md`**.
-
-Dos consecuencias que conviene tener presentes:
-
-- **La ofuscación de puertos recién ahora es real.** Antes del corte, una VM Windows respondía RDP
-  tanto en su puerto ofuscado como en el 3389 directo, porque no había nada que cerrara el segundo.
-- **`pterodactyl` quedó cerrada**, por decisión explícita del operador: entró al corte sin ningún
-  puerto registrado. Lo que necesite se abre desde el panel.
+**Rotación de direcciones.** Las sesiones se reciclan cada pocos minutos, así que
+una IP privada vuelve a entregarse enseguida y el inquilino nuevo heredaría los
+flujos del anterior. Al liberarla se hace `conntrack -D` por origen y por destino
+y la dirección entra en una **cola de enfriamiento** de 120 s
+(`ENFRIAMIENTO_IP_SEGUNDOS`). Dos minutos y no dos horas: con un /24 y sesiones
+cortas, un enfriamiento largo agota las direcciones antes que las sesiones, y
+quedarse sin direcciones es peor que el riesgo que evita.
 
 ## Interfaz: el lenguaje visual de Google Cloud
 
@@ -747,188 +559,6 @@ Tres piezas lo cierran:
   que desaparecía sin cerrar dejaba el `virsh` y el pty colgados hasta el `proxy_read_timeout` de
   una hora de nginx, que mirando una pantalla quieta tampoco se dispara—; y con **una sola**
   consulta cierra con `1008` las consolas de los usuarios que dejaron de estar activos.
-
-## Créditos y planes
-
-**Las cuotas de recursos ya no existen** (`user_quotas` se eliminó). Lo que limita a un usuario es
-su **saldo**: cada VM consume créditos por hora **mientras existe**, encendida o apagada, porque su
-disco y su IP pública siguen ocupados igual. Al caer por debajo del umbral, sus VMs se suspenden
-solas y se apagan; al recargar, se reanudan solas.
-
-Con una excepción que vale la pena leer entera, porque es donde esa tesis se rompió: para las
-**cuentas de prueba** el saldo acota el gasto pero nunca acotó la cantidad —crear una VM exige un
-minuto de crédito— así que llevan cuatro límites propios y sus máquinas además se **borran** al
-quedarse sin saldo. Ver «Cuentas de prueba», más abajo.
-
-| Pieza | Dónde |
-|---|---|
-| Motor de cobro | `backend/src/services/billing.js` |
-| Catálogo de planes | tabla `plans`, ABM en `/api/plans` (permiso `plans.manage`) |
-| Precios por unidad | tabla `billing_settings`, fila única (`billing.manage`, solo superadmin) |
-| Libro mayor | tabla `credit_transactions` — el porqué de cada movimiento de saldo |
-| Ciclo periódico | `server.js`, cada `BILLING_CYCLE_INTERVAL_MS` (**1 min** por defecto) |
-| Cuentas de prueba | `backend/src/services/trialAccounts.js` — sus cuatro límites y el barrido que borra sus VMs vencidas |
-
-### Cinco decisiones que no son obvias
-
-**La tarifa se congela al crear la VM** (`vms.hourly_rate`). Si se leyera del plan en cada cobro,
-cambiar un precio reescribiría retroactivamente lo que paga una VM que ya estaba andando. El precio
-nuevo rige solo para las próximas.
-
-**El tiempo transcurrido se calcula en SQL, nunca en Node.** MariaDB devuelve los `TIMESTAMP` como
-`Date` etiquetados UTC pero con la hora local adentro, así que `Date.now() - billed_until` da **3
-horas de más** en este host (UTC-3). Sobre una tarifa horaria, eso es cobrar de más en cada ciclo.
-Por eso el motor usa `TIMESTAMPDIFF`. Verificado: dos horas simuladas cobran `2.0000 h`, no 5.
-
-**`billed_until` se adelanta por los segundos cobrados, no a `NOW()`.** Entre el `SELECT` y el
-`UPDATE` pasa tiempo real; saltar a `NOW()` regalaría esa fracción en cada ciclo. Como consecuencia,
-el ciclo es idempotente respecto del tiempo: correrlo más seguido o más espaciado da el mismo total.
-
-**Una VM suspendida no acumula cargos.** Si siguiera cobrando, un usuario sin saldo vería crecer una
-deuda que no puede frenar — sus VMs ya están apagadas por el sistema.
-
-**El Super Administrador está exento de la suspensión automática.** Sus VMs son la infraestructura
-de la casa (en este host, el servidor de correo y el panel de juegos): un saldo mal cargado no puede
-ser motivo para que el sistema apague la producción solo. Se le cobra igual y su saldo puede quedar
-en rojo; lo que no ocurre es el apagado automático.
-
-### VMs sin cargo
-
-`vms.billing_exempt` marca una VM como **infraestructura propia**: no consume créditos, no se
-suspende por saldo y **la exención sobrevive a los cambios de tamaño**. Se activa al crearla, desde
-«Mostrar opciones avanzadas», y requiere `plans.manage` — decidir cuánto vale algo y decidir que no
-vale nada son la misma atribución.
-
-Las cuatro VMs que ya existían quedaron marcadas así. Antes tenían simplemente `hourly_rate = 0`,
-que funcionaba pero no dejaba constancia de que fuera una decisión: un resize se lo pisaba sin
-avisar y no había cómo distinguirlo de un error de carga.
-
-Un detalle que no se ve: el ciclo de cobro **adelanta el `billed_until` de las VMs exentas** aunque
-no les cobre. Sin eso, el día que a una se le saque la exención se le facturaría de golpe todo el
-tiempo que estuvo exenta — meses, en el caso de la infraestructura de la casa.
-
-### Se cobra por minuto, y el libro mayor se agrega por día
-
-El cobro **siempre fue prorrateado al segundo**: `settleVm` calcula
-`TIMESTAMPDIFF(SECOND, billed_until, NOW())` y cobra la fracción exacta, así que una VM que vivió 7
-minutos paga 7 minutos. «Por hora» es la unidad en la que está escrita la tarifa, no el tamaño del
-bloque. Lo que cambió es la **cadencia**: el ciclo pasó de 5 minutos a 1, así que el saldo se mueve
-cada minuto y una suspensión por falta de crédito llega dentro del minuto.
-
-Eso solo es sostenible porque los cargos de una VM **se acumulan en una sola fila de
-`credit_transactions` por día** (`billing.record` con `aggregateDaily`, un upsert sobre
-`unique(user_id, vm_id, kind, period_date)`). Con una fila por ciclo serían 1440 por VM por día y la
-pantalla de Movimientos dejaría de servir para lo único que sirve. Las recargas y los ajustes van
-con `period_date = NULL` y nunca se agregan: cada uno es un evento con su motivo.
-
-Dos consecuencias que no son obvias:
-
-- **`balance_after` de una fila agregada es el saldo tras su último cargo**, no tras el primero. Por
-  eso el libro se ordena por `COALESCE(updated_at, created_at)` y no por `id`: si no, la fila del
-  día quedaría clavada en la posición de su creación mostrando un saldo posterior al de las filas
-  que tiene encima.
-- **`users.credits` tuvo que pasar a 6 decimales.** Con 4, un cobro de un minuto del plan más
-  barato (0.000114) se redondeaba a 0.0001 —un 12% de error— y la suma del libro dejaba de cuadrar
-  con el saldo. Igualada la escala con `credit_transactions.amount`, el invariante «suma del libro =
-  saldo» vuelve a valer, que es lo único que permite auditarlo.
-- **El importe se redondea en Node, no en la base.** El saldo y el libro son dos acumuladores
-  decimales independientes: pasándoles el float crudo, MariaDB lo redondea por separado en cada lado
-  y derivan un ULP cada tanto — a 525.000 cobros por año, eso se nota. `billing.record` redondea a
-  6 decimales **una vez** y manda el mismo número a los dos. Verificado: 6 ciclos seguidos con
-  diferencia exacta de 0.
-
-### La unidad mínima para crear es un ciclo, y antes era una hora
-
-`billing.assertCanAfford` es la puerta de entrada al alta, al resize, a la transferencia y a la red
-VPN. Comparaba el saldo contra la **tarifa horaria pelada**, así que de hecho exigía **una hora**
-de crédito para poder crear algo — sesenta veces lo que su propia justificación pedía («no crear
-algo que el próximo ciclo apaga»), porque ese próximo ciclo llega dentro de un minuto. El síntoma
-era el que se ve desde afuera: no se podía crear una VM para usarla un minuto, aunque el motor de
-cobro supiera facturar un minuto perfectamente.
-
-Ahora pide **un ciclo**, y el número sale de `config.billing.cycleIntervalMs` en vez de un `1/60`
-escrito a mano. No es purismo: son dos cifras que tienen que moverse juntas o el gate deja de
-significar lo que dice. La contrapartida hay que tenerla presente —
-**`BILLING_CYCLE_INTERVAL_MS` dejó de ser un knob puramente de cadencia**: espaciar el ciclo a 5
-minutos por performance encarece la entrada 5×, y bajarlo a 10 s deja crear con diez segundos de
-saldo. Queda anotado en `config/index.js` y en `.env.example`, que es donde alguien lo va a tocar.
-
-El asistente de alta calcula el mismo «te alcanza» del lado del navegador, así que el resumen de
-facturación expone `min_hours_to_create`: es un dato de configuración del servidor y el frontend no
-tiene cómo conocerlo solo. El mensaje del 402 dejó de nombrar el período por el mismo motivo —
-`{necesario}` ya trae la cifra exacta y no puede quedar viejo.
-
-### Se factura desde que la VM se crea, y no puede ser de otra manera
-
-`billed_until` se pone en el `INSERT`. Se cobra el aprovisionamiento —el clonado del qcow2, el seed
-ISO, la inyección de la credencial de Windows— y se cobra el arranque del huésped. Si a alguien se
-le termina el saldo justo cuando la VM terminó de instalarse, se suspende.
-
-Eso no siempre fue así, y el desvío duró un día. Al bajar la unidad mínima al minuto apareció la
-pregunta razonable de si convenía no cobrar el rato en que la VM todavía no se puede usar, y se
-probaron las dos formas: `billed_until` en `NULL` durante el aprovisionamiento, y después en el
-futuro (`NOW() + INTERVAL n MINUTE`, 1 minuto en Linux y 9 en Windows) para tampoco cobrar el
-arranque. Las dos se revirtieron.
-
-**El motivo es que cualquier ventana sin cargo al crear se cobra sola.** `deleteVm` cierra la cuenta
-con `settleVm`, que con un `billed_until` futuro obtiene un `TIMESTAMPDIFF` negativo y sale sin
-cobrar: crear una VM, usarla ocho minutos y borrarla salía **cero**, y el truco se repite sin
-límite.
-
-Y **no hay reconciliación que lo arregle**, que es la parte que no es obvia. La reparación que uno
-propone —«si borrás durante el perdón, te lo cobro»— no cierra nada: basta esperar a que el perdón
-venza y borrar un segundo después para caer en el camino normal, donde el cobro arranca recién al
-final del perdón y los nueve minutos se regalaron igual. N minutos gratis por VM creada regalan N
-minutos por VM creada; es inherente al esquema, no un defecto de implementación. Las únicas salidas
-reales son no dar la ventana, o cobrar un cargo de alta que la cubra —que es lo mismo, con más
-maquinaria—.
-
-La aritmética termina de cerrarlo. El perdón protegía entre 0,001027 y 0,008219 créditos por VM
-—entre **$1,70 y $13,56**— y a cambio abría cómputo gratis ilimitado. El daño peor ni siquiera era
-la plata: cada vuelta del truco le cuesta al host un clonado de qcow2, un seed ISO, libguestfs y
-reglas de nftables. Se estaba defendiendo un peso con la puerta abierta.
-
-**La consecuencia se acepta a ojos abiertos:** una VM con el saldo al límite puede suspenderse
-mientras todavía se está creando, y el usuario paga un arranque al que nunca llegó a entrar. Es
-preferible a estar en pérdida, y es además lo que hace cualquier proveedor: nadie regala el
-arranque.
-
-### La IP pública se cobra aparte, y el plan puede fijar su precio
-
-`price_per_public_ip_hour` **se suma al plan**, no lo reemplaza. El plan pone el cómputo; la IPv4
-dedicada es un recurso escaso e independiente, y una VM en NAT compartida no la usa.
-
-El global está en **8 por mes** — por encima del plan más barato a propósito, para que pedirla sea
-una decisión y no un «por las dudas», ahora que el modo por defecto es NAT. Un plan puede pisarlo
-con su propia columna `plans.price_per_public_ip_hour`.
-
-Esa columna es **NULLABLE y `NULL` no es lo mismo que 0**: NULL es «este plan no opina, seguí al
-global» —y acompaña cualquier cambio futuro del precio base—, mientras que 0 es «en esta familia la
-IP va incluida». Con un `NOT NULL DEFAULT 0` las dos se leerían igual y subir el global no
-alcanzaría a ningún plan. Las VMs a medida no tienen plan del que heredar y usan siempre el global;
-por eso un resize —que las convierte en a medida— las devuelve al precio global.
-
-> Esto arregla un defecto real: `rateFor` hacía `if (plan) return plan.price_per_hour` y salía
-> antes de sumar la IP, así que **todas las VMs con plan tenían su IP pública gratis**.
-
-### Planes y VMs a medida
-
-Al crear una VM se elige **un plan del catálogo**, y los recursos salen de él — el pedido no los
-manda, para que no se pueda pedir un plan barato con recursos de uno caro. Quien tiene
-`plans.manage` puede además armar una VM **a medida**, cuyo precio se arma con los precios por
-unidad (vCPU, GB de RAM, GB de disco, IP pública).
-
-Redimensionar una VM la convierte en "a medida" y recalcula su tarifa: una vez que sus recursos no
-coinciden con los del plan, seguir mostrándola como ese plan sería mentir sobre lo que paga. Antes
-de cambiar la tarifa se cobra lo devengado con la vieja, y lo mismo al transferirla a otro dueño o
-al borrarla — si no, las últimas horas de cada VM saldrían gratis.
-
-### El saldo solo cambia por un camino
-
-`users.credits` es el saldo y `credit_transactions` es su explicación. **Ninguna ruta escribe esa
-columna directamente**: todo pasa por `billing.record()`, que deja la fila correspondiente. Por eso
-`PATCH /api/users/:id` ya **no** acepta `credits`. Si alguna vez el saldo no cuadra con la suma del
-libro mayor, es que alguien se salteó el servicio.
 
 ## Catálogo de plantillas
 
@@ -1283,36 +913,6 @@ el panel.
 Consecuencia práctica: una VM redefinida a mano (`virsh define`, restauración de un respaldo) queda
 sin bandera. Se repone encendiéndola una vez desde el panel.
 
-## Rango de puertos públicos
-
-En esta infraestructura **no llega tráfico por encima del puerto 35565**. Tanto los puertos que
-abre el usuario como el rango ofuscado de SSH/RDP tienen que quedar por debajo:
-
-```ini
-PUBLIC_PORT_MIN=1
-PUBLIC_PORT_MAX=35565
-OBFUSCATED_PORT_MIN=30000
-OBFUSCATED_PORT_MAX=35565
-```
-
-El backend rechaza con `400` cualquier `public_port` por encima del techo: aceptarlo sería publicar
-un puerto que nunca va a recibir una conexión.
-
-**El piso, en cambio, es 1 y no 1024.** Reservar los puertos privilegiados tiene sentido cuando
-todos los inquilinos comparten una IP, y acá no la comparten: cada VM publica sobre **su propia** IP
-del pool y el DNAT está acotado por `ip daddr`, así que dos VMs pueden tener el 80 abierto sin
-pisarse. La única IP que sí compartiría puerto con el host es `38.180.185.97` —donde escucha
-nginx—, y por eso figura `reserved` en `ip_pool` y el asignador nunca la entrega. Con el piso en
-1024 no se podía publicar un sitio web, que es el caso más común de todos.
-
-**En modo laboratorio los dos párrafos de arriba cambian de signo**, y por el mismo razonamiento
-leído al revés. El techo de 35565 lo imponía *esa* red y ahí no existe: son los 65535 completos
-(`network_settings.public_port_max`). Y las VMs **sí** comparten dirección —la del host en la LAN—,
-así que vuelve a valer lo que acá no valía: el puerto público es **único en todo el panel**, y los
-puertos del propio host (22, 80, 443, el de la API, el UDP de la VPN, más `reserved_host_ports`) no
-se entregan. `openPort` hace los dos chequeos, que es donde hay alguien mirando que pueda elegir
-otro número; el generador emitiría las dos reglas y ganaría la primera, en silencio.
-
 ## Red de las VMs Windows: por qué el panel la reconcilia
 
 cloudbase-init resultó **no ser confiable** para configurar la red. Se observaron dos fallas
@@ -1577,40 +1177,6 @@ El descarte va atado a la **ruta**, no al desmontaje del componente: con el clea
 React en StrictMode (desarrollo) monta, desmonta y vuelve a montar, y la contraseña se perdería antes
 de verse.
 
-## Toggle de salida a internet
-
-`PATCH /api/vms/:id/egress` escribe `vms.internet_egress` y regenera la tabla `inet vpscp`. Con
-el egress deshabilitado, el generador emite:
-
-```
-ip saddr <ip-vm> ct state new counter drop comment "vm:<id> egress-disabled"
-```
-
-El alcance del corte **depende de si la VM tiene IP pública**:
-
-| | Regla | Conntrack |
-|---|---|---|
-| **Con IP pública** dedicada | **saliente y entrante**, **antes** del `established accept` | `-s` y `-d` |
-| **Sin IP pública** (NAT compartida) | sólo `ct state new` saliente, después del `established accept` | sólo `-s` |
-
-Una VM con IP pública está expuesta directamente a internet, así que cortarle la salida la aísla
-del todo. Una en NAT compartida no recibe tráfico entrante dirigido —comparte la IP de salida con
-las demás—, así que sólo hay salida que cortar.
-
-Dos detalles que importan:
-
-- **La regla del caso NAT sólo matchea `ct state new`.** Por sí sola no corta lo que ya está
-  abierto: una descarga en curso o una sesión SSH seguían funcionando después de apagar el toggle,
-  y parecía que no hacía nada. Por eso `setEgress` ejecuta además `conntrack -D`.
-- **Las reglas del caso con IP pública van ANTES del `established accept`.** Si fueran después,
-  las conexiones ya abiertas lo esquivarían y el bloqueo no se notaría.
-- **La regla lleva `counter`.** Es la única forma de comprobar desde el host que el bloqueo está
-  actuando; sin él, un toggle que funciona y uno que no se ven idénticos:
-
-```bash
-nft list chain inet vpscp forward     # el contador de la regla debe crecer
-```
-
 ## MTU del panel: por qué respondía desde unos hosts y no desde otros
 
 El túnel WireGuard sólo tolera un MSS de **1360**. El clamp que lo garantiza estaba únicamente
@@ -1658,277 +1224,6 @@ virsh qemu-agent-command --timeout 5 <vm> '{"execute":"guest-get-osinfo"}'
 Si responde, la VM tuvo red funcionando (el agente se instala por `apt`/`msiexec` en el primer
 arranque). El motor de red del panel solo administra la tabla `inet vpscp` y **nunca** escribe en
 `ip filter`/`ip mangle`.
-
-## VPN de acceso: redes cerradas hacia las VMs
-
-Una VM en NAT compartida no es alcanzable desde internet — por diseño, no se emite ni un DNAT hacia
-una IP privada. La VPN es el camino que la hace alcanzable **para quien el dueño decida**, sin abrir
-un solo puerto.
-
-El dueño crea una red, **elige a qué máquinas llega** y carga el nombre de cada integrante; el panel
-hace el resto: sortea el par de claves, le asigna una dirección, lo carga en el kernel y devuelve el
-`.conf` y el QR. Un integrante **no es una cuenta del panel**: es una etiqueta con sus credenciales,
-no inicia sesión en ningún lado.
-
-**La unidad de permiso es la red, no el integrante.** Se autoriza una vez y todos sus integrantes
-heredan ese alcance; con 14 integrantes por red, la alternativa serían 14 listas para decir lo
-mismo. Es lo que hace que dos redes de un mismo usuario signifiquen cosas distintas — «Contadores»
-llega a la VM de facturación y «Desarrollo» a las otras dos — en vez de ser dos formas de agrupar a
-la misma gente.
-
-| | |
-|---|---|
-| Interfaz | Una sola, `wg2`, compartida por todas las redes |
-| Puerto | UDP 29000 sobre `38.180.185.97` |
-| Pool | `10.9.0.0/16`, repartido en `/28` (14 integrantes por red) |
-| Alcance de un integrante | Las máquinas que **su red** tiene elegidas (NAT o con IP dedicada, siempre del dueño) |
-| Entre integrantes | No se ven, ni siquiera dentro de la misma red |
-| Salida a internet | No: túnel partido |
-
-**Una sola interfaz y no una por red.** El kernel maneja miles de peers por interfaz sin costo
-apreciable, y el *cryptokey routing* ya impide que un peer use la dirección de otro. Lo caro acá no
-es el kernel: es **publicar un puerto UDP**, que en este host es una regla manual en `ip filter` —
-la cadena que el panel deliberadamente no administra. Una interfaz por red convertiría cada alta en
-una intervención a mano. `vpn_networks.interface` queda como columna para poder separar una red más
-adelante sin migrar nada.
-
-**El aislamiento lo hace nftables, no WireGuard.** El kernel impide que un peer *use* la dirección
-de otro; que no la *alcance* es cosa del ruleset. `@internos` no alcanzaba: sirve para dos preguntas
-distintas —"¿esto es un destino interno?" y "¿este origen puede llegar?"— y el CIDR de la VPN
-**tiene** que ser lo primero (sin eso la respuesta de una VM a un peer se va por `wg0` y se pierde)
-pero **no puede** ser lo segundo para todos. Por eso hay tres tipos de set: `internos` (destinos),
-`origenes_base` (orígenes para una VM que ninguna red autoriza) y `origenes_vm<N>` (orígenes para la
-VM N: las subredes NAT más las de las redes VPN que la tienen elegida).
-
-> El set es por **VM** y no por dueño, que fue el primer intento. Por dueño, todas las VMs de un
-> usuario compartían el mismo set: sus dos redes VPN daban exactamente el mismo acceso y separarlas
-> era decorativo. Por VM, «esta red llega a estas dos máquinas» se puede expresar.
-
-> El alcance entre VMs NAT no cambió: siguen alcanzándose todas entre sí sin mirar el dueño. Acotar
-> eso es otra discusión.
-
-**Quién valida qué.** La ruta comprueba que cada máquina elegida sea del dueño **de la red** (no de
-quien opera, porque un administrador edita redes ajenas). Esa validación es lo único que sostiene el
-aislamiento en esa capa: el firewall traduce la tabla a reglas, no la audita. Y transferir una VM a
-otro usuario **suelta** sus autorizaciones — dejarlas le regalaría al dueño anterior un acceso
-permanente por un camino que no pasa por el panel.
-
-**El `AllowedIPs` del cliente es la lista exacta de esas máquinas**, una `/32` por cada una. Por eso
-cambiar el alcance de una red obliga a volver a bajar el `.conf`; el archivo se regenera a pedido,
-así que basta con descargarlo de nuevo.
-
-**Quitar el acceso corta las sesiones en curso.** Rehacer el ruleset no alcanza: la regla que
-autoriza a una subred VPN contra una VM decide sobre conexiones **nuevas**, y lo que ya estaba
-abierto lo sigue dejando pasar `ct state established,related accept`. Sin cortar conntrack, sacarle
-una máquina a una red dejaba el RDP en curso funcionando hasta que el integrante se desconectaba —
-o sea que la revocación "parecía no aplicarse". Por eso `PATCH /vpn/networks/:id` y el borrado de
-una red llaman a `networkEngine.cortarAccesoVpn()`, que hace `conntrack -D -s <subred> -d <ip-vm>`
-por cada máquina revocada.
-
-Los dos cortes **totales** de la VPN (los integrantes no se ven entre sí, y no hay salida a internet
-por el túnel) no necesitan esto: se emiten *antes* del accept de `established`, porque son reglas de
-`drop` explícitas. El acceso por máquina no puede resolverse así — es la **ausencia** de una regla de
-`accept`, y una ausencia no tiene dónde adelantarse.
-
-**MTU 1340, en los dos extremos.** `wg2` viaja adentro de `wg0`: `1400` (MTU real del camino) menos
-`60` de encabezado WireGuard sobre IPv4. Va en `wg2.conf` y en el `.conf` de cada cliente. Con un
-valor mayor reaparece el agujero negro de la sección de MTU de más arriba, pero del lado del
-cliente: anda desde algunas redes y desde otras se cuelga. Se comprueba con `ping -M do -s 1312`
-(pasa) y `-s 1313` (falla).
-
-**Las claves privadas se guardan cifradas.** Es la excepción a la costumbre del panel de no
-persistir credenciales recuperables, y tiene motivo: el requisito es que el dueño pueda volver a
-bajar el `.conf` cuando se pierda un dispositivo, sin dar de baja al integrante. Se cifran con
-AES-256-GCM y `VPN_KEY_SECRET` del `.env` (`services/secretBox.js`). GCM y no CBC porque es
-autenticado: una fila alterada **falla** en vez de devolver bytes basura que terminarían en un
-`.conf` que no conecta y no dice por qué.
-
-**Los peers no viven en `wg2.conf`.** Viven en la base, y `wgEngine.syncAllPeers()` los repone al
-arrancar y en cada reconcile, en las dos direcciones: agrega los que faltan y **quita los que
-sobran**. Reconciliar en un solo sentido es la trampa clásica — un peer borrado mientras el proceso
-estaba caído se quedaría en el kernel para siempre. Esa misma consulta filtra por
-`users.status = 'active'`, que es lo que hace que suspender una cuenta le corte el túnel: es el
-tercer camino hacia una VM después de la API y la consola, y el único que sigue funcionando aunque
-se revoquen todos los tokens.
-
-### Puesta en marcha en el host
-
-```bash
-wg genkey                       # va en /etc/wireguard/wg2.conf
-wg-quick up wg2 && systemctl enable wg-quick@wg2
-# El puerto UDP, en la POSICIÓN 2 de INPUT:
-iptables -I INPUT 2 -d 38.180.185.97/32 -p udp --dport 29000 -j ACCEPT
-# Y el orden de arranque, que ese `enable` por sí solo deja mal (ver abajo):
-mkdir -p /etc/systemd/system/wg-quick@wg2.service.d
-cp deploy/network/wg-quick@wg2.service.d-orden.conf \
-   /etc/systemd/system/wg-quick@wg2.service.d/orden.conf
-systemctl daemon-reload
-```
-
-> **La posición 2 no es un detalle.** La regla 1 de `INPUT` es `-i wanip -j DROP`, puesta a
-> propósito para que las VMs no alcancen el host por la puerta de enlace. Insertar el `ACCEPT` en la
-> posición 1 la saltearía y les abriría el puerto de la VPN justamente a las VMs.
-
-`wg2.conf` además lleva `PostUp = ip route replace 10.9.0.0/16 dev wg2 table 100`. Sin eso, una VM
-con **IP dedicada** que responde a un peer se pierde: `mangle PREROUTING -i wanip` marca *todo* lo
-que entra por `wanip`, `fwmark 0x1` lo manda a la tabla 100 y ahí el único route es
-`default dev wg0`. Se corrige desde la tabla 100 y no desde `mangle`, para no tocar `ip mangle`.
-
-### `FwMark = 0x2`: sin esto no cierra un solo handshake
-
-`wg2.conf` lleva además una marca propia y su tabla de ruteo:
-
-```ini
-FwMark = 0x2
-PostUp = ip rule list | grep -q 'fwmark 0x2 lookup 101' || ip rule add fwmark 0x2 lookup 101
-PostUp = ip route replace default dev wg0 table 101 src 38.180.185.97 mtu 1400 advmss 1360
-```
-
-**El síntoma engaña.** El paquete del cliente *entra* —`wg show wg2` cuenta el tráfico y muestra el
-peer con su endpoint real—, pero `latest handshake` queda en `0` y el cliente informa **«0 B
-recibido»** y «Nunca se conectó». Parece un problema de firewall o de MTU, y no es ninguno de los
-dos: la respuesta sale con origen `192.168.15.2` por `enp1s0f0`, en vez de `38.180.185.97` por
-`wg0`. El cliente le habló a la IP pública y le contesta otra —privada, encima—, así que la
-descarta.
-
-La causa es un círculo entre dos mecanismos que por separado están bien. El reruteo por el túnel lo
-dispara `mangle OUTPUT -s 38.180.185.97 -j MARK --set-xmark 0x1`, que matchea **por origen**; pero
-`wg2` elige el origen **antes**, con la tabla `main`, cuyo default es `via 192.168.15.1 dev
-enp1s0f0`. Como `38.180.185.97` vive en `wanip` y no en `enp1s0f0`, el kernel nunca la elige solo, y
-sin ese origen la regla no matchea nunca.
-
-**La marca sola no alcanza**: manda el paquete por `wg0`, pero el origen pasa a ser `10.0.0.2`, la IP
-interna del túnel. Hacen falta las dos mitades — la marca *y* el `src` de la ruta. Se puede
-comprobar sin conectar a nadie:
-
-```bash
-ip route get <ip-del-cliente> mark 0x2      # debe decir: dev wg0 table 101 src 38.180.185.97
-```
-
-Marca y tabla **propias** (`0x2` / `101`) a propósito: la tabla 100 sostiene la IP pública del panel
-y la salida a internet de todas las VMs, y no hay motivo para tocarla por esto. El `ip rule add` va
-guardado con un `grep -q` porque **no es idempotente**: sin la guarda, cada `wg-quick up wg2` suma
-una regla duplicada y nadie se entera.
-
-### El `enable` por sí solo la deja rota: wg2 tiene que arrancar **después** de wg0
-
-`systemctl enable wg-quick@wg2` es la mitad del trabajo, y la que falta no se nota hasta el
-siguiente reinicio del host. La plantilla `/usr/lib/systemd/system/wg-quick@.service` solo declara
-`After=network-online.target`, así que systemd arranca **todas** las instancias en paralelo. Y `wg2`
-no puede: su `PostUp` pide `src 38.180.185.97`, una dirección que no pone ifupdown sino el propio
-`wg0`, con su `PostUp = ip addr add 38.180.185.97/32 dev wanip`.
-
-Es una carrera, y `wg2` la pierde por milisegundos:
-
-```
-10:09:09 Starting wg-quick@wg0.service ...
-10:09:09 Starting wg-quick@wg2.service ...
-10:09:09 wg-quick[1479]: Error: Invalid prefsrc address.
-10:09:09 Finished wg-quick@wg0.service.          ← llegó tarde por un pelo
-10:09:09 Failed to start wg-quick@wg2.service.
-```
-
-El final es peor que un error suelto: `wg-quick` **borra la interfaz que acababa de crear**, así que
-después del arranque no queda ni `wg2` ni rastro visible del problema en el panel. El backend lo
-dice una vez —`[vpn] sin reponer peers al arrancar: la interfaz wg2 no existe en el host`— y después
-solo repite un `[vpn] reconcile omitido` cada 15 minutos. Nadie mira eso: el síntoma que se ve es
-que la VPN dejó de funcionar «desde que se reinició el server».
-
-La cadena real de dependencias es `wanip` → `wg0` (direcciones, rutas /32 y todo el `iptables`) →
-`wg2` → `vpscp-backend` (que repone los peers). Se le enseña a systemd con un drop-in:
-
-```ini
-# /etc/systemd/system/wg-quick@wg2.service.d/orden.conf  (plantilla en deploy/network/)
-[Unit]
-After=wg-quick@wg0.service
-Requires=wg-quick@wg0.service
-```
-
-`Requires` además del `After`: sin `wg0` esta interfaz no tiene ruteo posible, y es mejor que falle
-temprano y con el motivo correcto que quedar levantada y muda. Ordenar contra `networking.service`
-**no** alcanza — `wanip` ya está arriba cuando `wg2` corre; lo que falta es la dirección que le pone
-`wg0`. Y el drop-in va en `/etc/systemd/system/`, no editando la plantilla de `wireguard-tools`, que
-se pisa en cada `apt upgrade`.
-
-## Redes internas (VPC): dos VMs tuyas no se ven por serlo
-
-Hasta el 2026-08-13, el firewall armaba el set de orígenes de confianza de cada VM con las `/32` de
-**todas** las máquinas de su dueño. O sea: dos VMs del mismo cliente se alcanzaban en todos los
-puertos, automáticamente, sin que nadie lo pidiera. Ser del mismo dueño no es un motivo para que una
-base de datos acepte conexiones de un servidor web — lo único que tenían en común era haber nacido
-en la misma cuenta.
-
-Desde entonces el acceso entre máquinas propias es **explícito**: una VM nace aislada y solo alcanza
-a las que su dueño haya puesto con ella en una **red interna**. Las de distinto dueño no se veían
-antes y siguen sin verse.
-
-### Por qué no hace falta ni una VLAN ni un bridge nuevo
-
-Cada VM NAT recibe su privada **con prefijo `/32`** y gateway on-link, y su interfaz libvirt lleva
-`<port isolated='yes'/>`. Consecuencia: **ningún paquete VM↔VM se conmuta en L2** — todos suben al
-host, que es el gateway, y pasan por el hook `forward` de `inet vpscp`. El port-isolation solo
-prohíbe puerto-aislado ↔ puerto-aislado; el puerto local del bridge no es aislado, así que host→VM
-sigue andando.
-
-O sea que una red interna es **una decisión de nftables y nada más**. No hay que tocar el huésped,
-ni cloud-init, ni el XML de libvirt, ni agregar placas. Es lo que la hace barata y lo que la hace
-gratis: no agrupa ningún recurso escaso, así que no hay tarifa, ni bloque que reservar, ni
-`billing_exempt` que mienta.
-
-Las dos mitades que sostienen todo esto no están en el generador de reglas. Sin `/32` en el huésped,
-dos VMs de la misma subred son on-link y el switch las conecta sin pasar por ningún hook; sin
-`<port isolated='yes'/>`, tampoco. `networkEngine.auditIsolation()` lo vigila al arrancar y avisa por
-consola: **si ese aviso aparece, las redes internas dejan de aplicarse** y todas las VMs se ven entre
-sí, con exactamente el mismo aspecto desde afuera.
-
-### El modelo
-
-| Tabla | Qué guarda |
-|---|---|
-| `vpc_networks` | `owner_user_id`, `name`, `enabled`. **Sin `subnet_cidr` ni `interface`**: no es una red, es un conjunto de membresía |
-| `vpc_network_vms` | N:M red ↔ VM, las dos FK con `ON DELETE CASCADE` |
-
-`services/vpcMembership.js` traduce eso a `{ [redId]: [vmId…] }` con cuatro condiciones: la red
-`enabled`, el dueño `active`, el **owner match** (red de contención ante una transferencia con la
-membresía sin limpiar) y `private_ip NOT NULL`. El generador empareja y vuelve a comprobar el dueño
-por su cuenta: es la última línea donde una fila corrupta todavía se puede impedir que abra la VM de
-un cliente a la de otro.
-
-Vive en su propio archivo, sin dependencias, porque `networkEngine` lo necesita para cargar el
-estado y `vpcNetworks` requiere a `networkEngine` para reconciliar: tenerlo en cualquiera de los dos
-sería un ciclo de `require`, que en Node no explota — devuelve un `exports` a medio poblar y el
-síntoma aparece lejos.
-
-### Cortar lo que ya estaba abierto
-
-Sacar una VM de una red le quita la `/32` del set, pero eso solo decide sobre conexiones **nuevas**:
-un SSH en curso sobrevive por `ct state established,related accept`. `cortarAccesoInterno` lo
-resuelve, y a diferencia de su gemela de la VPN corta **en los dos sentidos** — allá el origen es
-siempre la subred del túnel, acá cualquiera de las dos máquinas pudo haber iniciado la conexión viva
-y conntrack indexa por el tuple original.
-
-Lo que **no** corta: los pares que otra red interna del mismo dueño sigue uniendo. Separar dos
-máquinas en una red no debe tirar la sesión que otra red suya sigue autorizando.
-
-### Borrado
-
-Los mismos tres caminos que una red VPN, porque el criterio es el mismo: la ruta `DELETE`, el barrido
-de VMs de prueba (`server.js`, cuando a un trial se le borra la última máquina) y
-`scripts/limpiar-redes-vpn-huerfanas.js`. El predicado de huérfanas lleva **dos** condiciones y no
-tres: la tercera de la VPN (`billing_exempt = false`) no tiene equivalente porque acá no hay plata de
-por medio.
-
-Además, sin código de por medio: borrar una VM saca sus membresías por CASCADE, borrar un usuario se
-lleva sus redes, y `transferVm` borra las membresías dentro de la misma transacción — las redes que
-la tenían son del dueño viejo.
-
-### La migración no fue retroactiva
-
-`20260813000005_redes_internas.js` le crea a cada dueño con dos o más VMs privadas una red «Red
-interna» con todas ellas, o sea con exactamente el alcance que ya tenían. Que la regla nueva sea la
-correcta no autoriza a aplicarla hacia atrás: cambiarle el alcance por debajo a algo que alguien ya
-usa es cortarle el acceso sin aviso, y sin un solo error en ningún log que lo relacione. Lo que
-cambia es el **default** de ahí en adelante. En este host fue un no-op: cero VMs en `vmlan`.
 
 ## Cuentas: alta, verificación y contraseñas
 
@@ -2080,160 +1375,6 @@ Esas dos rutas son las únicas de la API que aceptan un cuerpo de 8 MB en vez de
 acompañarlo con `client_max_body_size` en el vhost de la API (ver `deploy/nginx/api.conf.example`).
 Si el que corta es nginx, la respuesta es HTML y el panel la muestra como "UNKNOWN".
 
-## Presupuestos
-
-El panel sabía decir cuánto cuesta lo que ya existe y lo que se está por crear en ese instante,
-pero no había forma de **planificar un gasto** —tres máquinas y dos redes, por seis meses— ni de que
-el cliente se llevara el número por escrito. Eso es `/presupuestos`.
-
-| Pieza | Dónde |
-|---|---|
-| Registro de cosas cotizables | `backend/src/services/cotizables.js` |
-| Motor de cálculo | `backend/src/services/quoting.js` |
-| API | `/api/quotes` (`quotes.read.own` · `quotes.create` · `quotes.manage.own` · los `.all` para el equipo) |
-| PDF | `backend/src/services/quotePdf.js` (pdfkit, fuentes en `backend/assets/fonts`) |
-| Tablas | `quotes` · `quote_items` · `quote_item_links` |
-| Pantallas | `frontend/src/features/quotes/` |
-
-### Un presupuesto es un documento, no una consulta
-
-De ahí sale casi todo lo demás. Si se recalculara contra los precios de hoy cada vez que se abre, el
-PDF que el cliente recibió ayer y la pantalla de hoy dirían números distintos **sin que nadie hubiera
-tocado nada**. Por eso `quotes.pricing_snapshot` congela la fila de `billing_settings` usada y cada
-`quote_items.unit_hourly_rate` congela su tarifa — la misma regla de la tarifa congelada que ya rige
-en `vms.hourly_rate` y `vpn_networks.hourly_rate`.
-
-La consecuencia práctica: **los ítems de un presupuesto guardado no se editan**. `PATCH` sólo toca
-título y notas. Para cambiar la canasta se duplica, lo que deja los dos documentos y hace visible qué
-cambió; y como duplicar es re-postear el `payload` que la API ya devuelve, no hace falta un endpoint
-propio para eso.
-
-### La tarifa no se recalcula a mano, nunca
-
-`cotizables.vm.tarifa()` llama a `billing.rateFor` y `cotizables.vpn_network.tarifa()` a
-`billing.vpnNetworkRate`: las mismas funciones con las que el panel cobra de verdad. Un presupuesto
-que no coincide con la factura es peor que no tener presupuesto, y la única forma de garantizar que
-coincidan es no tener una segunda fórmula. Verificado plan por plan, con y sin IP pública: **las ocho
-combinaciones coinciden al sexto decimal**.
-
-Del lado del frontend había ya una copia a mano de `rateFor` adentro del asistente de alta; se mudó a
-`frontend/src/shared/tarifas.ts` en vez de escribir una tercera.
-
-### Lo que está pensado para lo que venga
-
-El pedido puso el énfasis en las implementaciones futuras, y eso se juega en dos decisiones de
-esquema: **`quote_items.kind` es `varchar` y no un `enum`**, y **`config` es JSON y no columnas**. Con
-un enum, sumar «backup» o «disco extra» sería una migración coordinada con un deploy; con columnas,
-cada concepto nuevo obligaría a que todos los ítems cargaran campos nulos que no les corresponden.
-
-Agregar un concepto son **dos entradas y ningún otro archivo**: una en `services/cotizables.js` (su
-esquema zod, sus permisos, su tarifa, su rótulo y sus reglas de coherencia) y otra en
-`features/quotes/cotizables.tsx` (su formulario, que es lo único que no puede ser genérico). No se
-toca la migración, ni el motor, ni la ruta, ni el informe, ni el PDF. Y si alguien registra uno en el
-backend y todavía no le escribió el formulario, `GET /quotes/catalog` lo devuelve igual y la pantalla
-lo muestra deshabilitado en vez de romperse.
-
-`quote_item_links` es genérica por lo mismo (`source`/`target`/`relation`, no `vpn_item_id`/`vm_id`):
-mañana un backup enlazado a una máquina usa esa misma tabla. Y es una tabla y no una lista de `ref`
-adentro del `config` porque con FK en CASCADE borrar un ítem no puede dejar un enlace colgado — el
-PDF diciendo «alcanza a web-1» con web-1 fuera del presupuesto es el bug silencioso que se paga meses
-después.
-
-### Cuatro reglas que no son obvias
-
-**Una máquina con IP privada obliga a elegir una red VPN.** Es el espejo exacto de la regla que el
-panel ya aplica al revés (`vpnEligibility`: una red necesita al menos una máquina privada a la que
-llegar), y tiene el mismo fundamento: una VM en NAT compartida no es alcanzable desde internet, así
-que sin VPN se estaría presupuestando una máquina a la que nadie va a poder entrar. El simulador
-ofrece crear la red y enlazarla en un solo clic desde la propia máquina.
-
-**La red VPN se cobra por RED, no por máquina alcanzada.** La implementación ingenua la cobraría una
-vez por cada VM enlazada e inflaría el presupuesto. Lo que reserva un bloque del rango finito y
-escribe peers en el kernel es la red; el integrante es un archivo `.conf` y la máquina alcanzada no
-agrega costo. Hay un test que falla si alguien lo invierte.
-
-**Los créditos a cargar descuentan el saldo *usable*, no el saldo.** `max(0, total − (saldo −
-suspend_below))`: por debajo del umbral el panel suspende, así que ese colchón no es plata
-disponible, y `total − saldo` prometería un período que se corta antes de terminar. Es la misma
-noción con la que `billing.getSummary` calcula el `runway`. Aparte, y como nota, va el número honesto
-que además cuenta lo que el usuario ya está gastando hoy: no puede entrar en el total —sería cobrarle
-dos veces lo mismo— pero omitirlo hace que la cifra mienta por lo bajo.
-
-**El precio en los otros períodos sí vale la pena, pero como una tira de equivalencias.** La misma
-canasta por minuto, hora, día, mes y año: responde «¿y si lo dejo un año?» sin rehacer la cotización,
-cuesta cinco multiplicaciones y no compite visualmente con el total, que es el número que el cliente
-se lleva. `HORAS_POR_UNIDAD` vive en `utils/schemas.js` al lado de `HORAS_MES`, y `year` se **deriva**
-de ella en vez de escribirse 8760: los dos valen lo mismo hoy por construcción, y derivarlo garantiza
-que si alguien discute el mes promedio el año lo acompañe.
-
-### El PDF
-
-Se genera al vuelo con `pdfkit` y **devuelve un Buffer, no un stream**: son documentos de una a tres
-páginas, y a cambio se gana poder fallar antes de haber mandado un solo byte. Con `doc.pipe(res)` un
-error a mitad del armado deja al cliente con un 200 y un PDF truncado que no abre y no dice por qué.
-
-**Las fuentes van embebidas y desde el repo** (`backend/assets/fonts`, DejaVu). Helvetica alcanzaría
-para el castellano, pero el título, el nombre del panel y los rótulos de cada ítem son texto libre del
-usuario y un solo carácter fuera de Latin-1 rompe el render entero. Resolverlas desde
-`/usr/share/fonts` del host es exactamente lo que hace que el PDF salga distinto —o no salga— al
-instalar el panel en otra máquina.
-
-Todos los rótulos se guardan en `quote_items.breakdown` como **clave de i18n con sus variables, nunca
-como texto**: si guardara «Cómputo del plan Básico», el PDF en inglés diría eso mismo. El idioma sale
-del `Accept-Language` del pedido, que hubo que agregar a `apiDownload` — mandaba sólo
-`Authorization`, así que toda descarga cuyo contenido depende del idioma salía en el idioma base
-aunque el panel estuviera en inglés.
-
-### Ningún importe distinto de cero se imprime como cero
-
-Parece una obviedad y costó dos correcciones. El panel cobra por hora y prorratea por segundo, así
-que los importes de este módulo van de **0,000114 a 732,00**: seis órdenes de magnitud que ningún
-número fijo de decimales cubre. Con dos decimales, un presupuesto de **un minuto** salía impreso con
-la columna de totales entera en `0,00` —el ítem, el desglose, el total y los créditos a cargar—, o
-sea un documento que le decía a un cliente que todo era gratis.
-
-Por eso `montoAuto` usa seis decimales por debajo de 1 y dos de ahí para arriba, `monto` quedó
-privada y **sin valor por defecto** para que un sitio nuevo no pueda quedarse corto por omisión, y
-`formatearMontoAuto` del frontend aplica el mismo criterio —que es lo que hace que la pantalla y el
-papel digan el mismo número—. `test/quotePdf.test.js` lo fija.
-
-Del mismo tirón salió algo peor: `quotes.period_hours` era `decimal(14,4)`, que redondeaba
-`1/60 = 0,0166666…` a `0,0167`. El total se calcula al guardar con el valor exacto, pero el informe
-de un presupuesto ya guardado se rearma multiplicando cada tarifa congelada por esa columna: cada
-línea daba `0,000412` y el total seguía diciendo `0,000411`. **Las líneas no sumaban el total**, que
-es lo último que se quiere ver en un papel que se le manda a un cliente. Ahora es `decimal(18,10)`.
-
-### La etiqueta de la moneda NO se congela, y elige de qué lado va
-
-Es la excepción a la regla del snapshot, y tiene fundamento: `billing_settings.currency` es una
-**etiqueta libre** —por eso `i18n/format.ts` prohíbe `style: 'currency'`— que nombra la misma unidad
-interna de crédito. Renombrarla de «créditos» a «$» no re-denomina nada: 305 créditos siguen siendo
-305. Congelarla sólo lograría que los presupuestos viejos mostraran un nombre que ya no existe en el
-panel. **Los importes quedan congelados; el nombre sigue al vigente.** `quotes.currency` se conserva
-igual, como registro de cómo se llamaba al emitirlo.
-
-Y de ahí sale `billing_settings.currency_position`: «créditos» va **detrás** del número y «$»
-**delante**, y de cuál de las dos se trata no hay forma de darse cuenta mirando el texto sin
-adivinar —`€` va detrás en casi toda Europa y `AR$` mide tres caracteres—. Es una decisión de quien
-administra el panel, así que es un campo en Planes, con vista previa. El default es `suffix`, que es
-exactamente lo que el panel hacía antes: una migración no puede cambiarle el aspecto a nadie.
-
-La composición vive en **un solo lugar por lado**: `formatearConMoneda`/`envolverMoneda` en el
-frontend y `conMoneda` en el PDF. Los textos del catálogo que antes decían `{balance} {currency}`
-pasaron a tener **un solo hueco** con el importe ya compuesto — con dos, la posición dependía de cómo
-estuviera escrita cada frase, que es la forma segura de que un idioma quede al revés.
-
-### El precio de la red VPN estaba en cero y no se podía cambiar
-
-`price_per_vpn_network_hour` existía en `billing_settings` desde que la VPN es facturable y
-`billing.vpnNetworkRate` lo leía, pero **el seed no lo inicializaba, el tipo del frontend no lo
-declaraba y la pantalla de precios no lo ofrecía**. O sea que toda red VPN valía 0, que es justo el
-único concepto que este módulo vuelve obligatorio. Ya está expuesto y sembrado en 3/mes.
-
-Detalle fino del seed: el bloque de precios por unidad está guardado por
-`price_per_vcpu_hour === 0`, así que **en una base ya sembrada no corre nunca**. Agregar la columna
-ahí adentro no habría arreglado nada en producción y nada habría fallado. Va en su propio `if`.
-
 ## Capacidad del host: el saldo dice si podés pagarlo, no si el server lo aguanta
 
 `20260807000007_billing.js` borró `user_quotas` y dejó escrito que «lo que limitaba a un usuario
@@ -2283,181 +1424,6 @@ mismo hierro que una creada por el panel, una exenta también, y una apagada tie
 reservado igual. Filtrar cualquiera sería contar de menos justo donde el error es invisible: el
 número seguiría cerrando en la pantalla y el host se quedaría sin lugar.
 
-## Cuentas de prueba: el saldo acota el gasto, nunca acotó la cantidad
-
-El modelo de este panel dice que a un usuario lo limita su saldo. Por eso
-`20260807000007_billing` borró la tabla `user_quotas` con su `max_vms`, y para el **gasto** la
-tesis es cierta. Para la **cantidad** nunca lo fue, y el día que se abrió el registro público
-quedó a la vista.
-
-`assertCanAfford` exige **un ciclo de cobro** —un minuto—, así que con la tarifa de una VM de
-8 vCPU alcanzan milésimas de crédito para crear otra, y otra. Una sola cuenta de prueba, con los
-0,126028 créditos del cupón de bienvenida, creó cinco VMs y se llevó 36 de los 48 vCPU del tope
-del host. Nadie más pudo crear nada.
-
-Y no se recupera solo. Como cuenta la sección de capacidad, lo comprometido **suma todas las VMs
-sin mirar el estado**, con razón: una apagada tiene el disco reservado igual. Cuatro de esas cinco
-estaban apagadas y seguían ocupando el hierro. Ni apagarse ni la suspensión por deuda devuelven
-nada al pool; solo borrarlas.
-
-`users.is_trial` nace en `true` y se apaga con el primer pago aprobado por la pasarela o a mano
-desde la ficha del usuario. Una recarga que carga un administrador **no** saca del trial: no es un
-pago verificado, y para el cobro por transferencia está el interruptor, que es una decisión con
-una persona atrás.
-
-Toda la política vive en `services/trialAccounts.js`, con el predicado y su `assert` juntos para
-que no puedan divergir dos versiones de la misma regla.
-
-### Cuatro límites, y ninguno es el saldo
-
-**No puede pedir una IP pública dedicada.** Es el límite original y el más caro de no tener:
-suspender una VM no libera su dirección, así que una cuenta que no paga retiene una de las 17
-direcciones para siempre. `GET /network/options` devuelve el motivo (`trial`, `no_ips`,
-`no_bridge`) y no un booleano, porque los tres se arreglan de formas distintas y el mensaje
-equivocado manda a esperar algo que no desbloquea nada.
-
-**No puede tener más de N VMs** (`app_settings.trial_max_vms`, 1 por defecto, `0` = sin tope). Se
-cuentan **todas**, sin filtrar por estado: contar solo las activas dejaría a un trial insolvente
-creando para siempre —se queda sin saldo, el sistema le apaga la VM, deja de contar, crea otra—,
-que es literalmente el incidente. El chequeo toma un `FOR UPDATE` sobre la fila del usuario, o dos
-altas simultáneas leen las dos «tiene 0» y las dos pasan un tope de 1.
-
-**No puede elegir cualquier plan** (`plans.trial_allowed`). Acota el tamaño, que es la otra mitad
-del problema: con el catálogo restringido a los planes chicos, una cuenta de prueba ocupa 1 vCPU en
-vez de 8.
-
-**Un administrador no puede ser trial.** No es una rareza, es una contradicción: `network/options`
-calcula el motivo para *quien pregunta*, así que un admin marcado trial se ve el check de IP
-deshabilitado en **todas** las altas que haga, incluidas las de clientes que sí pagaron, con un
-cartel que le habla de comprar créditos. El PATCH rechaza el `true` y además fuerza el `false` al
-promover a alguien, para que la incoherencia no entre por la otra puerta.
-
-### El plan vedado se grisa, no se esconde
-
-`enabled` saca el plan del catálogo porque un plan de baja no le interesa a nadie. `trial_allowed`
-hace lo contrario a propósito: lo deja a la vista, opaco y no clickeable, con el motivo debajo. El
-plan que un trial **no** puede tomar es justamente el argumento para que pague; esconderlo lo
-convierte en una función que nadie sabe que existe.
-
-La elegibilidad la resuelve el servidor (`selectable` y `not_selectable_reason` en `GET /plans`),
-no la deduce la pantalla. No es sólo por no duplicar la regla: **el frontend no tiene forma
-confiable de saber si el usuario es trial**. `AuthUser` no trae el flag, y el `reason: 'trial'` de
-`network/options` está enmascarado por precedencia —con el bridge dedicado apagado, un trial recibe
-`no_bridge`— así que reusarlo daría falsos negativos. Para lo que sí necesita el asistente,
-`GET /billing/me` devuelve `is_trial`: esa respuesta ya es «las condiciones económicas de esta
-cuenta», que es exactamente lo que el trial es.
-
-### El borrado automático se cuelga de la suspensión, no de un reloj
-
-La primera versión era un plazo fijo desde la creación. Es peor: el plazo es arbitrario —una VM de
-veinte horas **con** saldo está en uso— y obliga a inventar un vencimiento cuando el panel ya tiene
-uno que dice lo que queremos decir. Una cuenta de prueba sin créditos es una prueba **terminada**:
-sus VMs ya están apagadas por el sistema y no vuelven salvo que alguien pague.
-
-Al suspender por deuda, las VMs marcadas reciben su `trial_delete_after`
-(`app_settings.trial_delete_after_hours`, 24 por defecto, `0` = no borrar nunca). Un barrido
-horario las elimina cuando la fecha pasa.
-
-Se guarda **la fecha y no un contador**, y eso compra dos cosas: el plazo queda congelado —bajar el
-ajuste de 24 a 8 no le adelanta la ejecución a alguien a quien ya se le prometió un día— y el aviso
-puede decir el día y la hora en vez de «en algún momento», que es la diferencia entre algo
-accionable y una amenaza vaga. Se formatea con `DATE_FORMAT` en SQL: pasarla por `new Date()` la
-correría tres horas, y una fecha equivocada en el correo es de las peores formas de estar mal
-porque la persona planifica con ella.
-
-### Las dos líneas que vuelven segura a la marca
-
-`vms.created_by_trial` se pone al nacer y **no** se consulta el `is_trial` del dueño al borrar: la
-cuenta dice qué es hoy, la VM dice de dónde viene. Pero una marca de procedencia que nadie apaga es
-una bomba de tiempo, así que:
-
-- **`salirDeTrial` la limpia** en todas las VMs del usuario, dentro de la transacción del pago
-  aprobado. Sin eso, un cliente que pagó hace seis meses perdería su máquina el día que se quede en
-  cero, porque nació durante la prueba. La marca dice «es una VM de prueba», no «alguna vez lo fue».
-- **`liftSuspension` limpia la fecha.** Una VM que volvió a andar porque el dueño recargó seguiría
-  con su sentencia escrita y el barrido la borraría **andando** — justo lo que la persona pagó por
-  evitar.
-
-El barrido revalida cada VM contra la base dentro del bucle, porque entre el `SELECT` y el borrado
-el dueño pudo recargar; es la misma precaución que toma el barrido de pagos vencidos. Va con
-`setTimeout` encadenado y un `try` **por VM**: una en pleno alta devuelve 409 desde `beginOp`, y sin
-ese `catch` cancelaría el borrado de todas las demás. Filtra además por `managed` —las VMs adoptadas
-del host no las creó el panel— y audita con actor `NULL` y `reason: trial_expired`, porque sin el
-motivo una baja automática se lee igual que una que pidió el usuario. Es la primera acción
-destructiva automática del panel.
-
-### El correo que pasaba a mentir
-
-`service.suspended` promete literalmente **«No se borró nada»**. Para una VM de prueba eso deja de
-ser cierto, y mandarle esa promesa a quien está por perderla habría sido la peor forma posible de
-estrenar un borrado automático. Va una plantilla hermana, `service.suspendedTrial`, con la fecha
-exacta y que una recarga la conserva: **ese** es el aviso previo, y el margen es el plazo completo.
-Un test verifica que las dos sigan existiendo por separado, para que nadie las unifique de vuelta.
-
-El aviso posterior tampoco reusa `vm.deleted`, que termina en «si no pediste la baja, escribinos»:
-acá nadie la pidió, y ese texto convertiría un final anunciado en la sospecha de que algo salió mal.
-
-### La red VPN que el barrido se olvidaba
-
-El barrido recuperaba el disco, el seed ISO, el dominio de libvirt, la IP del pool y las reglas de
-nftables — y dejaba atrás la red VPN del dueño. Lo único que ataba esa red a la máquina era una fila
-de `vpn_network_vms`, que se va sola por `ON DELETE CASCADE` sin que nadie se entere: la red quedaba
-existiendo sin destino, reservando su bloque del rango **para siempre**. Y para siempre es literal,
-porque a una cuenta que ya se quedó sin VMs el barrido no la visita nunca más.
-
-Pasó de verdad: el 2026-08-11 se borró `trial001` y sobrevivió `vpntest`, con su `10.9.0.0/24`.
-
-Ahora el barrido se la lleva, con tres condiciones deliberadamente **más estrictas** que las que
-usaría el sentido común, porque esto destruye los pares de claves de todos los integrantes y no hay
-forma de regenerar un privado — está cifrado en la fila y se va con ella:
-
-- **Al dueño no le queda ninguna fila en `vms`**, y no «la red no autoriza ninguna VM». Lo segundo
-  parece lo directo y está mal: una red **puede nacer vacía** a propósito, así que por ese estado
-  pasa toda red recién creada.
-- **El dueño sigue siendo `is_trial`.** Parece redundante, y no lo es: `created_by_trial` sobrevive
-  a una transferencia, así que una VM nacida en la prueba puede terminar siendo de alguien que sí
-  paga. Sin esta condición, el barrido le destruiría la VPN a esa persona por la **procedencia** de
-  una máquina que le regalaron.
-- **La red no es `billing_exempt`**, que es la marca de «esta no juega con las reglas de la plata».
-  Una decisión explícita de un administrador no la pisa un barrido.
-
-El borrado que pide un usuario desde el panel **no borra ninguna red**: sigue teniendo su cuenta y
-puede crear otra máquina mañana. Ahí la respuesta correcta es suspender, que se deshace sola.
-
-El desarme entero — cerrar el cobro, leer los peers antes de que el CASCADE se los lleve, sacarlos
-del kernel, rehacer el firewall — vive en `services/vpnNetworks.js`, y lo usan los tres caminos: el
-panel, el barrido y `scripts/limpiar-redes-vpn-huerfanas.js`. Ese script existe porque el arreglo
-**no puede ser retroactivo**, y corre en seco salvo que se le pase `--apply`.
-
-### El motivo de la suspensión mentía, y de eso dependía quién podía levantarla
-
-`vpnEligibility` baja las redes cuyo dueño se quedó sin máquinas privadas activas, pero solo miraba
-las que estaban **vivas**. Una red que ya estaba abajo **por deuda** y que después perdió su última
-máquina conservaba el motivo viejo: decía «Sin créditos» cuando lo que le faltaba eran máquinas. Y
-como `resumeIfSolvent` levanta por motivo exacto, **una recarga la revivía y la ponía a devengar**
-para que el ciclo siguiente la bajara de nuevo.
-
-Ahora ese caso se reetiqueta, y el orden de fuerza queda **sin-VM > deuda > manual**: sin-VM le gana
-a la deuda porque pagar no le devuelve una máquina a nadie, y lo que decidió una persona no lo pisa
-ninguna regla automática — por eso el filtro es una lista blanca de un motivo exacto y no un
-«tiene algún motivo».
-
-Lo delicado está en el predicado, y es lo contrario de lo que parece: quedarse sin saldo suspende
-**todas** las VMs del usuario, así que **un deudor no tiene ninguna VM activa por definición**. Si
-el reetiquetado usara ese predicado le cambiaría el motivo a la red de todos los deudores, y con el
-motivo cambiado ninguna recarga las levantaría: el «pagué y sigue sin funcionar» de siempre, pero
-permanente. Por eso cuenta como destino una VM **recuperable** — activa **o** suspendida por deuda,
-que vuelve sola cuando el saldo se arregla. Una VM borrada no vuelve con ninguna recarga, y es la
-única situación en la que la red se quedó sin destino de verdad. Hay un test que lo fija.
-
-### Lo que estos límites todavía no garantizan
-
-Acotan lo que puede hacer **cada** cuenta de prueba, no lo que pueden ocupar **todas juntas**. Nada
-impide que se registren sesenta y que, dentro de su ventana, llenen el host y le nieguen lugar a
-quien paga. La garantía dura sería una reserva de capacidad —un techo colectivo para los trials—, y
-no está hecha: con una VM por cuenta y sólo planes chicos habilitados, la exposición por cuenta baja
-de 8 vCPU a 1, y con eso alcanza mientras el volumen de registros sea el de hoy.
-
 ## Anti-bots: el límite por IP no frena a quien rota direcciones
 
 `express-rate-limit` cuenta por `req.ip`, así que acota a quien insiste desde una dirección y no
@@ -2495,183 +1461,6 @@ El token se pide **en el submit** y no al montar el formulario: dura dos minutos
 uso, así que precargarlo le daría «no pudimos verificar que no seas un robot» a cualquiera que
 tarde en escribir la contraseña — sobre credenciales correctas, e imposible de diagnosticar desde
 el otro lado.
-
-## Recarga de saldo: `currency` y `payment_currency` no son lo mismo
-
-Y confundirlas es el error caro de este módulo:
-
-- **`billing_settings.currency`** es una etiqueta libre que nombra la unidad interna. Hoy dice `$`
-  y antes decía `créditos`. No denomina nada: cambiarla no re-denomina un solo saldo.
-- **`payment_currency`** es plata de verdad, la que cobra Mercado Pago.
-
-El puente es **`credit_price`**: cuántos pesos cuesta un crédito. Con `credit_price = 0` la compra
-no se ofrece aunque el token esté puesto — un precio en cero regalaría el saldo — y ese es el
-estado inicial. La pantalla de Planes muestra un plan real convertido al lado del campo, porque un
-cero de más ahí vende barato todo el catálogo y no hay forma de que el panel lo valide.
-
-### La unidad de venta es un ajuste, no una constante
-
-La tarifa se guarda **siempre por hora** (`plans.price_per_hour`, `vms.hourly_rate`) y se cobra
-prorrateada por segundo. En qué unidad se **escribe y se muestra** lo decide
-`billing_settings.price_unit` — `minute` · `hour` · `day` · `month` · `year`, por defecto `month`—
-y rige para todo el panel. Cambiarla no cambia ningún precio: un plan de 10 por mes pasa a leerse
-0,0137 por hora y sigue costando lo mismo por segundo.
-
-Vive junto a `currency_position` porque es la misma clase de decisión: cómo se escribe un importe
-acá. Y es una sola para todo el catálogo a propósito — con una unidad por plan, dos planes dejarían
-de poder compararse de un vistazo.
-
-Las tarifas se guardan con `decimal(18,10)`: escribir un precio en una unidad grande lo DIVIDE para
-llegar a la horaria, y con seis decimales «5 por mes» volvía a leerse **4,999770**. Los importes de
-plata (`users.credits`, `credit_transactions.amount`) siguen con seis, que es la escala del dinero.
-
-### El catálogo está en dólares, y `credit_price` es la cotización
-
-Nunca se escribió en ningún lado, pero **un crédito es un dólar**. Se ve multiplicando cualquier
-tarifa por las 730 horas que tiene un mes promedio:
-
-| Concepto | tarifa por hora | × 730 h |
-|---|---|---|
-| Básico | `0.006849` | **US$ 5,00** |
-| Estándar | `0.013699` | **US$ 10,00** |
-| Avanzado | `0.027397` | **US$ 20,00** |
-| Alto rendimiento | `0.054795` | **US$ 40,00** |
-| IP pública | `0.010959` | **US$ 8,00** |
-| Red VPN | `0.004110` | **US$ 3,00** |
-| vCPU suelto | `0.003425` | **US$ 2,50** |
-| GB de RAM suelto | `0.001370` | **US$ 1,00** |
-
-Que salgan ocho números redondos no es casualidad: el catálogo se cargó pensando en dólares. Por
-eso `credit_price` **no es un precio de venta, es una cotización** — el margen ya está en las
-tarifas, y tocarlo para «ganar un poco más» re-denomina el catálogo entero de golpe.
-
-### De dónde sale el `1650`
-
-Puesto el **2026-08-09** sobre un MEP de **$1.528,10 venta**, más un 8%:
-
-```
-1650 ≈ 1528,10 × 1,08
-```
-
-Dos decisiones dentro de ese número:
-
-- **Va el lado _venta_ y no el compra.** El panel recibe pesos, pero los costos que hay que tapar
-  —las 17 IPs son 80 USD/mes— se pagan en dólares que hay que ir a *comprar*. Usar el compra deja
-  la diferencia en contra en cada recarga.
-- **El 8% no es margen.** Es la comisión de Checkout Pro (5-7% con IVA según el plazo de
-  acreditación — **verificar el porcentaje real en el panel de MP**, cambia por cuenta) más un
-  colchón chico para que un salto del dólar no deje vendiendo a pérdida antes de llegar a
-  actualizarlo. Neteado, el crédito entra a ~1,01 USD.
-
-### Hay que revisarlo, y la falla es silenciosa
-
-`credit_price` es un número estático y el MEP se mueve. **Si el dólar sube y esto no se actualiza,
-se está regalando saldo**, y nada en el panel lo avisa: las recargas siguen funcionando y las VMs
-se siguen cobrando. Revisarlo **cada una o dos semanas** y después de cualquier salto grande.
-
-Cambiarlo en caliente es seguro: el precio se congela en la fila de cada pago (ver más abajo), así
-que quien esté en el checkout recibe lo que le prometió la pantalla. No hace falta reiniciar —
-`billing.getSettings()` cachea 60 segundos.
-
-Los topes de recarga son `min_topup_credits = 5` (un mes de Básico; por debajo de eso la comisión
-fija de la pasarela se come el pago) y `max_topup_credits = 200`.
-
-### El techo no es el hardware, son las IPs
-
-Contexto para cuando haya que mover precios. Con 13 IPs libres —de 17, dos asignadas y dos
-reservadas— y un cliente por IP, el máximo facturable a precios de Estándar + IP es de unos **234
-créditos al mes**. El host no es el límite ni de cerca: 32 threads, 186 GB de RAM y 3,4 TB libres
-dan para unas 40 VMs Estándar.
-
-La salida no es subir `credit_price` —eso re-denomina todo y encarece a los clientes que ya
-están— sino **vender VMs por NAT con puertos públicos en vez de IP dedicada**, que es algo que el
-panel ya sabe hacer.
-
-### El webhook tiene tres candados y hacen falta los tres
-
-Es un endpoint **público que mueve dinero**. Cada candado tapa un agujero distinto, y ninguno se
-manifiesta como un error visible cuando falta:
-
-1. **La firma HMAC** (`mercadoPago.validarFirma`). Sin ella cualquiera acredita saldo con un POST.
-   Sin `MP_WEBHOOK_SECRET` se rechaza, no se deja pasar: el síntoma de fallar cerrado —los pagos
-   quedan `pending`— es visible y se arregla poniendo la variable; el contrario no se ve hasta que
-   alguien se regala mil créditos.
-2. **No creerle al aviso.** El cuerpo sólo dice *a qué* pago mirar; el estado se pide contra la API
-   de Mercado Pago con nuestro token.
-3. **El `UPDATE` condicional.** Mercado Pago **reintenta el mismo aviso por diseño**. Con la forma
-   obvia (leer, ver que está `pending`, acreditar) dos avisos simultáneos leen los dos `pending` y
-   el saldo entra dos veces. La transición es una sola sentencia atómica: si afecta 0 filas, no se
-   acredita nada. Es la misma técnica que `promoCodes.canjear`.
-
-El `UNIQUE(provider, external_id)` cierra el otro flanco, que es distinto: el UPDATE acota las
-**acreditaciones** de una fila y el UNIQUE acota las **filas** de un pago.
-
-### El navegador no acredita
-
-Quien mueve el saldo es el webhook. La vuelta del usuario puede no ocurrir nunca —cierra la
-pestaña— y puede ocurrir *antes* que el aviso, que es el caso normal. Por eso `GET /payments/:id`
-no es una lectura pasiva: si la fila sigue pendiente, reconsulta contra Mercado Pago. Y si el
-aviso nunca llegó —así que no tenemos su id— busca por `external_reference`. Sin ese segundo
-camino, un webhook perdido deja al cliente pagado y sin saldo, y la única salida es un ticket.
-
-### `credit_price` se congela en la fila del pago
-
-Misma doctrina que `vms.hourly_rate` y `quotes.pricing_snapshot`: si la cotización cambia mientras
-alguien está en el checkout, recibe los créditos que le prometió la pantalla.
-
-### El canje de códigos no depende de la pasarela
-
-`POST /promo-codes/redeem` acredita en el acto y se muestra siempre, aunque Mercado Pago no esté
-configurado: es el camino por el que una recarga puede salir gratis. Es el mismo mecanismo del
-registro con dos diferencias deliberadas — se acredita ya (la cuenta está verificada) y **el error
-dice qué pasó** («ya lo usaste» en vez de «no sirve»), porque acá hay sesión y no hay ninguna
-cuenta que enumerar.
-
-### Dos topes por código, y por qué `use_index`
-
-Cada código acota **el total** (`max_uses`) y **cuántas veces lo puede canjear una misma cuenta**
-(`max_uses_per_user`). Son independientes: 1000 en total y 3 por cuenta, o al revés. En los dos,
-vacío o `0` significa sin límite — el `0` se normaliza a `NULL` al guardar, así que en la base hay
-una sola forma de decirlo y ninguna consulta tiene que acordarse de dos.
-
-El de por cuenta **no existía**, y no era un tope puesto en uno: era el esquema. El
-`UNIQUE(promo_code_id, user_id)` de `promo_redemptions` hacía que el segundo canje de una cuenta
-chocara contra el índice. No había número que cambiar.
-
-Borrarlo habría sido un retroceso. Ese índice es la mitad de una pareja: el `UPDATE` condicional
-sobre `uses_count` acota el total y el UNIQUE acota por cuenta, y los dos existen porque un
-`SELECT` seguido de un `INSERT` es una carrera que un código publicado en redes pierde. Por eso el
-índice no se borró sino que **creció**: `use_index` numera los canjes de esa cuenta —1 el primero,
-2 el segundo— y el UNIQUE pasa a ser de tres columnas. Dos canjes simultáneos de la misma cuenta
-cuentan los mismos previos, calculan el mismo ordinal y uno choca, exactamente como antes.
-
-Detalle que parece de ahorro y no lo es: los canjes se cuentan **siempre**, incluso con el tope en
-ilimitado. El número no se usa solo para comparar, también *es* el `use_index` de la fila que se
-inserta. Saltear la cuenta cuando no hay tope dejaría todos los canjes en `use_index = 1` y el
-UNIQUE rechazaría el segundo — o sea que «ilimitado» sería el único valor roto.
-
-Y el tope por cuenta se mira **antes** del `UPDATE` condicional: al revés se consumiría un uso del
-tope global para después rechazar el canje, y ese uso no vuelve.
-
-### Configurar Mercado Pago
-
-1. https://www.mercadopago.com.ar/developers/panel/app → crear aplicación → **Checkout Pro**.
-2. **Credenciales de producción** → copiar el *Access Token* a `MP_ACCESS_TOKEN`.
-3. **Webhooks → Configurar notificaciones**: URL
-   `https://api-vms.luchoxyz97.com/api/payments/webhook/mercadopago`, evento **Pagos**. Copiar la
-   clave secreta a `MP_WEBHOOK_SECRET`.
-4. `API_PUBLIC_URL` en el `.env` (va aparte de `PANEL_PUBLIC_URL`: el panel y la API viven en
-   dominios distintos y el aviso lo recibe la API).
-5. Reiniciar el backend. `credit_price` **ya está puesto en 1650** (ver «De dónde sale el `1650`»);
-   se cambia en **Planes → Compra de créditos**.
-
-Las variables ya están en el `.env` con las dos claves vacías, así que los pasos 2 y 3 son
-completarlas. Mientras `MP_ACCESS_TOKEN` esté vacío la sección de compra no aparece, y eso es lo
-esperado — no es un error de configuración.
-
-**Cloudflare.** El webhook entra por `api-vms.`, que está detrás de Cloudflare. Si alguna regla le
-presenta un desafío al robot de Mercado Pago, el aviso nunca llega y el pago queda `pending`. Hay
-que dejar `/api/payments/webhook/*` sin *Bot Fight Mode* ni *Under Attack*.
 
 ## Próximos pasos
 

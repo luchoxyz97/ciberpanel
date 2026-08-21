@@ -46,7 +46,6 @@ const PERMISSIONS = {
   // no decide QUE se ejecuta al encender. Por eso un permiso propio.
   'vms.media.manage.own': 'Montar y expulsar ISOs de arranque en las VMs propias',
   'vms.media.manage.all': 'Montar y expulsar ISOs de arranque en cualquier VM',
-  'vms.suspend': 'Suspender o reanudar cualquier VM de forma administrativa',
   'vms.transfer': 'Transferir la propiedad de una VM a otro usuario',
   'console.own': 'Acceder a la consola, al SSH y al RDP de las VMs propias',
   'console.all': 'Acceder a la consola de cualquier VM',
@@ -118,7 +117,6 @@ const ADMIN_PERMISSIONS = [
   'vms.password.reset.all',
   'vms.power.all',
   'vms.media.manage.all',
-  'vms.suspend',
   'vms.transfer',
   'console.all',
   'audit.read',

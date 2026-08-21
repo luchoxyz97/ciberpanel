@@ -18,8 +18,8 @@ const libvirtDomain = require('./libvirtDomain')
  * cara posible: nadie se entera hasta que el cliente escribe.
  *
  * La bandera de libvirt es la que hace el trabajo (ver `libvirtDomain.setAutostart`),
- * y la ponen y la sacan `startDomain` / `destroyDomain` / `shutdownDomain` /
- * `stopForSuspension` siguiendo la intencion del panel. Lo que falta es el
+ * y la ponen y la sacan `startDomain` / `destroyDomain` / `shutdownDomain`
+ * siguiendo la intencion del panel. Lo que falta es el
  * arranque del backend: las VMs que ya existian desde antes de todo esto no
  * tienen la bandera puesta, y las que se encendieron por fuera del panel
  * tampoco.
@@ -41,14 +41,13 @@ const libvirtDomain = require('./libvirtDomain')
  * Decision pura: que dominios hay que marcar. Separada de la E/S para poder
  * probarla sin libvirt ni base.
  *
- * @param {Array<{name: string, admin_suspended: number|boolean}>} vms filas de `vms`
+ * @param {Array<{name: string}>} vms filas de `vms`
  * @param {Map<string, string>} estados nombre -> estado de libvirt
  * @param {Set<string>} yaMarcadas dominios que ya tienen autostart
  */
 function pendientesDeMarcar (vms, estados, yaMarcadas) {
   return vms
     .filter(vm => estados.get(vm.name) === 'running')
-    .filter(vm => !vm.admin_suspended)
     .filter(vm => !yaMarcadas.has(vm.name))
     .map(vm => vm.name)
 }
@@ -58,7 +57,7 @@ function pendientesDeMarcar (vms, estados, yaMarcadas) {
  * `destrabarOperacionesColgadas`: best-effort, sin tumbar el arranque.
  */
 async function reconciliarAlArrancar () {
-  const vms = await db('vms').select('name', 'admin_suspended')
+  const vms = await db('vms').select('name')
   if (!vms.length) return []
 
   const [estados, yaMarcadas] = await Promise.all([

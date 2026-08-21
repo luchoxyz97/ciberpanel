@@ -71,7 +71,7 @@ function segundosDeEspera (attempts) {
  * ajeno.
  *
  * El caso concreto: el ciclo de cobro corre CADA MINUTO. Hoy no repite el aviso
- * de suspension porque `findInsolventUsers` exige `admin_suspended = 0` y
+ * de suspension porque esa rama se fue con los creditos, y
  * `suspendForDebt` la pone en 1 -- pero eso es una propiedad del codigo de hoy,
  * no una garantia. Un refactor de esas dos funciones convertiria esto en 1440
  * correos por usuario por dia y el dominio en una lista negra de la que no se

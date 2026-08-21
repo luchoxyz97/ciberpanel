@@ -27,6 +27,7 @@ const cloudInit = require('../services/cloudInit')
 const mailer = require('../services/mailer')
 const mailQueue = require('../services/mailQueue')
 const audit = require('../middleware/audit')
+const sesiones = require('../services/sesiones')
 const { authenticate, authorize, authorizeAny, hasPermission } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
 const { ApiError } = require('../utils/errors')
@@ -214,7 +215,6 @@ const passwordResetSchema = z.object({
 })
 
 const transferSchema = z.object({ to_user_id: z.number().int().min(1) })
-const suspendSchema = z.object({ reason: z.string().max(255).optional() })
 
 const openPortSchema = z.object({
   public_port: z.number().int().min(1).max(65535).optional(),
@@ -241,7 +241,9 @@ const VM_COLUMNS = [
   'vms.windows_credentials_status', 'vms.windows_credentials_detail', 'vms.windows_credentials_at',
   'vms.vcpus', 'vms.memory_mb', 'vms.disk_gb', 'vms.mac_address',
   'vms.bridge', 'vms.network_bridge_id', 'vms.private_ip',
-  'vms.admin_suspended', 'vms.suspend_reason', 'vms.spice_port',
+  'vms.spice_port',
+  'sesiones.id as sesion_id', 'sesiones.vence_at as sesion_vence_at',
+  'sesiones.sin_cargo as sesion_sin_cargo', 'sesiones.sin_cargo_motivo as sesion_sin_cargo_motivo',
   // El ISO montado y quien manda sobre el XML. Los dos los necesita la ficha:
   // el primero decide si el boton dice «Montar» o «Expulsar», y el segundo si
   // ese boton se muestra -- una VM adoptada del host no se puede tocar por aca.
@@ -271,6 +273,8 @@ function shape (row) {
     windows_credentials_status: credStatus,
     windows_credentials_detail: credDetail,
     windows_credentials_at: credAt,
+    sesion_id: sesionId, sesion_vence_at: sesionVenceAt,
+    sesion_sin_cargo: sesionSinCargo, sesion_sin_cargo_motivo: sesionSinCargoMotivo,
     ...rest
   } = row
 
@@ -295,7 +299,6 @@ function shape (row) {
 
   return {
     ...rest,
-    admin_suspended: Boolean(rest.admin_suspended),
     managed: Boolean(rest.managed),
     // MySQL devuelve 0/1: sin esto, un `=== true` del lado del panel daria falso
     // y el boton de ISO no aparecería nunca.
@@ -306,6 +309,23 @@ function shape (row) {
     credentials: credStatus ? { status: credStatus, detail: credDetail || null, at: credAt || null } : null,
     template: templateId ? { id: templateId, name: templateName, os_family: templateOsFamily, default_user: templateDefaultUser || null } : null,
     billing_exempt: Boolean(billingExempt),
+    /**
+     * La sesion del ciber a la que pertenece esta maquina, si pertenece a una.
+     *
+     * `null` en las de trabajo, que no tienen reloj. Cuando existe, `vence_at`
+     * es la fecha REAL y sigue guardada aunque `sin_cargo` este puesto: por eso
+     * se mandan las dos y no una sola. Quitar el «sin cargo» devuelve esa fecha
+     * tal cual, y la pantalla puede decir de antemano si eso significa que la
+     * maquina se apaga en un minuto.
+     */
+    sesion: sesionId
+      ? {
+          id: sesionId,
+          vence_at: sesionVenceAt,
+          sin_cargo: Boolean(sesionSinCargo),
+          sin_cargo_motivo: sesionSinCargoMotivo || null
+        }
+      : null,
     network: {
       bridge_id: bridgeId,
       bridge_name: bridgeName,
@@ -328,6 +348,17 @@ function baseQuery () {
     .join('users', 'users.id', 'vms.owner_user_id')
     .leftJoin('os_templates', 'os_templates.id', 'vms.template_id')
     .leftJoin('network_bridges', 'network_bridges.id', 'vms.network_bridge_id')
+    // La sesion VIVA de esta maquina, si es de una. Las que crea un
+    // administrador desde el panel no tienen ninguna, y ahi las tres columnas
+    // vienen en null --- que es la forma de decir "esta no tiene reloj".
+    //
+    // `leftJoin` con la condicion adentro y no un `where`: con el filtro afuera,
+    // el join se vuelve interno de hecho y el listado perderia todas las VMs sin
+    // sesion, que hoy son las de trabajo.
+    .leftJoin('sesiones', function () {
+      this.on('sesiones.vm_id', '=', 'vms.id')
+        .onIn('sesiones.estado', sesiones.VIVAS)
+    })
 }
 
 /** Un usuario sin `vms.read.all` solo ve las suyas. */
@@ -625,9 +656,6 @@ router.post('/:id/reinstall', authorizeAny('vms.reinstall.own', 'vms.reinstall.a
   if (!vm.managed) {
     throw ApiError.conflict('Esta VM no la gestiona el panel: no tiene plantilla ni seed con los que reinstalarla')
   }
-  if (vm.admin_suspended) {
-    throw ApiError.conflict('La VM esta suspendida administrativamente: no se puede reinstalar')
-  }
 
   await audit.record(req, {
     action: 'vm.reinstall.start',
@@ -680,9 +708,6 @@ function assertPuedeCambiarMedio (vm) {
       'El XML de esta VM no lo escribió el panel (es una máquina adoptada del host): ' +
       'cambiarle el medio de arranque desde acá le borraría la configuración hecha a mano.'
     )
-  }
-  if (vm.admin_suspended) {
-    throw ApiError.conflict('La VM está suspendida administrativamente')
   }
 }
 
@@ -842,7 +867,6 @@ router.post('/:id/start', authorizeAny('vms.power.own', 'vms.power.all'), asyncH
   const vm = await loadVm(Number(req.params.id))
   assertVmAccess(req.user, vm, 'vms.power.own', 'vms.power.all')
   assertSinOperacionEnCurso(vm)
-  if (vm.admin_suspended) throw ApiError.conflict('La VM esta suspendida administrativamente: no se puede encender')
 
   await libvirtDomain.startDomain(vm.name)
   await db('vms').where({ id: vm.id }).update({ last_known_state: 'running', state_synced_at: db.fn.now(), updated_at: db.fn.now() })
@@ -963,55 +987,6 @@ router.post('/:id/reboot', authorizeAny('vms.power.own', 'vms.power.all'), async
 
   await audit.record(req, { action: 'vm.reboot', targetType: 'vm', targetId: vm.id, details: { forzado } })
   return ok(res, { ...shape(await loadVm(vm.id)), forced: forzado })
-}))
-
-router.post('/:id/suspend', authorize('vms.suspend'), validate(suspendSchema), asyncHandler(async (req, res) => {
-  const vm = await loadVm(Number(req.params.id))
-  assertSinOperacionEnCurso(vm)
-
-  // Suspension ADMINISTRATIVA (mora, abuso, orden legal): apaga la VM y traba
-  // el /start hasta que un admin la reanude. No es el `pause` de libvirt, que
-  // solo congela la memoria y no sobrevive un reinicio del host.
-  await libvirtDomain.stopForSuspension(vm.name)
-
-  await db('vms').where({ id: vm.id }).update({
-    admin_suspended: true, suspend_reason: req.body.reason || null,
-    last_known_state: 'shut off', state_synced_at: db.fn.now(), updated_at: db.fn.now()
-  })
-
-  await audit.record(req, { action: 'vm.suspend', targetType: 'vm', targetId: vm.id, details: req.body })
-  return ok(res, shape(await loadVm(vm.id)))
-}))
-
-router.post('/:id/resume', authorize('vms.suspend'), asyncHandler(async (req, res) => {
-  const vm = await loadVm(Number(req.params.id))
-
-  // Reanudar una VM que sigue sin saldo es prometer algo que dura hasta el
-  // proximo ciclo: `chargeCycle` corre cada minuto y la vuelve a suspender. El
-  // dueno ve su maquina prenderse y apagarse sola, y el admin cree haberla
-  // reanudado. Se comprueba antes y se contesta el 402 con el motivo real.
-  //
-  // Solo aplica a la suspension POR DEUDA: una VM suspendida a mano por abuso o
-  // por un tema legal la reanuda un admin cuando corresponda, y el saldo no
-  // tiene nada que ver con esa decision.
-
-
-  // Solo levanta la suspension administrativa; encender es una accion aparte
-  // (el dueno decide cuando), asi el admin no arranca VMs ajenas sin querer.
-  //
-  // Pasa por `billing.liftSuspension` y no por un UPDATE suelto porque reanudar
-  // tiene que reiniciar tambien el reloj de facturacion: si no, se le cobra al
-  // dueno todo el tiempo que la VM estuvo suspendida, que es justo lo que no
-  // devengó.
-  // Se levanta la marca a mano: ya no existe `billing.liftSuspension` porque no
-  // existe la suspension por deuda. Lo unico que suspende una VM en el ciber es
-  // una decision de un administrador, y reanudarla es deshacer esa decision.
-  await db('vms').where({ id: vm.id }).update({
-    admin_suspended: false, suspend_reason: null, updated_at: db.fn.now()
-  })
-
-  await audit.record(req, { action: 'vm.resume', targetType: 'vm', targetId: vm.id })
-  return ok(res, shape(await loadVm(vm.id)))
 }))
 
 router.post('/:id/transfer', authorize('vms.transfer'), validate(transferSchema), asyncHandler(async (req, res) => {

@@ -140,7 +140,7 @@ function Mensaje ({ m, ticketId }: { m: TicketMessage, ticketId: number }) {
   )
 }
 
-export function SupportTicketPage () {
+export function SupportTicketPage ({ soloMios = false }: { soloMios?: boolean }) {
   const t = useT()
   const { fecha } = useFormato()
   const navigate = useNavigate()
@@ -149,7 +149,11 @@ export function SupportTicketPage () {
   const ticketId = Number(id)
   const { toast, setToast } = useToast()
   const hasPermission = useAuthStore((s) => s.hasPermission)
-  const esStaff = hasPermission('support.manage')
+  // Igual que en el listado: el MARCO desempata, no el permiso. Un
+  // administrador que abre su propio ticket desde `/ciber` está de cliente, y
+  // las herramientas del equipo —nota interna, asignar, cambiar prioridad— ahí
+  // no van: es otro producto, aunque sea la misma persona y la misma pantalla.
+  const esStaff = hasPermission('support.manage') && !soloMios
 
   const [respuesta, setRespuesta] = useState('')
   const [notaInterna, setNotaInterna] = useState(false)
@@ -230,7 +234,9 @@ export function SupportTicketPage () {
               {t('support.detail.close')}
             </Button>
           )}
-          <Button onClick={() => navigate('/soporte')}>{t('common.actions.back')}</Button>
+          {/* `'..'` y no `/soporte`: la pantalla se monta en dos marcos y la
+              ruta absoluta sacaría al cliente de su lado del panel. */}
+          <Button onClick={() => navigate('..')}>{t('common.actions.back')}</Button>
         </Stack>
       </PageHeader>
 
