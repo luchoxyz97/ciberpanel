@@ -73,8 +73,7 @@ test('las rutas del panel contestan, aunque sea pidiendo credenciales', async ()
   // archivo de rutas a proposito, tiene que venir a borrar tambien este renglon
   // --- que es el momento de preguntarse si de verdad quiere.
   const rutas = [
-    '/api/auth/me', '/api/users', '/api/templates', '/api/plans',
-    '/api/billing/settings', '/api/promo-codes', '/api/payments',
+    '/api/auth/me', '/api/users', '/api/templates', '/api/plans', '/api/payments',
     '/api/host/resources', '/api/vms', '/api/network/resync', '/api/support/tickets',
     '/api/audit'
   ]
@@ -92,7 +91,7 @@ test('las rutas del panel contestan, aunque sea pidiendo credenciales', async ()
 test('las rutas del ciber contestan', async () => {
   // Van aparte porque son las que hacen al producto: si estas no estan, no hay
   // ciber --- el cliente no puede ni pedir una maquina.
-  for (const r of ['/api/sesiones/mia', '/api/sesiones/colas', '/api/tiempo/bloques', '/api/tiempo/saldo']) {
+  for (const r of ['/api/sesiones/mia', '/api/sesiones/colas', '/api/tiempo/bloques', '/api/tiempo/saldo', '/api/clases']) {
     assert.notEqual(await estado(r), 404, `${r} no esta montada`)
   }
 })
@@ -106,7 +105,9 @@ test('lo que se podo NO contesta', async () => {
   // montada y corre su `authenticate` antes de llegar a decidir que no existe.
   // Esperar un 404 ahi seria pedirle a Express algo que no hace, y el test
   // fallaria por una razon que no tiene nada que ver con la poda.
-  for (const r of ['/api/vpn/networks', '/api/vpc/networks', '/api/quotes', '/api/ip-pool']) {
+  for (const r of ['/api/vpn/networks', '/api/vpc/networks', '/api/quotes', '/api/ip-pool',
+    // La economia de creditos: el ciber cobra tiempo.
+    '/api/billing/settings', '/api/promo-codes']) {
     assert.equal(await estado(r), 404, `${r} sigue contestando y no deberia`)
   }
 })

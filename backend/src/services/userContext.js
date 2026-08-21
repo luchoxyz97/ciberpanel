@@ -60,7 +60,7 @@ function invalidatePermissions () {
  * `undefined` y no falla nada -- simplemente el panel no se entera.
  */
 const USER_COLUMNS = [
-  'users.id', 'users.email', 'users.full_name', 'users.status', 'users.credits',
+  'users.id', 'users.email', 'users.full_name', 'users.status', 'users.minutos',
   'users.locale', 'users.theme', 'users.avatar_key',
   'users.role_id', 'roles.slug as role_slug', 'roles.name as role_name', 'roles.level as role_level'
 ]

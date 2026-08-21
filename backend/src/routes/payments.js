@@ -6,7 +6,6 @@ const { z } = require('zod')
 const db = require('../db/knex')
 const config = require('../config')
 const audit = require('../middleware/audit')
-const billing = require('../services/billing')
 const mercadoPago = require('../services/mercadoPago')
 const networkEngine = require('../services/networkEngine')
 const trialAccounts = require('../services/trialAccounts')
@@ -65,10 +64,6 @@ const router = express.Router()
 const VER = ['payments.read.own', 'payments.read.all']
 
 const crearSchema = z.object({
-  // Uno de los dos, y no los dos: o compras un bloque de tiempo --- el camino
-  // del ciber --- o cargas creditos sueltos --- el camino que quedo del panel y
-  // que usa un administrador para acreditar a mano.
-  credits: z.number().positive('errors.payments.creditsPositive').optional(),
   bloque_id: z.coerce.number().int().min(1).optional()
 })
 
@@ -77,7 +72,7 @@ function shape (row, { conDetalle = false } = {}) {
     id: row.id,
     status: row.status,
     provider: row.provider,
-    credits: Number(row.credits),
+    minutos: row.minutos ? Number(row.minutos) : null,
     amount: Number(row.amount),
     currency: row.currency,
     credit_price: Number(row.credit_price),
@@ -216,19 +211,6 @@ async function conciliarPago ({ externalId = null, filaId: refId = null }) {
 
     if (!afectadas) return // ya estaba acreditado: no se toca el saldo
 
-    // Por `billing.record`, que es el unico camino que escribe `users.credits`.
-    // Va en LA MISMA transaccion que el cambio de estado: si se separaran,
-    // existiria el instante en que el pago figura aprobado y el saldo no entro.
-    await billing.record(fila.user_id, {
-      amount: Number(fila.credits),
-      kind: 'topup',
-      description: `Recarga con Mercado Pago (pago ${pago.id})`
-    }, trx)
-
-    const mov = await trx('credit_transactions')
-      .where({ user_id: fila.user_id }).orderBy('id', 'desc').first()
-    await trx('payments').where({ id: filaId }).update({ credit_transaction_id: mov ? mov.id : null })
-
     // LOS MINUTOS, que es lo que el cliente compro de verdad.
     //
     // Salen de `payments.minutos` --congelado al crear la preferencia-- y no del
@@ -257,20 +239,10 @@ async function conciliarPago ({ externalId = null, filaId: refId = null }) {
     // recarga que carga un administrador a mano no es un pago verificado.
     await trialAccounts.salirDeTrial(fila.user_id, trx)
 
-    acreditado = Number(fila.credits)
+    acreditado = Number(fila.minutos || 0)
   })
 
-  if (acreditado !== null) {
-    // Recargar puede sacar al usuario del rojo. `resumeIfSolvent` corre adentro
-    // de `topUp`, pero aca se llamo a `record` directo -- para poder meterlo en
-    // la transaccion del cambio de estado--, asi que la reanudacion se hace
-    // aparte y despues de confirmar.
-    const resumed = await billing.resumeIfSolvent(fila.user_id)
-    if (resumed && resumed.networks && resumed.networks.length) {
-      await networkEngine.syncAllRules().catch(() => {})
-    }
-    console.log(`[payments] acreditados ${acreditado} creditos al usuario ${fila.user_id} por el pago ${pago.id}`)
-  }
+
 
   return 'approved'
 }
@@ -348,14 +320,14 @@ router.use(authenticate)
  * Es pura y se exporta al lado del router para poder testearla sin levantar
  * Express ni la base, igual que `esUrlDeImagen` en `routes/settings.js`.
  */
-function resolverDisponibilidad ({ topupMode, mpConfigured, creditPrice, supportEmail, puedeAbrirTicket }) {
-  const precio = Number(creditPrice)
-
+function resolverDisponibilidad ({ topupMode, mpConfigured, hayBloques, supportEmail, puedeAbrirTicket }) {
+  // `hayBloques` reemplaza al precio del credito: lo que hace que se pueda
+  // comprar no es que haya un precio configurado sino que haya algo en venta.
   const gatewayReason = topupMode === 'manual'
     ? 'disabled'
     : !mpConfigured
         ? 'not_configured'
-        : !(precio > 0) ? 'no_price' : null
+        : !hayBloques ? 'no_price' : null
 
   const canales = []
   if (puedeAbrirTicket) canales.push('ticket')
@@ -385,7 +357,6 @@ function resolverDisponibilidad ({ topupMode, mpConfigured, creditPrice, support
 /** Que se puede comprar, a que precio, y si no se puede, como se pide la recarga. */
 router.get('/methods', authorize('payments.create'), asyncHandler(async (req, res) => {
   const [s, app] = await Promise.all([
-    billing.getSettings(),
     db('app_settings').where({ id: 1 }).select('support_email').first()
   ])
   const supportEmail = (app && app.support_email) || null
@@ -393,7 +364,7 @@ router.get('/methods', authorize('payments.create'), asyncHandler(async (req, re
   const disp = resolverDisponibilidad({
     topupMode: s.topup_mode,
     mpConfigured: mercadoPago.isConfigured(),
-    creditPrice: s.credit_price,
+    hayBloques: await db('bloques_de_tiempo').where({ enabled: true }).first().then(Boolean),
     supportEmail,
     // Los dos, porque son los dos que acepta `POST /support/tickets`
     // (`ESCRIBIR` en routes/support.js). Con solo el primero, a alguien de
@@ -415,8 +386,6 @@ router.get('/methods', authorize('payments.create'), asyncHandler(async (req, re
     payment_currency: s.payment_currency,
     currency: s.currency,
     currency_position: s.currency_position,
-    min_credits: Number(s.min_topup_credits),
-    max_credits: Number(s.max_topup_credits),
     // ALIAS DE TRANSICION. Lo lee el bundle viejo entre `systemctl restart` y el
     // rsync del frontend, que no son atomicos. Se saca en la version que viene.
     enabled: disp.gateway.available
@@ -435,52 +404,29 @@ router.post('/', authorize('payments.create'), validate(crearSchema), asyncHandl
   if (s.topup_mode === 'manual') throw ApiError.forbiddenKey('errors.payments.gatewayDisabled')
 
   mercadoPago.assertConfigured()
-
-  // El precio del credito solo hace falta en el camino de creditos sueltos. Un
-  // ciber que vende bloques de tiempo no tiene por que tener ese numero puesto,
-  // y exigirlo aca haria fallar la compra por una configuracion que no
-  // interviene.
-  const precio = Number(s.credit_price)
-
-  // --- El camino del ciber: un bloque de tiempo ------------------------------
-  //
-  // El importe y los minutos los pone el SERVIDOR leyendo la fila, nunca el
-  // cliente: mandar el precio desde el navegador seria dejar que el comprador
-  // elija cuanto paga. Es el mismo motivo por el que el importe de una recarga
-  // se calcula aca y no se acepta del body.
   let bloque = null
   if (req.body.bloque_id) {
     bloque = await db('bloques_de_tiempo').where({ id: req.body.bloque_id, enabled: true }).first()
     if (!bloque) throw ApiError.badRequest('Ese bloque de tiempo no está disponible')
   }
-  if (!bloque && !req.body.credits) {
-    throw ApiError.badRequest('Indicá qué comprás: un bloque de tiempo o una cantidad de créditos')
-  }
-
-  const creditos = bloque ? 0 : Number(req.body.credits)
   if (!bloque) {
-    if (!(precio > 0)) throw ApiError.badRequestKey('errors.payments.priceNotSet')
-    const min = Number(s.min_topup_credits)
-    const max = Number(s.max_topup_credits)
-    if (min > 0 && creditos < min) throw ApiError.badRequestKey('errors.payments.belowMin', { min: String(min) })
-    if (max > 0 && creditos > max) throw ApiError.badRequestKey('errors.payments.aboveMax', { max: String(max) })
+    throw ApiError.badRequest('Indicá qué bloque de tiempo comprás')
   }
 
-  const importe = bloque ? Number(bloque.precio) : Number((creditos * precio).toFixed(2))
+
+  const importe = Number(bloque.precio)
   if (!(importe > 0)) throw ApiError.badRequestKey('errors.payments.amountTooSmall')
 
   const [id] = await db('payments').insert({
     user_id: req.user.id,
     provider: 'mercadopago',
     status: 'pending',
-    credits: creditos,
     amount: importe,
     currency: s.payment_currency,
-    bloque_id: bloque ? bloque.id : null,
-    // Congelados los dos: si el bloque cambia de precio o de duracion mientras
-    // el checkout esta abierto, el cliente recibe lo que le prometio la pantalla.
-    minutos: bloque ? bloque.minutos : null,
-    credit_price: precio
+    bloque_id: bloque.id,
+    // Congelados: si el bloque cambia de precio o de duracion mientras el
+    // checkout esta abierto, el cliente recibe lo que le prometio la pantalla.
+    minutos: bloque.minutos,
   })
 
   const fila = await db('payments').where({ id }).first()
@@ -509,7 +455,7 @@ router.post('/', authorize('payments.create'), validate(crearSchema), asyncHandl
   }
 
   await db('payments').where({ id }).update({ preference_id: pref.id, updated_at: db.fn.now() })
-  await audit.record(req, { action: 'payment.create', targetType: 'payment', targetId: id, details: { credits: creditos, amount: importe } })
+  await audit.record(req, { action: 'payment.create', targetType: 'payment', targetId: id, details: { bloque: bloque.nombre, minutos: bloque.minutos, amount: importe } })
 
   return created(res, { ...shape({ ...fila, preference_id: pref.id }), init_point: pref.init_point })
 }))

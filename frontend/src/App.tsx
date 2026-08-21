@@ -3,6 +3,8 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { Box, CircularProgress } from '@mui/material'
 import { AppShell } from './layout/AppShell'
 import { AuthGuard, PermissionGuard } from './auth/AuthGuard'
+import { Navigate } from 'react-router-dom'
+import { useAuthStore } from './auth/store'
 import { DashboardPage } from './features/dashboard/DashboardPage'
 
 /**
@@ -42,15 +44,12 @@ const ResetPasswordPage = lazy(() => import('./features/auth/ResetPasswordPage')
 const SupportListPage = lazy(() => import('./features/support/SupportListPage').then((m) => ({ default: m.SupportListPage })))
 const SupportTicketPage = lazy(() => import('./features/support/SupportTicketPage').then((m) => ({ default: m.SupportTicketPage })))
 const SettingsPage = lazy(() => import('./features/admin/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
-const PromoCodesPage = lazy(() => import('./features/admin/promos/PromoCodesPage').then((m) => ({ default: m.PromoCodesPage })))
 const VmListPage = lazy(() => import('./features/vms/VmListPage').then((m) => ({ default: m.VmListPage })))
 const VmDetailPage = lazy(() => import('./features/vms/VmDetailPage').then((m) => ({ default: m.VmDetailPage })))
 const VmWizardPage = lazy(() => import('./features/vms/VmWizardPage').then((m) => ({ default: m.VmWizardPage })))
 const CiberPage = lazy(() => import('./features/ciber/CiberPage').then((m) => ({ default: m.CiberPage })))
 const ConsolePage = lazy(() => import('./features/console/ConsolePage').then((m) => ({ default: m.ConsolePage })))
 const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((m) => ({ default: m.ProfilePage })))
-const TopUpPage = lazy(() => import('./features/billing/TopUpPage').then((m) => ({ default: m.TopUpPage })))
-const PaymentResultPage = lazy(() => import('./features/billing/PaymentResultPage').then((m) => ({ default: m.PaymentResultPage })))
 const UsersPage = lazy(() => import('./features/admin/users/UsersPage').then((m) => ({ default: m.UsersPage })))
 const TemplatesPage = lazy(() => import('./features/admin/templates/TemplatesPage').then((m) => ({ default: m.TemplatesPage })))
 const AuditPage = lazy(() => import('./features/admin/audit/AuditPage').then((m) => ({ default: m.AuditPage })))
@@ -93,7 +92,17 @@ export function App () {
               adentro del panel la rodearía de todo lo que el cliente no tiene
               por qué ver — y de vocabulario que no entiende. */}
           <Route path="/ciber" element={<AuthGuard><CiberPage /></AuthGuard>} />
-          <Route element={<AuthGuard><AppShell /></AuthGuard>}>
+          {/* TODO el panel queda detrás de un permiso de administración.
+              No es cosmética: el cliente del ciber ya no tiene permisos sobre
+              VMs (ver `USER_PERMISSIONS` en el backend), así que estas pantallas
+              se le romperían de a una — listados vacíos, botones que dan 403 —
+              en vez de decirle que no es su lugar. `PermissionGuard` lo manda a
+              `/`, que para él redirige a `/ciber`.
+
+              `vms.read.all` como llave y no el nombre del rol: es el permiso que
+              sólo tiene quien administra, y preguntar por el permiso hace que un
+              rol nuevo funcione sin tocar esta línea. */}
+          <Route element={<AuthGuard><SoloAdministracion><AppShell /></SoloAdministracion></AuthGuard>}>
             <Route index element={<DashboardPage />} />
             <Route path="vms" element={<VmListPage />} />
             <Route path="vms/new" element={<VmWizardPage />} />
@@ -109,8 +118,6 @@ export function App () {
                 cargar saldo, y quien solo puede MIRAR el suyo no tiene nada que
                 hacer ahí. El canje de códigos vive en la misma pantalla porque
                 es el otro camino por el que entra saldo. */}
-            <Route path="creditos" element={<PermissionGuard perm="payments.create"><TopUpPage /></PermissionGuard>} />
-            <Route path="creditos/resultado" element={<PermissionGuard perm="payments.create"><PaymentResultPage /></PermissionGuard>} />
             <Route path="admin/users" element={<PermissionGuard perm="users.read"><UsersPage /></PermissionGuard>} />
             <Route path="admin/plans" element={<PermissionGuard perm="plans.manage"><PlansPage /></PermissionGuard>} />
             {/* `templates.write`, no `.read`: el permiso de lectura lo tiene todo
@@ -121,11 +128,24 @@ export function App () {
             {/* Los dos, con `billing.manage` y `settings.manage`: son
                 exclusivos del superadmin. Crear un código promocional ES
                 acreditar saldo, solo que diferido y en lote. */}
-            <Route path="admin/promos" element={<PermissionGuard perm="billing.manage"><PromoCodesPage /></PermissionGuard>} />
             <Route path="admin/settings" element={<PermissionGuard perm="settings.manage"><SettingsPage /></PermissionGuard>} />
           </Route>
         </Routes>
       </Suspense>
     </BrowserRouter>
   )
+}
+
+/**
+ * Deja pasar sólo a quien administra; al resto lo manda al ciber.
+ *
+ * Aparte de `PermissionGuard` aunque se le parezca: aquel redirige a `/`, y si
+ * se usara acá mandaría al cliente de vuelta a la misma puerta que le acaba de
+ * cerrar — un rebote infinito entre `/` y `/`. Éste manda a donde el cliente sí
+ * tiene algo que hacer.
+ */
+function SoloAdministracion ({ children }: { children: React.ReactNode }) {
+  const hasPermission = useAuthStore((s) => s.hasPermission)
+  if (!hasPermission('vms.read.all')) return <Navigate to="/ciber" replace />
+  return <>{children}</>
 }

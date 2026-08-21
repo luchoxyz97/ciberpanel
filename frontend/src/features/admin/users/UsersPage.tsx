@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Box, Typography, Button, Stack, Dialog, DialogTitle, DialogContent, DialogActions,
   TextField, MenuItem, Chip, useMediaQuery, useTheme, Alert, IconButton, Menu,
-  ListItemIcon, Grid2 as Grid, InputAdornment, Table, TableBody, TableCell, TableRow,
-  Switch, FormControlLabel, Checkbox
+  ListItemIcon, Grid2 as Grid, InputAdornment,
+  Switch, FormControlLabel
 } from '@mui/material'
 import { DataGrid, type GridColDef } from '@mui/x-data-grid'
 import AddIcon from '@mui/icons-material/Add'
@@ -15,12 +15,10 @@ import PaymentsIcon from '@mui/icons-material/PaymentsOutlined'
 import BlockIcon from '@mui/icons-material/BlockOutlined'
 import CheckIcon from '@mui/icons-material/CheckCircleOutlined'
 import SearchIcon from '@mui/icons-material/SearchOutlined'
-import { usersApi, billingApi, rolesApi, MAX_PAGE_LIMIT, type UserRow, type CreditTransaction } from '../../../api/endpoints'
+import { usersApi, rolesApi, MAX_PAGE_LIMIT, type UserRow } from '../../../api/endpoints'
 import { useAuthStore } from '../../../auth/store'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
-import { describeRunway } from '../../billing/runway'
 import { useFormato } from '../../../i18n/format'
-import { useUnidadDePrecio } from '../../../shared/useUnidadDePrecio'
 import { errorMessage, erroresPorCampo } from '../../../shared/errorMessage'
 import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
@@ -40,16 +38,9 @@ const EMPTY_CREATE = { email: '', password: '', full_name: '', role: 'user', sta
 const EMPTY_CREDITOS = { amount: '', description: '', exit_trial: false }
 
 /** Un cargo trae el nombre de la VM; el resto de los movimientos, no. */
-const KIND_LABEL: Record<CreditTransaction['kind'], string> = {
-  topup: 'Recarga',
-  charge: 'Consumo',
-  adjustment: 'Ajuste',
-  refund: 'Reembolso'
-}
 
 export function UsersPage () {
   const { credito } = useFormato()
-  const { etiqueta, precio } = useUnidadDePrecio()
   const t = useT()
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('md'))
@@ -102,34 +93,8 @@ export function UsersPage () {
   const opcionesDeRol = rolesAsignables.map((r) => (
     <MenuItem key={r.slug} value={r.slug}>{r.name}</MenuItem>
   ))
-  const summaryQuery = useQuery({
-    queryKey: ['usage', creditsUser?.id],
-    queryFn: () => usersApi.usage(creditsUser!.id),
-    enabled: Boolean(creditsUser)
-  })
-  /**
-   * Sólo para el default de la casilla «sacar del trial». Misma clave y mismo
-   * `staleTime` que usa PlansPage, así que en la práctica sale de caché.
-   */
-  const billingSettings = useQuery({
-    queryKey: qk.billingSettings,
-    queryFn: billingApi.settings,
-    staleTime: CATALOGO_STALE_MS
-  })
-  const sinPasarela = billingSettings.data?.topup_mode === 'manual'
 
-  // El default se decide AL ABRIR el diálogo y no en el render: si dependiera
-  // del render, tildar o destildar a mano se revertiría solo en el siguiente.
-  useEffect(() => {
-    if (!creditsUser) return
-    setCreditsForm({ ...EMPTY_CREDITOS, exit_trial: sinPasarela && creditsUser.is_trial })
-  }, [creditsUser, sinPasarela])
 
-  const ledgerQuery = useQuery({
-    queryKey: ['ledger', creditsUser?.id],
-    queryFn: () => billingApi.transactions(creditsUser!.id, { limit: 8 }),
-    enabled: Boolean(creditsUser)
-  })
 
   const invalidate = () => qc.invalidateQueries({ queryKey: qk.users })
   const onError = (e: unknown) => setError(errorMessage(e))
@@ -166,10 +131,9 @@ export function UsersPage () {
     onError: (e) => { onError(e); setEditErrores(erroresPorCampo(e)) }
   })
   const creditsMutation = useMutation({
-    mutationFn: () => billingApi.addCredits(creditsUser!.id, {
+    mutationFn: () => usersApi.ajustarMinutos(creditsUser!.id, {
       amount: Number(creditsForm.amount),
-      description: creditsForm.description || undefined,
-      exit_trial: creditsForm.exit_trial || undefined
+      description: creditsForm.description || undefined
     }),
     onSuccess: () => {
       invalidate()
@@ -405,116 +369,35 @@ export function UsersPage () {
         </DialogActions>
       </Dialog>
 
-      {/* Créditos */}
+      {/* Tiempo: lo que reemplaza a los créditos.
+          Un administrador tiene que poder regalarle minutos a alguien — un
+          cliente al que se le cortó la sesión, una prueba, un acuerdo. Va
+          auditado, igual que iba el movimiento de saldo: dar tiempo es una
+          operación con consecuencia económica y en dos meses «¿por qué esta
+          cuenta tenía tres horas?» tiene que tener respuesta. */}
       <Dialog open={Boolean(creditsUser)} onClose={() => setCreditsUser(null)} fullWidth maxWidth="sm">
-        <DialogTitle>{t('users.creditsOf', { email: creditsUser?.email || '' })}</DialogTitle>
+        <DialogTitle>Tiempo de {creditsUser?.email || ''}</DialogTitle>
         <DialogContent>
-          {summaryQuery.data && (
-            <Box sx={{ mb: 2.5 }}>
-              {/* Con su signo, a diferencia del panel del usuario: acá es
-                  contabilidad, no tranquilidad. La etiqueta va del lado que
-                  dicen los ajustes. */}
-              <Typography variant="h4" sx={{ fontWeight: 400 }}>
-                {summaryQuery.data.currency_position === 'prefix' && (
-                  <Typography component="span" variant="body2" color="text.secondary" sx={{ mr: 1 }}>
-                    {summaryQuery.data.currency}
-                  </Typography>
-                )}
-                {credito(summaryQuery.data.balance)}
-                {summaryQuery.data.currency_position !== 'prefix' && (
-                  <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
-                    {summaryQuery.data.currency}
-                  </Typography>
-                )}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                {t('users.burn', { amount: precio(summaryQuery.data.hourly_burn), unit: etiqueta })}
-                {summaryQuery.data.runway_hours !== null && <>{t('users.runwayLeft', { runway: describeRunway(summaryQuery.data.runway_hours) })}</>}
-              </Typography>
-              {/* Acá va el saldo REAL con su signo: esta pantalla es
-                  contabilidad. Al usuario se le muestra 0.00 con la deuda al
-                  lado, y conviene que quien lo atiende sepa que ve otra cosa. */}
-              {summaryQuery.data.balance < 0 && (
-                <Typography variant="caption" color="error.main">
-                  {t('users.inRed', { amount: credito(Math.abs(summaryQuery.data.balance)) })}
-                </Typography>
-              )}
-            </Box>
-          )}
-
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Tiene <b>{creditsUser?.minutos ?? 0} minutos</b> disponibles.
+          </Typography>
           <Grid container spacing={2} sx={{ mb: 1 }}>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <TextField fullWidth type="number" label={t('users.amount')} value={creditsForm.amount}
-                helperText={t('users.amountHint')}
+              <TextField fullWidth type="number" label="Minutos" value={creditsForm.amount}
+                helperText="Positivo suma, negativo resta"
                 onChange={(e) => setCreditsForm({ ...creditsForm, amount: e.target.value })} />
             </Grid>
             <Grid size={{ xs: 12, sm: 8 }}>
-              <TextField fullWidth label={t('users.reason')} value={creditsForm.description}
-                helperText={t('users.reasonHint')}
+              <TextField fullWidth label="Motivo" value={creditsForm.description}
+                helperText="Queda en la bitácora"
                 onChange={(e) => setCreditsForm({ ...creditsForm, description: e.target.value })} />
             </Grid>
           </Grid>
-          {/* Sólo si la cuenta ES de prueba: si ya salió, no hay nada que
-              apagar y la casilla sería ruido. */}
-          {creditsUser?.is_trial && (
-            <FormControlLabel
-              sx={{ display: 'block', mb: 1 }}
-              control={
-                <Checkbox
-                  checked={creditsForm.exit_trial}
-                  // Coherente con `debeSalirDeTrial` del backend: si el monto no
-                  // es positivo, el servidor la ignora, así que la interfaz no
-                  // puede ofrecer algo que no va a pasar.
-                  disabled={Number(creditsForm.amount) <= 0}
-                  onChange={(e) => setCreditsForm({ ...creditsForm, exit_trial: e.target.checked })}
-                />
-              }
-              label={
-                <>
-                  <Typography variant="body2">{t('users.exitTrial')}</Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {sinPasarela ? t('users.exitTrialHintManual') : t('users.exitTrialHintGateway')}
-                  </Typography>
-                </>
-              }
-            />
-          )}
-
           <Button variant="contained" sx={{ mb: 2 }}
             disabled={!creditsForm.amount || Number(creditsForm.amount) === 0 || creditsMutation.isPending}
             onClick={() => { setError(null); creditsMutation.mutate() }}>
-            {t('users.recordMovement')}
+            Ajustar el tiempo
           </Button>
-
-          {/* Los últimos movimientos, para poder responder "¿por qué me
-              cobraron esto?" sin salir del diálogo. */}
-          {Boolean(ledgerQuery.data?.data.length) && (
-            <>
-              <Typography variant="subtitle2" sx={{ mt: 1, mb: 1 }}>{t('users.lastMovements')}</Typography>
-              <Table size="small">
-                <TableBody>
-                  {ledgerQuery.data!.data.map((t) => (
-                    <TableRow key={t.id}>
-                      <TableCell sx={{ width: 150 }}>
-                        <Typography variant="caption" color="text.secondary">
-                          {new Date(t.created_at).toLocaleString()}
-                        </Typography>
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2">{t.vm_name || KIND_LABEL[t.kind]}</Typography>
-                        <Typography variant="caption" color="text.secondary">{t.description}</Typography>
-                      </TableCell>
-                      <TableCell align="right">
-                        <Typography variant="body2" color={t.amount < 0 ? 'error.main' : 'success.main'}>
-                          {t.amount > 0 ? '+' : ''}{credito(t.amount)}
-                        </Typography>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </>
-          )}
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setCreditsUser(null)}>{t('common.actions.close')}</Button>

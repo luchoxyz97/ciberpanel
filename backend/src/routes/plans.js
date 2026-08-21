@@ -4,7 +4,6 @@ const express = require('express')
 const { z } = require('zod')
 
 const db = require('../db/knex')
-const billing = require('../services/billing')
 const trialAccounts = require('../services/trialAccounts')
 const audit = require('../middleware/audit')
 const { authenticate, authorize } = require('../middleware/auth')
@@ -29,13 +28,11 @@ const planSchema = z.object({
   vcpus: z.coerce.number().int().min(1).max(64),
   memory_mb: z.coerce.number().int().min(256).max(1024 * 1024),
   disk_gb: z.coerce.number().int().min(1).max(10000),
-  price_per_hour: z.coerce.number().min(0).max(10000),
   enabled: z.boolean().optional(),
   // Si una cuenta de prueba puede elegirlo. Distinto de `enabled`: aquel saca el
   // plan del catalogo, este lo deja a la vista pero sin poder elegirse -- que es
   // el punto, porque el plan que un trial no puede tomar es el argumento para que
   // pague.
-  trial_allowed: z.boolean().optional(),
   sort_order: z.coerce.number().int().min(0).optional()
 })
 
@@ -52,8 +49,7 @@ const planSchema = z.object({
  * bridge dedicado apagado, un trial recibe `'no_bridge'` y creeria que puede
  * elegir cualquier plan.
  */
-function serialize (row, settings, esTrial = false) {
-  const trialAllowed = Boolean(row.trial_allowed)
+function serialize (row, esTrial = false) {
 
   return {
     ...row,
@@ -65,32 +61,23 @@ function serialize (row, settings, esTrial = false) {
     // un campo que se llama "per_month" y trae minutos miente, y quitarle el
     // nombre lo deja siendo "la tarifa por el factor de una tabla que el
     // frontend ya tiene". No es una regla de negocio, es una multiplicacion.
-    price_per_hour: Number(row.price_per_hour),
     // Los booleanos van DESPUES del spread: MariaDB los devuelve como 0/1 y el
     // `...row` de arriba trae el crudo. Es la misma correccion que ya tenia
     // `enabled`, y el motivo por el que conviene que sigan juntos.
     enabled: Boolean(row.enabled),
-    trial_allowed: trialAllowed,
     // El motivo va al lado del booleano y no en su lugar: el asistente lo usa
     // para decir POR QUE no se puede, y hoy hay un solo motivo pero no tiene por
     // que seguir habiendo uno solo.
-    selectable: !(esTrial && !trialAllowed),
-    not_selectable_reason: esTrial && !trialAllowed ? 'trial' : null
   }
 }
 
 router.get('/', authorize('plans.read'), asyncHandler(async (req, res) => {
-  const query = db('plans').orderBy([{ column: 'sort_order' }, { column: 'price_per_hour' }])
+  const query = db('plans').orderBy([{ column: 'sort_order' }, { column: 'vcpus' }])
   // Un usuario comun no tiene por que ver planes dados de baja: no puede
   // elegirlos y solo ensucian el catalogo.
   if (!req.user.permissions.includes('plans.manage')) query.where({ enabled: true })
-  const settings = await billing.getSettings()
-  // A diferencia de `enabled`, por `trial_allowed` NO se filtra: el pedido es
-  // grisarlo, no esconderlo. Un plan que no podes elegir todavia es el motivo por
-  // el que conviene pagar, y esconderlo lo convierte en una funcion que nadie
-  // sabe que existe.
   const esTrial = await trialAccounts.esTrial(req.user.id)
-  return ok(res, (await query).map((row) => serialize(row, settings, esTrial)))
+  return ok(res, (await query).map((row) => serialize(row, esTrial)))
 }))
 
 router.post('/', authorize('plans.manage'), validate(planSchema), asyncHandler(async (req, res) => {
@@ -99,9 +86,8 @@ router.post('/', authorize('plans.manage'), validate(planSchema), asyncHandler(a
 
   const [id] = await db('plans').insert(req.body)
   const row = await db('plans').where({ id }).first()
-  const settings = await billing.getSettings()
   await audit.record(req, { action: 'plan.create', targetType: 'plan', targetId: id, details: req.body })
-  return created(res, serialize(row, settings))
+  return created(res, serialize(row))
 }))
 
 router.patch('/:id', authorize('plans.manage'), validate(planSchema.partial()), asyncHandler(async (req, res) => {
@@ -116,14 +102,13 @@ router.patch('/:id', authorize('plans.manage'), validate(planSchema.partial()), 
 
   await db('plans').where({ id }).update({ ...req.body, updated_at: db.fn.now() })
   const row = await db('plans').where({ id }).first()
-  const settings = await billing.getSettings()
   await audit.record(req, { action: 'plan.update', targetType: 'plan', targetId: id, details: req.body })
 
   // Cambiar el precio NO afecta a las VMs que ya existen: cada una lleva su
   // tarifa congelada en `vms.hourly_rate` desde que se creo. Se avisa para que
   // quien lo edita no crea que acaba de cambiarle la factura a todo el mundo.
   const affected = await db('vms').where({ plan_id: id }).count({ n: 'id' }).first()
-  return ok(res, serialize(row, settings), {
+  return ok(res, serialize(row), {
     note: Number(affected.n) > 0
       ? `${affected.n} VM(s) siguen con la tarifa que tenían al crearse: el precio nuevo aplica solo a las próximas`
       : undefined

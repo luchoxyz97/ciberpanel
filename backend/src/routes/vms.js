@@ -23,7 +23,6 @@ const templateKit = require('../services/templateKit')
 const vmTyping = require('../services/vmTyping')
 const vmUsage = require('../services/vmUsage')
 const vmState = require('../services/vmState')
-const billing = require('../services/billing')
 const cloudInit = require('../services/cloudInit')
 const trialAccounts = require('../services/trialAccounts')
 const mailer = require('../services/mailer')
@@ -265,7 +264,7 @@ const VM_COLUMNS = [
   // ese boton se muestra -- una VM adoptada del host no se puede tocar por aca.
   'vms.mounted_iso', 'vms.kit_iso_path', 'vms.xml_gestionado_por_panel',
   'vms.managed', 'vms.last_known_state', 'vms.state_synced_at', 'vms.created_at', 'vms.updated_at',
-  'vms.plan_id', 'vms.hourly_rate', 'vms.billing_exempt',
+  'vms.plan_id', 'vms.billing_exempt',
   // La marca de procedencia y su fecha de vencimiento. Las dos las necesita el
   // panel para avisar: la marca desde el dia uno --"esta maquina se borra si te
   // quedas sin saldo"-- y la fecha recien cuando ya esta puesta, que es cuando el
@@ -291,7 +290,7 @@ function shape (row) {
     network_bridge_id: bridgeId, bridge_name: bridgeName, bridge_mode: bridgeMode,
     bridge_mtu: bridgeMtu, bridge_gateway: bridgeGateway,
     private_ip: privateIp,
-    plan_id: planId, plan_name: planName, hourly_rate: hourlyRate, billing_exempt: billingExempt,
+    plan_id: planId, plan_name: planName, billing_exempt: billingExempt,
     windows_credentials_status: credStatus,
     windows_credentials_detail: credDetail,
     windows_credentials_at: credAt,
@@ -342,7 +341,6 @@ function shape (row) {
     // realmente paga, y no tiene por que coincidir con el precio actual del
     // plan del que salio.
     plan: planId ? { id: planId, name: planName } : null,
-    hourly_rate: Number(hourlyRate),
     billing_exempt: Boolean(billingExempt),
     network: {
       bridge_id: bridgeId,
@@ -588,7 +586,6 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
   assertVmAccess(req.user, vm, 'vms.update.own', 'vms.update.all')
 
   const patch = req.body
-  const settings = await billing.getSettings()
 
   let plan = null
   let sizing = { vcpus: vm.vcpus, memory_mb: vm.memory_mb, disk_gb: vm.disk_gb }
@@ -607,9 +604,6 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
     // arriba: el diálogo tiene que poder explicarlo en su lista junto al resto, y
     // un 404 lo dejaria sin nada que mostrar. La que decide igual es
     // `resolveEditSizing`, y pregunta por el dueño como acá.
-    if (!plan.trial_allowed && await trialAccounts.esTrial(vm.owner_user_id)) {
-      problemas.push(`El plan "${plan.name}" no está disponible para cuentas de prueba: se habilita con la primera compra de créditos.`)
-    }
     sizing = { vcpus: plan.vcpus, memory_mb: plan.memory_mb, disk_gb: plan.disk_gb }
   } else if (patch.vcpus !== undefined || patch.memory_mb !== undefined || patch.disk_gb !== undefined) {
     sizing = {
@@ -629,15 +623,6 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
   // sacar de encima nunca. Ver `services/vmState.js`.
   if ((await vmState.estadoReal(vm)) !== 'shut off') problemas.push('La VM tiene que estar apagada para aplicar el cambio.')
 
-  const nextRate = vm.billing_exempt
-    ? 0
-    : billing.rateFor({
-      plan,
-      vcpus: sizing.vcpus,
-      memoryMb: sizing.memory_mb,
-      diskGb: sizing.disk_gb,
-      exempt: Boolean(vm.billing_exempt)
-    }, settings)
 
   return ok(res, {
     aplicable: problemas.length === 0,
@@ -650,10 +635,6 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
     // mano -- el unico sitio del backend fuera de la constante --, y ahora la
     // unidad la elige `billing_settings.price_unit`: la convierte la pantalla,
     // que es la que sabe en que unidad esta mostrando todo lo demas.
-    tarifa: {
-      antes_por_hora: Number(vm.hourly_rate),
-      despues_por_hora: nextRate
-    },
     renombra: patch.name && patch.name !== vm.name ? { de: vm.name, a: patch.name } : null
   })
 }))
@@ -1073,9 +1054,7 @@ router.post('/:id/resume', authorize('vms.suspend'), asyncHandler(async (req, re
   // Solo aplica a la suspension POR DEUDA: una VM suspendida a mano por abuso o
   // por un tema legal la reanuda un admin cuando corresponda, y el saldo no
   // tiene nada que ver con esa decision.
-  if (vm.suspend_reason === billing.SUSPEND_REASON) {
-    await billing.assertSolvent(vm.owner_user_id)
-  }
+
 
   // Solo levanta la suspension administrativa; encender es una accion aparte
   // (el dueno decide cuando), asi el admin no arranca VMs ajenas sin querer.
@@ -1084,7 +1063,12 @@ router.post('/:id/resume', authorize('vms.suspend'), asyncHandler(async (req, re
   // tiene que reiniciar tambien el reloj de facturacion: si no, se le cobra al
   // dueno todo el tiempo que la VM estuvo suspendida, que es justo lo que no
   // devengó.
-  await billing.liftSuspension([vm.id])
+  // Se levanta la marca a mano: ya no existe `billing.liftSuspension` porque no
+  // existe la suspension por deuda. Lo unico que suspende una VM en el ciber es
+  // una decision de un administrador, y reanudarla es deshacer esa decision.
+  await db('vms').where({ id: vm.id }).update({
+    admin_suspended: false, suspend_reason: null, updated_at: db.fn.now()
+  })
 
   await audit.record(req, { action: 'vm.resume', targetType: 'vm', targetId: vm.id })
   return ok(res, shape(await loadVm(vm.id)))

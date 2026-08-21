@@ -28,7 +28,6 @@ import { GlobalSearch } from '../features/search/GlobalSearch'
 import { PanelBrand } from '../shared/PanelBrand'
 import { ErrorBoundary } from '../app/ErrorBoundary'
 import { resetAppQueries } from '../app/queryClient'
-import { CreditsBadge } from '../features/billing/CreditsBadge'
 import { UserAvatar } from '../shared/UserAvatar'
 import { useT } from '../i18n/t'
 
@@ -281,8 +280,6 @@ export function AppShell () {
           {/* Se estira solo: no lleva espaciador al lado porque el que tiene que
               ocupar el ancho sobrante es el buscador, no el hueco. */}
           <GlobalSearch />
-
-          <CreditsBadge />
 
           <IconButton edge="end" onClick={(e) => setAnchorEl(e.currentTarget)} aria-label={t('common.a11y.account')}>
             <UserAvatar

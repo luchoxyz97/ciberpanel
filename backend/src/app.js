@@ -121,7 +121,6 @@ app.use('/api/support/tickets', limiter(60))
 // dejaria pagos sin acreditar; lo que acota es la inundacion.
 app.use('/api/payments/webhook', limiter(300))
 // El canje quema un codigo si acierta, asi que probar a ciegas tiene que costar.
-app.use('/api/promo-codes/redeem', limiter(10))
 
 app.get('/api/health', asyncHandler(async (req, res) => {
   await db.raw('SELECT 1')
@@ -136,15 +135,7 @@ app.use('/api', require('./routes/roles'))
 app.use('/api/users', require('./routes/users'))
 app.use('/api/templates', require('./routes/templates'))
 app.use('/api/plans', require('./routes/plans'))
-app.use('/api/billing', require('./routes/billing'))
-// Aparte de `/api/billing` aunque comparta el permiso `billing.manage`: es un
-// ABM con su propio ciclo de vida (se listan, se crean, se borran), y colgarlo
-// de la ruta de facturacion lo mezclaria con los endpoints de saldo, que no lo
-// son. El CANJE no vive aca sino en el registro, ver `routes/promoCodes.js`.
-app.use('/api/promo-codes', require('./routes/promoCodes'))
-// Recarga de saldo con pasarela de pago. Aparte de `/api/billing`, que es el
-// saldo YA existente y sus movimientos: aca hay un tercero de por medio, una
-// maquina de estados propia y un webhook publico.
+// Compra de tiempo con pasarela de pago: bloques de minutos y su webhook.
 app.use('/api/payments', require('./routes/payments'))
 // Capacidad del host. Aparte de `/api/settings` aunque los topes sean un ajuste:
 // lo que devuelve es sobre todo estado medido -- cuanto hierro hay y cuanto esta
@@ -156,6 +147,9 @@ app.use('/api/vms', require('./routes/vms'))
 app.use('/api/sesiones', require('./routes/sesiones'))
 // Los bloques de tiempo que se venden y el saldo en minutos de quien mira.
 app.use('/api/tiempo', require('./routes/tiempo'))
+// El presupuesto de hierro por clase. Junto a los topes del host en la pantalla,
+// porque contestan la misma pregunta desde los dos lados.
+app.use('/api/clases', require('./routes/clases'))
 app.use('/api/network', require('./routes/network'))
 app.use('/api/support', require('./routes/support'))
 app.use('/api/audit', require('./routes/audit'))

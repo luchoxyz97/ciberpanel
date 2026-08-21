@@ -5,7 +5,6 @@ const bcrypt = require('bcrypt')
 const { z } = require('zod')
 
 const db = require('../db/knex')
-const billing = require('../services/billing')
 const tokens = require('../services/tokens')
 const consoleTickets = require('../services/consoleTickets')
 const networkEngine = require('../services/networkEngine')
@@ -43,7 +42,7 @@ async function avisarPorCorreo (userId, templateKey, armarVariables) {
 router.use(authenticate)
 
 const USER_COLUMNS = [
-  'users.id', 'users.email', 'users.full_name', 'users.status', 'users.credits',
+  'users.id', 'users.email', 'users.full_name', 'users.status', 'users.minutos', 'users.windows_habilitado',
   'users.last_login_at', 'users.created_at', 'users.updated_at', 'users.email_verified_at',
   // Para dibujar la foto en la grilla de administracion. `theme` y `locale` NO
   // van: son preferencias personales, no datos que un administrador necesite
@@ -58,10 +57,11 @@ const USER_COLUMNS = [
 
 function shape (row) {
   if (!row) return null
-  const { role_id: roleId, role_slug: roleSlug, role_name: roleName, role_level: roleLevel, credits, is_trial: isTrial, ...rest } = row
+  const { role_id: roleId, role_slug: roleSlug, role_name: roleName, role_level: roleLevel, minutos, windows_habilitado: windowsHabilitado, is_trial: isTrial, ...rest } = row
   return {
     ...rest,
-    credits: Number(credits),
+    minutos: Math.floor(Number(minutos || 0)),
+    windows_habilitado: Boolean(windowsHabilitado),
     // MySQL devuelve 0/1 y el panel pinta un interruptor: sin esto, `0` llega
     // como numero y cualquier `!value` del lado del cliente funciona por
     // accidente hasta que alguien compare con `false`.
@@ -76,7 +76,7 @@ const createSchema = z.object({
   full_name: z.string().min(1).max(128),
   role: z.enum(['user', 'admin', 'superadmin']).default('user'),
   status: z.enum(['active', 'suspended']).default('active'),
-  credits: z.number().min(0).optional()
+  minutos: z.coerce.number().min(0).max(100000).optional(),
 })
 
 const updateSchema = nonEmptyPatch(z.object({
@@ -92,8 +92,8 @@ const updateSchema = nonEmptyPatch(z.object({
   // solo (`routes/payments.js`). Solo aplica a cuentas de rol `user`: ver
   // `assertTrialAplicaAlRol`.
   is_trial: z.boolean().optional()
-  // `credits` NO se edita por aca a proposito: el saldo solo cambia por
-  // `POST /api/billing/users/:id/credits`, que ademas deja el movimiento en el
+  // Los minutos NO se editan por aca a proposito: se cargan comprando un bloque
+  // o los ajusta un administrador con su propia ruta, que ademas deja el
   // libro mayor. Escribir la columna directo dejaria un saldo sin explicacion.
 }))
 
@@ -173,7 +173,6 @@ router.post('/', authorize('users.write'), validate(createSchema), asyncHandler(
       full_name: body.full_name,
       role_id: role.id,
       status: body.status,
-      credits: 0,
       // Una cuenta que crea un administrador a mano NO nace de prueba, al reves
       // que una del registro publico (donde manda el DEFAULT de la columna).
       // Alguien con `users.write` que da de alta a una persona ya decidio que es
@@ -182,16 +181,10 @@ router.post('/', authorize('users.write'), validate(createSchema), asyncHandler(
       is_trial: false
     })
 
-    // El saldo inicial entra como movimiento, no como columna: asi el libro
-    // mayor arranca explicando de donde salio el primer credito en vez de
-    // mostrar un saldo aparecido de la nada.
-    if (body.credits) {
-      await billing.record(id, {
-        amount: body.credits,
-        kind: 'topup',
-        description: 'Saldo inicial al crear la cuenta',
-        actorId: req.user.id
-      }, trx)
+    // Minutos de regalo al crear la cuenta. Reemplaza al saldo inicial en
+    // creditos: en el ciber lo que se le da a alguien es TIEMPO.
+    if (body.minutos) {
+      await trx('users').where({ id }).update({ minutos: Number(body.minutos) })
     }
 
     return id
@@ -337,8 +330,57 @@ router.delete('/:id', authorize('users.delete'), asyncHandler(async (req, res) =
 router.get('/:id/usage', asyncHandler(async (req, res) => {
   const id = Number(req.params.id)
   if (id !== req.user.id && !hasPermission(req.user, 'users.read')) throw ApiError.forbidden()
-  await findUser(id)
-  return ok(res, await billing.getSummary(id))
+  const u = await findUser(id)
+  // Lo que antes era saldo, consumo por hora y autonomia. En el ciber es una
+  // sola cosa: cuanto tiempo le queda.
+  const sesiones = await db('sesiones').where({ user_id: id }).count({ n: 'id' }).first()
+  return ok(res, {
+    minutos: Math.floor(Number(u.minutos || 0)),
+    windows_habilitado: Boolean(u.windows_habilitado),
+    sesiones_totales: Number(sesiones.n)
+  })
+}))
+
+/**
+ * Ajusta los minutos de una cuenta. Exclusivo de administracion.
+ *
+ * Reemplaza al movimiento de saldo del panel de hosting. Va AUDITADO y con
+ * motivo obligatorio por el mismo motivo que aquel: regalar tiempo es una
+ * operacion con consecuencia economica, y en dos meses "¿por que esta cuenta
+ * tenia tres horas?" tiene que tener respuesta.
+ *
+ * Acepta negativos --- quitar tiempo tambien es una operacion legitima: una
+ * carga por error, un reembolso al reves --- pero no deja el saldo bajo cero:
+ * una deuda en minutos no significa nada, no hay forma de cobrarla y lo unico
+ * que haria es impedirle a alguien empezar una sesion sin decirle por que.
+ */
+router.post('/:id/minutos', authorize('billing.manage'), validate(z.object({
+  amount: z.coerce.number().refine((n) => n !== 0, 'Poné una cantidad distinta de cero'),
+  description: z.string().max(255).optional()
+})), asyncHandler(async (req, res) => {
+  const id = Number(req.params.id)
+  const usuario = await findUser(id)
+
+  const nuevos = await db.transaction(async (trx) => {
+    const u = await trx('users').where({ id }).forUpdate().first()
+    const total = Math.max(0, Number(u.minutos || 0) + Number(req.body.amount))
+    await trx('users').where({ id }).update({ minutos: total, updated_at: trx.fn.now() })
+    return total
+  })
+
+  await audit.record(req, {
+    action: 'user.minutos.ajuste',
+    targetType: 'user',
+    targetId: id,
+    details: {
+      email: usuario.email,
+      amount: Number(req.body.amount),
+      motivo: req.body.description || null,
+      total: nuevos
+    }
+  })
+
+  return ok(res, { minutos: Math.floor(nuevos) })
 }))
 
 module.exports = router

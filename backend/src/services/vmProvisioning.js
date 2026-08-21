@@ -6,7 +6,6 @@ const path = require('node:path')
 
 const db = require('../db/knex')
 const config = require('../config')
-const billing = require('./billing')
 const hostCapacity = require('./hostCapacity')
 const trialAccounts = require('./trialAccounts')
 const networkSettings = require('./networkSettings')
@@ -164,8 +163,6 @@ async function buildSeed ({ template, vmName, uuid, sshPublicKey, network, force
  * a partir de ahi es suya y no cambia aunque cambie el catalogo.
  */
 async function resolveSizingAndRate (body, bridgeMode, ownerId) {
-  const settings = await billing.getSettings()
-
   let plan = null
   if (body.plan_id) {
     plan = await db('plans').where({ id: body.plan_id, enabled: true }).first()
@@ -180,16 +177,14 @@ async function resolveSizingAndRate (body, bridgeMode, ownerId) {
     ? { vcpus: plan.vcpus, memory_mb: plan.memory_mb, disk_gb: plan.disk_gb }
     : { vcpus: body.vcpus, memory_mb: body.memory_mb, disk_gb: body.disk_gb }
 
+  // `exempt` se conserva y `hourlyRate` no. No es una inconsistencia: en el
+  // ciber una VM creada desde el panel NO pertenece a ninguna sesion, asi que no
+  // hay reloj que la cobre --- es gratuita por construccion. La marca queda
+  // porque expresa la INTENCION de quien la creo, y eso sigue valiendo para
+  // distinguir una maquina de trabajo de una sesion de cliente.
   const exempt = Boolean(body.billing_exempt)
-  const hourlyRate = billing.rateFor({
-    plan,
-    vcpus: sizing.vcpus,
-    memoryMb: sizing.memory_mb,
-    diskGb: sizing.disk_gb,
-    exempt
-  }, settings)
 
-  return { plan, sizing, hourlyRate, exempt }
+  return { plan, sizing, exempt }
 }
 
 async function createVm ({ ownerId, body, puedeExceptuar = false }) {
@@ -207,7 +202,7 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
   // El bridge se necesita antes de la transaccion porque la tarifa depende de
   // si la VM lleva IP publica dedicada.
   const bridgePreview = await resolveBridge(bridgeRequestFrom(body))
-  const { plan, sizing, hourlyRate, exempt } = await resolveSizingAndRate(body, bridgePreview.mode, ownerId)
+  const { plan, sizing, exempt } = await resolveSizingAndRate(body, bridgePreview.mode, ownerId)
 
   // Los minimos de la plantilla se validan contra el tamano YA resuelto: con un
   // plan chico y una plantilla Windows, el error tiene que salir aca y nombrar
@@ -257,7 +252,6 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
     // plan de prueba" es accionable --borra la que tenes, o carga creditos-- y "el
     // servidor esta lleno" no lo es. Un trial que choca con las dos tiene que leer
     // la suya, que ademas es la que probablemente causo la otra.
-    await billing.assertCanAfford(ownerId, hourlyRate, trx)
     await trialAccounts.assertPuedeCrearVm(ownerId, trx)
     await hostCapacity.assertCabe(sizing, trx)
 
@@ -302,19 +296,7 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
       xml_gestionado_por_panel: true,
       last_known_state: 'provisioning',
       plan_id: plan ? plan.id : null,
-      hourly_rate: hourlyRate,
-      billing_exempt: exempt,
-      // Empieza a devengar desde ahora. Si el alta falla despues de este punto
-      // la VM se borra y con ella su `billed_until`, asi que no queda cobrando
-      // algo que no existe.
-      //
-      // Hubo un intento de arrancar en NULL y poner el reloj recien al levantar
-      // el dominio, para no cobrar el aprovisionamiento ni el arranque. NO
-      // REINTENTARLO: cualquier ventana sin cargo al crear se cobra sola con
-      // crear-usar-borrar en bucle, y no hay forma de reconciliarla -- basta
-      // esperar a que venza para borrar gratis igual. El detalle esta en el
-      // README, en "Se factura desde que la VM se crea".
-      billed_until: trx.fn.now()
+      billing_exempt: exempt
     })
 
   })
@@ -514,7 +496,9 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
  * hace falta `syncAllRules()`. Eso es lo que vuelve la reinstalacion barata --
  * y lo que la distingue de borrar y crear de nuevo, que pierde la IP publica.
  *
- * **No se llama `billing.settleVm`.** Lo hacen `deleteVm`, `editVm` y
+ * No se cobra nada aca: en el ciber el tiempo lo cobra la SESION
+ * (`services/sesiones.js`), y una VM creada desde el panel no tiene sesion. Lo
+ * que hacian `deleteVm`, `editVm` y
  * `transferVm` porque en los tres la VM cambia de precio o de dueno y hay que
  * cerrar con las condiciones viejas. Aca no cambia ninguna de las dos cosas: el
  * ciclo de cobro sigue corriendo solo, y llamarlo dejaria un cargo agregado en
@@ -769,9 +753,6 @@ async function deleteVm (vm) {
   // ultimo ciclo de cobro se perderia y las ultimas horas de cada VM saldrian
   // gratis. El movimiento queda en el libro mayor con el nombre de la VM, que
   // por eso se guarda ahi como texto y no como FK.
-  await billing.settleVm(vm.id).catch((err) => {
-    console.warn(`[billing] no se pudo cerrar la cuenta de ${vm.name}: ${err.message}`)
-  })
 
   const state = await libvirtDomain.domainState(vm.name)
   if (state === 'running') {
@@ -875,7 +856,6 @@ async function editVm (vm, patch, { puedeExceptuar = false } = {}) {
   }
 
   const sizing = await resolveEditSizing(vm, patch)
-  const settings = await billing.getSettings()
   const exempt = Boolean(vm.billing_exempt)
 
   const nextName = patch.name && patch.name !== vm.name ? patch.name : null
@@ -896,18 +876,6 @@ async function editVm (vm, patch, { puedeExceptuar = false } = {}) {
     }
   }
 
-  const nextRate = exempt
-    ? 0
-    : billing.rateFor({
-      plan: sizing.plan,
-      vcpus: sizing.vcpus,
-      memoryMb: sizing.memory_mb,
-      diskGb: sizing.disk_gb,
-      exempt
-    }, settings)
-
-  await billing.settleVm(vm.id)
-  if (nextRate > Number(vm.hourly_rate)) await billing.assertCanAfford(vm.owner_user_id, nextRate)
 
   // --- Base de datos, en una transaccion -------------------------------------
   await db.transaction(async (trx) => {
@@ -930,7 +898,6 @@ async function editVm (vm, patch, { puedeExceptuar = false } = {}) {
       memory_mb: sizing.memory_mb,
       disk_gb: sizing.disk_gb,
       plan_id: sizing.plan ? sizing.plan.id : null,
-      hourly_rate: nextRate,
       ...(nextName ? { name: nextName } : {}),
       updated_at: trx.fn.now()
     })
@@ -978,10 +945,8 @@ async function editVm (vm, patch, { puedeExceptuar = false } = {}) {
 async function transferVm (vm, toUserId) {
   // Lo devengado hasta ahora es del dueño VIEJO. Sin este corte, el proximo
   // ciclo le cobraria al nuevo dueño horas que la VM paso en manos del anterior.
-  await billing.settleVm(vm.id)
 
   await db.transaction(async (trx) => {
-    await billing.assertCanAfford(toUserId, Number(vm.hourly_rate), trx)
 
     // La puerta de atras del tope del alta. Transferir no crea una VM, pero le
     // suma una a la cuenta que la recibe, que para el cupo es lo mismo: sin esto

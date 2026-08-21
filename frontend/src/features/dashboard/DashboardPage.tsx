@@ -3,24 +3,18 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   Grid2 as Grid, Card, CardContent, CardActionArea, Typography, Box,
-  Stack, Divider, Button, Alert
+  Stack, Divider, Button
 } from '@mui/material'
 import DnsIcon from '@mui/icons-material/DnsOutlined'
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
-import ScheduleIcon from '@mui/icons-material/ScheduleOutlined'
 import { useAuthStore } from '../../auth/store'
-import { billingApi, vmsApi, MAX_PAGE_LIMIT } from '../../api/endpoints'
+import { vmsApi, MAX_PAGE_LIMIT } from '../../api/endpoints'
 import { qk } from '../../shared/queryKeys'
 import { readRecentVms, writeRecentVms, describeAge } from './recentVms'
 import { VmStateIcon } from './VmStateIcon'
-import { formatBalance } from '../billing/formatBalance'
-import { describeRunway } from '../billing/runway'
 import { gb } from '../../shared/format'
-import { envolverMoneda, useFormato } from '../../i18n/format'
-import { useUnidadDePrecio } from '../../shared/useUnidadDePrecio'
 import { useT } from '../../i18n/t'
-import { Trans } from '../../i18n/Trans'
 
 /** Cifra grande con su rótulo debajo, como los contadores de la consola. */
 function Stat ({ value, label }: { value: number, label: string }) {
@@ -62,19 +56,13 @@ function PanelCard ({ title, children, action }: {
 export function DashboardPage () {
   const t = useT()
   const navigate = useNavigate()
-  const { credito } = useFormato()
-  const { etiqueta, precio, equivalencia } = useUnidadDePrecio()
   const user = useAuthStore((s) => s.user)
 
   // El mismo `BillingSummary` que muestra el saldo de la barra superior, bajo la
   // misma clave: antes esta pantalla lo pedía por `/users/:id/usage` y el badge
   // por `/billing/me`, dos entradas de caché con los mismos números y la
   // posibilidad de mostrarlos distintos.
-  const usage = useQuery({
-    queryKey: qk.billingMe,
-    queryFn: billingApi.me,
-    enabled: Boolean(user)
-  })
+
 
   const vms = useQuery({
     queryKey: qk.vms,
@@ -104,13 +92,6 @@ export function DashboardPage () {
 
   const vmRows = vms.data?.data || []
   const running = vmRows.filter((v) => (v.live_state || v.last_known_state) === 'running').length
-
-  // Menos de dos días de autonomía: el usuario todavía tiene margen para
-  // reaccionar, pero ya conviene avisarle. Sin consumo (`null`) no hay nada que
-  // advertir por más bajo que esté el saldo.
-  const runway = usage.data?.runway_hours
-  const lowBalance = runway !== null && runway !== undefined && runway < 48
-  const balanceView = formatBalance(usage.data?.balance ?? 0)
 
   return (
     <Box>
@@ -159,92 +140,21 @@ export function DashboardPage () {
       )}
 
       <Grid container spacing={2}>
-        <Grid size={{ xs: 12, md: 6, lg: 4 }}>
-          <PanelCard title={t('dashboard.credits')}>
-            {usage.data ? (
-              <>
-                {/* Un saldo negativo se muestra como 0.00 con la deuda al lado:
-                    ver `formatBalance`. El número real se sigue usando para
-                    todo el cálculo, y las vistas de administración lo muestran
-                    con su signo. */}
-                {/* El orden lo decide `currency_position`: «créditos» va detrás
-                    del número y «$» delante, y de cuál es no hay forma de darse
-                    cuenta mirando el texto. */}
-                <Typography variant="h4" sx={{ fontWeight: 400, mb: 0.5 }}>
-                  {usage.data.currency_position === 'prefix' && (
-                    <Typography component="span" variant="body2" color="text.secondary" sx={{ mr: 1 }}>
-                      {usage.data.currency}
-                    </Typography>
-                  )}
-                  {credito(balanceView.display)}
-                  {usage.data.currency_position !== 'prefix' && (
-                    <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
-                      {usage.data.currency}
-                    </Typography>
-                  )}
-                </Typography>
-
-                {/* La autonomía primero y en grande: es la cifra que decide si
-                    hay que hacer algo hoy o no. */}
-                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
-                  <ScheduleIcon fontSize="small" color={lowBalance ? 'error' : 'action'} />
-                  <Typography variant="body2" color={lowBalance ? 'error.main' : 'text.secondary'}>
-                    {t('dashboard.runway', { runway: describeRunway(usage.data.runway_hours) })}
-                  </Typography>
-                </Stack>
-
-                {balanceView.debt !== null && (
-                  <Alert severity="error" sx={{ mb: 2 }}>
-                    <Trans k="dashboard.debt" c={{ b: <b /> }}
-                      v={{ amount: envolverMoneda(credito(balanceView.debt), usage.data.currency, usage.data.currency_position) }} />
-                  </Alert>
-                )}
-
-                {lowBalance && balanceView.debt === null && (
-                  <Alert severity="warning" sx={{ mb: 2 }}>
-                    {t('dashboard.lowBalance')}
-                  </Alert>
-                )}
-
-                {/* El consumo en la unidad de venta del panel, con la
-                    equivalencia debajo. Antes eran dos filas fijas -«Por día» y
-                    «Por mes»- y la segunda decía «(30 días)» mientras el número
-                    salía de un mes de 730 h: el rótulo contradecía a la cifra. */}
-                <Divider sx={{ mb: 1.5 }} />
-                <Stack direction="row" justifyContent="space-between">
-                  <Typography variant="body2" color="text.secondary">{t('dashboard.burn', { unit: etiqueta })}</Typography>
-                  <Typography variant="body2">{precio(usage.data.hourly_burn)}</Typography>
-                </Stack>
-                <Typography variant="caption" color="text.secondary" display="block" align="right">
-                  {equivalencia(usage.data.hourly_burn)}
-                </Typography>
-              </>
-            ) : (
-              <Typography variant="body2" color="text.secondary">{t('common.state.loading')}</Typography>
-            )}
-          </PanelCard>
-        </Grid>
 
         <Grid size={{ xs: 12, md: 6, lg: 4 }}>
           <PanelCard title={t('dashboard.resources')}>
-            {usage.data ? (
-              <>
-                {/* Cifras sueltas, no barras: sin cuotas no hay techo contra el
-                    cual medir, y una barra vacía con un ∞ al lado solo ocupa
-                    lugar. Lo que importa acá es el total, no una proporción. */}
-                <Grid container spacing={2}>
-                  <Stat value={usage.data.usage.vms} label={t('dashboard.machines')} />
-                  <Stat value={usage.data.usage.vcpus} label={t('dashboard.vcpus')} />
-                  <Stat value={gb(usage.data.usage.memory_mb)} label={t('dashboard.ramGb')} />
-                  <Stat value={usage.data.usage.disk_gb} label={t('dashboard.diskGb')} />
-                </Grid>
-                <Typography variant="caption" color="text.secondary" sx={{ mt: 2, display: 'block' }}>
-                  {t('dashboard.noQuotas')}
-                </Typography>
-              </>
-            ) : (
-              <Typography variant="body2" color="text.secondary">{t('common.state.loading')}</Typography>
-            )}
+            {/* Se calcula de las máquinas que esta misma pantalla ya trajo, y no
+                de un endpoint de consumo. Aquel existía para el panel de
+                hosting, donde el consumo era lo que se facturaba; acá lo que se
+                cobra es el tiempo de sesión, así que el hierro es información
+                de capacidad y no de cuenta corriente. Sumarlo local es una línea
+                y ahorra un pedido. */}
+            <Grid container spacing={2}>
+              <Stat value={vmRows.length} label={t('dashboard.machines')} />
+              <Stat value={vmRows.reduce((a, v) => a + (v.vcpus || 0), 0)} label={t('dashboard.vcpus')} />
+              <Stat value={gb(vmRows.reduce((a, v) => a + (v.memory_mb || 0), 0))} label={t('dashboard.ramGb')} />
+              <Stat value={vmRows.reduce((a, v) => a + (v.disk_gb || 0), 0)} label={t('dashboard.diskGb')} />
+            </Grid>
           </PanelCard>
         </Grid>
 

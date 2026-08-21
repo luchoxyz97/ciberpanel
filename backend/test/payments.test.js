@@ -17,7 +17,7 @@ const { resolverDisponibilidad } = require('../src/routes/payments')
 const BASE = {
   topupMode: 'gateway',
   mpConfigured: true,
-  creditPrice: 1650,
+  hayBloques: true,
   supportEmail: 'soporte@ejemplo.com',
   puedeAbrirTicket: true
 }
@@ -52,7 +52,7 @@ test('sin token de la pasarela el motivo es not_configured, no disabled', () => 
 })
 
 test('con el precio del credito en cero el motivo es no_price', () => {
-  const r = con({ creditPrice: 0 })
+  const r = con({ hayBloques: false })
   assert.equal(r.gateway.reason, 'no_price')
 })
 
@@ -60,11 +60,11 @@ test('la precedencia es disabled > not_configured > no_price', () => {
   // Los tres motivos ciertos a la vez. Tiene que ganar la decision humana: si el
   // superadmin apago la pasarela, contestar "falta el token" manda al usuario a
   // reportar un problema de configuracion que no existe.
-  const r = con({ topupMode: 'manual', mpConfigured: false, creditPrice: 0 })
+  const r = con({ topupMode: 'manual', mpConfigured: false, hayBloques: false })
   assert.equal(r.gateway.reason, 'disabled')
 
   // Y entre las dos que quedan, primero la infraestructura y despues el precio.
-  assert.equal(con({ mpConfigured: false, creditPrice: 0 }).gateway.reason, 'not_configured')
+  assert.equal(con({ mpConfigured: false, hayBloques: false }).gateway.reason, 'not_configured')
 })
 
 test('los canales se derivan de las precondiciones, no se configuran', () => {
@@ -79,7 +79,7 @@ test('el manual aparece por CUALQUIER motivo que deje la pasarela sin servir', (
   for (const [caso, extra] of [
     ['apagada por el operador', { topupMode: 'manual' }],
     ['sin token', { mpConfigured: false }],
-    ['sin precio', { creditPrice: 0 }]
+    ['sin precio', { hayBloques: false }]
   ]) {
     const r = con(extra)
     assert.equal(r.gateway.available, false, caso)

@@ -12,7 +12,6 @@ const userContext = require('../services/userContext')
 const consoleTickets = require('../services/consoleTickets')
 const mailer = require('../services/mailer')
 const mailQueue = require('../services/mailQueue')
-const promoCodes = require('../services/promoCodes')
 const avatars = require('../services/avatars')
 const audit = require('../middleware/audit')
 const { authenticate } = require('../middleware/auth')
@@ -67,7 +66,6 @@ const registerSchema = z.object({
   // un tema. Un id que el panel no conozca no rompe nada: `themeDef()` cae al
   // tema por defecto al pintar.
   theme: z.string().trim().min(1).max(32).optional(),
-  promo_code: z.string().trim().max(32).optional(),
   captcha_token: captchaToken
 })
 
@@ -111,7 +109,7 @@ async function loadUserForAuth (where) {
     .where(where)
     .select(
       'users.id', 'users.email', 'users.password_hash', 'users.full_name', 'users.status',
-      'users.credits', 'users.locale', 'users.theme', 'users.avatar_key',
+      'users.minutos', 'users.windows_habilitado', 'users.locale', 'users.theme', 'users.avatar_key',
       'users.role_id', 'roles.slug as role_slug',
       'roles.name as role_name', 'roles.level as role_level'
     )
@@ -147,7 +145,8 @@ async function publicUser (user) {
     email: user.email,
     full_name: user.full_name,
     status: user.status,
-    credits: Number(user.credits),
+    minutos: Math.floor(Number(user.minutos || 0)),
+    windows_habilitado: Boolean(user.windows_habilitado),
     locale: user.locale || 'es',
     theme: user.theme || 'gcp-light',
     avatar_key: user.avatar_key || null,
@@ -264,7 +263,6 @@ router.post('/register', requireCaptcha('register'), validate(registerSchema), a
   const locale = req.body.locale || 'es'
 
   assertDominioPermitido(email, settings)
-  const promoCodeId = await promoCodes.resolverParaRegistro(req.body.promo_code)
 
   const respuestaGenerica = { registered: true }
 
@@ -309,8 +307,6 @@ router.post('/register', requireCaptcha('register'), validate(registerSchema), a
     // "Undefined binding(s)" si el valor es `undefined`, y cuando el campo no
     // viene lo que se quiere es justamente el DEFAULT de la columna.
     ...(req.body.theme ? { theme: req.body.theme } : {}),
-    credits: 0,
-    pending_promo_code_id: promoCodeId
   })
 
   const emitido = await authTokens.issue(userId, authTokens.PURPOSES.VERIFY, { sourceIp: req.ip })
@@ -371,11 +367,6 @@ router.post('/verify', validate(tokenSchema), asyncHandler(async (req, res) => {
     // Si el codigo se agoto o vencio mientras el usuario tardaba en abrir el
     // correo, `canjear` devuelve null y la cuenta se activa IGUAL: verificar es
     // un acto suyo y no puede quedar rehen de una campaña que termino.
-    let promo = null
-    if (user.pending_promo_code_id) {
-      promo = await promoCodes.canjear(userId, user.pending_promo_code_id, trx)
-      await trx('users').where({ id: userId }).update({ pending_promo_code_id: null })
-    }
 
     return { userId, activada: user.status === 'pending', promo }
   })
@@ -383,8 +374,6 @@ router.post('/verify', validate(tokenSchema), asyncHandler(async (req, res) => {
   await audit.record(req, { action: 'auth.verify', targetType: 'user', targetId: resultado.userId, details: null })
   return ok(res, {
     verified: true,
-    promo_credits: resultado.promo ? resultado.promo.credits : null,
-    promo_code: resultado.promo ? resultado.promo.code : null
   })
 }))
 

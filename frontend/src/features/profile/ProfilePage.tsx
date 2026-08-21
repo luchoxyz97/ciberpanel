@@ -4,18 +4,16 @@ import {
   Box, Button, Card, CardContent, Chip, Divider, MenuItem, Stack, TextField, Typography
 } from '@mui/material'
 import CheckIcon from '@mui/icons-material/Check'
-import { authApi, billingApi } from '../../api/endpoints'
+import { authApi } from '../../api/endpoints'
+import { ciberApi } from '../../api/ciber'
 import { useAuthStore } from '../../auth/store'
 import { useAuthMe, AUTH_ME_KEY } from '../../auth/useAuthMe'
-import { qk } from '../../shared/queryKeys'
 import { PageHeader } from '../../shared/PageHeader'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { UserAvatar } from '../../shared/UserAvatar'
 import { useToast } from '../../shared/useToast'
 import { errorMessage, erroresPorCampo } from '../../shared/errorMessage'
 import { redimensionarAvatar, ImagenInvalida } from '../../shared/resizeImage'
-import { formatBalance } from '../billing/formatBalance'
-import { useFormato } from '../../i18n/format'
 import { THEMES, type ThemeId } from '../../theme/catalog'
 import { useThemeStore } from '../../theme/themeStore'
 import { useI18nStore } from '../../i18n/store'
@@ -32,7 +30,6 @@ const PASSWORD_MIN = 10
 export function ProfilePage () {
   const t = useT()
   const qc = useQueryClient()
-  const { credito } = useFormato()
   const { toast, setToast } = useToast()
   const { data: user } = useAuthMe()
   const setUser = useAuthStore((s) => s.setUser)
@@ -42,7 +39,7 @@ export function ProfilePage () {
   const locale = useI18nStore((s) => s.locale)
   const setLocale = useI18nStore((s) => s.setLocale)
 
-  const billing = useQuery({ queryKey: qk.billingMe, queryFn: billingApi.me })
+  const saldo = useQuery({ queryKey: ['ciber', 'saldo'], queryFn: ciberApi.saldo })
 
   const [nombre, setNombre] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -98,8 +95,6 @@ export function ProfilePage () {
 
   if (!user) return null
 
-  const saldo = formatBalance(billing.data?.balance ?? user.credits)
-
   return (
     <Box>
       <PageHeader title={t('profile.title')} subtitle={t('profile.subtitle')} />
@@ -136,14 +131,9 @@ export function ProfilePage () {
 
               <Box>
                 <Typography variant="caption" color="text.secondary" display="block">
-                  {t('profile.account.credits')}
+                  Tiempo disponible
                 </Typography>
-                <Typography variant="h6">{credito(saldo.display)}</Typography>
-                {saldo.debt !== null && (
-                  <Typography variant="body2" color="error.main">
-                    {t('profile.account.debt')}: {credito(saldo.debt)}
-                  </Typography>
-                )}
+                <Typography variant="h6">{saldo.data?.minutos ?? 0} min</Typography>
               </Box>
 
               <Box>

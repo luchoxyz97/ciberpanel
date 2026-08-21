@@ -11,6 +11,7 @@ import RestoreIcon from '@mui/icons-material/RestoreOutlined'
 import ShieldIcon from '@mui/icons-material/ShieldOutlined'
 import { settingsApi, type EmailTemplate } from '../../../api/endpoints'
 import { CapacidadDelHost } from './CapacidadDelHost'
+import { PresupuestoDeClases } from './PresupuestoDeClases'
 import { useAuthStore } from '../../../auth/store'
 import { qk } from '../../../shared/queryKeys'
 import { PANEL_NAME_QUERY_KEY } from '../../../app/usePanelName'
@@ -361,7 +362,15 @@ export function SettingsPage () {
         </Stack>
       )}
 
-      {pestañaActual === 'capacidad' && <CapacidadDelHost onError={setError} />}
+      {pestañaActual === 'capacidad' && (
+        <>
+          {/* Primero el reparto y después los topes del host, y no al revés:
+              lo que se toca a diario es el reparto; los topes del host se
+              tocan cuando cambia el hierro, que es casi nunca. */}
+          <PresupuestoDeClases onError={setError} />
+          <CapacidadDelHost onError={setError} />
+        </>
+      )}
 
       {pestañaActual === 'plantillas' && <EditorDePlantillas onError={setError} onToast={setToast} fecha={fecha} />}
 

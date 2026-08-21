@@ -544,6 +544,9 @@ export const templatesApi = {
 // --- Users ----------------------------------------------------------------
 
 export interface UserRow {
+  /** Minutos disponibles. Reemplaza al saldo en créditos. */
+  minutos?: number
+  windows_habilitado?: boolean
   id: number
   email: string
   full_name: string
@@ -606,6 +609,9 @@ export interface BillingSummary {
 export const MAX_PAGE_LIMIT = 100
 
 export const usersApi = {
+  /** Suma o resta minutos a una cuenta. Auditado; el motivo va a la bitácora. */
+  ajustarMinutos: (id: number, body: { amount: number, description?: string }) =>
+    apiRequest<{ minutos: number }>(`/users/${id}/minutos`, { method: 'POST', body }),
   list: (params: { status?: string, role?: string, q?: string, page?: number, limit?: number } = {}) =>
     apiRequestWithMeta<UserRow[]>('/users', { query: params }),
   create: (body: Record<string, unknown>) => apiRequest<UserRow>('/users', { method: 'POST', body }),

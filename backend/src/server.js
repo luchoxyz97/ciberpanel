@@ -11,7 +11,6 @@ const userContext = require('./services/userContext')
 const tokens = require('./services/tokens')
 const spiceProxy = require('./services/spiceProxy')
 const serialConsole = require('./services/serialConsole')
-const billing = require('./services/billing')
 const libvirtDomain = require('./services/libvirtDomain')
 const networkEngine = require('./services/networkEngine')
 const mailer = require('./services/mailer')
@@ -148,138 +147,6 @@ buildWatchTimer = setTimeout(runBuildWatch, BUILD_WATCH_MS)
 // bandera, nunca la saca: el porque esta en `services/vmAutostart.js`.
 vmAutostart.reconciliarAlArrancar().catch((err) =>
   console.error(`[autostart] no se pudo reconciliar el arranque automatico: ${err.message}`))
-
-/**
- * Ciclo de cobro de creditos.
- *
- * Se agenda con `setTimeout` encadenado y no con `setInterval` a proposito: si
- * un ciclo tarda mas que el intervalo -muchas VMs, base lenta-, `setInterval`
- * encolaria el siguiente encima y dos ciclos concurrentes se pisarian
- * cobrandole dos veces a la misma VM. Encadenado, el proximo se agenda recien
- * cuando el anterior termino.
- *
- * El cobro no depende del intervalo: se prorratea por segundos transcurridos,
- * asi que un ciclo que se atrasa cobra igual, solo que mas tarde.
- */
-let billingTimer = null
-
-async function runBillingCycle () {
-  try {
-    const { charges, suspended, suspendedNetworks } = await billing.chargeCycle()
-    if (charges.length) {
-      const total = charges.reduce((a, c) => a + c.amount, 0)
-      console.log(`[billing] ${charges.length} recurso(s) cobrados, total ${total.toFixed(6)}`)
-    }
-    for (const red of suspendedNetworks) {
-      console.warn(`[billing] red VPN "${red.name}" (usuario ${red.email}) suspendida por falta de creditos`)
-    }
-
-    // UN correo por usuario, no uno por recurso.
-    //
-    // Alguien con cuatro VMs y una red VPN recibiria cinco mensajes identicos en
-    // el mismo minuto. Se agrupa por `userId` ANTES del bucle de apagado, y
-    // ademas `enqueue` lleva `dedupeHours: 24` como segundo cinturon: el ciclo
-    // corre cada minuto, y hoy no repite solo porque `findInsolventUsers` filtra
-    // por `admin_suspended = 0` -- una propiedad del codigo de hoy, no una
-    // garantia.
-    const porUsuario = new Map()
-    for (const item of [...suspended, ...suspendedNetworks]) {
-      if (!porUsuario.has(item.userId)) porUsuario.set(item.userId, { email: item.email, recursos: [] })
-      porUsuario.get(item.userId).recursos.push(item.name)
-    }
-    for (const [userId, datos] of porUsuario) {
-      try {
-        if (!mailer.isConfigured()) break
-        const u = await db('users').where({ id: userId }).select('full_name', 'locale').first()
-        const settings = await billing.getSettings()
-        const saldo = await db('users').where({ id: userId }).select('credits').first()
-
-        // Una plantilla distinta si lo que se suspendio incluye una VM de prueba
-        // con fecha de borrado puesta, y no es un detalle de redaccion: el texto
-        // de `service.suspended` promete literalmente "No se borro nada", y para
-        // una VM de prueba eso pasa a ser mentira. Mandarle ese correo a quien
-        // esta por perder su maquina seria lo peor que puede hacer este cambio.
-        //
-        // La fecha se lee de la base y no se recalcula: es la que quedo congelada
-        // al suspender, que es la unica que el barrido va a respetar.
-        // La fecha se formatea EN SQL. Pasarla por `new Date(...)` la correria
-        // tres horas -- el driver devuelve los DATETIME etiquetados UTC con la
-        // hora local adentro, la nota 2 del encabezado de `billing.js`-- y una
-        // fecha de borrado equivocada en el correo es de las peores formas de
-        // estar mal: la persona planifica con ella.
-        const aBorrar = await db('vms')
-          .where({ owner_user_id: userId, created_by_trial: true })
-          .whereNotNull('trial_delete_after')
-          .orderBy('trial_delete_after')
-          .select(db.raw("DATE_FORMAT(trial_delete_after, '%d/%m/%Y %H:%i') AS cuando"))
-          .first()
-
-        await mailQueue.enqueue({
-          userId,
-          to: datos.email,
-          templateKey: aBorrar ? 'service.suspendedTrial' : 'service.suspended',
-          locale: (u && u.locale) || 'es',
-          variables: {
-            full_name: (u && u.full_name) || '',
-            delete_at: aBorrar ? aBorrar.cuando : '',
-            // El nombre de la variable lo fija la plantilla, y las variables de
-            // plantilla estan en ingles como todas las demas (`full_name`,
-            // `vm_name`). Mandar `recursos` la dejaba vacia: el correo salia sin
-            // decir QUE se suspendio, que es el unico dato que importa.
-            resources: datos.recursos.join(', '),
-            // Seis decimales, la escala real de `users.credits`. Con cuatro, la
-            // deuda de quien compraba minutos salia "-0.0005" en el correo: un
-            // numero que no coincidia con ninguno de los que veia en el panel.
-            balance: Number(saldo.credits).toFixed(6),
-            currency: settings.currency,
-            billing_url: `${config.mail.panelPublicUrl || ''}/profile`
-          },
-          dedupeHours: 24
-        })
-      } catch (err) {
-        console.error(`[mail] no se pudo avisar la suspension al usuario ${userId}: ${err.message}`)
-      }
-    }
-    for (const vm of suspended) {
-      console.warn(`[billing] ${vm.name} (usuario ${vm.email}) suspendida por falta de creditos`)
-      // El apagado va por fuera del servicio de facturacion, que no habla con
-      // libvirt. Si falla, la VM queda marcada como suspendida igual: no puede
-      // volver a encenderse y el proximo ciclo reintenta.
-      try {
-        await libvirtDomain.stopForSuspension(vm.name)
-        // `last_known_state` se actualiza DESPUES de apagar de verdad, no junto
-        // con la marca de suspension: si el apagado falla, dejar la fila
-        // diciendo "shut off" mentiria sobre una VM que sigue corriendo. La
-        // suspension manual hace lo mismo, y sin esto la automatica dejaba la
-        // columna en `running` con el dominio ya apagado.
-        await db('vms').where({ id: vm.id }).update({
-          last_known_state: 'shut off',
-          state_synced_at: db.fn.now(),
-          updated_at: db.fn.now()
-        })
-      } catch (err) {
-        console.error(`[billing] no se pudo apagar ${vm.name}: ${err.message}`)
-      }
-    }
-
-    // Marcar la fila no corta nada por si solo: las reglas siguen en nftables
-    // hasta que alguien reconcilia. Es el mismo perfil de fallo que dejar los
-    // sets vivos tras un `nft flush` -- nada falla, el estado queda mal en
-    // silencio y el acceso sobrevive a su propia baja.
-    if (suspendedNetworks.length) {
-      await networkEngine.syncAllRules().catch(err =>
-        console.error(`[network] no se pudo reconciliar el firewall tras el ciclo de cobro: ${err.message}`))
-    }
-  } catch (err) {
-    // Un ciclo que falla no debe tumbar el proceso: se reintenta en el
-    // siguiente y, como el cobro se prorratea, no se pierde tiempo facturable.
-    console.error(`[billing] el ciclo de cobro fallo: ${err.message}`)
-  } finally {
-    billingTimer = setTimeout(runBillingCycle, config.billing.cycleIntervalMs)
-  }
-}
-
-billingTimer = setTimeout(runBillingCycle, config.billing.cycleIntervalMs)
 
 /**
  * Reconcilia el firewall contra la base cada `network.reconcileIntervalMs`.
@@ -702,7 +569,6 @@ async function shutdown (signal) {
   console.log(`[vpscp] ${signal} recibido, cerrando...`)
 
   // Sin esto, un ciclo agendado mantiene vivo el event loop y el proceso no sale.
-  if (billingTimer) clearTimeout(billingTimer)
   if (networkTimer) clearTimeout(networkTimer)
   if (mailTimer) clearTimeout(mailTimer)
   if (trialSweepTimer) clearTimeout(trialSweepTimer)

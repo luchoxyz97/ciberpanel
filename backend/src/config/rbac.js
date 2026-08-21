@@ -13,12 +13,6 @@ const PERMISSIONS = {
   'users.write': 'Crear y editar usuarios',
   'users.delete': 'Eliminar usuarios',
   // Creditos y planes: reemplazan al viejo sistema de cuotas de recursos.
-  'credits.read.own': 'Ver el saldo y los movimientos de creditos propios',
-  'credits.read.all': 'Ver el saldo y los movimientos de cualquier usuario',
-  'credits.manage': 'Acreditar, ajustar y reembolsar creditos a un usuario',
-  // Recargar es del USUARIO y `credits.manage` es del administrador: uno paga
-  // por si mismo y el otro acredita a un tercero. Un permiso que sirviera para
-  // las dos cosas le daria a cualquiera la lapicera sobre el saldo ajeno.
   'payments.create': 'Comprar creditos por la pasarela de pago',
   'payments.read.own': 'Ver los pagos propios',
   'payments.read.all': 'Ver los pagos de cualquier usuario',
@@ -75,38 +69,41 @@ const PERMISSIONS = {
   'support.manage': 'Responder, asignar y cerrar tickets de cualquier usuario'
 }
 
+/**
+ * Lo que puede hacer un cliente del ciber. Cuatro cosas.
+ *
+ * ------------------------------------------------------------------------
+ * POR QUE ES TAN CORTA
+ * ------------------------------------------------------------------------
+ *
+ * En el panel de hosting esta lista tenia diecisiete permisos: crear VMs,
+ * apagarlas, redimensionarlas, reinstalarlas, montar ISOs, elegir plan, cargar
+ * creditos. Tenia sentido -- ahi el usuario ADMINISTRA sus maquinas.
+ *
+ * El cliente del ciber no administra nada. Pide una compu, la usa un rato y se
+ * va. Todo lo que decide --- que tamaño, que imagen, cuanto dura, en que bridge
+ * --- lo decide el sistema, y las decisiones pasan por `sesiones.js`, que
+ * ademas cobra el tiempo y respeta el presupuesto de su clase.
+ *
+ * Dejarle `vms.create` seria dejarle una PUERTA DE ATRAS: podria crear una
+ * maquina por `POST /vms` sin sesion, sin reloj, sin descontar minutos y sin
+ * contar contra el presupuesto de nadie. La pantalla del ciber no la ofrece,
+ * pero una pantalla no es un permiso: un `curl` con su propio token alcanza.
+ *
+ * Por eso la regla es al reves que en el panel: el cliente NO tiene permisos
+ * sobre VMs. Los endpoints de sesion no piden ninguno --- les alcanza con estar
+ * autenticado y ser el dueño de la sesion ---, que es exactamente el nivel de
+ * atribucion que corresponde.
+ */
 const USER_PERMISSIONS = [
-  'templates.read',
-  'credits.read.own',
+  // Para abrir la pantalla de SU maquina. `.own` y no `.all`: la ruta ademas
+  // comprueba que la VM sea suya.
+  'console.own',
+  // Comprar tiempo. Es lo unico que el cliente "administra" de su cuenta.
   'payments.create',
   'payments.read.own',
-  'promo.redeem',
-  // El usuario ve el catalogo y los precios: sin eso no puede elegir un plan al
-  // crear una VM ni saber cuanto le va a costar.
-  'plans.read',
-  'vms.read.own',
-  'vms.create',
-  'vms.update.own',
-  'vms.delete.own',
-  // Puede borrar su VM entera, asi que negarle reinstalarla seria empujarlo al
-  // camino mas destructivo: borrar y volver a crear pierde la IP y los puertos.
-  'vms.reinstall.own',
-  'vms.password.reset.own',
-  'vms.power.own',
-  // Mismo criterio que reinstalar: si puede formatear su VM entera, negarle
-  // montar un ISO no la protege de nada y solo la deja sin forma de arreglarla
-  // -- un live-CD de rescate es justamente lo que se usa cuando el SO no arranca.
-  'vms.media.manage.own',
-  'console.own',
-  // La VPN es una herramienta del usuario, no de infraestructura: arma su red
-  // cerrada para llegar a SUS VMs. El aislamiento entre usuarios no depende de
-  // este permiso sino de las reglas de nftables por dueno (ver nftGenerator).
-  // Mismo criterio que la VPN: decidir cuales de SUS maquinas se hablan entre si
-  // es del usuario. Lo que este permiso NO puede hacer es alcanzar la maquina de
-  // otro -- eso lo impide la validacion de propiedad de la ruta y, detras, el
-  // set por dueno de nftGenerator.
   // Abrir un ticket es lo minimo que tiene que poder hacer cualquiera: sin esto,
-  // un usuario con un problema no tiene forma de contarlo desde el panel.
+  // alguien con un problema no tiene forma de contarlo desde el panel.
   'support.read.own',
   'support.write.own'
 ]
@@ -115,8 +112,6 @@ const ADMIN_PERMISSIONS = [
   ...USER_PERMISSIONS,
   'users.read',
   'users.write',
-  'credits.read.all',
-  'credits.manage',
   'payments.read.all',
   'plans.manage',
   'roles.read',
