@@ -35,6 +35,22 @@ type Mode = 'console' | 'serial' | 'rdp'
 const VISTA_INICIAL: Vista = { escala: 1, x: 0, y: 0 }
 
 /**
+ * Lo que la biblioteca del cliente rotula como error sin serlo.
+ *
+ * «main: No message handlers for this channel; message 109» sale cada vez que se
+ * cambia la resolución, y el texto miente: 109 es AGENT_DATA, que el canal
+ * principal sí maneja. Lo que no maneja es el mensaje de adentro. El cliente
+ * anuncia la capacidad VD_AGENT_CAP_REPLY, el agente del huésped le contesta con
+ * un VD_AGENT_REPLY, y su `handleAgentData` devuelve `false` para todo lo que no
+ * sean capacidades o transferencia de archivos. Ese `false` sube hasta
+ * `process_message`, que lo reporta como si el canal entero no supiera qué hacer.
+ *
+ * O sea: una función no implementada disfrazada de error. Va al mismo cajón que
+ * las advertencias, y se filtra acá y no en la biblioteca.
+ */
+const RUIDO_DEL_CLIENTE = /No message handlers for this channel/
+
+/**
  * En una pantalla chica el huésped NO se achica al tamaño del teléfono.
  *
  * Un escritorio de Windows a 390 píxeles de ancho no se adapta: los iconos, los
@@ -437,11 +453,16 @@ export function ConsolePage () {
     const div = document.getElementById(mensajesId)
     if (!div) return
     const obs = new MutationObserver(() => {
-      // Solo los ERRORES. La biblioteca escribe tambien advertencias
-      // -- «Unimplemented function 106 (Multi Media Time)» y parecidas -- que son
-      // ruido normal de su implementacion parcial. Mostrarlas es entrenar a
-      // ignorar el cartel, y despues no se lee el que si importa.
-      const ultimo = div.querySelector('p.spice-message-error:last-of-type')?.textContent?.trim()
+      // Solo los ERRORES, y ni siquiera todos. La biblioteca escribe tambien
+      // advertencias -- «Unimplemented function 106 (Multi Media Time)» y
+      // parecidas -- que son ruido normal de su implementacion parcial, y algun
+      // error que en realidad es una advertencia mal rotulada (RUIDO_DEL_CLIENTE).
+      // Mostrarlas es entrenar a ignorar el cartel, y despues no se lee el que
+      // si importa.
+      const errores = Array.from(div.querySelectorAll('p.spice-message-error'))
+        .map((p) => p.textContent?.trim() ?? '')
+        .filter((texto) => texto && !RUIDO_DEL_CLIENTE.test(texto))
+      const ultimo = errores[errores.length - 1]
       if (ultimo) setMensajeCliente(ultimo)
     })
     obs.observe(div, { childList: true })
