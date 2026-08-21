@@ -9,6 +9,7 @@ import SaveIcon from '@mui/icons-material/SaveOutlined'
 import { apiRequest } from '../../../api/client'
 import { errorMessage } from '../../../shared/errorMessage'
 import { tiempoLegible } from '../../../shared/Reloj'
+import { useT } from '../../../i18n/t'
 
 /**
  * Lo que se vende: los paquetes de tiempo.
@@ -56,6 +57,7 @@ interface Bloque {
 const NUEVO = { nombre: '', minutos: '', precio: '' }
 
 export function PaquetesDeTiempo ({ onError }: { onError: (m: string) => void }) {
+  const t = useT()
   const qc = useQueryClient()
   const [nuevo, setNuevo] = useState({ ...NUEVO })
   const [abierto, setAbierto] = useState(false)
@@ -79,7 +81,7 @@ export function PaquetesDeTiempo ({ onError }: { onError: (m: string) => void })
       body: { nombre: nuevo.nombre, minutos: Number(nuevo.minutos), precio: Number(nuevo.precio) }
     }),
     onSuccess: () => { setNuevo({ ...NUEVO }); setAbierto(false); refrescar() },
-    onError: (e) => onError(errorMessage(e, 'No se pudo crear el paquete'))
+    onError: (e) => onError(errorMessage(e, t('admin.packs.createFailed')))
   })
 
   const puedeCrear = nuevo.nombre.trim() !== '' && Number(nuevo.minutos) > 0 && nuevo.precio !== ''
@@ -88,32 +90,30 @@ export function PaquetesDeTiempo ({ onError }: { onError: (m: string) => void })
     <Card variant="outlined" sx={{ mb: 2 }}>
       <CardContent>
         <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
-          <Typography variant="subtitle1">Paquetes de tiempo</Typography>
+          <Typography variant="subtitle1">{t('admin.packs.title')}</Typography>
           <Button size="small" startIcon={<AddIcon />} onClick={() => setAbierto((v) => !v)}>
-            Nuevo
+            {t('admin.packs.new')}
           </Button>
         </Stack>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Lo que se vende. El minuto conviene más barato cuanto más grande el
-          paquete: es lo que empuja del de media hora al de tres. Un paquete
-          apagado desaparece del catálogo pero sigue en el historial de pagos.
+          {t('admin.packs.subtitle')}
         </Typography>
 
         {abierto && (
           <Box sx={{ mb: 2, p: 2, borderRadius: 2, bgcolor: 'action.hover' }}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems="flex-start">
-              <TextField size="small" label="Nombre" value={nuevo.nombre} sx={{ flex: 2 }}
+              <TextField size="small" label={t('admin.packs.name')} value={nuevo.nombre} sx={{ flex: 2 }}
                 placeholder="Una hora"
                 onChange={(e) => setNuevo({ ...nuevo, nombre: e.target.value })} />
-              <TextField size="small" label="Minutos" value={nuevo.minutos} sx={{ flex: 1 }}
+              <TextField size="small" label={t('admin.packs.minutes')} value={nuevo.minutos} sx={{ flex: 1 }}
                 slotProps={{ htmlInput: { inputMode: 'numeric' } }}
                 onChange={(e) => setNuevo({ ...nuevo, minutos: e.target.value.replace(/\D/g, '') })} />
-              <TextField size="small" label="Precio" value={nuevo.precio} sx={{ flex: 1 }}
+              <TextField size="small" label={t('admin.packs.price')} value={nuevo.precio} sx={{ flex: 1 }}
                 slotProps={{ htmlInput: { inputMode: 'decimal' } }}
                 onChange={(e) => setNuevo({ ...nuevo, precio: e.target.value.replace(/[^\d.]/g, '') })} />
               <Button variant="contained" disabled={!puedeCrear || crear.isPending}
                 onClick={() => crear.mutate()} sx={{ flexShrink: 0 }}>
-                Crear
+                {t('admin.packs.create')}
               </Button>
             </Stack>
           </Box>
@@ -121,7 +121,7 @@ export function PaquetesDeTiempo ({ onError }: { onError: (m: string) => void })
 
         {query.data?.length === 0 && (
           <Alert severity="warning">
-            No hay ningún paquete cargado, así que nadie puede comprar tiempo.
+            {t('admin.packs.empty')}
           </Alert>
         )}
 
@@ -131,11 +131,11 @@ export function PaquetesDeTiempo ({ onError }: { onError: (m: string) => void })
           <Table size="small">
             <TableHead>
               <TableRow>
-                <TableCell>Nombre</TableCell>
-                <TableCell align="right">Tiempo</TableCell>
-                <TableCell align="right">Precio</TableCell>
-                <TableCell align="right">Por minuto</TableCell>
-                <TableCell align="center">Activo</TableCell>
+                <TableCell>{t('admin.packs.name')}</TableCell>
+                <TableCell align="right">{t('admin.packs.time')}</TableCell>
+                <TableCell align="right">{t('admin.packs.price')}</TableCell>
+                <TableCell align="right">{t('admin.packs.perMinute')}</TableCell>
+                <TableCell align="center">{t('admin.packs.active')}</TableCell>
                 <TableCell />
               </TableRow>
             </TableHead>
@@ -156,6 +156,7 @@ function FilaDeBloque ({ bloque, onError, onSaved }: {
   onError: (m: string) => void
   onSaved: () => void
 }) {
+  const t = useT()
   const [form, setForm] = useState({
     nombre: bloque.nombre,
     minutos: String(bloque.minutos),
@@ -173,7 +174,7 @@ function FilaDeBloque ({ bloque, onError, onSaved }: {
     mutationFn: (cambios: Record<string, unknown>) =>
       apiRequest<Bloque>(`/tiempo/bloques/${bloque.id}`, { method: 'PATCH', body: cambios }),
     onSuccess: onSaved,
-    onError: (e) => onError(errorMessage(e, 'No se pudo guardar el paquete'))
+    onError: (e) => onError(errorMessage(e, t('admin.packs.saveFailed')))
   })
 
   const minutos = Number(form.minutos) || 0
@@ -214,7 +215,7 @@ function FilaDeBloque ({ bloque, onError, onSaved }: {
         {/* Aparece sólo con cambios sin guardar: un botón siempre presente en
             cada fila es ruido, y peor, no distingue la fila que está editada. */}
         {sucio && (
-          <Tooltip title="Guardar">
+          <Tooltip title={t('common.actions.save')}>
             <span>
               <IconButton size="small" color="primary" disabled={guardar.isPending || minutos <= 0}
                 onClick={() => guardar.mutate({ nombre: form.nombre, minutos, precio })}>

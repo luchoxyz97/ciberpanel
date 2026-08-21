@@ -6,6 +6,8 @@ import {
 } from '@mui/material'
 import { apiRequest } from '../../../api/client'
 import { errorMessage } from '../../../shared/errorMessage'
+import { useT } from '../../../i18n/t'
+import { Trans } from '../../../i18n/Trans'
 
 /**
  * El presupuesto de hierro de cada clase.
@@ -36,18 +38,16 @@ interface Clase {
 }
 
 export function PresupuestoDeClases ({ onError }: { onError: (m: string) => void }) {
+  const t = useT()
   const qc = useQueryClient()
   const query = useQuery({ queryKey: ['clases'], queryFn: () => apiRequest<Clase[]>('/clases') })
 
   return (
     <Card variant="outlined" sx={{ mb: 2 }}>
       <CardContent>
-        <Typography variant="subtitle1">Reparto del hierro</Typography>
+        <Typography variant="subtitle1">{t('admin.budget.title')}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Cuánto le toca a cada clase. De acá sale el largo de cada cola: si la
-          fila paga se alarga, se corre esta línea — la cola no se configura.
-          Las clases <b>no se prestan hierro</b>: lo que sobra en una no lo toma
-          la otra, y eso es lo que hace que la promesa paga sea una promesa.
+          <Trans k="admin.budget.subtitle" c={{ b: <b /> }} />
         </Typography>
 
         <Stack spacing={2} divider={<Divider />}>
@@ -64,6 +64,7 @@ export function PresupuestoDeClases ({ onError }: { onError: (m: string) => void
 function ClaseForm ({ clase, onError, onSaved }: {
   clase: Clase, onError: (m: string) => void, onSaved: () => void
 }) {
+  const t = useT()
   const [form, setForm] = useState(clase)
   const [avisos, setAvisos] = useState<string[]>([])
   useEffect(() => { setForm(clase) }, [clase])
@@ -98,21 +99,21 @@ function ClaseForm ({ clase, onError, onSaved }: {
 
       <Grid container spacing={2}>
         <Grid size={{ xs: 6, sm: 3 }}>
-          <TextField fullWidth size="small" type="number" label="Sesiones" value={form.max_sesiones}
+          <TextField fullWidth size="small" type="number" label={t('admin.budget.sessions')} value={form.max_sesiones}
             onChange={(e) => setForm({ ...form, max_sesiones: Number(e.target.value) })} />
         </Grid>
         <Grid size={{ xs: 6, sm: 3 }}>
-          <TextField fullWidth size="small" type="number" label="vCPU" value={form.max_vcpus}
+          <TextField fullWidth size="small" type="number" label={t('admin.budget.vcpus')} value={form.max_vcpus}
             onChange={(e) => setForm({ ...form, max_vcpus: Number(e.target.value) })} />
         </Grid>
         <Grid size={{ xs: 6, sm: 3 }}>
-          <TextField fullWidth size="small" type="number" label="RAM (MB)" value={form.max_memoria_mb}
+          <TextField fullWidth size="small" type="number" label={t('admin.budget.ramMb')} value={form.max_memoria_mb}
             onChange={(e) => setForm({ ...form, max_memoria_mb: Number(e.target.value) })} />
         </Grid>
         <Grid size={{ xs: 6, sm: 3 }}>
           {/* 0 = sin tope, que es lo que corresponde a la clase paga: ahí el
               reloj corre contra los minutos que la persona compró. */}
-          <TextField fullWidth size="small" type="number" label="Minutos por sesión"
+          <TextField fullWidth size="small" type="number" label={t('admin.budget.minutesPerSession')}
             helperText="0 = sin tope"
             value={form.minutos_por_sesion}
             onChange={(e) => setForm({ ...form, minutos_por_sesion: Number(e.target.value) })} />
@@ -128,12 +129,12 @@ function ClaseForm ({ clase, onError, onSaved }: {
         <FormControlLabel
           control={<Switch size="small" checked={form.permite_extender}
             onChange={(e) => setForm({ ...form, permite_extender: e.target.checked })} />}
-          label={<Typography variant="body2">Se puede extender</Typography>}
+          label={<Typography variant="body2">{t('admin.budget.canExtend')}</Typography>}
         />
         <FormControlLabel
           control={<Switch size="small" checked={form.enabled}
             onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />}
-          label={<Typography variant="body2">Habilitada</Typography>}
+          label={<Typography variant="body2">{t('admin.budget.enabled')}</Typography>}
         />
       </Stack>
 

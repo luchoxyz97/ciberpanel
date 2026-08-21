@@ -4,6 +4,7 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopyOutlined'
 import KeyboardIcon from '@mui/icons-material/KeyboardOutlined'
 import { vmsApi } from '../../api/endpoints'
 import type { Sesion } from '../../api/ciber'
+import { useT } from '../../i18n/t'
 
 /**
  * El usuario y la contraseña de la máquina.
@@ -25,6 +26,7 @@ import type { Sesion } from '../../api/ciber'
  * pegarla en otro lado (un papel, un mensaje), escribirla sirve para entrar.
  */
 export function Credenciales ({ sesion }: { sesion: Sesion }) {
+  const t = useT()
   const [copiado, setCopiado] = useState(false)
   const [escribiendo, setEscribiendo] = useState(false)
   const [aviso, setAviso] = useState<string | null>(null)
@@ -36,12 +38,12 @@ export function Credenciales ({ sesion }: { sesion: Sesion }) {
     setAviso(null)
     try {
       await vmsApi.type(sesion.vm_id!, { text: sesion.password! })
-      setAviso('Escrita. Si no apareció, tocá primero el casillero de contraseña en la pantalla.')
+      setAviso(t('ciber.creds.typed'))
     } catch {
       // No se dice «error»: el caso normal es que el foco no esté en el campo,
       // y mandar a alguien a reportar un problema que se arregla tocando la
       // pantalla es peor que no decir nada.
-      setAviso('No se pudo escribir. Abrí la pantalla, tocá el casillero y probá otra vez.')
+      setAviso(t('ciber.creds.typeFailed'))
     } finally {
       setEscribiendo(false)
     }
@@ -55,7 +57,7 @@ export function Credenciales ({ sesion }: { sesion: Sesion }) {
         <Stack spacing={1}>
           <Dato etiqueta="Usuario" valor={sesion.usuario || ''} />
           <Box>
-            <Typography variant="caption" color="text.secondary">Contraseña</Typography>
+            <Typography variant="caption" color="text.secondary">{t('ciber.creds.password')}</Typography>
             <Stack direction="row" alignItems="center" spacing={1}>
               <Typography component="code" sx={{ fontSize: 18, letterSpacing: 0.5 }}>
                 {sesion.password}

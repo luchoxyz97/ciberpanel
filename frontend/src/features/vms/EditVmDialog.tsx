@@ -139,11 +139,11 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
       vmsApi.vencimiento(vm.id, body),
     onSuccess: (r) => {
       setAvisoVencimiento(r.apagada
-        ? 'La fecha ya había pasado, así que la máquina se apagó en el acto.'
+        ? t('vms.expiry.shutNow')
         : null)
-      onDone('Vencimiento actualizado')
+      onDone(t('vms.expiry.saved'))
     },
-    onError: (e) => setError(errorMessage(e, 'No se pudo cambiar el vencimiento'))
+    onError: (e) => setError(errorMessage(e, t('vms.expiry.failed')))
   })
 
   const guardar = useMutation({
@@ -217,14 +217,14 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
               persona está usando la máquina. */}
           <Box>
             <Divider sx={{ mb: 2 }} />
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>Vencimiento</Typography>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>{t('vms.expiry.title')}</Typography>
 
             <TextField
               fullWidth size="small" type="datetime-local"
-              label="Vence el"
+              label={t('vms.expiry.field')}
               value={fechaLocal}
               slotProps={{ inputLabel: { shrink: true } }}
-              helperText="Vacío = no vence nunca. Al llegar la fecha, la máquina se apaga —no se borra: borrarla sigue siendo un acto explícito."
+              helperText={t('vms.expiry.hint')}
               onChange={(e) => setFechaLocal(e.target.value)}
             />
 
@@ -238,10 +238,10 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                     expira_at: fechaLocal ? new Date(fechaLocal).toISOString() : null
                   })}
                 >
-                  Guardar la fecha
+                  {t('vms.expiry.save')}
                 </Button>
                 <Button size="small" onClick={() => setFechaLocal(fechaOriginal)}>
-                  Deshacer
+                  {t('vms.expiry.undo')}
                 </Button>
               </Stack>
             )}
@@ -258,17 +258,15 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                   })}
                 />
               }
-              label={<Typography variant="subtitle2">Sin cargo (no vence)</Typography>}
+              label={<Typography variant="subtitle2">{t('vms.free.title')}</Typography>}
             />
             <Typography variant="body2" color="text.secondary">
-              Congela el vencimiento <b>sin borrarlo</b>. Mientras esté puesto la
-              máquina no se apaga sola; al sacarlo vuelve la fecha real y todo
-              sigue como si el beneficio no hubiera existido.
+              <Trans k="vms.free.help" c={{ b: <b /> }} />
             </Typography>
 
             {vm.vencimiento.sin_cargo && vm.vencimiento.sin_cargo_motivo && (
               <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                Motivo: {vm.vencimiento.sin_cargo_motivo}
+                {t('vms.free.reason', { reason: vm.vencimiento.sin_cargo_motivo })}
               </Typography>
             )}
 
@@ -277,9 +275,9 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                 en la bitácora. */}
             {!vm.vencimiento.sin_cargo && (
               <TextField
-                fullWidth size="small" sx={{ mt: 1.5 }} label="Motivo"
+                fullWidth size="small" sx={{ mt: 1.5 }} label={t('admin.time.reason')}
                 value={motivoSinCargo}
-                helperText="Queda en la bitácora. En dos meses es la única respuesta a «¿por qué esta cuenta no vencía?»."
+                helperText={t('vms.free.reasonHint')}
                 onChange={(e) => setMotivoSinCargo(e.target.value)}
               />
             )}
@@ -288,8 +286,7 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
                 fecha ya pasada apaga la máquina en el acto. */}
             {vm.vencimiento.sin_cargo && vm.vencimiento.ya_vencida && (
               <Alert severity="warning" sx={{ mt: 1.5 }}>
-                La fecha guardada <b>ya pasó</b>. Si le sacás el «sin cargo», la
-                máquina se apaga en el acto.
+                <Trans k="vms.expiry.wouldShut" c={{ b: <b /> }} />
               </Alert>
             )}
 

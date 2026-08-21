@@ -9,6 +9,7 @@ import { hostApi, vmsApi, type Vm } from '../../api/endpoints'
 import { errorMessage } from '../../shared/errorMessage'
 import { qk } from '../../shared/queryKeys'
 import { useT } from '../../i18n/t'
+import { Trans } from '../../i18n/Trans'
 
 /**
  * Montar o expulsar el ISO de arranque, y el CD de complementos.
@@ -82,7 +83,7 @@ export function IsoMountDialog ({ vm, open, onClose, onDone }: {
       qc.invalidateQueries({ queryKey: qk.vm(vm.id) })
       qc.invalidateQueries({ queryKey: qk.vms })
       setAvisoAdditions(r.requiere_reinicio
-        ? 'Listo, pero el huésped lo va a ver recién al apagar y encender: agregar una unidad no entra en caliente.'
+        ? t('vms.additions.needsRestart')
         : null)
     },
     onError: (e) => setError(errorMessage(e))
@@ -168,25 +169,19 @@ export function IsoMountDialog ({ vm, open, onClose, onDone }: {
                   onChange={(e) => additions.mutate(e.target.checked)}
                 />
               }
-              label={<Typography variant="subtitle2">Montar los complementos del huésped</Typography>}
+              label={<Typography variant="subtitle2">{t('vms.additions.title')}</Typography>}
             />
             <Typography variant="body2" color="text.secondary">
-              El CD <b>virtio-win</b>: los drivers de disco y red, el agente de
-              invitado y <code>spice-vdagent</code>. Sin ellos un Windows anda con
-              drivers genéricos, el panel no puede mirar adentro y la consola no
-              reencuadra —que en el teléfono es lo que hace usable la máquina.
+              <Trans k="vms.additions.help" c={{ b: <b />, c: <code /> }} />
             </Typography>
             {!isos.data?.drivers_iso && (
               <Alert severity="warning" sx={{ mt: 1 }}>
-                No hay ningún <code>virtio-win</code> en la biblioteca. Dejá uno en
-                la carpeta de ISOs y volvé a entrar.
+                <Trans k="vms.additions.missing" c={{ c: <code /> }} />
               </Alert>
             )}
             {!vm.xml_gestionado_por_panel && (
               <Alert severity="info" sx={{ mt: 1 }}>
-                El XML de esta máquina no lo escribe el panel, así que no se le
-                puede agregar una unidad. Montá el <code>virtio-win</code> como ISO
-                común con el selector de arriba: eso sí entra en caliente.
+                <Trans k="vms.additions.notOurXml" c={{ c: <code /> }} />
               </Alert>
             )}
             {avisoAdditions && (
@@ -225,9 +220,7 @@ export function IsoMountDialog ({ vm, open, onClose, onDone }: {
               arrancar DEL ISO hay que entrar al menú de arranque del huésped. */}
           {!vm.xml_gestionado_por_panel && !montado && (
             <Alert severity="info">
-              El ISO se va a montar, pero el panel <b>no le fija el orden de
-              arranque</b> a esta máquina. Para arrancar del ISO, entrá al menú de
-              arranque del huésped (F12 o Esc apenas enciende).
+              <Trans k="vms.iso.noBootOrder" c={{ b: <b /> }} />
             </Alert>
           )}
         </Stack>

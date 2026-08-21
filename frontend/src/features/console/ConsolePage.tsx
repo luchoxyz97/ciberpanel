@@ -35,6 +35,7 @@ import {
 import { errorMessage } from '../../shared/errorMessage'
 import { qk } from '../../shared/queryKeys'
 import { useT } from '../../i18n/t'
+import { Trans } from '../../i18n/Trans'
 
 
 const VISTA_INICIAL: Vista = { escala: 1, x: 0, y: 0 }
@@ -806,7 +807,7 @@ export function ConsolePage () {
             pestaña nueva no tiene a dónde volver. */}
         {sesion && (
           <Tooltip title="Volver">
-            <IconButton size="small" onClick={() => { window.location.href = '/ciber' }} aria-label="Volver">
+            <IconButton size="small" onClick={() => { window.location.href = '/ciber' }} aria-label={t('ciber.console.back')}>
               <ArrowBackIcon />
             </IconButton>
           </Tooltip>
@@ -926,7 +927,7 @@ export function ConsolePage () {
             sx={{ ml: 1, flexShrink: 0 }}
             onClick={() => setTerminarAbierto(true)}
           >
-            Terminar
+            {t('ciber.console.end')}
           </Button>
         )}
       </Stack>
@@ -949,27 +950,27 @@ export function ConsolePage () {
         }}>
           <ScheduleIcon sx={{ fontSize: 56, opacity: 0.7 }} />
           <Box>
-            <Typography variant="h5" sx={{ fontWeight: 600 }}>Se te acabó el tiempo</Typography>
+            <Typography variant="h5" sx={{ fontWeight: 600 }}>{t('ciber.console.outOfTime')}</Typography>
             <Typography variant="body2" sx={{ mt: 1, opacity: 0.75 }}>
-              La máquina se apagó. Cargá más tiempo y pedí otra cuando quieras.
+              {t('ciber.console.outOfTimeBody')}
             </Typography>
           </Box>
           <Button variant="contained" size="large" onClick={() => { window.location.href = '/ciber' }}>
-            Volver
+            {t('ciber.console.back')}
           </Button>
         </Box>
       )}
 
       <ConfirmDialog
         open={terminarAbierto}
-        title="¿Terminar la sesión?"
-        confirmLabel="Terminar"
+        title={t('ciber.console.endTitle')}
+        confirmLabel={t('ciber.console.end')}
         loading={terminarSesion.isPending}
         message={
           <>
-            Se apaga la máquina y se pierde todo lo que tengas abierto.
+            {t('ciber.console.endBody')}
             {restan !== null && restan > 60 && (
-              <> Los <b>{Math.floor(restan / 60)} minutos</b> que te sobran vuelven a tu cuenta.</>
+              <> <Trans k="ciber.console.endRefund" c={{ b: <b /> }} v={{ n: Math.floor(restan / 60) }} /></>
             )}
           </>
         }

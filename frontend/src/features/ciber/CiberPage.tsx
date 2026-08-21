@@ -8,6 +8,8 @@ import { errorMessage } from '../../shared/errorMessage'
 import { Credenciales } from './Credenciales'
 import { EnLaCola } from './EnLaCola'
 import { ComprarTiempo } from './ComprarTiempo'
+import { useT } from '../../i18n/t'
+import { Trans } from '../../i18n/Trans'
 
 /**
  * La pantalla del cliente. UNA sola, con tres estados.
@@ -31,6 +33,7 @@ import { ComprarTiempo } from './ComprarTiempo'
  * máquina, donde el dato casi no se mueve.
  */
 export function CiberPage () {
+  const t = useT()
   const qc = useQueryClient()
   const [error, setError] = useState<string | null>(null)
 
@@ -51,13 +54,13 @@ export function CiberPage () {
         template_id: templateId
       }),
     onSuccess: () => { setError(null); qc.invalidateQueries({ queryKey: ['ciber'] }) },
-    onError: (e) => setError(errorMessage(e, 'No se pudo pedir la máquina'))
+    onError: (e) => setError(errorMessage(e, t('ciber.home.askFailed')))
   })
 
   const terminar = useMutation({
     mutationFn: (id: number) => ciberApi.terminar(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['ciber'] }),
-    onError: (e) => setError(errorMessage(e, 'No se pudo terminar la sesión'))
+    onError: (e) => setError(errorMessage(e, t('ciber.home.endFailed')))
   })
 
   if (estado.isLoading) {
@@ -115,19 +118,20 @@ function SinSesion ({ minutos, minutosGratis, gratisHabilitada, imagenes, pidien
   imagenes: Array<{ id: number, nombre: string, familia: string }>,
   pidiendo: boolean, onPedir: (id?: number) => void
 }) {
+  const t = useT()
   return (
     <Stack spacing={3} sx={{ mt: { xs: 4, sm: 8 }, textAlign: 'center' }}>
       <Box>
         <ComputerIcon sx={{ fontSize: 64, color: 'primary.main' }} />
-        <Typography variant="h5" sx={{ mt: 1, fontWeight: 600 }}>Una compu, ahora</Typography>
+        <Typography variant="h5" sx={{ mt: 1, fontWeight: 600 }}>{t('ciber.home.title')}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
           {/* El número sale del servidor, que lo lee de la clase. Estaba escrito
               acá y mentía en cuanto alguien cambiaba el tope en «Topes». */}
           {minutos > 0
-            ? `Tenés ${minutos} minutos.`
+            ? t('ciber.home.youHave', { n: minutos })
             : gratisHabilitada && minutosGratis > 0
-              ? `Los primeros ${minutosGratis} minutos son gratis.`
-              : 'Cargá tiempo para empezar.'}
+              ? t('ciber.home.freeFirst', { n: minutosGratis })
+              : t('ciber.home.loadTime')}
         </Typography>
       </Box>
 
@@ -147,19 +151,19 @@ function SinSesion ({ minutos, minutosGratis, gratisHabilitada, imagenes, pidien
         onClick={() => onPedir(imagenes[0]?.id)}
         sx={{ py: 2, fontSize: 18, borderRadius: 3 }}
       >
-        {pidiendo ? 'Preparando…' : 'Prendela'}
+        {pidiendo ? t('ciber.home.preparing') : t('ciber.home.turnOn')}
       </Button>
 
       {imagenes.slice(1).map((img) => (
         <Button key={img.id} variant="outlined" disabled={pidiendo}
           onClick={() => onPedir(img.id)} sx={{ borderRadius: 3 }}>
-          Prender una con {img.nombre}
+          {t('ciber.home.turnOnWith', { name: img.nombre })}
         </Button>
       ))}
 
       {imagenes.length === 0 && (
         <Alert severity="info">
-          Todavía no hay ninguna compu disponible. Probá en un rato.
+          {t('ciber.home.noImages')}
         </Alert>
       )}
 
@@ -178,6 +182,7 @@ function SinSesion ({ minutos, minutosGratis, gratisHabilitada, imagenes, pidien
 function Usando ({ sesion, terminando, onTerminar }: {
   sesion: Sesion, terminando: boolean, onTerminar: () => void
 }) {
+  const t = useT()
   const [restan, setRestan] = useState(sesion.segundos_restantes || 0)
 
   useEffect(() => { setRestan(sesion.segundos_restantes || 0) }, [sesion.segundos_restantes])
@@ -196,7 +201,7 @@ function Usando ({ sesion, terminando, onTerminar }: {
         <CardContent>
           <Stack direction="row" alignItems="center" justifyContent="space-between">
             <Box>
-              <Typography variant="caption" color="text.secondary">Te queda</Typography>
+              <Typography variant="caption" color="text.secondary">{t('ciber.using.left')}</Typography>
               <Typography variant="h4" sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
                 {minutos}:{String(segundos).padStart(2, '0')}
               </Typography>
@@ -211,8 +216,7 @@ function Usando ({ sesion, terminando, onTerminar }: {
           tiene que tener tiempo de decidir, no de correr. */}
       {porVencer && (
         <Alert severity="warning">
-          Se te está por acabar el tiempo. Si no cargás más, la máquina se apaga y
-          se pierde lo que tengas abierto.
+          {t('ciber.using.aboutToEnd')}
         </Alert>
       )}
 
@@ -220,7 +224,7 @@ function Usando ({ sesion, terminando, onTerminar }: {
         size="large" variant="contained" sx={{ py: 1.5, borderRadius: 3 }}
         onClick={() => openConsoleWindow(sesion.vm_id!, 'console')}
       >
-        Abrir la pantalla
+        {t('ciber.using.openScreen')}
       </Button>
 
       <Credenciales sesion={sesion} />
@@ -229,15 +233,14 @@ function Usando ({ sesion, terminando, onTerminar }: {
           no en un tooltip: cerrar la pestaña sin terminar deja el reloj
           corriendo, y descubrirlo después es descubrirlo tarde. */}
       <Alert severity="info" sx={{ borderRadius: 2 }}>
-        Si cerrás sin terminar, la máquina te espera pero el reloj sigue
-        corriendo. <b>Terminá la sesión</b> para guardarte los minutos que te sobren.
+        <Trans k="ciber.using.closeWarning" c={{ b: <b /> }} />
       </Alert>
 
       <Button
         variant="outlined" color="warning" disabled={terminando}
         onClick={onTerminar} sx={{ borderRadius: 3 }}
       >
-        {terminando ? 'Terminando…' : 'Terminar la sesión'}
+        {terminando ? t('ciber.using.ending') : t('ciber.using.end')}
       </Button>
       {terminando && <LinearProgress />}
     </Stack>

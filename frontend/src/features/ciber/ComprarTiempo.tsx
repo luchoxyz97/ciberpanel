@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { ciberApi } from '../../api/ciber'
 import { paymentsApi } from '../../api/endpoints'
 import { errorMessage } from '../../shared/errorMessage'
+import { useT } from '../../i18n/t'
 
 /**
  * Comprar tiempo.
@@ -24,6 +25,7 @@ import { errorMessage } from '../../shared/errorMessage'
  * terminás la sesión antes, lo que sobra sigue ahí.
  */
 export function ComprarTiempo ({ minutos }: { minutos: number }) {
+  const t = useT()
   const [error, setError] = useState<string | null>(null)
 
   const bloques = useQuery({ queryKey: ['ciber', 'bloques'], queryFn: ciberApi.bloques })
@@ -47,10 +49,10 @@ export function ComprarTiempo ({ minutos }: { minutos: number }) {
     <Card variant="outlined" sx={{ borderRadius: 3, textAlign: 'left' }}>
       <CardContent>
         <Typography variant="subtitle2">
-          {minutos > 0 ? 'Cargar más tiempo' : 'Cargar tiempo'}
+          {minutos > 0 ? t('ciber.buy.more') : t('ciber.buy.first')}
         </Typography>
         <Typography variant="caption" color="text.secondary">
-          Con tiempo cargado no hacés fila y podés usar Windows.
+          {t('ciber.buy.hint')}
         </Typography>
 
         {error && <Alert severity="error" sx={{ mt: 1 }} onClose={() => setError(null)}>{error}</Alert>}

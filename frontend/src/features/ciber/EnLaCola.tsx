@@ -1,5 +1,6 @@
 import { Box, Card, CardContent, LinearProgress, Stack, Typography } from '@mui/material'
 import type { Sesion } from '../../api/ciber'
+import { useT } from '../../i18n/t'
 
 /**
  * El segundo momento: esperando.
@@ -18,6 +19,7 @@ import type { Sesion } from '../../api/ciber'
  *   creerle a ningún cartel de este panel.
  */
 export function EnLaCola ({ sesion }: { sesion: Sesion }) {
+  const t = useT()
   const cola = sesion.cola
   const preparando = sesion.estado === 'preparando'
 
@@ -32,7 +34,7 @@ export function EnLaCola ({ sesion }: { sesion: Sesion }) {
       <Card variant="outlined" sx={{ borderRadius: 3 }}>
         <CardContent>
           <Typography variant="h6" sx={{ fontWeight: 600 }}>
-            {preparando ? 'Preparando tu compu…' : 'Estás en la fila'}
+            {preparando ? t('ciber.queue.preparing') : t('ciber.queue.inLine')}
           </Typography>
 
           {!preparando && cola && (
@@ -51,14 +53,14 @@ export function EnLaCola ({ sesion }: { sesion: Sesion }) {
 
           <Typography variant="body2" sx={{ mt: 2 }}>
             {preparando
-              ? 'Ya te tocó. Tarda menos de un minuto.'
+              ? t('ciber.queue.yourTurn')
               : textoDeEspera(cola?.segundos_estimados ?? null)}
           </Typography>
         </CardContent>
       </Card>
 
       <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>
-        Podés cerrar esta pantalla: no perdés el lugar.
+        {t('ciber.queue.canClose')}
       </Typography>
     </Stack>
   )

@@ -493,9 +493,9 @@ export function VmDetailPage () {
           Lo que hace falta es que se vea. */}
       {vm.vencimiento.sin_cargo && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          Esta máquina está <b>sin cargo</b>: no vence hasta que se saque la marca.
-          {vm.vencimiento.expira_at && <> Debajo, la fecha real sigue guardada: <b>{fechaLegible(vm.vencimiento.expira_at)}</b>.</>}
-          {vm.vencimiento.sin_cargo_motivo && <> Motivo: {vm.vencimiento.sin_cargo_motivo}.</>}
+          <Trans k="vms.free.banner" c={{ b: <b /> }} />
+          {vm.vencimiento.expira_at && <> <Trans k="vms.free.bannerDate" c={{ b: <b /> }} v={{ date: fechaLegible(vm.vencimiento.expira_at) }} /></>}
+          {vm.vencimiento.sin_cargo_motivo && <> {t('vms.free.reason', { reason: vm.vencimiento.sin_cargo_motivo })}</>}
         </Alert>
       )}
 
@@ -505,8 +505,8 @@ export function VmDetailPage () {
       {!vm.vencimiento.sin_cargo && vm.vencimiento.expira_at && (
         <Alert severity={vm.vencimiento.ya_vencida ? 'warning' : 'info'} sx={{ mb: 2 }}>
           {vm.vencimiento.ya_vencida
-            ? <>Esta máquina <b>venció</b> el {fechaLegible(vm.vencimiento.expira_at)} y está apagada.</>
-            : <>Esta máquina se apaga el <b>{fechaLegible(vm.vencimiento.expira_at)}</b>.</>}
+            ? <Trans k="vms.expiry.expired" c={{ b: <b /> }} v={{ date: fechaLegible(vm.vencimiento.expira_at) }} />
+            : <Trans k="vms.expiry.banner" c={{ b: <b /> }} v={{ date: fechaLegible(vm.vencimiento.expira_at) }} />}
         </Alert>
       )}
 
@@ -863,9 +863,7 @@ export function VmDetailPage () {
                   que el panel no es quien lo decide. */}
               {!vm.xml_gestionado_por_panel && (
                 <Alert severity="info" sx={{ mb: 1 }}>
-                  La red de esta máquina <b>se muestra, no se administra</b>. Se
-                  importó del host y su configuración —el túnel, las rutas, la
-                  IP de adentro— vive afuera del panel.
+                  <Trans k="vms.network.readOnly" c={{ b: <b /> }} />
                 </Alert>
               )}
 

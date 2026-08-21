@@ -5,6 +5,8 @@ import {
 } from '@mui/material'
 import { apiRequest } from '../../../api/client'
 import { errorMessage } from '../../../shared/errorMessage'
+import { useT } from '../../../i18n/t'
+import { Trans } from '../../../i18n/Trans'
 
 /**
  * Cómo se cobra: la pasarela, o a mano.
@@ -38,6 +40,7 @@ interface Ajustes {
 }
 
 export function ComoSeCobra ({ onError }: { onError: (m: string) => void }) {
+  const t = useT()
   const qc = useQueryClient()
   const query = useQuery({
     queryKey: ['pagos', 'ajustes'],
@@ -57,7 +60,7 @@ export function ComoSeCobra ({ onError }: { onError: (m: string) => void }) {
       // el camino viejo hasta que alguien recarga.
       qc.invalidateQueries({ queryKey: ['ciber'] })
     },
-    onError: (e) => onError(errorMessage(e, 'No se pudo guardar'))
+    onError: (e) => onError(errorMessage(e, t('admin.charging.saveFailed')))
   })
 
   if (!form) return null
@@ -74,44 +77,39 @@ export function ComoSeCobra ({ onError }: { onError: (m: string) => void }) {
   return (
     <Card variant="outlined" sx={{ mb: 2 }}>
       <CardContent>
-        <Typography variant="subtitle1" sx={{ mb: 1 }}>Cómo se cobra</Typography>
+        <Typography variant="subtitle1" sx={{ mb: 1 }}>{t('admin.charging.title')}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Apagá la pasarela <b>acá</b> y no borrando el token: sin token, un pago
-          hecho justo antes del apagado no se acredita nunca. Con el interruptor,
-          lo que ya está en vuelo termina de conciliarse.
+          <Trans k="admin.charging.subtitle" c={{ b: <b /> }} />
         </Typography>
 
         <Stack spacing={2}>
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
             <TextField
-              select size="small" label="Método" value={form.topup_mode} sx={{ minWidth: 200 }}
+              select size="small" label={t('admin.charging.method')} value={form.topup_mode} sx={{ minWidth: 200 }}
               onChange={(e) => setForm({ ...form, topup_mode: e.target.value as Ajustes['topup_mode'] })}
             >
-              <MenuItem value="gateway">Mercado Pago</MenuItem>
-              <MenuItem value="manual">A mano (ticket o correo)</MenuItem>
+              <MenuItem value="gateway">{t('admin.charging.gateway')}</MenuItem>
+              <MenuItem value="manual">{t('admin.charging.manual')}</MenuItem>
             </TextField>
             <Chip
               size="small"
               color={d.mp_configurado ? 'success' : 'default'}
               variant="outlined"
-              label={d.mp_configurado ? 'Token cargado' : 'Sin token'}
+              label={d.mp_configurado ? t('admin.charging.tokenOk') : t('admin.charging.tokenMissing')}
             />
           </Stack>
 
           {pasarelaMuda && (
             <Alert severity="warning">
-              El método dice «Mercado Pago» pero no hay token configurado
-              (<code>MP_ACCESS_TOKEN</code>), así que <b>no se puede cobrar</b>: el
-              panel cae solo al camino manual. Cargá el token o poné el método en
-              «a mano», para que lo que se ofrece coincida con lo que funciona.
+              <Trans k="admin.charging.mute" c={{ b: <b />, c: <code /> }} />
             </Alert>
           )}
 
           <TextField
             fullWidth multiline minRows={2} size="small"
-            label="Cómo pedir la carga a mano"
+            label={t('admin.charging.manualHow')}
             value={form.manual_topup_instructions || ''}
-            helperText="Sólo se muestra cuando la pasarela no está disponible. Vacío = un texto genérico."
+            helperText={t('admin.charging.manualHint')}
             onChange={(e) => setForm({ ...form, manual_topup_instructions: e.target.value })}
           />
 
@@ -120,28 +118,28 @@ export function ComoSeCobra ({ onError }: { onError: (m: string) => void }) {
               que el panel escribe al lado de un número. */}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField
-              size="small" label="Moneda de cobro" value={form.payment_currency} sx={{ flex: 1 }}
-              helperText="La real, código ISO (ARS). Si está mal, Mercado Pago rechaza el pago."
+              size="small" label={t('admin.charging.payCurrency')} value={form.payment_currency} sx={{ flex: 1 }}
+              helperText={t('admin.charging.payCurrencyHint')}
               onChange={(e) => setForm({ ...form, payment_currency: e.target.value.toUpperCase() })}
             />
             <TextField
-              size="small" label="Etiqueta" value={form.currency} sx={{ flex: 1 }}
-              helperText="Lo que se escribe al lado del importe. Texto libre."
+              size="small" label={t('admin.charging.label')} value={form.currency} sx={{ flex: 1 }}
+              helperText={t('admin.charging.labelHint')}
               onChange={(e) => setForm({ ...form, currency: e.target.value })}
             />
             <TextField
-              select size="small" label="Dónde va" value={form.currency_position} sx={{ minWidth: 130 }}
+              select size="small" label={t('admin.charging.side')} value={form.currency_position} sx={{ minWidth: 130 }}
               onChange={(e) => setForm({ ...form, currency_position: e.target.value as Ajustes['currency_position'] })}
             >
-              <MenuItem value="prefix">Adelante ($ 100)</MenuItem>
-              <MenuItem value="suffix">Atrás (100 $)</MenuItem>
+              <MenuItem value="prefix">{t('admin.charging.prefix')}</MenuItem>
+              <MenuItem value="suffix">{t('admin.charging.suffix')}</MenuItem>
             </TextField>
           </Stack>
 
           <Stack direction="row" justifyContent="flex-end">
             <Button variant="contained" disabled={!sucio || guardar.isPending}
               onClick={() => guardar.mutate(form)}>
-              {guardar.isPending ? 'Guardando…' : 'Guardar'}
+              {guardar.isPending ? t('admin.time.saving') : t('common.actions.save')}
             </Button>
           </Stack>
         </Stack>

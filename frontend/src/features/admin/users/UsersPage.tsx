@@ -24,6 +24,7 @@ import { PageHeader } from '../../../shared/PageHeader'
 import { qk } from '../../../shared/queryKeys'
 import { CATALOGO_STALE_MS } from '../../../app/queryClient'
 import { useT } from '../../../i18n/t'
+import { Trans } from '../../../i18n/Trans'
 import {
   RuedasDeTiempo, RELOJ_CERO, relojDesdeSegundos, segundosDeReloj, tiempoLegible
 } from '../../../shared/Reloj'
@@ -315,7 +316,7 @@ export function UsersPage () {
             </TextField>
             {canTiempo && (
               <TextField label="Minutos de regalo" type="number" fullWidth value={createForm.minutos}
-                helperText="Tiempo con el que arranca la cuenta. Después se ajusta desde «Tiempo»."
+                helperText={t('admin.users.initialTimeHint')}
                 onChange={(e) => setCreateForm({ ...createForm, minutos: e.target.value })} />
             )}
           </Stack>
@@ -350,8 +351,7 @@ export function UsersPage () {
             </TextField>
             {canTiempo && (
               <Alert severity="info" icon={<PaymentsIcon fontSize="small" />}>
-                El tiempo a favor no se toca acá: va por <b>Tiempo</b>, en el menú
-                de la fila, que además lo deja anotado en la bitácora.
+                <Trans k="admin.users.timeNotice" c={{ b: <b /> }} />
               </Alert>
             )}
             <TextField select label={t('users.status')} fullWidth value={editForm.status}
@@ -385,7 +385,7 @@ export function UsersPage () {
           operación con consecuencia económica y en dos meses «¿por qué esta
           cuenta tenía tres horas?» tiene que tener respuesta. */}
       <Dialog open={Boolean(tiempoUser)} onClose={() => setTiempoUser(null)} fullWidth maxWidth="sm">
-        <DialogTitle>Tiempo de {tiempoUser?.email || ''}</DialogTitle>
+        <DialogTitle>{t('admin.time.title', { email: tiempoUser?.email || '' })}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={error} onClose={() => setError(null)} />
 
@@ -393,9 +393,9 @@ export function UsersPage () {
               decide cuánto dar, y tenerlo a la vista mientras se escribe evita
               el ajuste que se hace dos veces porque no se sabía de cuánto se
               partía. */}
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>Ahora tiene</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t('admin.time.nowHas')}</Typography>
           <Typography variant="h5" sx={{ mb: 2, fontWeight: 600 }}>
-            {tiempoLegible(tiempoUser?.segundos ?? 0)}
+            {tiempoLegible(tiempoUser?.segundos ?? 0, t('time.nothing'))}
           </Typography>
 
           <ToggleButtonGroup
@@ -412,9 +412,9 @@ export function UsersPage () {
               }))
             }}
           >
-            <ToggleButton value="sumar">Sumar</ToggleButton>
-            <ToggleButton value="restar">Restar</ToggleButton>
-            <ToggleButton value="exacto">Poner exacto</ToggleButton>
+            <ToggleButton value="sumar">{t('admin.time.add')}</ToggleButton>
+            <ToggleButton value="restar">{t('admin.time.subtract')}</ToggleButton>
+            <ToggleButton value="exacto">{t('admin.time.exact')}</ToggleButton>
           </ToggleButtonGroup>
 
           <RuedasDeTiempo
@@ -429,13 +429,13 @@ export function UsersPage () {
               tipeo antes de cometerlo. */}
           {segundosDeReloj(tiempoForm.reloj) > 0 && (
             <Alert severity={quedaEn < (tiempoUser?.segundos ?? 0) ? 'warning' : 'info'} sx={{ mt: 2 }}>
-              Va a quedar en <b>{tiempoLegible(quedaEn)}</b>.
+              <Trans k="admin.time.willBe" c={{ b: <b /> }} v={{ value: tiempoLegible(quedaEn, t('time.nothing')) }} />
             </Alert>
           )}
 
           <TextField
-            fullWidth label="Motivo" sx={{ mt: 2 }} value={tiempoForm.description}
-            helperText="Queda en la bitácora. En dos meses es la única respuesta a «¿por qué esta cuenta tenía tres horas?»."
+            fullWidth label={t('admin.time.reason')} sx={{ mt: 2 }} value={tiempoForm.description}
+            helperText={t('admin.time.reasonHint')}
             onChange={(e) => setTiempoForm({ ...tiempoForm, description: e.target.value })}
           />
         </DialogContent>
@@ -450,7 +450,7 @@ export function UsersPage () {
               (tiempoForm.modo !== 'exacto' && segundosDeReloj(tiempoForm.reloj) === 0)}
             onClick={() => { setError(null); tiempoMutation.mutate() }}
           >
-            {tiempoMutation.isPending ? 'Guardando…' : 'Aplicar'}
+            {tiempoMutation.isPending ? t('admin.time.saving') : t('admin.time.apply')}
           </Button>
         </DialogActions>
       </Dialog>
