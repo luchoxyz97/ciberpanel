@@ -7,7 +7,6 @@ const path = require('node:path')
 const db = require('../db/knex')
 const config = require('../config')
 const hostCapacity = require('./hostCapacity')
-const trialAccounts = require('./trialAccounts')
 const networkSettings = require('./networkSettings')
 const macAddress = require('./macAddress')
 const privateIpAllocator = require('./privateIpAllocator')
@@ -155,26 +154,24 @@ async function buildSeed ({ template, vmName, uuid, sshPublicKey, network, force
 }
 
 /**
- * Resuelve los recursos y la tarifa de una VM nueva.
+ * Resuelve los recursos de una VM nueva.
  *
- * Con plan, los recursos salen del plan y el precio tambien. Sin plan (camino
- * de administrador), se toman los del pedido y el precio se arma con los
- * valores por unidad. En los dos casos la tarifa resultante se GUARDA en la VM:
- * a partir de ahi es suya y no cambia aunque cambie el catalogo.
+ * Los tres numeros salen del pedido y nada mas. Antes salian de un plan del
+ * catalogo, que ademas fijaba el precio; en el ciber no hay catalogo --- el
+ * tamaño de una sesion lo pone su clase de servicio, y esta funcion sirve al
+ * otro camino, el del administrador que crea una maquina a mano.
+ *
+ * `exempt` se conserva y la tarifa no. No es una inconsistencia: en el ciber una
+ * VM creada desde el panel NO pertenece a ninguna sesion, asi que no hay reloj
+ * que la cobre --- es gratuita por construccion. La marca queda porque expresa
+ * la INTENCION de quien la creo, y eso sigue sirviendo para distinguir una
+ * maquina de trabajo de una sesion de cliente.
  */
-async function resolveSizingAndRate (body, bridgeMode, ownerId) {
-  const sizing = plan
-    ? { vcpus: plan.vcpus, memory_mb: plan.memory_mb, disk_gb: plan.disk_gb }
-    : { vcpus: body.vcpus, memory_mb: body.memory_mb, disk_gb: body.disk_gb }
-
-  // `exempt` se conserva y `hourlyRate` no. No es una inconsistencia: en el
-  // ciber una VM creada desde el panel NO pertenece a ninguna sesion, asi que no
-  // hay reloj que la cobre --- es gratuita por construccion. La marca queda
-  // porque expresa la INTENCION de quien la creo, y eso sigue valiendo para
-  // distinguir una maquina de trabajo de una sesion de cliente.
-  const exempt = Boolean(body.billing_exempt)
-
-  return { plan, sizing, exempt }
+async function resolveSizingAndRate (body) {
+  return {
+    sizing: { vcpus: body.vcpus, memory_mb: body.memory_mb, disk_gb: body.disk_gb },
+    exempt: Boolean(body.billing_exempt)
+  }
 }
 
 async function createVm ({ ownerId, body, puedeExceptuar = false }) {
@@ -192,25 +189,21 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
   // El bridge se necesita antes de la transaccion porque la tarifa depende de
   // si la VM lleva IP publica dedicada.
   const bridgePreview = await resolveBridge(bridgeRequestFrom(body))
-  const { plan, sizing, exempt } = await resolveSizingAndRate(body, bridgePreview.mode, ownerId)
+  const { sizing, exempt } = await resolveSizingAndRate(body)
 
   // Los minimos de la plantilla se validan contra el tamano YA resuelto: con un
-  // plan chico y una plantilla Windows, el error tiene que salir aca y nombrar
-  // el plan, no fallar despues al copiar el disco.
+  // tamaño chico y una plantilla Windows, el error tiene que salir aca, no
+  // fallar despues al copiar el disco.
   //
   // Una VM vacia no tiene minimos que exigir: no hay imagen que entrar. Los
   // pisos siguen siendo los del schema (>= 1 vCPU, >= 256 MB, >= 1 GB) y la
   // capacidad del host.
   if (template) {
     if (sizing.disk_gb < template.min_disk_gb) {
-      throw ApiError.badRequest(plan
-        ? `El plan "${plan.name}" da ${sizing.disk_gb} GB y esta plantilla necesita ${template.min_disk_gb} GB`
-        : `disk_gb debe ser >= ${template.min_disk_gb} para esta plantilla`)
+      throw ApiError.badRequest(`disk_gb debe ser >= ${template.min_disk_gb} para esta plantilla`)
     }
     if (sizing.memory_mb < template.min_memory_mb) {
-      throw ApiError.badRequest(plan
-        ? `El plan "${plan.name}" da ${sizing.memory_mb} MB de RAM y esta plantilla necesita ${template.min_memory_mb} MB`
-        : `memory_mb debe ser >= ${template.min_memory_mb} para esta plantilla`)
+      throw ApiError.badRequest(`memory_mb debe ser >= ${template.min_memory_mb} para esta plantilla`)
     }
   }
 
@@ -233,16 +226,6 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
     // sostenerlo (queda hierro libre) y si a esa cuenta le queda cupo. Ninguna
     // implica a las otras -- sobra saldo en un host lleno, y sobra host en una
     // cuenta vacia--, asi que van las tres.
-    //
-    // El orden no es casual: primero lo que es del usuario y se arregla desde su
-    // lado, despues la capacidad, que no depende de el. Al reves, a quien no le
-    // alcanza el saldo se le diria que el problema es el servidor.
-    //
-    // El cupo va antes que la capacidad por lo mismo: "llegaste al tope de tu
-    // plan de prueba" es accionable --borra la que tenes, o carga creditos-- y "el
-    // servidor esta lleno" no lo es. Un trial que choca con las dos tiene que leer
-    // la suya, que ademas es la que probablemente causo la otra.
-    await trialAccounts.assertPuedeCrearVm(ownerId, trx)
     await hostCapacity.assertCabe(sizing, trx)
 
     bridge = await resolveBridge(bridgeRequestFrom(body), trx)
@@ -251,21 +234,11 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
     // huesped y la unica que existe. No hay publica que agregarle.
     privateIp = await privateIpAllocator.allocatePrivateIp(bridge, trx)
 
-    // La marca de procedencia. Se relee en vez de sacarla de
-    // `assertPuedeCrearVm` --que ya lo consulto-- para no ensuciarle el contrato
-    // a un `assert` haciendole devolver datos: es una fila por id, dentro de una
-    // transaccion que ya tiene tomado el candado de ese mismo usuario.
-    //
-    // Se decide ACA y una sola vez, al nacer. Preguntar por el dueño cada vez que
-    // haga falta saberlo diria que es la cuenta HOY, y lo que importa despues es
-    // de donde vino la VM: `salirDeTrial` es quien apaga la marca, al pagar.
-    const dePrueba = await trialAccounts.esTrial(ownerId, trx)
 
     ;[vmId] = await trx('vms').insert({
       libvirt_uuid: uuid,
       name: body.name,
       owner_user_id: ownerId,
-      created_by_trial: dePrueba,
       template_id: template ? template.id : null,
       os_family: osFamily,
       // Sin SO instalado no hay puerto de administracion al que conectarse:
@@ -285,7 +258,6 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
       // todo lo que el generador no conoce.
       xml_gestionado_por_panel: true,
       last_known_state: 'provisioning',
-      plan_id: plan ? plan.id : null,
       billing_exempt: exempt
     })
 
@@ -299,7 +271,7 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
   // nuevo elimino, porque es lo que obligaba a reconfigurar la VM para poner o
   // sacar la publica.
   const ipAddress = privateIp
-  const gatewayIp = guestNetwork.gatewayDelHuesped({ privateIp, gateway: null, bridgeGateway: bridge.gateway_ip })
+  const gatewayIp = guestNetwork.gatewayDelHuesped({ bridgeGateway: bridge.gateway_ip })
   // /32 tambien en NAT, no el /24 de la subred del bridge. No es cosmetico: con
   // /24 dos VMs del mismo bridge son on-link entre si, el switch las conecta en
   // L2 y el paquete NUNCA pasa por el hook `forward` del host (y `br_netfilter`
@@ -479,9 +451,8 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
  * Lo que NO se toca, y por que
  * ---------------------------------------------------------------------------
  *
- * La fila `vms` entera (id, nombre, MAC, `private_ip`, plan,
- * `hourly_rate`, `billed_until`, `libvirt_uuid`), `vm_port_forwards`,
- * las reglas de nftables y la ruta /32 del host. Como el
+ * La fila `vms` entera (id, nombre, MAC, `private_ip`, `libvirt_uuid`) y las
+ * reglas de nftables. Como el
  * nombre, la MAC y las IPs se conservan, el ruleset sigue siendo correcto: no
  * hace falta `syncAllRules()`. Eso es lo que vuelve la reinstalacion barata --
  * y lo que la distingue de borrar y crear de nuevo, que pierde la IP publica.
@@ -570,7 +541,6 @@ async function formatBlankVm (vm) {
       os_family: 'unknown',
       os_name: null,
       os_detected_at: null,
-      remote_port: null,
       updated_at: db.fn.now()
     })
 
@@ -621,7 +591,7 @@ async function reinstallVm (vm, { sshPublicKey = null } = {}) {
   const ipAddress = vm.private_ip || net.pool_ip
   if (!ipAddress) throw ApiError.badRequest('La VM no tiene ninguna direccion IP asignada')
   const prefixLen = vm.private_ip ? 32 : (net.prefix_len || 32)
-  const gatewayIp = guestNetwork.gatewayDelHuesped({ privateIp: vm.private_ip, gateway: net.gateway, bridgeGateway: net.bridge_gateway })
+  const gatewayIp = guestNetwork.gatewayDelHuesped({ bridgeGateway: net.bridge_gateway })
   const mtu = net.mtu || net.bridge_mtu || config.infra.mtu
 
   const osFamily = template.os_family
@@ -774,57 +744,31 @@ async function deleteVm (vm) {
 }
 
 /**
- * Resuelve a que tamaño y a que plan queda la VM despues del cambio.
+ * Resuelve a que tamaño queda la VM despues del cambio.
  *
- * Tres caminos que se excluyen: elegir un plan del catalogo, poner los recursos
- * a mano (queda "a medida"), o no tocar nada. Devuelve tambien el plan, porque
- * de el sale el precio -- incluido el de la IP publica, que un plan puede fijar.
+ * Dos caminos: poner los recursos a mano, o no tocar nada. Habia un tercero
+ * --elegir un plan del catalogo-- y se fue con el catalogo: en el ciber el
+ * tamaño lo fija la clase de servicio, y esta pantalla es la administrativa,
+ * donde el tamaño se escribe.
  */
 async function resolveEditSizing (vm, patch) {
-  if (patch.plan_id) {
-  const plan = null
-    if (!plan) throw ApiError.notFound(`No existe el plan ${patch.plan_id} (o esta deshabilitado)`)
-    // El mismo limite que en el alta, y sin esto el del alta no serviria de nada:
-    // se crea la VM en el plan chico --que a un trial se le permite-- y se la
-    // agranda enseguida al grande. Es GANAR el plan lo que se bloquea, no tenerlo:
-    // una VM que ya esta en un plan vedado se puede seguir editando, igual que
-    // pasa con la IP publica.
-    await trialAccounts.assertPuedeUsarPlan(vm.owner_user_id, plan)
-    // El qcow2 no se puede achicar sin arriesgar los datos del huesped -- habria
-    // que reducir antes el sistema de archivos desde adentro, que el panel no
-    // puede saber si se hizo. Se rechaza en vez de cobrar un plan que no se
-    // entrega o de romper el disco.
-    if (plan.disk_gb < vm.disk_gb) {
-      throw ApiError.badRequest(
-        `El plan "${plan.name}" da ${plan.disk_gb} GB de disco y la VM ya tiene ${vm.disk_gb} GB. ` +
-        'El disco no se puede achicar: elegí un plan de igual o mayor tamaño.'
-      )
-    }
-    return { plan, vcpus: plan.vcpus, memory_mb: plan.memory_mb, disk_gb: plan.disk_gb }
-  }
-
   const aMedida = patch.vcpus !== undefined || patch.memory_mb !== undefined || patch.disk_gb !== undefined
-  if (aMedida) {
-    const next = {
-      vcpus: patch.vcpus ?? vm.vcpus,
-      memory_mb: patch.memory_mb ?? vm.memory_mb,
-      disk_gb: patch.disk_gb ?? vm.disk_gb
-    }
-    if (next.disk_gb < vm.disk_gb) throw ApiError.badRequest('El disco no se puede achicar')
-    // Poner los recursos a mano saca a la VM del catalogo: una vez que no
-    // coinciden con los del plan, seguir mostrandola como ese plan seria mentir
-    // sobre lo que paga.
-    return { plan: null, ...next }
-  }
+  if (!aMedida) return { vcpus: vm.vcpus, memory_mb: vm.memory_mb, disk_gb: vm.disk_gb }
 
-  // Nada que cambiar de tamaño: se conserva el plan actual, que es el que fija
-  // el precio de la IP publica si la VM la tiene o la va a tener.
-  const plan = null
-  return { plan, vcpus: vm.vcpus, memory_mb: vm.memory_mb, disk_gb: vm.disk_gb }
+  const next = {
+    vcpus: patch.vcpus ?? vm.vcpus,
+    memory_mb: patch.memory_mb ?? vm.memory_mb,
+    disk_gb: patch.disk_gb ?? vm.disk_gb
+  }
+  // El qcow2 no se puede achicar sin arriesgar los datos del huesped: habria que
+  // reducir antes el sistema de archivos desde adentro, y el panel no tiene como
+  // saber si eso se hizo. Se rechaza en vez de romper el disco.
+  if (next.disk_gb < vm.disk_gb) throw ApiError.badRequest('El disco no se puede achicar')
+  return next
 }
 
 /**
- * Edita una VM: plan, recursos, red y nombre.
+ * Edita una VM: recursos, red y nombre.
  *
  * **Siempre con la VM apagada.** Los cuatro cambios tocan cosas que no se pueden
  * mover en caliente sin dejar la VM en un estado incoherente: el disco, el
@@ -853,9 +797,9 @@ async function editVm (vm, patch, { puedeExceptuar = false } = {}) {
     throw ApiError.conflict(`Ya existe una VM llamada "${nextName}"`)
   }
 
-  // Los minimos de la plantilla valen igual al editar: un plan chico sobre una
-  // plantilla Windows tiene que fallar aca y nombrando el plan, no despues al
-  // arrancar con un disco que no entra.
+  // Los minimos de la plantilla valen igual al editar: un tamaño chico sobre una
+  // plantilla Windows tiene que fallar aca, no despues al arrancar con un disco
+  // que no entra.
   const template = vm.template_id ? await db('os_templates').where({ id: vm.template_id }).first() : null
   if (template) {
     if (sizing.disk_gb < template.min_disk_gb) {
@@ -887,7 +831,6 @@ async function editVm (vm, patch, { puedeExceptuar = false } = {}) {
       vcpus: sizing.vcpus,
       memory_mb: sizing.memory_mb,
       disk_gb: sizing.disk_gb,
-      plan_id: sizing.plan ? sizing.plan.id : null,
       ...(nextName ? { name: nextName } : {}),
       updated_at: trx.fn.now()
     })
@@ -942,7 +885,6 @@ async function transferVm (vm, toUserId) {
     // suma una a la cuenta que la recibe, que para el cupo es lo mismo: sin esto
     // se le pueden dar tres a un trial creandolas desde otra cuenta y pasandoselas.
     // Se pregunta por quien la RECIBE, igual que el `assertCanAfford` de arriba.
-    await trialAccounts.assertPuedeCrearVm(toUserId, trx)
 
     await trx('vms').where({ id: vm.id }).update({ owner_user_id: toUserId, updated_at: trx.fn.now() })
 

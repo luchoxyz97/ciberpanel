@@ -49,14 +49,16 @@ export function VmWizardPage () {
   // Elegir una IP puntual del pool es atribución de administrador; el usuario
   // común recibe la primera libre automáticamente (lo resuelve el backend).
   const canAssignOwner = hasPermission('vms.update.all')
-  // Salirse del catálogo es atribución de quien lo administra: el precio de una
-  // VM a medida no sale de un plan sino de los precios por unidad. El backend
-  // lo vuelve a comprobar, esto solo evita mostrar un camino que va a fallar.
-  const canCustom = hasPermission('plans.manage')
-  // Mismo permiso que salirse del catálogo, por el mismo criterio: una VM vacía
-  // se entrega apagada, sin sistema operativo y sin credenciales, así que no es
-  // un producto que un usuario pueda usar solo.
-  const canBlank = hasPermission('plans.manage')
+  // Escribir el tamaño a mano es atribución de quien administra el host:
+  // decidir cuánto hierro se compromete no es del usuario. Iba con
+  // `plans.manage`, que se fue con el catálogo de planes y no existe más —
+  // dejarlo ahí tenía estos dos caminos apagados PARA SIEMPRE, también para el
+  // superadmin, porque `hasPermission` de un permiso inexistente es `false`.
+  const canCustom = hasPermission('settings.manage')
+  // Mismo permiso y mismo criterio: una VM vacía se entrega apagada, sin sistema
+  // operativo y sin credenciales, así que no es un producto que un usuario pueda
+  // usar solo.
+  const canBlank = hasPermission('settings.manage')
 
   // `custom` es explícito y no se deduce de `plan_id === ''`: si se dedujera,
   // el estado inicial (sin plan elegido todavía) se leería como "a medida" y el

@@ -111,12 +111,17 @@ module.exports = {
     timeoutMs: Number(process.env.RECAPTCHA_TIMEOUT_MS || 8000)
   },
 
-  // Datos de infraestructura relevados del host. El gateway 10.0.0.3 vive en el
-  // bridge `wanip` y el MTU 1400 viene impuesto por el tunel WireGuard wg0.
+  // Datos de infraestructura relevados del host. El MTU 1400 viene impuesto por
+  // el tunel WireGuard wg0: es el techo de lo que pasa por el, y una VM con 1500
+  // fragmenta o pierde paquetes grandes sin decir por que.
   infra: {
     libvirtUri: process.env.LIBVIRT_URI || 'qemu:///system',
+    // El unico bridge. La subred y el gateway son los de la fila de
+    // `network_bridges`, que es la fuente de verdad --- aca viven solo para el
+    // seed que la crea la primera vez, y para que un host nuevo arranque solo.
     bridge: process.env.VM_BRIDGE || 'ciberlan',
-    gateway: process.env.VM_GATEWAY || '10.0.0.3',
+    subnet: process.env.VM_SUBNET || '172.21.0.0/24',
+    gateway: process.env.VM_GATEWAY || '172.21.0.1',
     mtu: Number(process.env.VM_MTU || 1400),
     templatesPath: process.env.TEMPLATES_PATH || '/var/lib/cibercp/templates',
     imagesPath: process.env.IMAGES_PATH || '/var/lib/cibercp/images',
@@ -145,26 +150,6 @@ module.exports = {
     // que el riesgo que evita.
     enfriamientoIpSegundos: Number(process.env.ENFRIAMIENTO_IP_SEGUNDOS || 120),
     nftRulesPath: process.env.NFT_RULES_PATH || '/etc/cibercp/rules.nft',
-    // Techo duro de puerto publico enrutable en esta infraestructura: nada por
-    // encima de 35565 llega al host, asi que un forward mas alto se publica
-    // pero nunca recibe trafico. Aplica tanto a los puertos que abre el usuario
-    // como al rango ofuscado de abajo.
-    //
-    // El piso NO es un limite de la red: es 1 a proposito. Reservar los puertos
-    // privilegiados es un reflejo heredado de los hosts donde todos comparten
-    // una IP; aca cada VM publica sobre SU PROPIA IP del pool y el DNAT esta
-    // acotado por `ip daddr`, asi que abrir el 80 no se lo saca a nadie. La
-    // unica IP que si compartiria puerto con el host es 38.180.185.97 -- donde
-    // escucha nginx --, y justamente por eso figura `reserved` en `ip_pool` y el
-    // asignador nunca la entrega. Con el piso en 1024 no se podia publicar un
-    // sitio web, que es el caso mas comun de todos.
-    publicPortMin: Number(process.env.PUBLIC_PORT_MIN || 1),
-    publicPortMax: Number(process.env.PUBLIC_PORT_MAX || 35565),
-    // Rango para los puertos ofuscados de SSH/RDP: alto para no chocar con
-    // servicios comunes, pero por debajo del techo enrutable.
-    obfuscatedPortMin: Number(process.env.OBFUSCATED_PORT_MIN || 30000),
-    obfuscatedPortMax: Number(process.env.OBFUSCATED_PORT_MAX || 35565),
-    maxForwardsPerVm: Number(process.env.MAX_FORWARDS_PER_VM || 20),
     reconcileIntervalMs: Number(process.env.NETWORK_RECONCILE_INTERVAL_MS ?? 900000),
 
   },
@@ -245,21 +230,4 @@ module.exports = {
     cycleIntervalMs: Number(process.env.BILLING_CYCLE_INTERVAL_MS ?? 60000)
   },
 
-  trial: {
-    /**
-     * Cada cuanto se buscan VMs de prueba con el plazo vencido.
-     *
-     * Una hora, y no hay ninguna urgencia en bajarlo: lo que decide CUANDO se
-     * borra una VM es su `trial_delete_after`, no esta cadencia. Acelerarla solo
-     * achica el retraso entre el vencimiento y la ejecucion, que a nadie le
-     * importa -- la VM ya estaba suspendida y sin servicio desde horas antes.
-     *
-     * Con `?? ` y no `||` para que un 0 explicito sea utilizable como
-     * interruptor, igual que `reconcileIntervalMs`: poner 0 apaga el barrido sin
-     * tocar el codigo. Ojo que eso es distinto de poner en 0 el ajuste del panel
-     * -- ese dice "no le pongas fecha a ninguna VM"; esto dice "no ejecutes las
-     * fechas ya puestas", que es el freno de mano para una emergencia.
-     */
-    sweepIntervalMs: Number(process.env.TRIAL_SWEEP_INTERVAL_MS ?? 3_600_000)
-  }
 }

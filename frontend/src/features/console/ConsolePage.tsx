@@ -6,6 +6,8 @@ import {
   CircularProgress, Snackbar, useTheme, useMediaQuery
 } from '@mui/material'
 import KeyboardIcon from '@mui/icons-material/KeyboardOutlined'
+import ScheduleIcon from '@mui/icons-material/ScheduleOutlined'
+import ArrowBackIcon from '@mui/icons-material/ArrowBackOutlined'
 import RefreshIcon from '@mui/icons-material/RefreshOutlined'
 import FullscreenIcon from '@mui/icons-material/FullscreenOutlined'
 import FullscreenExitIcon from '@mui/icons-material/FullscreenExitOutlined'
@@ -18,11 +20,13 @@ import TouchAppIcon from '@mui/icons-material/TouchAppOutlined'
 import MouseIcon from '@mui/icons-material/MouseOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import ExpandLessIcon from '@mui/icons-material/ExpandLess'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 // Sin esta hoja de estilos xterm renderiza las filas superpuestas y la consola
 // de texto queda ilegible.
 import '@xterm/xterm/css/xterm.css'
 import { vmsApi } from '../../api/endpoints'
+import { ciberApi } from '../../api/ciber'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { OnScreenKeyboard, type KeyboardTarget } from './OnScreenKeyboard'
 import { ConsolaRemota } from './spiceClient'
 import { crearTargetDeTeclado } from './spiceTarget'
@@ -190,6 +194,55 @@ export function ConsolePage () {
   const enConsola = mode === 'console'
 
   const vmQuery = useQuery({ queryKey: qk.vm(vmId), queryFn: () => vmsApi.get(vmId) })
+
+  /**
+   * La sesión del cliente, si esta consola es la de SU máquina.
+   *
+   * Se consulta siempre pero sólo cambia algo cuando la VM coincide: un
+   * administrador que abre la consola de una máquina de trabajo no tiene sesión
+   * y no ve nada de esto. Es la misma pantalla para los dos, con la diferencia
+   * de que uno tiene un reloj corriendo.
+   */
+  const miSesion = useQuery({ queryKey: ['ciber', 'mia'], queryFn: ciberApi.mia, refetchInterval: 30_000 })
+  const sesion = miSesion.data?.sesion?.vm_id === vmId ? miSesion.data.sesion : null
+  const [restan, setRestan] = useState<number | null>(null)
+  const [terminarAbierto, setTerminarAbierto] = useState(false)
+
+  useEffect(() => { setRestan(sesion?.segundos_restantes ?? null) }, [sesion?.segundos_restantes])
+  useEffect(() => {
+    if (restan === null) return
+    // El reloj corre acá y no se pide al servidor cada segundo: la cuenta la
+    // hace el navegador a partir de los segundos que mandó el backend, que es
+    // el único dato confiable — el reloj del teléfono suele estar mal puesto.
+    const t = setInterval(() => setRestan((s) => (s === null ? null : Math.max(0, s - 1))), 1000)
+    return () => clearInterval(t)
+  }, [restan === null])
+
+  /**
+   * Se acabó el tiempo.
+   *
+   * Dos señales, y hacen falta las dos:
+   *
+   *  - El reloj local llegó a cero. Es inmediato, pero es una cuenta del
+   *    navegador: si la pestaña estuvo dormida, puede llegar tarde.
+   *  - La sesión ya no está viva del lado del servidor, habiendo estado. Es la
+   *    verdad, pero llega con el refresco de treinta segundos.
+   *
+   * Con una sola, o el cartel aparece tarde o aparece cuando no debe. Con las
+   * dos, gana la primera que se dé cuenta.
+   */
+  const [tuvoSesion, setTuvoSesion] = useState(false)
+  useEffect(() => { if (sesion) setTuvoSesion(true) }, [sesion])
+  const sinTiempo = tuvoSesion && (restan === 0 || (!sesion && !miSesion.isLoading))
+
+  const terminarSesion = useMutation({
+    mutationFn: () => ciberApi.terminar(sesion!.id),
+    onSuccess: () => {
+      // La máquina se destruyó: quedarse en la consola sería mirar una pantalla
+      // muerta. Se vuelve al ciber, que es donde está el resumen de lo que pasó.
+      window.location.href = '/ciber'
+    }
+  })
 
   const vm = vmQuery.data
 
@@ -774,7 +827,37 @@ export function ConsolePage () {
         </Typography>
         {vm?.os_name && <Chip size="small" variant="outlined" label={vm.os_name} sx={{ display: { xs: 'none', md: 'inline-flex' } }} />}
         <Chip size="small" color={statusChip.color} label={statusChip.label} variant="outlined" />
+
+        {/* El tiempo que le queda a ESTA máquina, en la consola y no sólo en la
+            pantalla de inicio. Es donde la persona está cuando el reloj llega a
+            cero: tenerlo sólo del otro lado significa enterarse cuando la
+            máquina ya se apagó.
+
+            Se pone en rojo abajo de dos minutos, que es el mismo umbral con el
+            que avisa la otra pantalla — un solo criterio, no dos. */}
+        {restan !== null && (
+          <Chip
+            size="small"
+            color={restan <= 120 ? 'error' : 'default'}
+            variant={restan <= 120 ? 'filled' : 'outlined'}
+            icon={<ScheduleIcon />}
+            label={`${Math.floor(restan / 60)}:${String(restan % 60).padStart(2, '0')}`}
+            sx={{ fontVariantNumeric: 'tabular-nums' }}
+          />
+        )}
+
         <Box sx={{ flexGrow: 1 }} />
+
+        {/* Volver. La consola se abre en su propia ventana, así que el botón
+            de atrás del navegador no siempre existe — en un teléfono, una
+            pestaña nueva no tiene a dónde volver. */}
+        {sesion && (
+          <Tooltip title="Volver">
+            <IconButton size="small" onClick={() => { window.location.href = '/ciber' }} aria-label="Volver">
+              <ArrowBackIcon />
+            </IconButton>
+          </Tooltip>
+        )}
 
         <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_e, v) => v && setMode(v)}>
           <ToggleButton value="console">{t('console.local')}</ToggleButton>
@@ -885,7 +968,73 @@ export function ConsolePage () {
             {isFullscreen ? <FullscreenExitIcon /> : <FullscreenIcon />}
           </IconButton>
         </Tooltip>
+
+        {/* Terminar, en rojo y al final.
+            Va ÚLTIMO y separado del resto: es el único botón de esta barra que
+            destruye algo, y tenerlo al lado del de sonido en una pantalla táctil
+            es un toque errado de distancia.
+
+            Y PIDE CONFIRMACIÓN, que es la parte que no es cosmética: destruye la
+            máquina y todo lo que la persona tenga abierto. El diálogo además es
+            la única oportunidad de decirle que los minutos que le sobran vuelven
+            a su cuenta — sin eso, un botón rojo se lee como un castigo y nadie
+            lo aprieta, que es justo lo contrario de lo que nos conviene. */}
+        {sesion && (
+          <Button
+            size="small" variant="contained" color="error"
+            sx={{ ml: 1, flexShrink: 0 }}
+            onClick={() => setTerminarAbierto(true)}
+          >
+            Terminar
+          </Button>
+        )}
       </Stack>
+
+      {/* Se acabó el tiempo.
+          En NEGRO y encima de todo, no un cartel al costado: cuando la máquina
+          se apaga, la consola queda mostrando el último cuadro congelado, que se
+          lee como «se colgó» o «se cortó internet». Tapar eso es la mitad del
+          mensaje — lo que estaba ahí ya no existe.
+
+          `zIndex` por encima de la lengüeta de pantalla completa: si quedara
+          debajo, el único control visible en pantalla completa se dibujaría
+          sobre el aviso. */}
+      {sinTiempo && (
+        <Box sx={{
+          position: 'fixed', inset: 0, zIndex: 2000,
+          bgcolor: '#000', color: '#fff',
+          display: 'flex', flexDirection: 'column',
+          alignItems: 'center', justifyContent: 'center', gap: 3, p: 3, textAlign: 'center'
+        }}>
+          <ScheduleIcon sx={{ fontSize: 56, opacity: 0.7 }} />
+          <Box>
+            <Typography variant="h5" sx={{ fontWeight: 600 }}>Se te acabó el tiempo</Typography>
+            <Typography variant="body2" sx={{ mt: 1, opacity: 0.75 }}>
+              La máquina se apagó. Cargá más tiempo y pedí otra cuando quieras.
+            </Typography>
+          </Box>
+          <Button variant="contained" size="large" onClick={() => { window.location.href = '/ciber' }}>
+            Volver
+          </Button>
+        </Box>
+      )}
+
+      <ConfirmDialog
+        open={terminarAbierto}
+        title="¿Terminar la sesión?"
+        confirmLabel="Terminar"
+        loading={terminarSesion.isPending}
+        message={
+          <>
+            Se apaga la máquina y se pierde todo lo que tengas abierto.
+            {restan !== null && restan > 60 && (
+              <> Los <b>{Math.floor(restan / 60)} minutos</b> que te sobran vuelven a tu cuenta.</>
+            )}
+          </>
+        }
+        onConfirm={() => terminarSesion.mutate()}
+        onClose={() => setTerminarAbierto(false)}
+      />
 
       {/*
         La lengüeta que trae la barra de vuelta. Es lo único que queda a la vista

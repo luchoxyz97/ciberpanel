@@ -8,9 +8,7 @@ import { errorMessage } from '../../shared/errorMessage'
 import { Credenciales } from './Credenciales'
 import { EnLaCola } from './EnLaCola'
 import { ComprarTiempo } from './ComprarTiempo'
-import { useAuthStore } from '../../auth/store'
-import { Link as RouterLink } from 'react-router-dom'
-import { Link } from '@mui/material'
+import { BarraDelCiber } from './BarraDelCiber'
 
 /**
  * La pantalla del cliente. UNA sola, con tres estados.
@@ -70,13 +68,13 @@ export function CiberPage () {
   const sesion = estado.data?.sesion || null
 
   return (
-    <Box sx={{ maxWidth: 560, mx: 'auto', p: { xs: 2, sm: 3 }, pb: 6 }}>
-      {/* El camino de vuelta al panel, y SOLO para quien administra.
-          Esta pantalla no tiene barra ni menú a propósito, así que sin esto
-          quien entra acá desde el panel queda encerrado y tiene que escribir la
-          URL a mano. Va arriba, chiquito y discreto: para un cliente no existe,
-          y para un administrador alcanza con que esté. */}
-      <VolverAlPanel />
+    <>
+      {/* La misma barra que el login, para que quien viene de registrarse
+          reconozca que sigue en el mismo lugar. Lleva los minutos a favor, el
+          perfil y el cierre de sesión: sin ella esta pantalla no tiene menú de
+          ningún tipo y quien entra queda encerrado. */}
+      <BarraDelCiber />
+      <Box sx={{ maxWidth: 560, mx: 'auto', p: { xs: 2, sm: 3 }, pb: 6 }}>
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
 
       {!sesion && (
@@ -101,7 +99,8 @@ export function CiberPage () {
           onTerminar={() => terminar.mutate(sesion.id)}
         />
       )}
-    </Box>
+      </Box>
+    </>
   )
 }
 
@@ -250,15 +249,3 @@ function Usando ({ sesion, terminando, onTerminar }: {
   )
 }
 
-function VolverAlPanel () {
-  // Se pregunta por el PERMISO y no por el nombre del rol: es lo que hace que un
-  // rol nuevo funcione sin tocar esta línea. Mismo criterio que el destino del
-  // login.
-  const hasPermission = useAuthStore((s) => s.hasPermission)
-  if (!hasPermission('vms.read.all')) return null
-  return (
-    <Box sx={{ mb: 2 }}>
-      <Link component={RouterLink} to="/" variant="body2" underline="hover">← Volver al panel</Link>
-    </Box>
-  )
-}

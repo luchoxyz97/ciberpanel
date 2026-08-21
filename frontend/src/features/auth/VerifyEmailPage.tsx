@@ -4,7 +4,6 @@ import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/ma
 import CheckCircleIcon from '@mui/icons-material/CheckCircleOutlined'
 import ErrorIcon from '@mui/icons-material/ErrorOutline'
 import { authApi } from '../../api/endpoints'
-import { useFormato } from '../../i18n/format'
 import { useT } from '../../i18n/t'
 import { errorMessage } from '../../shared/errorMessage'
 import { PublicLayout } from './PublicLayout'
@@ -23,13 +22,11 @@ import { PublicLayout } from './PublicLayout'
  */
 export function VerifyEmailPage () {
   const t = useT()
-  const { credito } = useFormato()
   const [params] = useSearchParams()
   const token = params.get('token') || ''
 
   const [estado, setEstado] = useState<'verificando' | 'ok' | 'error'>(token ? 'verificando' : 'error')
   const [error, setError] = useState<string | null>(token ? null : t('auth.reset.noToken'))
-  const [promo, setPromo] = useState<{ credits: number, code: string } | null>(null)
   const yaIntentado = useRef(false)
 
   useEffect(() => {
@@ -37,10 +34,7 @@ export function VerifyEmailPage () {
     yaIntentado.current = true
 
     authApi.verify(token)
-      .then((r) => {
-        setEstado('ok')
-        if (r.promo_credits && r.promo_code) setPromo({ credits: r.promo_credits, code: r.promo_code })
-      })
+      .then(() => setEstado('ok'))
       .catch((err) => {
         setEstado('error')
         setError(errorMessage(err))
@@ -72,14 +66,6 @@ export function VerifyEmailPage () {
     <PublicLayout icon={<CheckCircleIcon color="success" />} title={t('auth.verify.okTitle')}>
       <Stack spacing={2}>
         <Typography variant="body1" color="text.secondary">{t('auth.verify.okBody')}</Typography>
-        {promo && (
-          <Alert severity="success">
-            {/* Son CRÉDITOS: con `monto` se redondeaban a dos decimales, así que
-                el número de la bienvenida no coincidía con el saldo que la persona
-                encontraba al entrar. */}
-            {t('auth.verify.promo', { credits: credito(promo.credits), code: promo.code })}
-          </Alert>
-        )}
         <Box>
           <Button component={RouterLink} to="/login" variant="contained">
             {t('auth.verify.goToLogin')}

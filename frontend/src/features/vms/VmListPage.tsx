@@ -34,14 +34,12 @@ import { ErrorAlert } from '../../shared/ErrorAlert'
 import { PageHeader } from '../../shared/PageHeader'
 import { EmptyState } from '../../shared/EmptyState'
 import { gb } from '../../shared/format'
-import { useUnidadDePrecio } from '../../shared/useUnidadDePrecio'
 import { qk } from '../../shared/queryKeys'
 import { useWindowFocused } from '../../shared/useWindowFocused'
 import { useT } from '../../i18n/t'
 
 export function VmListPage () {
   const t = useT()
-  const { precio, corta, valor } = useUnidadDePrecio()
   const navigate = useNavigate()
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('md'))
@@ -174,18 +172,15 @@ export function VmListPage () {
     },
     { field: 'owner', headerName: t('vms.columns.owner'), width: 200, valueGetter: (_v, row) => row.owner.email },
     {
-      field: 'hourly_rate',
-      headerName: t('vms.columns.cost'),
-      width: 130,
-      // En la unidad de venta del panel. Va `valor()` y no el texto formateado
-      // porque el ordenamiento de la columna necesita un número; el texto lo
-      // pone la celda.
-      valueGetter: (_v, row) => (row.billing_exempt ? -1 : valor(row.hourly_rate)),
+      field: 'billing_exempt',
+      headerName: 'Cargo',
+      width: 110,
+      // Ya no hay tarifa que mostrar --- el ciber cobra tiempo de SESION, no
+      // recursos por hora --- pero sí importa distinguir de un vistazo las
+      // máquinas de trabajo de las que atienden a un cliente.
       renderCell: (p) => (p.row.billing_exempt
         ? <Chip size="small" variant="outlined" color="success" label={t('vms.list.noCharge')} />
-        // El sufijo sale del catálogo y ya no es un «/mes» escrito en el JSX,
-        // que era el único texto de esta pantalla fuera de i18n.
-        : <Typography variant="body2">{precio(p.row.hourly_rate)}<Typography component="span" variant="caption" color="text.secondary">{corta}</Typography></Typography>)
+        : <Typography variant="body2" color="text.secondary">—</Typography>)
     },
     {
       field: 'actions',

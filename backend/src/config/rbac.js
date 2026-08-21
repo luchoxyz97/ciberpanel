@@ -12,13 +12,9 @@ const PERMISSIONS = {
   'users.read': 'Ver el listado y el detalle de usuarios',
   'users.write': 'Crear y editar usuarios',
   'users.delete': 'Eliminar usuarios',
-  // Creditos y planes: reemplazan al viejo sistema de cuotas de recursos.
   'payments.create': 'Comprar creditos por la pasarela de pago',
   'payments.read.own': 'Ver los pagos propios',
   'payments.read.all': 'Ver los pagos de cualquier usuario',
-  'promo.redeem': 'Canjear un codigo promocional desde la cuenta',
-  'plans.read': 'Ver el catalogo de planes y sus precios',
-  'plans.manage': 'Crear, editar y eliminar planes',
   'billing.manage': 'Configurar los precios por unidad y el umbral de suspension',
   'settings.manage': 'Cambiar los ajustes de presentacion del panel (nombre)',
   'roles.read': 'Ver roles y permisos disponibles',
@@ -113,7 +109,6 @@ const ADMIN_PERMISSIONS = [
   'users.read',
   'users.write',
   'payments.read.all',
-  'plans.manage',
   'roles.read',
   'templates.write',
   'vms.read.all',
@@ -133,7 +128,7 @@ const ADMIN_PERMISSIONS = [
   'support.manage'
   // billing.manage y settings.manage quedan deliberadamente afuera: los precios
   // base y la identidad del panel son exclusivos de Super Administrador. Un
-  // Administrador administra planes y acredita saldo, pero no
+  // Administrador administra plantillas y da tiempo, pero no
   // fija cuanto vale una vCPU ni como se llama el producto -- ni decide que el
   // panel deje de entregar direcciones publicas, que le cambia el producto a
   // todos los clientes a la vez.
@@ -153,7 +148,7 @@ const ROLES = [
     slug: 'admin',
     name: 'Administrador',
     level: 50,
-    description: 'Hereda al Usuario y ademas gestiona usuarios, creditos, planes, plantillas y VMs ajenas',
+    description: 'Hereda al Usuario y ademas gestiona usuarios, tiempo, plantillas y VMs ajenas',
     permissions: ADMIN_PERMISSIONS
   },
   {

@@ -130,7 +130,11 @@ test('se guarda la fuente, la variante y la rama', async () => {
       assert.equal(anotador.patch.os_family, 'windows')
       assert.equal(anotador.patch.os_detected_source, 'disk')
       assert.equal(anotador.patch.windows_branch, 'server')
-      assert.equal(anotador.patch.remote_port, osDetect.RDP_PORT)
+      // `remote_port` NO se persiste: la columna se fue con los puertos
+      // publicados. El numero se sigue calculando --- lo devuelve `detect` y lo
+      // cubre el test de arriba --- porque describe al huesped, pero el ciber no
+      // tiene donde publicarlo.
+      assert.ok(!('remote_port' in anotador.patch))
     }
   )
 })

@@ -128,9 +128,7 @@ async function status (vm) {
   //
   // El sondeo cuesta un `guest-exec`, asi que se hace SOLO en este punto: con la
   // IP ya adentro, o sea una vez por alta y en el ultimo tramo.
-  const gatewayIp = guestNetwork.gatewayDelHuesped({
-    privateIp: vm.private_ip, gateway: vm.gateway, bridgeGateway: vm.bridge_gateway
-  })
+  const gatewayIp = guestNetwork.gatewayDelHuesped({ bridgeGateway: vm.bridge_gateway })
   // Sin gateway conocido no hay nada que comprobar, y sin saber que sistema tiene
   // no hay con que: el sondeo es un script distinto en cada familia.
   if (!gatewayIp || (vm.os_family !== 'windows' && vm.os_family !== 'linux')) {

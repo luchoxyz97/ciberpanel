@@ -8,7 +8,6 @@ const config = require('../config')
 const audit = require('../middleware/audit')
 const mercadoPago = require('../services/mercadoPago')
 const networkEngine = require('../services/networkEngine')
-const trialAccounts = require('../services/trialAccounts')
 const { authenticate, authorize, authorizeAny, hasPermission } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
 const { ApiError } = require('../utils/errors')
@@ -21,10 +20,10 @@ const { ok, created, asyncHandler, pagination, pageMeta } = require('../utils/ht
  * TODO LO QUE ENTRA SE RECALCULA ACA
  * ------------------------------------------------------------------------
  *
- * El cliente manda cuantos CREDITOS quiere y nada mas. El importe en pesos lo
- * calcula el servidor con el `credit_price` vigente. Aceptar el importe del
- * cliente seria dejarlo elegir cuanto paga, que es la version obvia del
- * problema; aceptar el precio del credito seria lo mismo con un paso extra.
+ * El cliente manda QUE BLOQUE compra y nada mas. El importe en pesos y los
+ * minutos salen de la fila del bloque. Aceptar el importe del cliente seria
+ * dejarlo elegir cuanto paga, que es la version obvia del problema; aceptar los
+ * minutos seria lo mismo con un paso extra.
  *
  * ------------------------------------------------------------------------
  * EL WEBHOOK Y EL DOBLE ACREDITAMIENTO
@@ -52,7 +51,7 @@ const { ok, created, asyncHandler, pagination, pageMeta } = require('../utils/ht
  * EL NAVEGADOR NO ACREDITA
  * ------------------------------------------------------------------------
  *
- * Quien mueve el saldo es el webhook. La vuelta del usuario a `/creditos` es
+ * Quien mueve el saldo es el webhook. La vuelta del usuario a `/ciber` es
  * solo una pantalla: puede no ocurrir nunca -- cierra la pestaña-- y puede
  * ocurrir antes que el aviso. Por eso `GET /:id` consulta el estado real contra
  * Mercado Pago cuando la fila sigue `pending`: es la red que evita que un aviso
@@ -75,7 +74,6 @@ function shape (row, { conDetalle = false } = {}) {
     minutos: row.minutos ? Number(row.minutos) : null,
     amount: Number(row.amount),
     currency: row.currency,
-    credit_price: Number(row.credit_price),
     paid_at: row.paid_at,
     created_at: row.created_at,
     ...(conDetalle ? { external_id: row.external_id, user_id: row.user_id } : {})
@@ -195,7 +193,7 @@ async function conciliarPago ({ externalId = null, filaId: refId = null }) {
       // Mercado Pago ya no acepta, pero entre que caduca la preferencia y que el
       // barrido pasa hay hasta una hora: un pago hecho en ese hueco llegaria
       // contra una fila ya vencida y, filtrando solo por `pending`, este UPDATE
-      // afectaria cero filas -- plata cobrada y creditos no entregados.
+      // afectaria cero filas -- plata cobrada y minutos no entregados.
       //
       // No debilita el candado del doble acreditamiento: sigue siendo UNA
       // sentencia condicional atomica, y en cuanto la fila queda `approved`
@@ -226,13 +224,6 @@ async function conciliarPago ({ externalId = null, filaId: refId = null }) {
       await trx('users').where({ id: fila.user_id }).increment('minutos', Number(fila.minutos))
     }
 
-    // Este es EL pago que saca a la cuenta del trial. Va en la misma transaccion
-    // por el mismo motivo: separarlo dejaria el instante "el pago entro pero la
-    // cuenta sigue siendo de prueba".
-    //
-    // Solo lo hace un pago de la pasarela y no cualquier movimiento de saldo: una
-    // recarga que carga un administrador a mano no es un pago verificado.
-    await trialAccounts.salirDeTrial(fila.user_id, trx)
 
     acreditado = Number(fila.minutos || 0)
   })
@@ -352,6 +343,7 @@ function resolverDisponibilidad ({ topupMode, mpConfigured, hayBloques, supportE
 /** Que se puede comprar, a que precio, y si no se puede, como se pide la recarga. */
 router.get('/methods', authorize('payments.create'), asyncHandler(async (req, res) => {
   const [s, app] = await Promise.all([
+    db('billing_settings').where({ id: 1 }).first(),
     db('app_settings').where({ id: 1 }).select('support_email').first()
   ])
   const supportEmail = (app && app.support_email) || null
@@ -374,10 +366,12 @@ router.get('/methods', authorize('payments.create'), asyncHandler(async (req, re
       instructions: s.manual_topup_instructions || null,
       support_email: disp.manual.channels.includes('email') ? supportEmail : null
     },
-    // Se sigue devolviendo con la pasarela apagada A PROPOSITO: la tarjeta manual
-    // lo necesita para poder decir "N creditos son $X" y que el ticket llegue con
-    // un numero adentro en vez de "quiero cargar saldo".
-    credit_price: Number(s.credit_price),
+    // Los bloques se devuelven SIEMPRE, tambien con la pasarela apagada: la
+    // tarjeta manual los necesita para poder decir "una hora son $X" y que el
+    // ticket llegue con el bloque adentro en vez de "quiero cargar tiempo".
+    bloques: (await db('bloques_de_tiempo').where({ enabled: true }).orderBy('sort_order')
+      .select('id', 'nombre', 'minutos', 'precio'))
+      .map((b) => ({ id: b.id, nombre: b.nombre, minutos: Number(b.minutos), precio: Number(b.precio) })),
     payment_currency: s.payment_currency,
     currency: s.currency,
     currency_position: s.currency_position,

@@ -6,7 +6,6 @@ import admin from './admin.json'
 import vms from './vms.json'
 import dashboard from './dashboard.json'
 import consola from './console.json'
-import billing from './billing.json'
 
 /**
  * El catálogo español, que es el idioma **base**.
@@ -37,5 +36,4 @@ export default {
   ...vms,
   ...dashboard,
   ...consola,
-  ...billing,
 } as Record<string, string>

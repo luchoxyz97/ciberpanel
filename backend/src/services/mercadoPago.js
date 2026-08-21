@@ -154,12 +154,12 @@ async function crearPreferencia ({ payment, user, panelName, notificationUrl }) 
     idempotencyKey: `vpscp-payment-${payment.id}`,
     body: {
       items: [{
-        id: `creditos-${payment.id}`,
-        // `Number()` y no la columna cruda: `payment.credits` es un DECIMAL(12,6)
-        // y el driver lo entrega como "80.000000", asi que el titulo que ve el
-        // cliente en la pasarela decia "80.000000 créditos". Los ceros de la
-        // escala interna no tienen por que salir del panel.
-        title: `${panelName} — ${Number(payment.credits)} créditos`,
+        id: `tiempo-${payment.id}`,
+        // Lo que el cliente ve en la pasarela es lo que compra: minutos. Va
+        // `Number()` y no la columna cruda porque el driver entrega el DECIMAL
+        // como "60.000000", y los ceros de la escala interna no tienen por que
+        // salir del panel.
+        title: `${panelName} — ${Number(payment.minutos)} minutos`,
         quantity: 1,
         currency_id: payment.currency,
         unit_price: Number(payment.amount)
@@ -173,7 +173,7 @@ async function crearPreferencia ({ payment, user, panelName, notificationUrl }) 
       // `expired` sin riesgo. Sin caducidad, Mercado Pago sigue aceptando el
       // pago semanas despues, y una fila marcada `expired` de nuestro lado ya no
       // entra en el UPDATE condicional que acredita -- o sea, plata cobrada y
-      // creditos no entregados. Con caducidad, cuando el barrido llega la
+      // minutos no entregados. Con caducidad, cuando el barrido llega la
       // pasarela ya rechaza el pago y los dos lados dicen lo mismo.
       //
       // `expires` VA SI O SI, y es el error que se comio la primera version:
@@ -184,9 +184,9 @@ async function crearPreferencia ({ payment, user, panelName, notificationUrl }) 
       expires: true,
       expiration_date_to: expiraEn(config.payments.pendingTtlHours),
       back_urls: {
-        success: `${base}/creditos/resultado?pago=${payment.id}`,
-        pending: `${base}/creditos/resultado?pago=${payment.id}`,
-        failure: `${base}/creditos/resultado?pago=${payment.id}`
+        success: `${base}/ciber?pago=${payment.id}`,
+        pending: `${base}/ciber?pago=${payment.id}`,
+        failure: `${base}/ciber?pago=${payment.id}`
       },
       auto_return: 'approved',
       statement_descriptor: panelName.slice(0, 22)
@@ -245,7 +245,7 @@ async function buscarPorReferencia (referencia) {
  * es un endpoint publico que acredita saldo, y fallar abierto ahi seria peor
  * que no tener la funcionalidad. El sintoma -- los pagos se quedan en
  * `pending`-- es visible y se arregla poniendo la variable; el contrario no se
- * ve hasta que alguien se regala mil creditos.
+ * ve hasta que alguien se regala mil minutos.
  */
 function validarFirma ({ signature, requestId, dataId }) {
   const secreto = config.payments.mercadoPago.webhookSecret

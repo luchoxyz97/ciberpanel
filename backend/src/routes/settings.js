@@ -96,12 +96,10 @@ const settingsSchema = z.object({
   // techo de 100 no pretende ser una politica: es el mismo tipo de red de
   // seguridad que `MAX_SOBRESUSCRIPCION_CPU`, para que un cero de mas tipeado en
   // el formulario no se convierta en un tope que no limita nada.
-  trial_max_vms: z.coerce.number().int().min(0).max(100).optional(),
   // Cuantas horas sobrevive una VM de prueba despues de que la suspenden por
   // falta de saldo; `0` = no se borra nunca. El techo de 8760 --un año-- es la
   // misma red de seguridad de siempre: un plazo mas largo que eso no es una
   // politica, es un cero de mas.
-  trial_delete_after_hours: z.coerce.number().int().min(0).max(8760).optional()
 })
 
 /**
@@ -138,10 +136,8 @@ async function current () {
     // El `??` y no `||`: con `||`, un tope guardado en 0 --que significa SIN
     // TOPE-- se leeria como ausente y volveria como 1. Es justo el valor que hay
     // que poder guardar.
-    trial_max_vms: Number(row?.trial_max_vms ?? 1),
     // Mismo `??` que arriba y por lo mismo: el 0 es un valor con significado
     // propio -- "no borrar nunca"-- y con `||` volveria como 24.
-    trial_delete_after_hours: Number(row?.trial_delete_after_hours ?? 24)
   }
 }
 

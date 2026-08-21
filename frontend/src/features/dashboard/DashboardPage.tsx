@@ -58,12 +58,6 @@ export function DashboardPage () {
   const navigate = useNavigate()
   const user = useAuthStore((s) => s.user)
 
-  // El mismo `BillingSummary` que muestra el saldo de la barra superior, bajo la
-  // misma clave: antes esta pantalla lo pedía por `/users/:id/usage` y el badge
-  // por `/billing/me`, dos entradas de caché con los mismos números y la
-  // posibilidad de mostrarlos distintos.
-
-
   const vms = useQuery({
     queryKey: qk.vms,
     queryFn: () => vmsApi.list({ limit: MAX_PAGE_LIMIT })

@@ -8,7 +8,6 @@ const db = require('../db/knex')
 const tokens = require('../services/tokens')
 const consoleTickets = require('../services/consoleTickets')
 const networkEngine = require('../services/networkEngine')
-const trialAccounts = require('../services/trialAccounts')
 const config = require('../config')
 const mailer = require('../services/mailer')
 const mailQueue = require('../services/mailQueue')
@@ -48,23 +47,22 @@ const USER_COLUMNS = [
   // van: son preferencias personales, no datos que un administrador necesite
   // ver ni tocar.
   'users.avatar_key',
-  // Este SI lo necesita un administrador: es lo que decide si la cuenta puede
-  // pedir una IP publica dedicada, y el interruptor para darsela a mano vive en
-  // esta misma pantalla. Ver `services/trialAccounts.js`.
-  'users.is_trial',
   'users.role_id', 'roles.slug as role_slug', 'roles.name as role_name', 'roles.level as role_level'
 ]
 
 function shape (row) {
   if (!row) return null
-  const { role_id: roleId, role_slug: roleSlug, role_name: roleName, role_level: roleLevel, minutos, is_trial: isTrial, ...rest } = row
+  const { role_id: roleId, role_slug: roleSlug, role_name: roleName, role_level: roleLevel, minutos, ...rest } = row
   return {
     ...rest,
     minutos: Math.floor(Number(minutos || 0)),
+    // Los segundos exactos, ademas de los minutos enteros. La grilla muestra los
+    // minutos; el dialogo de ajuste necesita el numero al ras, porque parte de
+    // el para llenar las cuatro ruedas y volver a guardarlo sin perder el resto.
+    segundos: Math.round(Number(minutos || 0) * 60),
     // MySQL devuelve 0/1 y el panel pinta un interruptor: sin esto, `0` llega
     // como numero y cualquier `!value` del lado del cliente funciona por
     // accidente hasta que alguien compare con `false`.
-    is_trial: Boolean(isTrial),
     role: { id: roleId, slug: roleSlug, name: roleName, level: roleLevel }
   }
 }
@@ -90,10 +88,10 @@ const updateSchema = nonEmptyPatch(z.object({
   // con una persona atras. Lo automatico es al reves: un pago aprobado lo apaga
   // solo (`routes/payments.js`). Solo aplica a cuentas de rol `user`: ver
   // `assertTrialAplicaAlRol`.
-  is_trial: z.boolean().optional()
-  // Los minutos NO se editan por aca a proposito: se cargan comprando un bloque
-  // o los ajusta un administrador con su propia ruta, que ademas deja el
-  // libro mayor. Escribir la columna directo dejaria un saldo sin explicacion.
+  // El tiempo a favor NO se edita por aca a proposito: se carga comprando un
+  // bloque, o lo ajusta un administrador con `POST /:id/minutos`, que ademas
+  // deja el movimiento en la bitacora. Escribir la columna directo dejaria un
+  // saldo sin explicacion.
 }))
 
 const listQuerySchema = z.object({
@@ -172,12 +170,6 @@ router.post('/', authorize('users.write'), validate(createSchema), asyncHandler(
       full_name: body.full_name,
       role_id: role.id,
       status: body.status,
-      // Una cuenta que crea un administrador a mano NO nace de prueba, al reves
-      // que una del registro publico (donde manda el DEFAULT de la columna).
-      // Alguien con `users.write` que da de alta a una persona ya decidio que es
-      // un cliente; hacerle pedir despues la IP por soporte seria trabar el alta
-      // con un tramite que la misma persona acaba de autorizar.
-      is_trial: false
     })
 
     // Minutos de regalo al crear la cuenta. Reemplaza al saldo inicial en
@@ -227,14 +219,6 @@ router.patch('/:id', authorize('users.write'), validate(updateSchema), asyncHand
   // saca la IP que ya esta usando -- para eso hay que editar la VM--, igual que
   // subirle el precio a un plan no reescribe lo que paga una VM que ya andaba.
   //
-  // La regla de a quien le aplica vive en el servicio y no aca: el rol resultante
-  // manda (un mismo PATCH puede cambiar rol e interruptor a la vez) y un
-  // administrador no puede ser trial, ni siquiera si es uno mismo.
-  const valorTrial = trialAccounts.resolverIsTrial({
-    roleSlug: req.body.role !== undefined ? req.body.role : target.role_slug,
-    pedido: req.body.is_trial
-  })
-  if (valorTrial !== undefined) patch.is_trial = valorTrial
 
   patch.updated_at = db.fn.now()
   await db('users').where({ id }).update(patch)
@@ -352,18 +336,64 @@ router.get('/:id/usage', asyncHandler(async (req, res) => {
  * una deuda en minutos no significa nada, no hay forma de cobrarla y lo unico
  * que haria es impedirle a alguien empezar una sesion sin decirle por que.
  */
+/**
+ * Ajusta el tiempo a favor de una cuenta.
+ *
+ * ------------------------------------------------------------------------
+ * POR QUE EN SEGUNDOS
+ * ------------------------------------------------------------------------
+ *
+ * La columna guarda MINUTOS, pero esta ruta habla en SEGUNDOS. No es un
+ * capricho: la pantalla ofrece cuatro ruedas --- dias, horas, minutos y
+ * segundos --- y el segundo es la unidad chica de todas. Si la ruta pidiera
+ * minutos, la pantalla tendria que dividir por 60 antes de mandar, y esa
+ * division es exactamente donde se pierde el segundo suelto que alguien puso a
+ * proposito.
+ *
+ * La vuelta se redondea, no se trunca. `minutos` es un DECIMAL de escala 4, asi
+ * que un segundo se guarda como 0,0167 y al leerlo da 1,002 segundos: con
+ * `floor` un ajuste de un segundo volveria como cero y la pantalla mostraria
+ * algo distinto de lo que se acaba de guardar.
+ *
+ * ------------------------------------------------------------------------
+ * SUMAR Y PONER SON DOS COSAS
+ * ------------------------------------------------------------------------
+ *
+ * `segundos` suma o resta (con signo); `segundos_totales` fija el saldo exacto.
+ * Van separados y es obligatorio elegir uno: un solo campo ambiguo es como se
+ * termina poniendo en 30 minutos a alguien que tenia 5 horas.
+ *
+ * Las dos quedan en la bitacora con el antes, el despues y el motivo, porque
+ * regalar tiempo tiene consecuencia economica y sin el "antes" un ajuste no se
+ * puede revisar despues.
+ */
+const MIN_POR_SEG = 1 / 60
+
 router.post('/:id/minutos', authorize('billing.manage'), validate(z.object({
-  amount: z.coerce.number().refine((n) => n !== 0, 'Poné una cantidad distinta de cero'),
+  segundos: z.coerce.number().int().refine((n) => n !== 0, 'Poné una cantidad distinta de cero').optional(),
+  segundos_totales: z.coerce.number().int().min(0).max(400 * 24 * 3600).optional(),
   description: z.string().max(255).optional()
-})), asyncHandler(async (req, res) => {
+}).refine(
+  (b) => (b.segundos === undefined) !== (b.segundos_totales === undefined),
+  { message: 'Mandá `segundos` (sumar o restar) o `segundos_totales` (poner el saldo exacto), no las dos ni ninguna' }
+)), asyncHandler(async (req, res) => {
   const id = Number(req.params.id)
   const usuario = await findUser(id)
 
-  const nuevos = await db.transaction(async (trx) => {
+  const movimiento = await db.transaction(async (trx) => {
+    // `forUpdate` porque entre leer y escribir puede acreditar un pago: sin el
+    // bloqueo, el ajuste se calcularia sobre un saldo viejo y se comeria la
+    // compra.
     const u = await trx('users').where({ id }).forUpdate().first()
-    const total = Math.max(0, Number(u.minutos || 0) + Number(req.body.amount))
-    await trx('users').where({ id }).update({ minutos: total, updated_at: trx.fn.now() })
-    return total
+    const antes = Math.round(Number(u.minutos || 0) * 60)
+    const despues = req.body.segundos_totales !== undefined
+      ? req.body.segundos_totales
+      // El piso en cero es del negocio, no de la base: un saldo negativo seria
+      // una deuda, y en el ciber no puede haber deuda --- no se empieza a usar
+      // sin tiempo comprado.
+      : Math.max(0, antes + req.body.segundos)
+    await trx('users').where({ id }).update({ minutos: despues * MIN_POR_SEG, updated_at: trx.fn.now() })
+    return { antes, despues }
   })
 
   await audit.record(req, {
@@ -372,13 +402,18 @@ router.post('/:id/minutos', authorize('billing.manage'), validate(z.object({
     targetId: id,
     details: {
       email: usuario.email,
-      amount: Number(req.body.amount),
-      motivo: req.body.description || null,
-      total: nuevos
+      segundos_antes: movimiento.antes,
+      segundos_despues: movimiento.despues,
+      delta: movimiento.despues - movimiento.antes,
+      modo: req.body.segundos_totales !== undefined ? 'exacto' : 'ajuste',
+      motivo: req.body.description || null
     }
   })
 
-  return ok(res, { minutos: Math.floor(nuevos) })
+  return ok(res, {
+    segundos: movimiento.despues,
+    minutos: Math.floor(movimiento.despues / 60)
+  })
 }))
 
 module.exports = router

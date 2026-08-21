@@ -23,8 +23,5 @@
   "dashboard.runningCount_one": "{count} encendida",
   "dashboard.runningCount_other": "{count} encendidas",
   "dashboard.visited": "Visitada {when}",
-  "dashboard.setupMode.title": "Falta decidir qué es este panel",
-  "dashboard.setupMode.body": "Está funcionando como proveedor, que es el valor de fábrica: reparte IPs públicas de un pool. Si en cambio lo instalaste en tu casa, sobre tu propia red y sin direcciones públicas, elegí el modo laboratorio. Guardar cualquiera de los dos hace desaparecer este aviso.",
-  "dashboard.setupMode.action": "Elegir el modo",
   "dashboard.burn": "Consumo {unit}"
 }

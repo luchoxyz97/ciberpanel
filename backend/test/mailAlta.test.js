@@ -7,13 +7,19 @@ const mailTemplates = require('../src/services/mailTemplates')
 const { PLANTILLAS } = require('../src/config/emailTemplates')
 
 /**
- * Las tres variantes del aviso de alta. Es una constante y no una lista repetida
- * en cada test porque ya paso una vez: al agregar la tercera (modo laboratorio)
- * habia siete listas literales `['vm.created.public', 'vm.created.private']`, y
- * una plantilla nueva entra sin que ninguna la mire -- que es exactamente el
- * agujero que estos tests existen para tapar.
+ * El aviso de alta. Queda UNO.
+ *
+ * Eran tres --- publica, privada y laboratorio --- porque el acceso a la maquina
+ * cambiaba por completo segun tuviera IP publica, y el motor de plantillas no
+ * tiene condicionales. En el ciber no hay caso: no se publica un solo puerto ni
+ * existe la IP dedicada, asi que las dos que anunciaban una direccion publica
+ * prometian algo que ya no se entrega.
+ *
+ * Sigue siendo una constante y no un literal repetido en cada test por el mismo
+ * motivo de antes: si algun dia vuelve a haber mas de una, entra por aca y todos
+ * los tests la miran solos.
  */
-const ALTAS = ['vm.created.public', 'vm.created.private', 'vm.created.homelab']
+const ALTAS = ['vm.created.private']
 
 /**
  * El aviso de alta de una VM. Lleva la contrasena en el cuerpo por decision del
@@ -22,13 +28,14 @@ const ALTAS = ['vm.created.public', 'vm.created.private', 'vm.created.homelab']
  * panel no conserve el secreto mas de lo necesario.
  */
 
-test('hay una plantilla por modo de red, y ninguna "vm.created" suelta', () => {
-  // El acceso a una VM cambia por completo segun tenga IP publica o no, y el
-  // motor de plantillas no tiene condicionales. Si alguien reintroduce
-  // `vm.created`, el seed la sembraria y quedaria una plantilla editable que no
-  // se manda nunca.
+test('esta la plantilla de alta, y ninguna de las podadas sobrevive', () => {
   for (const k of ALTAS) assert.ok(PLANTILLAS[k], `falta ${k}`)
-  assert.equal(PLANTILLAS['vm.created'], undefined)
+  // Si alguna volviera, el seed la sembraria y quedaria una plantilla editable
+  // que no se manda nunca --- y peor, que promete una IP publica y unos puertos
+  // publicados que este panel no tiene para dar.
+  for (const k of ['vm.created', 'vm.created.public', 'vm.created.homelab']) {
+    assert.equal(PLANTILLAS[k], undefined, `${k} sigue definida y no deberia`)
+  }
 })
 
 test('las tres estan marcadas como sensibles, que es lo que hace que mailQueue olvide la clave', () => {
@@ -54,17 +61,7 @@ test('la plantilla privada NO ofrece un acceso publico que no existe', () => {
   }
 })
 
-test('la plantilla publica ofrece los DOS accesos', () => {
-  const def = PLANTILLAS['vm.created.public']
-  for (const locale of ['es', 'en']) {
-    const cuerpo = def.defaults[locale].body_html
-    for (const v of ['vm_public_ip', 'vm_public_port', 'vm_private_ip', 'vm_private_port']) {
-      assert.match(cuerpo, new RegExp(`\\{\\{\\s*${v}\\s*\\}\\}`), `${locale} no usa ${v}`)
-    }
-  }
-})
-
-test('las tres avisan de cambiar la contrasena Y de que queda en el buzon', () => {
+test('el aviso pide cambiar la contrasena Y dice que queda en el buzon', () => {
   // Las dos mitades importan: "cambiala" sin el motivo suena a formalidad, y el
   // motivo sin la instruccion deja al usuario sin saber que hacer. Mandar la
   // contrasena por correo solo es defendible si el correo lo dice.
@@ -76,11 +73,12 @@ test('las tres avisan de cambiar la contrasena Y de que queda en el buzon', () =
   }
 })
 
-test('las seis variantes ofrecen la salida cuando la contrasena no funciona', () => {
-  // Son 3 plantillas x 2 idiomas y es facil que una quede sin la frase -- me
+test('las dos variantes ofrecen la salida cuando la contrasena no funciona', () => {
+  // Una plantilla x 2 idiomas, y es facil que una quede sin la frase -- me
   // paso al escribirlas. Y es la que importa: si la credencial no llego al
   // huesped, el correo es lo unico que el usuario tiene en la mano, y la consola
-  // del panel es la unica via que no depende de esa contrasena.
+  // del panel es la unica via que no depende de esa contrasena --- de hecho, en
+  // el ciber es la unica via, a secas.
   const esperado = { es: /consola del panel/i, en: /panel console/i }
   for (const k of ALTAS) {
     for (const locale of ['es', 'en']) {
@@ -114,40 +112,3 @@ test('todas las variables usadas en los cuerpos estan declaradas', () => {
   }
 })
 
-test('la plantilla de laboratorio no promete internet ni una IP publica', () => {
-  // Es el punto entero de que exista una tercera: las otras dos afirman cosas
-  // que en un panel sobre red privada son falsas -- una promete "desde
-  // internet", la otra ofrece "agregale una IP publica" que ese panel no tiene
-  // para dar. Cualquiera de las dos manda al usuario a algo que no existe.
-  const def = PLANTILLAS['vm.created.homelab']
-  assert.ok(!def.vars.includes('vm_public_ip'))
-
-  // Nombrar internet esta bien -- y hace falta: el texto dice "no desde
-  // internet", que es justo lo que el usuario necesita entender, y por eso se
-  // exige que ESE renglon este. Lo que no puede aparecer es el OFRECIMIENTO, que
-  // es lo que manda a intentar algo que no existe. Toma dos formas concretas en
-  // las otras plantillas: el titular "1. Desde internet" y la invitacion a
-  // agregar una IP publica.
-  const negacion = { es: /no desde internet/i, en: /not from the internet/i }
-  for (const locale of ['es', 'en']) {
-    const cuerpo = def.defaults[locale].body_html
-    assert.doesNotMatch(cuerpo, /\{\{\s*vm_public/)
-    assert.match(cuerpo, negacion[locale], `${locale} no aclara que no se entra desde internet`)
-    assert.doesNotMatch(cuerpo, /<b>1\. (Desde internet|From the internet)/i, `${locale} ofrece entrar desde internet`)
-    assert.doesNotMatch(cuerpo, /IP p[uú]blica|public IP/i, `${locale} ofrece una IP pública que este panel no tiene`)
-  }
-})
-
-test('la plantilla de laboratorio da la direccion del servidor Y la propia de la maquina', () => {
-  // Las dos hacen falta y significan cosas distintas: la del servidor es por
-  // donde se entra desde cualquier equipo de la casa, y la propia es la que
-  // sirve desde otra VM o por VPN. Con una sola, la mitad de los caminos de
-  // entrada quedan sin documentar en el unico lugar donde el usuario los busca.
-  const def = PLANTILLAS['vm.created.homelab']
-  for (const locale of ['es', 'en']) {
-    const cuerpo = def.defaults[locale].body_html
-    for (const v of ['vm_host_ip', 'vm_host_port', 'vm_private_ip', 'vm_private_port']) {
-      assert.match(cuerpo, new RegExp(`\\{\\{\\s*${v}\\s*\\}\\}`), `${locale} no usa ${v}`)
-    }
-  }
-})

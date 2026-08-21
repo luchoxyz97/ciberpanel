@@ -11,9 +11,7 @@ import ComputerIcon from '@mui/icons-material/ComputerOutlined'
 import PeopleIcon from '@mui/icons-material/PeopleOutline'
 import LayersIcon from '@mui/icons-material/LayersOutlined'
 import HistoryIcon from '@mui/icons-material/HistoryOutlined'
-import AddCardIcon from '@mui/icons-material/AddCardOutlined'
 import SupportIcon from '@mui/icons-material/SupportAgentOutlined'
-import RedeemIcon from '@mui/icons-material/RedeemOutlined'
 import SettingsIcon from '@mui/icons-material/SettingsOutlined'
 import MenuBookIcon from '@mui/icons-material/MenuBookOutlined'
 import AccountCircleIcon from '@mui/icons-material/AccountCircleOutlined'
@@ -86,7 +84,6 @@ const NAV_SECTIONS: NavSection[] = [
       // En «Recursos» por el mismo criterio: cargar saldo es algo que hace el
       // usuario para sí mismo. Acreditarle saldo a OTRO sigue estando en
       // Administración, con `credits.manage`, que es un permiso distinto.
-      { label: 'common.nav.credits', icon: <AddCardIcon />, path: '/creditos', perm: 'payments.create' },
       { label: 'common.nav.support', icon: <SupportIcon />, path: '/soporte', perm: 'support.read.own' }
     ]
   },
@@ -94,7 +91,6 @@ const NAV_SECTIONS: NavSection[] = [
     title: 'common.nav.sectionAdmin',
     items: [
       { label: 'common.nav.users', icon: <PeopleIcon />, path: '/admin/users', perm: 'users.read' },
-      { label: 'common.nav.promos', icon: <RedeemIcon />, path: '/admin/promos', perm: 'billing.manage' },
       // `templates.write` y no `templates.read`: el permiso de lectura lo tiene
       // TODO usuario porque lo necesita para elegir el sistema operativo al
       // crear una VM. Gatear el menú con él dejaba el catálogo de administración

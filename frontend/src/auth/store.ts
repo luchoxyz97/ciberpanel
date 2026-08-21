@@ -19,12 +19,12 @@ export interface AuthUser {
   full_name: string
   status: string
   /**
-   * Saldo tal como lo devolvió `/auth/me` en la última reconciliación. **No se
-   * usa para mostrar el saldo en pantalla**: para eso está `['billing','me']`,
-   * que se refresca solo y trae además consumo y autonomía. Este campo existe
+   * Tiempo a favor tal como lo devolvió `/auth/me` en la última reconciliación.
+   * **No se usa para mostrarlo en pantalla**: para eso está `['ciber','mia']`,
+   * que se refresca solo y trae además la sesión en curso. Este campo existe
    * porque lo manda el backend y porque `sameUser()` lo compara.
    */
-  credits: number
+  minutos: number
   /** Idioma del panel. Lo aplica `AppProviders` cuando llega `/auth/me`. */
   locale: string
   /** Id del tema visual. Un id desconocido cae al default al pintar. */
@@ -104,7 +104,7 @@ function sameUser (a: AuthUser | null, b: AuthUser | null): boolean {
     a.email === b.email &&
     a.full_name === b.full_name &&
     a.status === b.status &&
-    Number(a.credits) === Number(b.credits) &&
+    Number(a.minutos) === Number(b.minutos) &&
     a.locale === b.locale &&
     a.theme === b.theme &&
     a.avatar_key === b.avatar_key &&

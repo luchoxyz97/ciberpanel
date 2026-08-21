@@ -119,7 +119,6 @@ async function detectAndPersist (vm, templateFamily = null, trx = db) {
 
   const patch = {
     os_family: result.family,
-    remote_port: result.remotePort,
     os_detected_at: trx.fn.now(),
     os_detected_source: result.source,
     updated_at: trx.fn.now()

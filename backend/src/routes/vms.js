@@ -24,7 +24,6 @@ const vmTyping = require('../services/vmTyping')
 const vmUsage = require('../services/vmUsage')
 const vmState = require('../services/vmState')
 const cloudInit = require('../services/cloudInit')
-const trialAccounts = require('../services/trialAccounts')
 const mailer = require('../services/mailer')
 const mailQueue = require('../services/mailQueue')
 const audit = require('../middleware/audit')
@@ -103,16 +102,13 @@ const listQuerySchema = z.object({
 
 const nameSchema = z.string().regex(/^[a-z0-9-]{3,64}$/, 'Solo minusculas, digitos y guiones, 3-64 caracteres')
 
-// O un plan del catalogo, o los tres recursos a mano. Con plan, los recursos
-// salen de el y lo que se manda aparte se ignora: dos fuentes para el mismo
-// dato es como se termina cobrando un tamano y entregando otro.
+// El tamano se escribe a mano, los tres numeros. Antes se podia elegir en cambio
+// un plan del catalogo; el catalogo se fue con el ciber, donde el tamano de una
+// sesion lo fija su clase de servicio y esta ruta es la del administrador.
 const createSchema = z.object({
   name: nameSchema,
   template_id: z.number().int().optional(),
   // VM sin sistema operativo, para instalar a mano desde un ISO. Requiere
-  // `plans.manage` (ver el handler). Es explicito y no se deduce de que falte
-  // `template_id`: un campo olvidado en el request crearia una VM vacia sin que
-  // nadie lo pidiera, y el usuario se enteraria al ver una maquina que no arranca.
   blank: z.boolean().optional().default(false),
   vcpus: z.number().int().min(1).max(64).optional(),
   memory_mb: z.number().int().min(256).optional(),
@@ -129,16 +125,13 @@ const createSchema = z.object({
   // NAT y la decision del usuario sigue siendo la misma, "con IP publica o sin
   // ella".
   network_bridge_id: z.number().int().min(1).optional(),
-  // VM sin cargo, para infraestructura propia. Requiere `plans.manage`.
+  // VM sin cargo, para infraestructura propia. Requiere `settings.manage`: se
+  // elige el permiso de
+  // superadmin y no uno de VMs porque decidir que algo no consume del
+  // presupuesto es una atribucion de quien administra el host, no de quien
+  // administra maquinas.
   billing_exempt: z.boolean().optional(),
   // La excepcion del superadministrador a la regla de cuentas de prueba: "se
-  // que el dueño es trial, dale la IP igual". Va en el body y no se deduce del
-  // permiso porque un permiso no es un acto -- ver el encabezado de
-  // `trialAccounts.assertPuedeTomarIpPublica`--. Sin el campo, el pedido
-  // recorre exactamente el mismo camino que hoy.
-  // Opcional a proposito: "quien y cuando" ya lo contesta la fila de auditoria
-  // sola, y un campo obligatorio de texto libre se llena con basura. Es el
-  // lugar natural para el numero de ticket.
 }).refine(
   // Una u otra, nunca las dos ni ninguna. "Las dos" no tiene desempate posible
   // (¿instala la plantilla o la deja vacía?) y "ninguna" era el request que
@@ -190,10 +183,8 @@ const typeSchema = z.object({
   path: ['text']
 })
 
-// Edicion de una VM ya creada. Reemplaza al viejo `resizeSchema`, que solo
-// aceptaba los tres recursos: ahora tambien se cambia de plan, se pone o se
-// saca la IP publica y se renombra. Todo con la VM apagada -- ver
-// `vmProvisioning.editVm`.
+// Edicion de una VM ya creada: los tres recursos y el nombre. Todo con la VM
+// apagada -- ver `vmProvisioning.editVm`.
 const editSchema = nonEmptyPatch(z.object({
   vcpus: z.number().int().min(1).max(64).optional(),
   memory_mb: z.number().int().min(256).optional(),
@@ -243,13 +234,13 @@ const consoleTicketSchema = z.object({ kind: z.enum(['console', 'serial']) })
 
 const VM_COLUMNS = [
   'vms.id', 'vms.libvirt_uuid', 'vms.name', 'vms.owner_user_id', 'vms.template_id',
-  'vms.os_family', 'vms.os_name', 'vms.remote_port', 'vms.os_detected_at',
+  'vms.os_family', 'vms.os_name', 'vms.os_detected_at',
   // Lo que se detecto y por que canal. `os_detected_source` es lo que permite
   // que la ficha diga «esto lo lei del disco» en vez de afirmar de mas.
   'vms.os_variant', 'vms.windows_branch', 'vms.os_detected_source',
   'vms.windows_credentials_status', 'vms.windows_credentials_detail', 'vms.windows_credentials_at',
   'vms.vcpus', 'vms.memory_mb', 'vms.disk_gb', 'vms.mac_address',
-  'vms.bridge', 'vms.network_bridge_id', 'vms.private_ip', 'vms.internet_egress',
+  'vms.bridge', 'vms.network_bridge_id', 'vms.private_ip',
   'vms.admin_suspended', 'vms.suspend_reason', 'vms.spice_port',
   // El ISO montado y quien manda sobre el XML. Los dos los necesita la ficha:
   // el primero decide si el boton dice «Montar» o «Expulsar», y el segundo si
@@ -257,11 +248,6 @@ const VM_COLUMNS = [
   'vms.mounted_iso', 'vms.kit_iso_path', 'vms.xml_gestionado_por_panel',
   'vms.managed', 'vms.last_known_state', 'vms.state_synced_at', 'vms.created_at', 'vms.updated_at',
   'vms.billing_exempt',
-  // La marca de procedencia y su fecha de vencimiento. Las dos las necesita el
-  // panel para avisar: la marca desde el dia uno --"esta maquina se borra si te
-  // quedas sin saldo"-- y la fecha recien cuando ya esta puesta, que es cuando el
-  // aviso deja de ser informativo y pasa a ser urgente.
-  'vms.created_by_trial', 'vms.trial_delete_after',
   'users.email as owner_email',
   'os_templates.name as template_name', 'os_templates.os_family as template_os_family',
   // El usuario administrativo sale de la PLANTILLA (`ubuntu`, `debian`,
@@ -290,23 +276,16 @@ function shape (row) {
 
   const effectiveIp = privateIp || null
 
-  // Lo que el HUESPED tiene que tener configurado adentro. NO es `effective_ip`:
-  // con NAT 1:1 la publica vive en el HOST y adentro va siempre la privada.
-  //
-  // La invariante que lo hace tan simple: una VM `nat_shared` SIEMPRE tiene
-  // privada ("su direccion estable, la que conoce el huesped") y una legacy
-  // `dedicated_ip` NUNCA la tiene, asi que alcanza con dar vuelta la precedencia
-  // de `effective_ip`.
-  //
-  // Escribirle la publica a una VM NAT la deja SIN RED y de la peor manera: el
-  // huesped responde ARP por una IP que el host rutea a otro bridge, nadie
-  // contesta por la privada, y el DNAT entrega a una direccion que ya no existe.
-  // El panel sigue mostrando todo bien.
+  // Lo que el HUESPED tiene configurado adentro. Es la privada y no hay otra: el
+  // ciber no entrega direcciones publicas. Se conserva el nombre `guest_ip`
+  // aparte de `effective_ip` porque la ficha y la barra de progreso preguntan
+  // cosas distintas --- "por donde se la alcanza" y "que tiene puesto adentro"---
+  // y en su momento fueron dos numeros distintos.
   const guestIp = privateIp || null
   // La regla vive en `guestNetwork`: la comparten el alta, la reinstalacion y la
-  // barra de progreso, y tres copias de la misma precedencia es una que se
-  // olvida de un caso y configura la VM con la puerta de enlace del otro modo.
-  const guestGateway = guestNetwork.gatewayDelHuesped({ privateIp, gateway, bridgeGateway })
+  // barra de progreso, y tres copias de lo mismo es una que se olvida de un caso
+  // y configura la VM con la puerta de enlace equivocada.
+  const guestGateway = guestNetwork.gatewayDelHuesped({ bridgeGateway })
   // /32 en los dos modos. En NAT no es el prefijo de la subred del bridge sino
   // el que se le inyecta al huesped: con /24 las VMs quedarian on-link entre si
   // y el firewall este-oeste no llegaria a evaluarse (ver vmProvisioning).
@@ -321,16 +300,11 @@ function shape (row) {
     // MySQL devuelve 0/1: sin esto, un `=== true` del lado del panel daria falso
     // y el boton de ISO no aparecería nunca.
     xml_gestionado_por_panel: Boolean(rest.xml_gestionado_por_panel),
-    internet_egress: Boolean(rest.internet_egress),
-    created_by_trial: Boolean(rest.created_by_trial),
     owner: { id: ownerId, email: ownerEmail },
     // Solo cuando hay algo que decir: en Linux, y en las VMs anteriores a la
     // columna, va null y la UI no muestra nada.
     credentials: credStatus ? { status: credStatus, detail: credDetail || null, at: credAt || null } : null,
     template: templateId ? { id: templateId, name: templateName, os_family: templateOsFamily, default_user: templateDefaultUser || null } : null,
-    // Sin plan, la VM es "a medida". La tarifa se manda igual: es lo que
-    // realmente paga, y no tiene por que coincidir con el precio actual del
-    // plan del que salio.
     billing_exempt: Boolean(billingExempt),
     network: {
       bridge_id: bridgeId,
@@ -484,17 +458,18 @@ router.post('/', authorize('vms.create'), validate(createSchema), asyncHandler(a
   // Crear una VM sin cargo es la misma atribucion que fijar los precios del
   // catalogo: decidir cuanto vale algo, y decidir que no vale nada, son la
   // misma decision. Sin este control, cualquiera se autoexime.
-  if (body.billing_exempt && !hasPermission(req.user, 'plans.manage')) {
+  if (body.billing_exempt && !hasPermission(req.user, 'settings.manage')) {
     throw ApiError.forbidden('No podés crear VMs sin cargo')
   }
 
   // Una VM vacia se entrega apagada, sin sistema operativo, sin credenciales y
   // sin puerto de acceso: no es un producto que un usuario pueda usar solo, es
   // una herramienta para instalar a mano. Mismo permiso que salirse del
-  // catalogo, por el mismo criterio -- decidir que maquina se arma es decidir
-  // que se factura -- y ademas evita el ticket de soporte previsible: "cree una
-  // VM y no arranca".
-  if (body.blank && !hasPermission(req.user, 'plans.manage')) {
+  // Una VM vacia, sin sistema operativo, sirve para instalar desde un DVD --- el
+  // camino para armar una plantilla de algo que no tiene imagen cloud. Es una
+  // herramienta de quien administra y ademas evita el ticket previsible: "cree
+  // una VM y no arranca".
+  if (body.blank && !hasPermission(req.user, 'vms.read.all')) {
     throw ApiError.forbidden('Crear una VM vacía, sin sistema operativo, es una atribución de administrador')
   }
 
@@ -529,14 +504,7 @@ router.patch('/:id', authorizeAny('vms.update.own', 'vms.update.all'), validate(
   const vm = await loadVm(Number(req.params.id))
   assertVmAccess(req.user, vm, 'vms.update.own', 'vms.update.all')
 
-  // Poner los recursos a mano es salirse del catalogo, y el precio de una VM a
-  // medida no sale de un plan sino de los valores por unidad: dejar que
-  // cualquiera arme su propio tamaño equivale a dejarlo fijar su factura. El
-  // mismo criterio que en el alta.
-  const aMedida = req.body.vcpus !== undefined || req.body.memory_mb !== undefined || req.body.disk_gb !== undefined
-  if (aMedida && !hasPermission(req.user, 'plans.manage')) {
-    throw ApiError.forbidden('No podés poner recursos a medida: elegí un plan del catálogo')
-  }
+
 
   // Ver el mismo control en `POST /vms`: la atribucion se comprueba aca, y si la
   // excepcion hacia falta lo decide `editVm` preguntando por el dueño.
@@ -560,10 +528,9 @@ router.patch('/:id', authorizeAny('vms.update.own', 'vms.update.all'), validate(
  * Que pasaria si se aplicara este cambio, SIN aplicarlo.
  *
  * Existe porque las consecuencias de editar no son obvias mirando el
- * formulario: la tarifa cambia, los puertos publicados pasan a ser internos (o
- * al reves), la VM sale del catalogo. Calcularlas en el frontend obligaria a
- * duplicar ahi las reglas de `billing` y de `switchNetwork`, que es exactamente
- * donde una copia se desincroniza.
+ * formulario: el disco no se puede achicar y la VM tiene que estar apagada.
+ * Calcularlas en el frontend obligaria a duplicar ahi reglas del servidor, que
+ * es exactamente donde una copia se desincroniza.
  */
 router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'), validate(editSchema), asyncHandler(async (req, res) => {
   const vm = await loadVm(Number(req.params.id))
@@ -599,13 +566,7 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
     aplicable: problemas.length === 0,
     problemas,
     avisos,
-    plan: plan ? { id: plan.id, name: plan.name } : null,
-    a_medida: !plan,
     recursos: sizing,
-    // Solo la horaria. Aca vivia ademas el par `*_por_mes`, con el 730 escrito a
-    // mano -- el unico sitio del backend fuera de la constante --, y ahora la
-    // unidad la elige `billing_settings.price_unit`: la convierte la pantalla,
-    // que es la que sabe en que unidad esta mostrando todo lo demas.
     renombra: patch.name && patch.name !== vm.name ? { de: vm.name, a: patch.name } : null
   })
 }))
@@ -629,7 +590,7 @@ router.delete('/:id', authorizeAny('vms.delete.own', 'vms.delete.all'), asyncHan
  * Reinstala el sistema operativo de la VM, con la MISMA plantilla.
  *
  * Destruye el contenido del disco igual que borrar la VM, pero conserva el
- * nombre, la IP, los puertos publicados, el plan y la facturacion. Por eso pide
+ * nombre y la IP. Por eso pide
  * la misma confirmacion que el borrado -- tipear el nombre-- y ademas la exige
  * EN EL SERVIDOR: la del dialogo no protege de una llamada directa a la API ni
  * de un script que se equivoca de id.
@@ -896,8 +857,16 @@ router.post('/:id/start', authorizeAny('vms.power.own', 'vms.power.all'), asyncH
   //
   // En segundo plano a proposito: encender tiene que responder ya, y esto
   // espera a que arranque el sistema operativo.
+  //
+  // `xml_gestionado_por_panel` es la compuerta, y es la parte que importa: una
+  // VM importada del host --- las personales, las que vienen de antes --- tiene
+  // su red armada por fuera, con tuneles y rutas que el panel no conoce.
+  // Reconciliarle la IP seria pisarle esa configuracion desde adentro del
+  // huesped, con el agente, y dejarla incomunicada al primer encendido desde el
+  // panel. Su red se mira, no se toca; si hay que cambiarla, se cambia donde
+  // vive de verdad.
   const net = shape(vm).network
-  if (net.guest_ip) {
+  if (net.guest_ip && vm.xml_gestionado_por_panel) {
     guestNetwork.ensureNetworkInBackground(vm.name, vm.os_family, {
       ipAddress: net.guest_ip,
       prefixLen: net.prefix_len,
@@ -1196,6 +1165,18 @@ router.get('/:id/network', authorizeAny('vms.read.own', 'vms.read.all'), asyncHa
 router.post('/:id/network/reapply', authorizeAny('vms.update.own', 'vms.update.all'), asyncHandler(async (req, res) => {
   const vm = await loadVm(Number(req.params.id))
   assertVmAccess(req.user, vm, 'vms.update.own', 'vms.update.all')
+
+  // La misma compuerta que en el arranque, y por el mismo motivo: la red de una
+  // VM importada la arma otro --- tuneles, rutas, lo que haya --- y este boton
+  // la reescribiria desde adentro con lo que dice la base. Se rechaza en el
+  // servidor y no solo escondiendo el boton: una llamada directa a la API tiene
+  // que fallar igual.
+  if (!vm.xml_gestionado_por_panel) {
+    throw ApiError.conflict(
+      'La red de esta VM no la administra el panel: se importo del host y su configuracion vive afuera. ' +
+      'Se muestra, pero no se reescribe.'
+    )
+  }
 
   const net = shape(vm).network
   if (!net.guest_ip) throw ApiError.badRequest('La VM no tiene una IP asignada')

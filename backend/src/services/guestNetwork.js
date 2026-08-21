@@ -50,20 +50,20 @@ function estadoDeRed (domain, osFamily, params, opts) {
 }
 
 /**
- * Que puerta de enlace va ADENTRO del huesped.
+ * Que puerta de enlace va ADENTRO del huesped: la de su bridge.
  *
- * La regla vive aca, con el resto de lo que decide que se le escribe a una VM,
+ * Tenia dos ramas y un parametro mas. La otra era la de las VMs con IP publica
+ * dedicada, que salian por el gateway del pool en vez del bridge --- y el pool
+ * se fue entero con la poda. Con un solo modo de red, la regla es una linea.
+ *
+ * Sigue siendo una funcion y no `net.bridge_gateway` escrito en cada lado
  * porque la tienen que contestar igual el alta, la reinstalacion, la ficha y la
- * barra de progreso. Estaba copiada en cada uno de esos lugares y la copia que
- * se olvida de un caso no falla: configura una VM con la puerta de enlace de
- * otro modo de red y la deja sin salida, con el panel mostrando todo bien.
- *
- * La invariante que la hace tan corta: una VM `nat_shared` SIEMPRE tiene privada
- * y sale por el gateway de SU BRIDGE; una legacy `dedicated_ip` nunca la tiene y
- * sale por el del pool.
+ * barra de progreso, y una copia que se olvida de un caso no falla: configura la
+ * VM con la puerta de enlace equivocada y la deja sin salida, con el panel
+ * mostrando todo bien. Es exactamente lo que ya paso una vez.
  */
-function gatewayDelHuesped ({ privateIp, gateway, bridgeGateway }) {
-  return (privateIp ? (bridgeGateway || gateway) : (gateway || bridgeGateway)) || null
+function gatewayDelHuesped ({ bridgeGateway }) {
+  return bridgeGateway || null
 }
 
 module.exports = { ensureNetwork, ensureNetworkInBackground, estadoDeRed, gatewayDelHuesped, driverFor }

@@ -103,7 +103,7 @@ function cargarMailQueue ({ db, sendNow, render }) {
 const FILA = {
   id: 7,
   to_email: 'alguien@ejemplo.com',
-  template_key: 'vm.created.public',
+  template_key: 'vm.created.private',
   locale: 'es',
   variables: '{"vm_password":"secreta"}',
   attempts: 0

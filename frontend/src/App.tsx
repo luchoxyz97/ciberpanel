@@ -123,9 +123,9 @@ export function App () {
                 ruta quedaba abierta escribiéndola a mano en la URL. */}
             <Route path="admin/templates" element={<PermissionGuard perm="templates.write"><TemplatesPage /></PermissionGuard>} />
             <Route path="admin/audit" element={<PermissionGuard perm="audit.read"><AuditPage /></PermissionGuard>} />
-            {/* Los dos, con `billing.manage` y `settings.manage`: son
-                exclusivos del superadmin. Crear un código promocional ES
-                acreditar saldo, solo que diferido y en lote. */}
+            {/* Con `settings.manage`: es exclusiva del superadmin. Acá se
+                tocan los topes, los bloques de tiempo y los presupuestos —
+                todo lo que mueve plata. */}
             <Route path="admin/settings" element={<PermissionGuard perm="settings.manage"><SettingsPage /></PermissionGuard>} />
           </Route>
         </Routes>

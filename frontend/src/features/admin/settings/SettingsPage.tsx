@@ -12,6 +12,7 @@ import ShieldIcon from '@mui/icons-material/ShieldOutlined'
 import { settingsApi, type EmailTemplate } from '../../../api/endpoints'
 import { CapacidadDelHost } from './CapacidadDelHost'
 import { PresupuestoDeClases } from './PresupuestoDeClases'
+import { PaquetesDeTiempo } from './PaquetesDeTiempo'
 import { useAuthStore } from '../../../auth/store'
 import { qk } from '../../../shared/queryKeys'
 import { PANEL_NAME_QUERY_KEY } from '../../../app/usePanelName'
@@ -60,7 +61,6 @@ export function SettingsPage () {
 
   const [form, setForm] = useState({
     panel_name: '', logo_url: '', support_email: '', registration_enabled: false, allowed_email_domains: '',
-    trial_max_vms: 1, trial_delete_after_hours: 24
   })
 
   // La vista previa se retrasa a propósito: sin esto, cada tecla mientras se
@@ -79,8 +79,6 @@ export function SettingsPage () {
       allowed_email_domains: ajustes.data.allowed_email_domains || '',
       // `??` y no `||`: un tope guardado en 0 significa SIN TOPE, y con `||` se
       // leería como ausente y el formulario lo mostraría como 1.
-      trial_max_vms: ajustes.data.trial_max_vms ?? 1,
-      trial_delete_after_hours: ajustes.data.trial_delete_after_hours ?? 24
     })
   }, [ajustes.data])
 
@@ -94,8 +92,6 @@ export function SettingsPage () {
       support_email: form.support_email.trim() || null,
       registration_enabled: form.registration_enabled,
       allowed_email_domains: form.allowed_email_domains.trim() || null,
-      trial_max_vms: form.trial_max_vms,
-      trial_delete_after_hours: form.trial_delete_after_hours
     }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.appSettings })
@@ -226,46 +222,7 @@ export function SettingsPage () {
             </CardContent>
           </Card>
 
-          {/* Va acá, pegado al registro, porque es la otra mitad de la misma
-              pregunta: el registro decide QUIÉN entra y esto decide cuánto se
-              puede llevar mientras no haya pagado. No está con los topes del host
-              a propósito —esa pantalla tiene un interruptor general que apagaría
-              este límite en silencio— ni con los precios, que se congelan enteros
-              dentro de cada presupuesto. */}
-          <Card>
-            <CardContent>
-              <Stack spacing={2}>
-                <Typography variant="subtitle1">{t('admin.settings.trial.title')}</Typography>
-                <TextField
-                  type="number"
-                  label={t('admin.settings.trial.maxVms')}
-                  value={form.trial_max_vms}
-                  onChange={(e) => setForm({ ...form, trial_max_vms: Math.max(0, Number(e.target.value)) })}
-                  helperText={t('admin.settings.trial.maxVmsHint')}
-                />
-                {form.trial_max_vms === 0 && (
-                  <Alert severity="warning">{t('admin.settings.trial.noLimitWarning')}</Alert>
-                )}
-                <TextField
-                  type="number"
-                  label={t('admin.settings.trial.deleteAfter')}
-                  value={form.trial_delete_after_hours}
-                  onChange={(e) => setForm({ ...form, trial_delete_after_hours: Math.max(0, Number(e.target.value)) })}
-                  helperText={t('admin.settings.trial.deleteAfterHint')}
-                />
-                {/* Los dos extremos avisan, y dicen cosas distintas: en 0 no se
-                    borra nada y el disco abandonado queda para siempre; con un
-                    plazo puesto, el aviso es que esto destruye datos. */}
-                <Alert severity={form.trial_delete_after_hours === 0 ? 'info' : 'warning'}>
-                  {form.trial_delete_after_hours === 0
-                    ? t('admin.settings.trial.deleteOffNotice')
-                    : t('admin.settings.trial.deleteWarning', { hours: form.trial_delete_after_hours })}
-                </Alert>
-              </Stack>
-            </CardContent>
-          </Card>
-
-          <Card>
+            <Card>
             <CardContent>
               <Stack spacing={2}>
                 <Stack direction="row" spacing={1.5} alignItems="center">
@@ -368,6 +325,7 @@ export function SettingsPage () {
               lo que se toca a diario es el reparto; los topes del host se
               tocan cuando cambia el hierro, que es casi nunca. */}
           <PresupuestoDeClases onError={setError} />
+          <PaquetesDeTiempo onError={setError} />
           <CapacidadDelHost onError={setError} />
         </>
       )}

@@ -23,7 +23,7 @@ const { PLANTILLAS } = require('../config/emailTemplates')
  * ------------------------------------------------------------------------
  *
  * 1. **Escribia `null`, y la columna es `TEXT NOT NULL`** (ver la migracion
- *    `..._correo`). O sea que fallaba SIEMPRE, en las tres plantillas sensibles.
+ *    `..._correo`). O sea que fallaba SIEMPRE, en toda plantilla sensible.
  * 2. **Viajaba dentro del mismo UPDATE que marcaba la fila como enviada**, asi
  *    que al fallar se llevaba puesto el marcado: la fila volvia a `pending` y el
  *    correo -- que ya habia salido-- se entregaba de nuevo.

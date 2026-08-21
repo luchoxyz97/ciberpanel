@@ -34,7 +34,7 @@ export function RegisterPage () {
   const captcha = useRecaptcha()
   const settings = usePublicSettings()
 
-  const [form, setForm] = useState({ email: '', password: '', full_name: '', promo_code: '' })
+  const [form, setForm] = useState({ email: '', password: '', full_name: '' })
   const [error, setError] = useState<string | null>(null)
   const [campos, setCampos] = useState<Record<string, string>>({})
   const [enviando, setEnviando] = useState(false)
@@ -63,7 +63,6 @@ export function RegisterPage () {
         // defecto de la columna y el primer login desharía lo que la persona
         // acababa de elegir en esta misma pantalla.
         theme: themeId,
-        promo_code: form.promo_code.trim() || undefined,
         captcha_token: await captcha.ejecutar('register')
       })
       // El email viaja por `state` para que la pantalla siguiente pueda decir a
@@ -131,16 +130,6 @@ export function RegisterPage () {
             required
           />
 
-          <TextField
-            label={`${t('auth.register.promoCode')} (${t('common.form.optional')})`}
-            value={form.promo_code}
-            onChange={(e) => setForm({ ...form, promo_code: e.target.value.toUpperCase() })}
-            error={Boolean(campos.promo_code)}
-            helperText={campos.promo_code || t('auth.register.promoHint')}
-            // Los códigos se comparan sin distinguir mayúsculas, pero se
-            // muestran en mayúscula porque así se publican.
-            inputProps={{ style: { textTransform: 'uppercase' } }}
-          />
 
           <Button type="submit" variant="contained" size="large" disabled={enviando}>
             {enviando ? t('common.state.sending') : t('auth.register.submit')}

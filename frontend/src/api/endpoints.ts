@@ -1,6 +1,5 @@
 import { apiRequest, apiRequestWithMeta } from './client'
 import type { AuthUser, Role } from '../auth/store'
-import type { Periodo } from '../shared/constants'
 
 // --- Auth ---------------------------------------------------------------
 
@@ -237,9 +236,10 @@ export interface VmUsage {
 /**
  * Qué pasaría al aplicar una edición, sin aplicarla.
  *
- * Lo calcula el servidor y no el panel a propósito: las consecuencias salen de
- * las reglas de facturación y del cambio de red, y replicarlas acá sería
- * duplicar justo donde una copia se desincroniza.
+ * Lo calcula el servidor y no el panel a propósito: las reglas —que el disco no
+ * se achica, que la VM tiene que estar apagada, que el delta entre en el host—
+ * son suyas, y replicarlas acá sería duplicar justo donde una copia se
+ * desincroniza.
  */
 export interface EditPreview {
   aplicable: boolean
@@ -247,36 +247,7 @@ export interface EditPreview {
   problemas: string[]
   /** Consecuencias que conviene conocer pero no bloquean. */
   avisos: string[]
-  /**
-   * La excepción de superadministrador a la regla de cuentas de prueba, en dos
-   * booleanos y no en una frase adentro de `avisos`: el diálogo necesita un
-   * contrato para saber cuándo pedir la confirmación y cuándo mandar
-   * `override_trial_ip`, y una cadena en español no lo es.
-   *
-   * `necesaria` es del DUEÑO de la VM (¿su cuenta es de prueba?); `disponible`
-   * es de QUIEN MIRA (¿tiene el permiso para exceptuarla?).
-   */
-  excepcion_trial_ip: { necesaria: boolean, disponible: boolean }
-  plan: { id: number, name: string } | null
-  a_medida: boolean
   recursos: { vcpus: number, memory_mb: number, disk_gb: number }
-  /** Tener o no IP pública, que es lo único que cambia acá: el bridge no se toca. */
-  red: { tenia_publica: boolean, tendra_publica: boolean, cambia: boolean }
-  puertos: Array<{
-    id?: number
-    public_port?: number
-    private_port: number
-    protocol: string
-    kind: string
-    label?: string | null
-    efecto: string
-  }>
-  tarifa: {
-    antes_por_hora: number
-    despues_por_hora: number
-    antes_por_mes: number
-    despues_por_mes: number
-  }
   renombra: { de: string, a: string } | null
 }
 
@@ -547,57 +518,19 @@ export const templatesApi = {
 // --- Users ----------------------------------------------------------------
 
 export interface UserRow {
-  /** Minutos disponibles. Reemplaza al saldo en créditos. */
-  minutos?: number
   id: number
   email: string
   full_name: string
   status: 'active' | 'suspended'
-  credits: number
+  /** Tiempo a favor, en minutos enteros. Es lo que se muestra en la grilla. */
+  minutos: number
   /**
-   * Cuenta de prueba: todavía no hizo ninguna compra por la pasarela. Lo único
-   * que cambia es que no puede pedir una IP pública dedicada. Se apaga solo con
-   * el primer pago aprobado; el interruptor de la ficha existe para el caso
-   * inverso —conceder a mano— y no para restringir.
+   * El mismo saldo al ras, en segundos. Lo usa el diálogo de ajuste: parte de
+   * acá para llenar las cuatro ruedas, y sin el resto en segundos un ajuste de
+   * «una hora y media» redondearía el sobrante de la persona.
    */
-  is_trial: boolean
+  segundos: number
   role: { id: number, slug: string, name: string }
-}
-
-/**
- * Resumen de facturación de un usuario. Reemplazó al viejo informe de cuota:
- * lo que limita a alguien ya no es un tope de recursos sino su saldo.
- */
-export interface BillingSummary {
-  balance: number
-  currency: string
-  currency_position: 'prefix' | 'suffix'
-  suspend_below: number
-  /**
-   * Cuánto saldo hace falta por cada crédito/hora de tarifa para poder crear.
-   * Es un ciclo de cobro expresado en horas: con la cadencia de un minuto, 1/60.
-   * Lo manda el servidor porque sale de su configuración, no de una constante
-   * que el navegador pueda conocer.
-   */
-  min_hours_to_create: number
-  /**
-   * La cuenta todavía no hizo ninguna compra. Viaja acá y no en el usuario de la
-   * sesión porque esta respuesta ya es «las condiciones económicas de la cuenta»,
-   * que es exactamente lo que el trial es.
-   */
-  is_trial: boolean
-  /**
-   * El consumo por hora, y solo ese.
-   *
-   * Venían también `minute_burn`, `daily_burn` y `monthly_burn` —el mismo número
-   * por un factor de tabla—, y con la unidad de venta elegible la lista tendría
-   * que crecer una entrada por unidad. La conversión la hace
-   * `useUnidadDePrecio`, que ya tiene la tabla.
-   */
-  hourly_burn: number
-  /** `null` = sin consumo, o sea autonomía indefinida. */
-  runway_hours: number | null
-  usage: { vms: number, vcpus: number, memory_mb: number, disk_gb: number }
 }
 
 /**
@@ -611,139 +544,23 @@ export interface BillingSummary {
 export const MAX_PAGE_LIMIT = 100
 
 export const usersApi = {
-  /** Suma o resta minutos a una cuenta. Auditado; el motivo va a la bitácora. */
-  ajustarMinutos: (id: number, body: { amount: number, description?: string }) =>
-    apiRequest<{ minutos: number }>(`/users/${id}/minutos`, { method: 'POST', body }),
+  /**
+   * Ajusta el tiempo a favor de una cuenta. Auditado; el motivo va a la bitácora.
+   *
+   * En SEGUNDOS y no en minutos, porque la pantalla ofrece cuatro ruedas y el
+   * segundo es la unidad chica de todas. `segundos` suma o resta (con signo);
+   * `segundos_totales` fija el saldo exacto. Va uno de los dos, nunca los dos.
+   */
+  ajustarTiempo: (id: number, body: (
+    { segundos: number, segundos_totales?: never } |
+    { segundos_totales: number, segundos?: never }
+  ) & { description?: string }) =>
+    apiRequest<{ minutos: number, segundos: number }>(`/users/${id}/minutos`, { method: 'POST', body }),
   list: (params: { status?: string, role?: string, q?: string, page?: number, limit?: number } = {}) =>
     apiRequestWithMeta<UserRow[]>('/users', { query: params }),
   create: (body: Record<string, unknown>) => apiRequest<UserRow>('/users', { method: 'POST', body }),
   update: (id: number, body: Record<string, unknown>) => apiRequest<UserRow>(`/users/${id}`, { method: 'PATCH', body }),
-  remove: (id: number) => apiRequest<void>(`/users/${id}`, { method: 'DELETE' }),
-  usage: (id: number) => apiRequest<BillingSummary>(`/users/${id}/usage`)
-}
-
-// --- Planes y facturación --------------------------------------------------
-
-export interface Plan {
-  id: number
-  name: string
-  description: string | null
-  vcpus: number
-  memory_mb: number
-  disk_gb: number
-  /**
-   * La tarifa, siempre por hora: es la unidad en la que se guarda y se cobra.
-   * Para mostrarla en la unidad de venta del panel va `useUnidadDePrecio`.
-   */
-  price_per_hour: number
-  /**
-   * Precio de la IP pública SOLO para este plan. `null` = el plan no opina y
-   * sigue al global de facturación, que no es lo mismo que 0 ("la IP va
-   * incluida"). Para mostrar un precio usá siempre `effective_*`: la regla de
-   * herencia la resuelve el servidor.
-   */
-  price_per_public_ip_hour: number | null
-  effective_public_ip_price_per_hour: number
-  enabled: boolean
-  /**
-   * Si una cuenta de prueba puede elegirlo. Distinto de `enabled`, que saca el
-   * plan del catálogo: este lo deja a la vista pero sin poder elegirse.
-   */
-  trial_allowed: boolean
-  /**
-   * Ya resuelto para **quien pregunta**: `false` cuando el que mira es una cuenta
-   * de prueba y el plan no la admite.
-   *
-   * Viene calculado del servidor y no se deduce en la pantalla, porque el
-   * frontend no tiene forma confiable de saber si el usuario es trial —
-   * `AuthUser` no trae el flag y el `reason` de `/network/options` está
-   * enmascarado por precedencia.
-   */
-  selectable: boolean
-  /** Por qué no se puede elegir. `null` cuando sí se puede. */
-  not_selectable_reason: 'trial' | null
-  sort_order: number
-}
-
-export interface BillingSettings {
-  price_per_vcpu_hour: number
-  price_per_gb_ram_hour: number
-  price_per_gb_disk_hour: number
-  price_per_public_ip_hour: number
-  /** Cuánta PLATA cuesta un crédito. En 0, la compra no se ofrece. */
-  credit_price: number
-  /**
-   * Cómo se carga saldo: cobrando por pasarela, o no.
-   *
-   * El camino manual NO se elige acá: se **deriva**. Aparece si y sólo si la
-   * pasarela no está disponible —apagada, sin token, o sin precio—, porque es un
-   * respaldo y no una opción paralela.
-   *
-   * Apagar la pasarela ACÁ y no vaciando `MP_ACCESS_TOKEN` es lo que deja el
-   * barrido de pendientes andando: sin token, un pago hecho un minuto antes del
-   * apagado no se acredita nunca.
-   */
-  topup_mode: 'gateway' | 'manual'
-  /** Cómo pedir la recarga a mano. En `null` el panel muestra un texto genérico. */
-  manual_topup_instructions: string | null
-  /** Moneda real de cobro (ARS). NO es `currency`, que es la etiqueta interna. */
-  payment_currency: string
-  min_topup_credits: number
-  max_topup_credits: number
-  currency: string
-  /**
-   * Dónde va la etiqueta respecto del número. «créditos» va detrás y «$»
-   * delante, y del texto no se puede deducir sin adivinar.
-   */
-  currency_position: 'prefix' | 'suffix'
-  /**
-   * En qué unidad de tiempo se escribe y se muestra un precio en este panel.
-   *
-   * **No cambia lo que se cobra**: la tarifa se guarda por hora y se cobra
-   * prorrateada por segundo. Un plan de 10 por mes pasa a leerse 0,0137 por hora
-   * y sigue costando exactamente lo mismo.
-   *
-   * Va junto a `currency_position` porque es la misma clase de decisión: cómo se
-   * escribe un importe en este panel. No se lee directo desde una pantalla — va
-   * `useUnidadDePrecio`, que además trae los formateadores.
-   */
-  price_unit: Periodo
-  suspend_below: number
-}
-
-export interface CreditTransaction {
-  id: number
-  amount: number
-  balance_after: number
-  kind: 'topup' | 'charge' | 'adjustment' | 'refund'
-  vm_id: number | null
-  vm_name: string | null
-  description: string | null
-  created_at: string
-}
-
-export const plansApi = {
-  list: () => apiRequest<Plan[]>('/plans'),
-  create: (body: Record<string, unknown>) => apiRequest<Plan>('/plans', { method: 'POST', body }),
-  update: (id: number, body: Record<string, unknown>) => apiRequest<Plan>(`/plans/${id}`, { method: 'PATCH', body }),
-  remove: (id: number) => apiRequest<{ deleted: boolean }>(`/plans/${id}`, { method: 'DELETE' })
-}
-
-export const billingApi = {
-  me: () => apiRequest<BillingSummary>('/billing/me'),
-  transactions: (id: number, params: { page?: number, limit?: number } = {}) =>
-    apiRequestWithMeta<CreditTransaction[]>(`/billing/users/${id}/transactions`, { query: params }),
-  /**
-   * `exit_trial` saca a la cuenta del trial en la MISMA transacción que el
-   * movimiento. El backend sólo lo honra si además es una recarga positiva
-   * (`debeSalirDeTrial`): un reembolso o un ajuste negativo no habilitan una IP
-   * pública aunque la casilla venga tildada.
-   */
-  addCredits: (id: number, body: { amount: number, kind?: string, description?: string, exit_trial?: boolean }) =>
-    apiRequest<BillingSummary>(`/billing/users/${id}/credits`, { method: 'POST', body }),
-  settings: () => apiRequest<BillingSettings>('/billing/settings'),
-  updateSettings: (body: Partial<BillingSettings>) =>
-    apiRequest<BillingSettings>('/billing/settings', { method: 'PUT', body })
+  remove: (id: number) => apiRequest<void>(`/users/${id}`, { method: 'DELETE' })
 }
 
 // --- Audit ----------------------------------------------------------------

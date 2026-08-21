@@ -41,7 +41,6 @@ import { openConsoleWindow } from './consoleWindow'
 import { useWindowFocused } from '../../shared/useWindowFocused'
 import { errorMessage } from '../../shared/errorMessage'
 import { useToast } from '../../shared/useToast'
-import { useUnidadDePrecio } from '../../shared/useUnidadDePrecio'
 import { qk } from '../../shared/queryKeys'
 import { useT } from '../../i18n/t'
 import { useFormato } from '../../i18n/format'
@@ -114,7 +113,6 @@ function ConsumoTile ({ icon, label, detail, percent }: {
 
 export function VmDetailPage () {
   const t = useT()
-  const { precio, etiqueta, equivalencia } = useUnidadDePrecio()
   // Fecha y hora completas, no la corta: lo que la persona necesita saber es hasta
   // qué hora del día tiene para recargar.
   const { fecha: fechaDeBorrado } = useFormato()
@@ -771,21 +769,7 @@ export function VmDetailPage () {
                       <TableCell>
                         {vm.billing_exempt
                           ? <Chip size="small" variant="outlined" color="success" label={t('vms.list.noCharge')} />
-                          : <>
-                              {t('vms.detail.priceIn', { price: precio(vm.hourly_rate), unit: etiqueta })}
-                              {/* La equivalencia en otra cadencia, y el aviso de
-                                  que esta tarifa se congeló al crear la VM: no
-                                  tiene por qué coincidir con el precio actual
-                                  del plan, y sin decirlo parece un error. */}
-                              <Typography variant="caption" color="text.secondary" display="block">
-                                {t('vms.detail.rateFixed', { equivalence: equivalencia(vm.hourly_rate) })}
-                              </Typography>
-                              {tienePublica && (
-                                <Typography variant="caption" color="text.secondary" display="block">
-                                  {t('vms.detail.includesPublicIp')}
-                                </Typography>
-                              )}
-                            </>}
+                          : <Typography variant="body2" color="text.secondary">—</Typography>}
                       </TableCell>
                     </TableRow>
                   </TableBody>
@@ -886,8 +870,16 @@ export function VmDetailPage () {
                       una VM creada vacía nunca tuvo cloud-init.
 
                       Con el SO sin detectar no se ofrece: el script que se manda
-                      es distinto en cada uno y el backend lo rechaza. */}
-                  {(vm.os_family === 'windows' || vm.os_family === 'linux') && canUpdate && (
+                      es distinto en cada uno y el backend lo rechaza.
+
+                      Y no se ofrece tampoco cuando el XML no lo administra el
+                      panel. Esas son las VMs importadas del host: su red la arma
+                      otro —túneles, rutas, lo que haya— y este botón la
+                      reescribiría desde adentro con lo que dice la base, que es
+                      la forma más rápida de dejar sin conexión una máquina que
+                      andaba. El backend lo rechaza igual; esto sólo evita
+                      ofrecer un camino que termina en error. */}
+                  {(vm.os_family === 'windows' || vm.os_family === 'linux') && canUpdate && vm.xml_gestionado_por_panel && (
                     // Mismo criterio que el reseteo de contraseña: reparar la red
                     // entra por el guest agent y por ningún otro lado, así que sin
                     // agente el botón dice por qué en vez de fallar al apretarlo.
@@ -903,6 +895,17 @@ export function VmDetailPage () {
                   )}
                 </Stack>
               </Stack>
+
+              {/* Y se dice, en vez de que el botón desaparezca sin explicación:
+                  quien mira tiene que saber que lo que ve es el estado real pero
+                  que el panel no es quien lo decide. */}
+              {!vm.xml_gestionado_por_panel && (
+                <Alert severity="info" sx={{ mb: 1 }}>
+                  La red de esta máquina <b>se muestra, no se administra</b>. Se
+                  importó del host y su configuración —el túnel, las rutas, la
+                  IP de adentro— vive afuera del panel.
+                </Alert>
+              )}
 
               {netQuery.isLoading && <CircularProgress size={20} />}
               {netQuery.data && netQuery.data.adapters.length === 0 && (

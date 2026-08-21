@@ -244,9 +244,9 @@ async function appSettings (trx = db) {
  * horario: la respuesta sigue siendo el 200 generico. Un 429 solo en ese caso
  * delataria que la cuenta existe.
  *
- * El orden de las compuertas tambien importa: el codigo promocional y el dominio
- * se validan ANTES de mirar si el correo existe, asi su rechazo no depende de la
- * existencia de la cuenta.
+ * El orden de las compuertas tambien importa: el dominio se valida ANTES de
+ * mirar si el correo existe, asi su rechazo no depende de la existencia de la
+ * cuenta.
  */
 router.post('/register', requireCaptcha('register'), validate(registerSchema), asyncHandler(async (req, res) => {
   const settings = await appSettings()
@@ -359,15 +359,7 @@ router.post('/verify', validate(tokenSchema), asyncHandler(async (req, res) => {
       await trx('users').where({ id: userId }).update({ email_verified_at: trx.fn.now() })
     }
 
-    // El canje va EN ESTA transaccion, no despues: si fallara por afuera
-    // quedaria una cuenta activada sin el saldo que se le prometio, y sin forma
-    // de reintentarlo porque el token ya se consumio.
-    //
-    // Si el codigo se agoto o vencio mientras el usuario tardaba en abrir el
-    // correo, `canjear` devuelve null y la cuenta se activa IGUAL: verificar es
-    // un acto suyo y no puede quedar rehen de una campaña que termino.
-
-    return { userId, activada: user.status === 'pending', promo }
+    return { userId, activada: user.status === 'pending' }
   })
 
   await audit.record(req, { action: 'auth.verify', targetType: 'user', targetId: resultado.userId, details: null })

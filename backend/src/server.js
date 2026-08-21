@@ -16,7 +16,6 @@ const networkEngine = require('./services/networkEngine')
 const mailer = require('./services/mailer')
 const mailQueue = require('./services/mailQueue')
 const authTokens = require('./services/authTokens')
-const trialAccounts = require('./services/trialAccounts')
 const vmProvisioning = require('./services/vmProvisioning')
 const vmAutostart = require('./services/vmAutostart')
 const privateIpAllocator = require('./services/privateIpAllocator')
@@ -387,101 +386,6 @@ async function purgarEnfriamientoDeIps () {
   }
 }
 
-/**
- * Barrido de VMs de prueba vencidas: las borra de verdad.
- *
- * Es la PRIMERA accion destructiva automatica del panel, y todo lo que sigue esta
- * escrito con eso en mente.
- *
- * Va con `setTimeout` encadenado y no con `setInterval` por el mismo motivo que
- * el ciclo de cobro, pero con la apuesta mas alta: borrar una VM incluye apagar
- * el dominio y esperar hasta diez segundos por cada una, asi que una pasada con
- * varias VMs puede tardar mas que el intervalo. Con `setInterval`, dos pasadas
- * concurrentes elegirian la misma VM -- la primera todavia no borro la fila-- y la
- * segunda se comeria un 409 de `beginOp`. No romperia nada, pero ensuciaria el
- * log con errores que no son errores.
- *
- * `deleteVm` regenera el ruleset de nftables por VM. Con borrados de a una eso no
- * se nota, y no se optimiza a una sola pasada final a proposito: hacerlo obligaria
- * a partir `deleteVm` en dos, y una funcion que borra una VM PERO deja el firewall
- * a medias es una trampa para el proximo que la llame desde otro lado.
- */
-let trialSweepTimer = null
-
-async function runTrialSweep () {
-  try {
-    const vencidas = await trialAccounts.vmsDePruebaVencidas()
-    let borradas = 0
-
-    for (const vm of vencidas) {
-      try {
-        // Se revalida contra la base antes de tocar nada. Entre el SELECT de
-        // arriba y este instante el dueño pudo recargar: el ciclo de cobro le
-        // reanima la VM y le limpia la fecha, y borrarla igual seria destruir algo
-        // que la persona acaba de pagar para conservar. Es la misma precaucion que
-        // toma `barrerPendientes` antes de marcar un pago vencido.
-        const sigueVencida = await db('vms')
-          .where({ id: vm.id, created_by_trial: true, admin_suspended: true })
-          .whereRaw('trial_delete_after < NOW()')
-          .first()
-        if (!sigueVencida) continue
-
-        await vmProvisioning.deleteVm(vm)
-        borradas++
-
-        // Sin actor: la fila queda con `actor_user_id` NULL, que la bitacora ya
-        // soporta. El `reason` es lo que hace util al registro -- sin el, una baja
-        // automatica se lee igual que una que pidio el usuario.
-        await audit.record({}, {
-          action: 'vm.delete',
-          targetType: 'vm',
-          targetId: vm.id,
-          details: { name: vm.name, reason: 'trial_expired' }
-        })
-
-        await avisarBorradoDePrueba(vm)
-      } catch (err) {
-        // Por VM y no por pasada: una que este en pleno alta devuelve 409 desde
-        // `beginOp`, y sin este catch esa sola cancelaria el barrido de todas las
-        // demas. Se saltea y se reintenta en la corrida siguiente.
-        console.error(`[trial] no se pudo borrar la VM de prueba ${vm.name}: ${err.message}`)
-      }
-    }
-
-    if (borradas) console.log(`[trial] ${borradas} VM(s) de prueba borradas por vencimiento`)
-  } catch (err) {
-    console.error(`[trial] el barrido de VMs de prueba fallo: ${err.message}`)
-  } finally {
-    await purgarEnfriamientoDeIps()
-    if (config.trial.sweepIntervalMs > 0) {
-      trialSweepTimer = setTimeout(runTrialSweep, config.trial.sweepIntervalMs)
-    }
-  }
-}
-
-/** El aviso posterior. No puede hacer fracasar un borrado ya cometido. */
-async function avisarBorradoDePrueba (vm) {
-  try {
-    if (!mailer.isConfigured()) return
-    const dueño = await db('users').where({ id: vm.owner_user_id }).select('id', 'email', 'full_name', 'locale').first()
-    if (!dueño) return
-    await mailQueue.enqueue({
-      userId: dueño.id,
-      to: dueño.email,
-      templateKey: 'vm.trialDeleted',
-      locale: dueño.locale || 'es',
-      variables: { full_name: dueño.full_name, vm_name: vm.name }
-    })
-  } catch (err) {
-    console.error(`[mail] no se pudo avisar el borrado de la VM de prueba ${vm.name}: ${err.message}`)
-  }
-}
-
-if (config.trial.sweepIntervalMs > 0) {
-  // Se demora un minuto igual que los otros barridos, para no competir con el
-  // arranque -- y menos este, que la primera vez puede encontrar trabajo acumulado.
-  trialSweepTimer = setTimeout(runTrialSweep, 60_000)
-}
 
 /**
  * Worker de la cola de correo.
@@ -571,7 +475,6 @@ async function shutdown (signal) {
   // Sin esto, un ciclo agendado mantiene vivo el event loop y el proceso no sale.
   if (networkTimer) clearTimeout(networkTimer)
   if (mailTimer) clearTimeout(mailTimer)
-  if (trialSweepTimer) clearTimeout(trialSweepTimer)
   if (buildWatchTimer) clearTimeout(buildWatchTimer)
   if (sesionesTimer) clearTimeout(sesionesTimer)
   clearInterval(consoleSweep)

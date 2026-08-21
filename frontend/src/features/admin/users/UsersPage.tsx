@@ -3,8 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Box, Typography, Button, Stack, Dialog, DialogTitle, DialogContent, DialogActions,
   TextField, MenuItem, Chip, useMediaQuery, useTheme, Alert, IconButton, Menu,
-  ListItemIcon, Grid2 as Grid, InputAdornment,
-  Switch, FormControlLabel
+  ListItemIcon, InputAdornment, ToggleButton, ToggleButtonGroup,
 } from '@mui/material'
 import { DataGrid, type GridColDef } from '@mui/x-data-grid'
 import AddIcon from '@mui/icons-material/Add'
@@ -18,7 +17,6 @@ import SearchIcon from '@mui/icons-material/SearchOutlined'
 import { usersApi, rolesApi, MAX_PAGE_LIMIT, type UserRow } from '../../../api/endpoints'
 import { useAuthStore } from '../../../auth/store'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
-import { useFormato } from '../../../i18n/format'
 import { errorMessage, erroresPorCampo } from '../../../shared/errorMessage'
 import { useToast } from '../../../shared/useToast'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
@@ -26,21 +24,25 @@ import { PageHeader } from '../../../shared/PageHeader'
 import { qk } from '../../../shared/queryKeys'
 import { CATALOGO_STALE_MS } from '../../../app/queryClient'
 import { useT } from '../../../i18n/t'
-import { Trans } from '../../../i18n/Trans'
+import {
+  RuedasDeTiempo, RELOJ_CERO, relojDesdeSegundos, segundosDeReloj, tiempoLegible
+} from '../../../shared/Reloj'
 
-const EMPTY_CREATE = { email: '', password: '', full_name: '', role: 'user', status: 'active', credits: '0' }
+const EMPTY_CREATE = { email: '', password: '', full_name: '', role: 'user', status: 'active', minutos: '0' }
+
 /**
- * `exit_trial` arranca en `false` SIEMPRE, y el default inteligente se aplica al
- * abrir el diálogo (ver el `useEffect` de más abajo). Poner el default acá lo
- * dejaría pegado entre dos usuarios distintos, que es justo el error que
- * habilita una IP pública sin querer.
+ * El diálogo de tiempo arranca en modo «sumar» y con las ruedas en cero.
+ *
+ * En sumar y no en «poner exacto» a propósito: regalar media hora es la
+ * operación de todos los días, y fijar el saldo es la excepción. Que el modo
+ * riesgoso —el que puede borrar de un saque el tiempo que alguien compró— pida
+ * un clic extra es justamente lo que se busca.
  */
-const EMPTY_CREDITOS = { amount: '', description: '', exit_trial: false }
+const EMPTY_TIEMPO = { modo: 'sumar' as 'sumar' | 'restar' | 'exacto', reloj: RELOJ_CERO, description: '' }
 
 /** Un cargo trae el nombre de la VM; el resto de los movimientos, no. */
 
 export function UsersPage () {
-  const { credito } = useFormato()
   const t = useT()
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('md'))
@@ -52,9 +54,9 @@ export function UsersPage () {
   const [createOpen, setCreateOpen] = useState(false)
   const [createForm, setCreateForm] = useState(EMPTY_CREATE)
   const [editUser, setEditUser] = useState<UserRow | null>(null)
-  const [editForm, setEditForm] = useState({ email: '', full_name: '', role: 'user', status: 'active', password: '', is_trial: false })
-  const [creditsUser, setCreditsUser] = useState<UserRow | null>(null)
-  const [creditsForm, setCreditsForm] = useState({ ...EMPTY_CREDITOS })
+  const [editForm, setEditForm] = useState({ email: '', full_name: '', role: 'user', status: 'active', password: '' })
+  const [tiempoUser, setTiempoUser] = useState<UserRow | null>(null)
+  const [tiempoForm, setTiempoForm] = useState({ ...EMPTY_TIEMPO })
   const [deleteUser, setDeleteUser] = useState<UserRow | null>(null)
   const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null)
   const [menuUser, setMenuUser] = useState<UserRow | null>(null)
@@ -68,7 +70,7 @@ export function UsersPage () {
 
   const canWrite = hasPermission('users.write')
   const canDelete = hasPermission('users.delete')
-  const canCredits = hasPermission('credits.manage')
+  const canTiempo = hasPermission('billing.manage')
   const canMakeAdmin = hasPermission('roles.assign.admin')
 
   const query = useQuery({ queryKey: qk.users, queryFn: () => usersApi.list({ limit: MAX_PAGE_LIMIT }) })
@@ -107,7 +109,7 @@ export function UsersPage () {
   const createMutation = useMutation({
     // `credits` viaja como número: el formulario lo guarda como texto para que
     // el campo se pueda vaciar mientras se tipea, pero la API espera number.
-    mutationFn: () => usersApi.create({ ...createForm, credits: Number(createForm.credits) || 0 }),
+    mutationFn: () => usersApi.create({ ...createForm, minutos: Number(createForm.minutos) || 0 }),
     onSuccess: () => {
       invalidate(); setCreateOpen(false); setCreateForm(EMPTY_CREATE); setCreateErrores({}); setToast(t('users.toast.created'))
     },
@@ -121,25 +123,29 @@ export function UsersPage () {
         email: editForm.email, full_name: editForm.full_name, role: editForm.role, status: editForm.status
       }
       if (editForm.password) body.password = editForm.password
-      // Solo para cuentas de rol `user`: el trial no aplica a un administrador y
-      // el backend rechaza el `true`. Se manda por rol y no por "es otro", que es
-      // la misma condición que decide si el interruptor se dibuja.
-      if (editForm.role === 'user') body.is_trial = editForm.is_trial
       return usersApi.update(editUser!.id, body)
     },
     onSuccess: () => { invalidate(); setEditUser(null); setEditErrores({}); setToast(t('users.toast.updated')) },
     onError: (e) => { onError(e); setEditErrores(erroresPorCampo(e)) }
   })
-  const creditsMutation = useMutation({
-    mutationFn: () => usersApi.ajustarMinutos(creditsUser!.id, {
-      amount: Number(creditsForm.amount),
-      description: creditsForm.description || undefined
-    }),
-    onSuccess: () => {
+  const tiempoMutation = useMutation({
+    mutationFn: () => {
+      const segundos = segundosDeReloj(tiempoForm.reloj)
+      const description = tiempoForm.description || undefined
+      // Los tres modos terminan en la misma ruta, pero el «exacto» manda otro
+      // campo: el backend distingue sumar de fijar y lo deja anotado así en la
+      // bitácora. Deducirlo allá de un número con signo sería adivinar.
+      return usersApi.ajustarTiempo(tiempoUser!.id, tiempoForm.modo === 'exacto'
+        ? { segundos_totales: segundos, description }
+        : { segundos: tiempoForm.modo === 'restar' ? -segundos : segundos, description })
+    },
+    onSuccess: (r) => {
       invalidate()
-      qc.invalidateQueries({ queryKey: ['usage', creditsUser!.id] })
-      qc.invalidateQueries({ queryKey: ['ledger', creditsUser!.id] })
-      setCreditsForm({ ...EMPTY_CREDITOS })
+      // El diálogo NO se cierra: el caso normal es mirar el total nuevo y, si
+      // hace falta, corregir. Lo que se limpia son las ruedas, para que un
+      // segundo clic sin querer no vuelva a regalar lo mismo.
+      setTiempoUser((u) => (u ? { ...u, minutos: r.minutos, segundos: r.segundos } : u))
+      setTiempoForm((f) => ({ ...f, reloj: RELOJ_CERO }))
       setToast(t('users.toast.movementRecorded'))
     },
     onError
@@ -156,18 +162,32 @@ export function UsersPage () {
   })
 
   function openEdit (u: UserRow) {
-    setEditForm({ email: u.email, full_name: u.full_name, role: u.role.slug, status: u.status, password: '', is_trial: u.is_trial })
+    setEditForm({ email: u.email, full_name: u.full_name, role: u.role.slug, status: u.status, password: '' })
     setEditUser(u)
     setError(null)
     setEditErrores({})
     setMenuAnchor(null)
   }
 
-  function openCredits (u: UserRow) {
-    setCreditsUser(u)
-    // El formulario lo limpia el `useEffect` de `creditsUser`, que además aplica
-    // el default de «sacar del trial». Limpiarlo también acá dejaría dos lugares
-    // decidiendo lo mismo y uno de los dos se olvidaría del default.
+  /**
+   * Cómo queda el saldo si se aplica lo que hay escrito.
+   *
+   * Se calcula acá y no en el servidor porque tiene que verse ANTES de apretar:
+   * es lo que convierte «restar 3 horas» en «va a quedar en 12 minutos». El piso
+   * en cero espeja al backend, que no deja saldo negativo — sin él, la pantalla
+   * prometería «-2 h», que no es un estado que exista.
+   */
+  const quedaEn = (() => {
+    const tiene = tiempoUser?.segundos ?? 0
+    const pedido = segundosDeReloj(tiempoForm.reloj)
+    if (tiempoForm.modo === 'exacto') return pedido
+    return Math.max(0, tiempoForm.modo === 'restar' ? tiene - pedido : tiene + pedido)
+  })()
+
+  function openTiempo (u: UserRow) {
+    setTiempoUser(u)
+    setTiempoForm({ ...EMPTY_TIEMPO })
+    setError(null)
     setMenuAnchor(null)
   }
 
@@ -190,10 +210,13 @@ export function UsersPage () {
       )
     },
     {
-      field: 'credits', headerName: t('users.credits'), width: 110, align: 'right', headerAlign: 'right',
+      // El saldo del ciber es TIEMPO, no plata: son minutos enteros y se
+      // escriben como tales. Con el formateador de créditos salían «47,000000»,
+      // que en una grilla que se lee desde el teléfono es ruido puro.
+      field: 'minutos', headerName: t('users.minutes'), width: 110, align: 'right', headerAlign: 'right',
       renderCell: (p) => (
-        <Typography variant="body2" color={p.row.credits <= 0 ? 'error.main' : 'inherit'}>
-          {credito(Number(p.row.credits))}
+        <Typography variant="body2" color={Number(p.row.minutos) <= 0 ? 'text.secondary' : 'inherit'}>
+          {Math.floor(Number(p.row.minutos) || 0)}
         </Typography>
       )
     },
@@ -243,8 +266,8 @@ export function UsersPage () {
             <ListItemIcon><EditIcon fontSize="small" /></ListItemIcon> {t('common.actions.edit')}
           </MenuItem>
         )}
-        {canCredits && (
-          <MenuItem onClick={() => openCredits(menuUser!)}>
+        {canTiempo && (
+          <MenuItem onClick={() => openTiempo(menuUser!)}>
             <ListItemIcon><PaymentsIcon fontSize="small" /></ListItemIcon> {t('users.credits')}
           </MenuItem>
         )}
@@ -290,10 +313,10 @@ export function UsersPage () {
               onChange={(e) => setCreateForm({ ...createForm, role: e.target.value })}>
               {opcionesDeRol}
             </TextField>
-            {canCredits && (
-              <TextField label={t('users.initialCredits')} type="number" fullWidth value={createForm.credits}
-                helperText={t('users.initialCreditsHint')}
-                onChange={(e) => setCreateForm({ ...createForm, credits: e.target.value })} />
+            {canTiempo && (
+              <TextField label="Minutos de regalo" type="number" fullWidth value={createForm.minutos}
+                helperText="Tiempo con el que arranca la cuenta. Después se ajusta desde «Tiempo»."
+                onChange={(e) => setCreateForm({ ...createForm, minutos: e.target.value })} />
             )}
           </Stack>
         </DialogContent>
@@ -325,9 +348,10 @@ export function UsersPage () {
               onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}>
               {opcionesDeRol}
             </TextField>
-            {canCredits && (
+            {canTiempo && (
               <Alert severity="info" icon={<PaymentsIcon fontSize="small" />}>
-                <Trans k="users.creditsNotice" c={{ b: <b /> }} v={{ credits: t('users.credits') }} />
+                El tiempo a favor no se toca acá: va por <b>Tiempo</b>, en el menú
+                de la fila, que además lo deja anotado en la bitácora.
               </Alert>
             )}
             <TextField select label={t('users.status')} fullWidth value={editForm.status}
@@ -345,21 +369,6 @@ export function UsersPage () {
                 administrador no puede marcarse a sí mismo ni marcar a otro. De
                 paso queda reactiva dentro del diálogo — cambiar el rol a
                 Administrador acá arriba hace desaparecer el interruptor. */}
-            {editForm.role === 'user' && (
-              <FormControlLabel
-                sx={{ alignItems: 'flex-start', ml: 0 }}
-                control={
-                  <Switch checked={editForm.is_trial}
-                    onChange={(e) => setEditForm({ ...editForm, is_trial: e.target.checked })} />
-                }
-                label={
-                  <Box sx={{ pt: 1 }}>
-                    <Typography variant="body2">{t('users.trial')}</Typography>
-                    <Typography variant="caption" color="text.secondary">{t('users.trialHelp')}</Typography>
-                  </Box>
-                }
-              />
-            )}
           </Stack>
         </DialogContent>
         <DialogActions>
@@ -375,32 +384,74 @@ export function UsersPage () {
           auditado, igual que iba el movimiento de saldo: dar tiempo es una
           operación con consecuencia económica y en dos meses «¿por qué esta
           cuenta tenía tres horas?» tiene que tener respuesta. */}
-      <Dialog open={Boolean(creditsUser)} onClose={() => setCreditsUser(null)} fullWidth maxWidth="sm">
-        <DialogTitle>Tiempo de {creditsUser?.email || ''}</DialogTitle>
+      <Dialog open={Boolean(tiempoUser)} onClose={() => setTiempoUser(null)} fullWidth maxWidth="sm">
+        <DialogTitle>Tiempo de {tiempoUser?.email || ''}</DialogTitle>
         <DialogContent>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Tiene <b>{creditsUser?.minutos ?? 0} minutos</b> disponibles.
+          <ErrorAlert error={error} onClose={() => setError(null)} />
+
+          {/* El saldo actual, arriba y en grande. Es el número contra el que se
+              decide cuánto dar, y tenerlo a la vista mientras se escribe evita
+              el ajuste que se hace dos veces porque no se sabía de cuánto se
+              partía. */}
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>Ahora tiene</Typography>
+          <Typography variant="h5" sx={{ mb: 2, fontWeight: 600 }}>
+            {tiempoLegible(tiempoUser?.segundos ?? 0)}
           </Typography>
-          <Grid container spacing={2} sx={{ mb: 1 }}>
-            <Grid size={{ xs: 12, sm: 4 }}>
-              <TextField fullWidth type="number" label="Minutos" value={creditsForm.amount}
-                helperText="Positivo suma, negativo resta"
-                onChange={(e) => setCreditsForm({ ...creditsForm, amount: e.target.value })} />
-            </Grid>
-            <Grid size={{ xs: 12, sm: 8 }}>
-              <TextField fullWidth label="Motivo" value={creditsForm.description}
-                helperText="Queda en la bitácora"
-                onChange={(e) => setCreditsForm({ ...creditsForm, description: e.target.value })} />
-            </Grid>
-          </Grid>
-          <Button variant="contained" sx={{ mb: 2 }}
-            disabled={!creditsForm.amount || Number(creditsForm.amount) === 0 || creditsMutation.isPending}
-            onClick={() => { setError(null); creditsMutation.mutate() }}>
-            Ajustar el tiempo
-          </Button>
+
+          <ToggleButtonGroup
+            exclusive size="small" fullWidth value={tiempoForm.modo} sx={{ mb: 2 }}
+            onChange={(_e, v) => {
+              if (!v) return
+              // Al pasar a «poner exacto», las ruedas se llenan con lo que la
+              // persona TIENE. Es la única forma de que fijar el saldo sea
+              // editarlo: con las ruedas en cero, el modo exacto es un botón que
+              // borra el tiempo de alguien y nada más.
+              setTiempoForm((f) => ({
+                ...f, modo: v,
+                reloj: v === 'exacto' ? relojDesdeSegundos(tiempoUser?.segundos ?? 0) : RELOJ_CERO
+              }))
+            }}
+          >
+            <ToggleButton value="sumar">Sumar</ToggleButton>
+            <ToggleButton value="restar">Restar</ToggleButton>
+            <ToggleButton value="exacto">Poner exacto</ToggleButton>
+          </ToggleButtonGroup>
+
+          <RuedasDeTiempo
+            valor={tiempoForm.reloj}
+            disabled={tiempoMutation.isPending}
+            onChange={(reloj) => setTiempoForm({ ...tiempoForm, reloj })}
+          />
+
+          {/* Cómo queda, calculado acá y antes de apretar. Es el aviso que
+              convierte «restar 3 horas» en «va a quedar en 12 minutos» — que es
+              la información con la que uno decide, y la que hace ver el error de
+              tipeo antes de cometerlo. */}
+          {segundosDeReloj(tiempoForm.reloj) > 0 && (
+            <Alert severity={quedaEn < (tiempoUser?.segundos ?? 0) ? 'warning' : 'info'} sx={{ mt: 2 }}>
+              Va a quedar en <b>{tiempoLegible(quedaEn)}</b>.
+            </Alert>
+          )}
+
+          <TextField
+            fullWidth label="Motivo" sx={{ mt: 2 }} value={tiempoForm.description}
+            helperText="Queda en la bitácora. En dos meses es la única respuesta a «¿por qué esta cuenta tenía tres horas?»."
+            onChange={(e) => setTiempoForm({ ...tiempoForm, description: e.target.value })}
+          />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setCreditsUser(null)}>{t('common.actions.close')}</Button>
+          <Button onClick={() => setTiempoUser(null)}>{t('common.actions.close')}</Button>
+          <Button
+            variant="contained"
+            color={tiempoForm.modo === 'sumar' ? 'primary' : 'warning'}
+            disabled={tiempoMutation.isPending ||
+              // En «exacto» sí se permite el cero: poner a alguien en cero es una
+              // operación legítima. En sumar y restar, cero no es nada.
+              (tiempoForm.modo !== 'exacto' && segundosDeReloj(tiempoForm.reloj) === 0)}
+            onClick={() => { setError(null); tiempoMutation.mutate() }}
+          >
+            {tiempoMutation.isPending ? 'Guardando…' : 'Aplicar'}
+          </Button>
         </DialogActions>
       </Dialog>
 
