@@ -12,7 +12,6 @@ import LayersIcon from '@mui/icons-material/LayersOutlined'
 import PublicIcon from '@mui/icons-material/PublicOutlined'
 import HistoryIcon from '@mui/icons-material/HistoryOutlined'
 import HubIcon from '@mui/icons-material/HubOutlined'
-import ReceiptLongIcon from '@mui/icons-material/ReceiptLongOutlined'
 import AddCardIcon from '@mui/icons-material/AddCardOutlined'
 import VpnKeyIcon from '@mui/icons-material/VpnKeyOutlined'
 import LanIcon from '@mui/icons-material/LanOutlined'
@@ -94,7 +93,6 @@ const NAV_SECTIONS: NavSection[] = [
       // En «Recursos» y no en «Administración»: cotizar es algo que hace el
       // usuario para decidir qué contratar, igual que armar una VPN. Un solo
       // ítem y no dos: la misma pantalla le muestra al equipo los de todos.
-      { label: 'common.nav.quotes', icon: <ReceiptLongIcon />, path: '/presupuestos', perm: 'quotes.read.own' },
       // En «Recursos» por el mismo criterio: cargar saldo es algo que hace el
       // usuario para sí mismo. Acreditarle saldo a OTRO sigue estando en
       // Administración, con `credits.manage`, que es un permiso distinto.

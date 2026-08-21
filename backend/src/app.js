@@ -165,11 +165,6 @@ app.use('/api/vpn', require('./routes/vpn'))
 // entre ellas. Montarlas juntas invitaria a compartir permisos y validaciones
 // que no significan lo mismo.
 app.use('/api/vpc', require('./routes/vpc'))
-// Aparte de `/api/billing` aunque lea sus precios: un presupuesto no mueve saldo
-// ni cobra nada. Es un documento con su propio ciclo de vida (se arma, se
-// guarda, se baja en PDF, se borra), y colgarlo de la ruta de facturacion lo
-// mezclaria con los endpoints que si tocan el dinero de una cuenta.
-app.use('/api/quotes', require('./routes/quotes'))
 app.use('/api/support', require('./routes/support'))
 app.use('/api/audit', require('./routes/audit'))
 // `settings` monta su propia autenticacion adentro: `GET /settings/public` es

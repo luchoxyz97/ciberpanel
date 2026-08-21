@@ -9,7 +9,6 @@ import vms from './vms.json'
 import dashboard from './dashboard.json'
 import consola from './console.json'
 import billing from './billing.json'
-import quotes from './quotes.json'
 
 /**
  * El catálogo inglés.
@@ -34,5 +33,4 @@ export default {
   ...dashboard,
   ...consola,
   ...billing,
-  ...quotes
 } as Record<string, string>

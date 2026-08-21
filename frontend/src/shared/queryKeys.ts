@@ -86,15 +86,10 @@ export const qk = {
   supportTicketsAll: ['support-tickets'] as const,
   supportTicket: (id: number) => ['support-ticket', id] as const,
   /** Mismo criterio que los tickets: los filtros van DENTRO de la clave. */
-  quotes: (filtros: Record<string, unknown> = {}) => ['quotes', filtros] as const,
   /** Solo para invalidar: react-query matchea por prefijo. */
-  quotesAll: ['quotes'] as const,
-  quote: (id: number) => ['quote', id] as const,
-  quotesCatalog: ['quotes-catalog'] as const,
   /**
    * El informe del simulador. El payload entero va en la clave: dos canastas
    * distintas son dos respuestas distintas, y compartir clave haría que el
    * informe de una pisara el de la otra mientras se tipea.
    */
-  quotePreview: (payload: unknown) => ['quote-preview', payload] as const
 }

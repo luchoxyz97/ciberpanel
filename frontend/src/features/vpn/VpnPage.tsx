@@ -18,7 +18,6 @@ import { PageHeader } from '../../shared/PageHeader'
 import { EmptyState } from '../../shared/EmptyState'
 import { SelectorDeMaquinas } from '../../shared/SelectorDeMaquinas'
 import { useToast } from '../../shared/useToast'
-import { CtaPresupuesto } from '../../shared/CtaPresupuesto'
 
 /**
  * Las redes VPN del usuario.
@@ -126,7 +125,6 @@ export function VpnPage () {
           />
           <Typography variant="subtitle2" sx={{ mb: 1 }}>{t('vpn.whichVms')}</Typography>
           <SelectorDeMaquinas seleccionadas={maquinas} onChange={setMaquinas} />
-          <CtaPresupuesto contexto="vpn" sx={{ mt: 2 }} />
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setOpen(false)}>{t('common.actions.cancel')}</Button>

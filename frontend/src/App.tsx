@@ -51,9 +51,6 @@ const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((m)
 const VpnPage = lazy(() => import('./features/vpn/VpnPage').then((m) => ({ default: m.VpnPage })))
 const TopUpPage = lazy(() => import('./features/billing/TopUpPage').then((m) => ({ default: m.TopUpPage })))
 const PaymentResultPage = lazy(() => import('./features/billing/PaymentResultPage').then((m) => ({ default: m.PaymentResultPage })))
-const QuoteListPage = lazy(() => import('./features/quotes/QuoteListPage').then((m) => ({ default: m.QuoteListPage })))
-const QuoteBuilderPage = lazy(() => import('./features/quotes/QuoteBuilderPage').then((m) => ({ default: m.QuoteBuilderPage })))
-const QuoteDetailPage = lazy(() => import('./features/quotes/QuoteDetailPage').then((m) => ({ default: m.QuoteDetailPage })))
 const VpnNetworkPage = lazy(() => import('./features/vpn/VpnNetworkPage').then((m) => ({ default: m.VpnNetworkPage })))
 const VpcPage = lazy(() => import('./features/vpc/VpcPage').then((m) => ({ default: m.VpcPage })))
 const VpcNetworkPage = lazy(() => import('./features/vpc/VpcNetworkPage').then((m) => ({ default: m.VpcNetworkPage })))
@@ -116,13 +113,6 @@ export function App () {
                 lista lo propio de quien entra. */}
             <Route path="redes-internas" element={<PermissionGuard perm="vpc.read.own"><VpcPage /></PermissionGuard>} />
             <Route path="redes-internas/:id" element={<PermissionGuard perm="vpc.read.own"><VpcNetworkPage /></PermissionGuard>} />
-            {/* En castellano como `/soporte`. `quotes.read.own` y no `.all`:
-                la pantalla lista lo propio de quien entra y el backend acota la
-                consulta por dueño; un admin tiene el permiso igual por herencia.
-                El armador pide `quotes.create`, que es lo que de verdad hace. */}
-            <Route path="presupuestos" element={<PermissionGuard perm="quotes.read.own"><QuoteListPage /></PermissionGuard>} />
-            <Route path="presupuestos/nuevo" element={<PermissionGuard perm="quotes.create"><QuoteBuilderPage /></PermissionGuard>} />
-            <Route path="presupuestos/:id" element={<PermissionGuard perm="quotes.read.own"><QuoteDetailPage /></PermissionGuard>} />
             {/* `payments.create` y no `credits.read.own`: la pantalla es para
                 cargar saldo, y quien solo puede MIRAR el suyo no tiene nada que
                 hacer ahí. El canje de códigos vive en la misma pantalla porque
