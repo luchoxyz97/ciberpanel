@@ -105,6 +105,21 @@ async function pedir (userId, { clase = 'gratis', familia = 'linux' } = {}) {
       throw ApiError.badRequest('No te quedan minutos. Cargá tiempo para seguir.')
     }
 
+    // Que HAYA una imagen para esa familia se comprueba ACA y no al entregar.
+    //
+    // Si se dejara para `entregar`, la sesion entraria a la cola, el alta
+    // fallaria, la sesion volveria a la cola, y el cliente se quedaria esperando
+    // un turno que nunca llega -- sin ningun mensaje, porque el error vive en el
+    // log del servidor. Fallar de frente es peor experiencia por un segundo y
+    // mucho mejor por los quince minutos siguientes.
+    const hayImagen = await trx('os_templates')
+      .where({ enabled: true, os_family: familia }).first()
+    if (!hayImagen) {
+      throw ApiError.conflict(familia === 'windows'
+        ? 'Todavía no hay ninguna máquina con Windows disponible'
+        : 'Todavía no hay ninguna máquina disponible. Probá en un rato.')
+    }
+
     const [id] = await trx('sesiones').insert({
       user_id: userId,
       clase_id: filaClase.id,

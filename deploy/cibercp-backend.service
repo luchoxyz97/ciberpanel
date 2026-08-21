@@ -1,0 +1,49 @@
+# Unidad systemd del backend del ciber.
+#
+# Instalar en /etc/systemd/system/cibercp-backend.service y despues:
+#   systemctl daemon-reload && systemctl enable --now cibercp-backend
+
+[Unit]
+Description=Ciber Panel API
+After=network-online.target mariadb.service libvirtd.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/cibercp/backend
+ExecStart=/usr/bin/node src/server.js
+
+# 15 s y no el default de 90: el proceso cierra las consolas WebSocket a mano al
+# recibir SIGTERM, pero si ese cierre fallara systemd esperaria su TimeoutStopSec
+# COMPLETO antes de mandar SIGKILL -- se midieron 90 s de caida en cada reinicio
+# del panel de hosting, con nginx devolviendo 502 durante todo ese rato.
+TimeoutStopSec=15
+
+# `always` y no `on-failure`: hay muertes que systemd considera limpias y que
+# para un panel no lo son. Una señal "normal" (SIGHUP, SIGINT, SIGPIPE) o un
+# `exit 0` inesperado se registran como `Deactivated successfully`, y con
+# `on-failure` el servicio se queda ABAJO hasta que alguien lo note. En el panel
+# de hosting eso convirtio un bug de 83 ms en diez horas de caida de madrugada.
+Restart=always
+RestartSec=3
+
+# root porque habla con libvirt (`qemu:///system`), aplica reglas de nftables y
+# escribe en /var/lib/cibercp. Bajarlo de privilegios exige repartir esas tres
+# capacidades y es un trabajo propio, no un ajuste.
+User=root
+
+# NO se declara `EnvironmentFile`, y es a proposito.
+#
+# El backend ya lee el `.env` con dotenv (`config/index.js`), y las dos vias
+# tienen precedencia OPUESTA: systemd inyecta como variable de entorno real, y
+# `dotenv.config()` por defecto NO pisa lo que ya existe. Con las dos puestas, la
+# que gana depende de si el proceso arranco por systemd o a mano, y una variable
+# duplicada con valores distintos se comporta distinto en cada caso.
+#
+# Eso ya paso en el panel de hosting: dejo a MercadoPago sin token despues de una
+# deduplicacion que se hizo mirando el archivo y no las dos precedencias. Una
+# sola via -- dotenv -- es una via que no se puede contradecir.
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target
