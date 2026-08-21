@@ -298,47 +298,83 @@ export class ConsolaRemota {
     this.ultimoAudio = audio
     if (!audio) return
 
-    audio.volume = this.volumenDelHuesped
-    // El silencio del huésped gana, pero NO detiene la reproducción: el elemento
-    // sigue andando en silencio y por lo tanto sigue al día. Pausarlo sería
-    // volver a acumular atraso, y al desilenciar el sonido llegaría tarde.
-    audio.muted = !this.sonidoDeseado || this.silencioDelHuesped
-    if (!this.sonidoDeseado) return
-
-    // Si ya está sonando, no se vuelve a pedir. Llamar `play()` sobre algo que
-    // ya está reproduciendo hace que el navegador ABORTE la llamada anterior, y
-    // ese rechazo llegaba acá disfrazado de bloqueo: el sonido se apagaba solo a
-    // los pocos segundos de encenderlo, sin que nadie tocara nada.
     if (esNuevo) {
       // El salto al presente va DESPUES de que empiece a sonar, nunca antes.
       // Mover `currentTime` deja el elemento buscando, y un `play()` sobre algo
-      // que esta buscando es mucho mas fragil -- sobre todo en un telefono, donde
-      // el permiso para reproducir se evalua en ese instante.
+      // que esta buscando es mucho mas fragil -- sobre todo en un telefono,
+      // donde el permiso para reproducir se evalua en ese instante.
       audio.addEventListener('playing', () => this.irAlVivo(audio))
       // `timeupdate` llega unas cuatro veces por segundo mientras suena, que es
-      // suficiente para corregir el atraso que se acumula en un corte de red y no
-      // tanto como para necesitar un temporizador propio.
+      // suficiente para corregir el atraso que se acumula en un corte de red y
+      // no tanto como para necesitar un temporizador propio.
       audio.addEventListener('timeupdate', () => this.irAlVivo(audio))
     }
 
-    if (!audio.paused && !esNuevo) return
+    audio.volume = this.volumenDelHuesped
 
-    // Fuera del gesto que lo pidió, pero después de él. Chrome suele aceptarlo
-    // porque la activación queda pegada al documento; Firefox la exige por
-    // elemento, y como el elemento se crea recién cuando la VM emite sonido,
-    // ahí no hay gesto que valga.
-    audio.play().catch((err: unknown) => {
-      // `AbortError` es "te interrumpi otra reproduccion", no "no te dejo".
-      // Confundirlos era apagar el sonido por una carrera interna.
-      const nombre = err && typeof err === 'object' && 'name' in err ? String((err as Error).name) : ''
-      if (nombre === 'AbortError') return
+    /*
+      QUE EMPIECE SIEMPRE, AUNQUE SEA EN SILENCIO.
 
+      Reproducir en silencio no lo bloquea ningun navegador, ni siquiera con la
+      politica de autoplay mas estricta. Reproducir con sonido, fuera de un
+      gesto, lo bloquean todos.
+
+      Antes se intentaba directamente con sonido, y cuando el navegador decia que
+      no, el elemento se quedaba EN PAUSA. De ahi salian los dos sintomas: no se
+      escuchaba, y ademas el audio quedaba atrasado, porque mientras estuvo en
+      pausa se siguio acumulando.
+
+      Ahora el elemento arranca callado y no para nunca. Encender el sonido pasa
+      a ser solo quitarle el silencio, que es lo unico para lo que hace falta el
+      toque del usuario.
+    */
+    if (audio.paused) {
       audio.muted = true
+      audio.play().catch(() => { /* en silencio no lo rechaza nadie */ })
+    }
+
+    const debeSonar = this.sonidoDeseado && !this.silencioDelHuesped
+    if (!debeSonar) { audio.muted = true; return }
+    if (!audio.muted) return
+
+    this.quitarElSilencio(audio)
+  }
+
+  /**
+   * Le saca el silencio al elemento, y se entera si el navegador lo rechaza.
+   *
+   * El rechazo no viene por una excepcion ni por una promesa: **Firefox contesta
+   * PAUSANDO el elemento**. Por eso se escucha el `pause` durante un momento
+   * corto en vez de mirar el resultado de una llamada.
+   *
+   * Y si lo rechaza, se vuelve a reproducir en silencio en vez de dejarlo
+   * parado: parado se atrasa, y el atraso se escucha despues, cuando por fin
+   * suene.
+   */
+  private quitarElSilencio (audio: HTMLAudioElement) {
+    const alPausar = () => {
+      cerrar()
+      audio.muted = true
+      audio.play().catch(() => { /* volver al silencio siempre se puede */ })
       this.sonidoDeseado = false
-      // Se avisa en vez de tragárselo: apretar el botón otra vez AHORA sí
-      // funciona, porque el elemento ya existe y el clic es el gesto.
       this.opciones.onSonidoBloqueado()
-    })
+    }
+    const cerrar = () => {
+      audio.removeEventListener('pause', alPausar)
+      window.clearTimeout(temporizador)
+    }
+    const temporizador = window.setTimeout(cerrar, 800)
+
+    audio.addEventListener('pause', alPausar)
+    audio.muted = false
+    if (audio.paused) {
+      audio.play().catch((err: unknown) => {
+        // `AbortError` es "te interrumpi otra reproduccion", no "no te dejo".
+        // Confundirlos era apagar el sonido por una carrera interna.
+        const nombre = err && typeof err === 'object' && 'name' in err ? String((err as Error).name) : ''
+        if (nombre !== 'AbortError') alPausar()
+      })
+    }
   }
 
   private vigilarAudio () {
@@ -369,9 +405,19 @@ export class ConsolaRemota {
     const audio = this.elementoDeAudio
     if (!audio) return { estado: 'silencio', detalle: '' }
 
-    const detalle = `red ${audio.networkState}, listo ${audio.readyState}, buffers ${audio.buffered.length}`
-    if (audio.paused) return { estado: 'bloqueado', detalle }
+    const detalle = `red ${audio.networkState}, listo ${audio.readyState},`
+      + ` buffers ${audio.buffered.length}${audio.error ? `, error ${audio.error.code}` : ''}`
+      + `${audio.muted ? ', en silencio' : ''}`
+
+    // EL ORDEN IMPORTA. Un elemento que no pudo decodificar tambien queda en
+    // pausa, y llamar a eso «el navegador bloqueo el sonido» manda a revisar los
+    // permisos cuando el problema es el codec. Solo es bloqueo si el elemento
+    // TIENE con que reproducir y aun asi esta parado.
+    // El huesped eligio el silencio: no hay nada roto que informar.
+    if (this.silencioDelHuesped) return { estado: 'sonando', detalle }
+    if (audio.error) return { estado: 'sin-datos', detalle }
     if (audio.readyState < 2 || audio.buffered.length === 0) return { estado: 'sin-datos', detalle }
+    if (audio.paused || audio.muted) return { estado: 'bloqueado', detalle }
     return { estado: 'sonando', detalle }
   }
 
@@ -395,28 +441,22 @@ export class ConsolaRemota {
     if (!audio) return encendido ? 'en-silencio' : 'apagado'
 
     audio.volume = this.volumenDelHuesped
-    audio.muted = !encendido || this.silencioDelHuesped
-    if (!encendido) return 'apagado'
+
+    if (!encendido) { audio.muted = true; return 'apagado' }
+    if (this.silencioDelHuesped) { audio.muted = true; return 'ok' }
 
     /*
-      NO SE ESPERA EL `play()`, y esto no es descuido.
+      ACA ES DONDE HAY UN GESTO DEL USUARIO, Y ES LO UNICO QUE VALE.
 
-      La promesa de `play()` resuelve cuando la reproducción EMPIEZA. Si el
-      elemento todavía no tiene datos —que es exactamente lo que pasa cuando el
-      audio no está llegando bien— queda **pendiente para siempre**: ni resuelve
-      ni rechaza. Esperándola, este método no volvía nunca, la pantalla nunca se
-      enteraba de nada y el botón se quedaba tachado como si estuviera muerto.
+      Quitar el silencio fuera de un toque lo rechazan todos los navegadores. Por
+      eso el resto del codigo deja el elemento reproduciendo callado y deja ESTA
+      llamada -- la del boton -- como el unico lugar donde se le saca el silencio.
 
-      El rechazo real —que el navegador no deje reproducir— llega por el mismo
-      camino que cualquier otro: `onSonidoBloqueado`.
+      No se espera ningun `play()`: la promesa de `play()` sobre un elemento sin
+      datos queda pendiente para siempre, ni resuelve ni rechaza. Esperandola,
+      este metodo no volvia nunca y el boton parecia muerto.
     */
-    audio.play().catch((err: unknown) => {
-      const nombre = err && typeof err === 'object' && 'name' in err ? String((err as Error).name) : ''
-      if (nombre === 'AbortError') return
-      audio.muted = true
-      this.sonidoDeseado = false
-      this.opciones.onSonidoBloqueado()
-    })
+    this.quitarElSilencio(audio)
     return 'ok'
   }
 

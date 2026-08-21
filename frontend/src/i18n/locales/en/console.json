@@ -51,7 +51,7 @@
   "console.agentMissing": "The screen isn't following the window size: the desktop agent is missing inside the VM.",
   "console.hideBar": "Hide the toolbar",
   "console.showBar": "Show the toolbar",
-  "console.soundBlocked": "The browser blocked the sound. Press the button again; playback has to start from a tap of yours.",
+  "console.soundBlocked": "The browser blocked the sound. Press the button again; playback has to start from a tap of yours. If it keeps refusing, on Firefox for Android open the site permissions → Autoplay and choose “Allow audio and video”: it ships as “Block audio only”, and no tap gets past that.",
   "console.soundArmed": "Sound is on. You won't hear anything yet because the VM isn't playing: as soon as it makes a sound, you will.",
   "console.soundNoData": "Sound is on and the channel is arriving, but the browser is playing nothing ({detalle}). Usually it cannot decode the console's audio.",
   "console.soundStillSilent": "Sound is on. The VM hasn't played anything yet: as soon as it does, you'll hear it."
