@@ -402,15 +402,32 @@ export function instalarGestos (o: OpcionesTactiles): {
    * - Cambiar de modo con el dedo apoyado. El gesto que iba a soltar el botón ya
    *   no existe cuando el dedo se levanta.
    */
+  function soltarBoton () {
+    if (!arrastrando) return
+    // Se suelta DONDE QUEDO EL DEDO, no donde empezo. Soltar en el punto de
+    // partida devolveria el icono a su lugar y borraria el trazo: el arrastre se
+    // define por donde termina.
+    const p = aLienzo(ultimoUnDedo.x, ultimoUnDedo.y)
+    o.emitir('mouseup', p.x, p.y, 0)
+    arrastrando = false
+  }
+
+  /**
+   * Soltar el botón Y olvidar el gesto.
+   *
+   * OJO CON LA DIFERENCIA, que ya costó un bug: al terminar un toque hay que
+   * soltar el botón pero NO olvidar el gesto, porque lo que sigue -- decidir si
+   * fue un clic o un doble toque -- necesita saber dónde empezó. Olvidarlo ahí
+   * hacía que `touchend` saliera por «no hay gesto en curso» y no llegara nunca
+   * a mandar el clic: en modo táctil dejaban de funcionar el clic y el arrastre
+   * de dos toques, mientras que el modo mouse seguía andando porque no pasa por
+   * ahí.
+   *
+   * Esta versión es para cuando el gesto DESAPARECE de verdad: al cambiar de
+   * modo con el dedo apoyado, o al cerrar la consola.
+   */
   function soltarTodo () {
-    if (arrastrando) {
-      // Se suelta DONDE QUEDO EL DEDO, no donde empezo. Soltar en el punto de
-      // partida devolveria el icono a su lugar y borraria el trazo: el arrastre
-      // se define por donde termina.
-      const p = aLienzo(ultimoUnDedo.x, ultimoUnDedo.y)
-      o.emitir('mouseup', p.x, p.y, 0)
-      arrastrando = false
-    }
+    soltarBoton()
     cancelarSostenido()
     inicio = null
     movido = false
@@ -426,9 +443,10 @@ export function instalarGestos (o: OpcionesTactiles): {
 
     // Primero se suelta el boton, y despues se decide que gesto fue. Al reves
     // -- que era como estaba -- cualquier salida temprana se llevaba puesta la
-    // unica linea que soltaba el boton.
+    // unica linea que soltaba el boton. Se suelta el BOTON y nada mas: el resto
+    // del gesto todavia hace falta para decidir si fue un clic.
     const estabaArrastrando = arrastrando
-    if (e.touches.length === 0) soltarTodo()
+    if (e.touches.length === 0) soltarBoton()
 
     if (pellizco && e.touches.length < 2) {
       pellizco = null
@@ -436,9 +454,18 @@ export function instalarGestos (o: OpcionesTactiles): {
       return
     }
 
-    if (estabaArrastrando) return
     if (!inicio) return
     const ahora = Date.now()
+
+    if (estabaArrastrando) {
+      inicio = null
+      movido = false
+      segundoToque = false
+      // No se anota como fin de toque: encadenar otro doble toque justo despues
+      // de soltar un arrastre no es algo que nadie quiera.
+      ultimoToqueFin = 0
+      return
+    }
 
     if (!movido) {
       const p = aLienzo(inicio.x, inicio.y)

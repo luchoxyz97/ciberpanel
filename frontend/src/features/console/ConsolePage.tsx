@@ -139,16 +139,20 @@ export function ConsolePage () {
   /**
    * Modo mouse: el dedo aprieta el botón izquierdo.
    *
-   * Es para dibujar. En modo táctil cada trazo en Paint son dos toques y un
-   * arrastre, y así no se dibuja. Acá el dedo ES el botón: apoyar es apretar,
-   * mover es trazar, levantar es soltar.
+   * Apoyar es apretar, mover es trazar, levantar es soltar. Es el modo con el
+   * que la consola se comporta como una computadora: se arrastra un icono, se
+   * selecciona texto y se dibuja, todo con un dedo y sin gestos que aprender.
    *
-   * No se recuerda entre sesiones a propósito: es un modo para una tarea, no una
-   * preferencia. Quedarse en modo mouse sin darse cuenta deja la consola sin
-   * scroll de un dedo y sin clic derecho, y eso se siente como que se rompió.
+   * VIENE PUESTO POR DEFECTO. El modo táctil -- donde arrastrar hace scroll --
+   * es más cómodo para leer, pero es el que hace que arrastrar no funcione, y
+   * abrir una consola remota y descubrir que no se puede mover nada es peor que
+   * tener que tocar un botón para hacer scroll.
+   *
+   * La elección se recuerda en el aparato: es una preferencia de cómo se usa,
+   * no un modo de una sola tarea.
    */
-  const [modoMouse, setModoMouse] = useState(false)
-  const modoMouseRef = useRef(false)
+  const [modoMouse, setModoMouse] = useState(() => localStorage.getItem('consola.modo') !== 'tactil')
+  const modoMouseRef = useRef(localStorage.getItem('consola.modo') !== 'tactil')
   const gestosRef = useRef<{ soltarTodo: () => void } | null>(null)
   const barraRef = useRef<HTMLDivElement>(null)
 
@@ -282,7 +286,11 @@ export function ConsolePage () {
    */
   const alternarModoMouse = useCallback(() => {
     gestosRef.current?.soltarTodo()
-    setModoMouse((v) => { modoMouseRef.current = !v; return !v })
+    setModoMouse((v) => {
+      modoMouseRef.current = !v
+      localStorage.setItem('consola.modo', v ? 'tactil' : 'mouse')
+      return !v
+    })
   }, [])
 
   const ocultarAyuda = useCallback(() => {
