@@ -143,16 +143,17 @@ export function ConsolePage () {
    * que la consola se comporta como una computadora: se arrastra un icono, se
    * selecciona texto y se dibuja, todo con un dedo y sin gestos que aprender.
    *
-   * VIENE PUESTO POR DEFECTO. El modo táctil -- donde arrastrar hace scroll --
-   * es más cómodo para leer, pero es el que hace que arrastrar no funcione, y
-   * abrir una consola remota y descubrir que no se puede mover nada es peor que
-   * tener que tocar un botón para hacer scroll.
+   * EL QUE VIENE PUESTO ES EL TACTIL, con el resto de los gestos ya andando.
+   * Estuvo un rato al revés mientras el modo táctil tenía roto el clic, y ahí el
+   * modo mouse era lo único que funcionaba; arreglado eso, el que corresponde de
+   * arranque es el que se comporta como el teléfono. El modo mouse es para
+   * dibujar y para arrastrar largo, y está a un toque.
    *
    * La elección se recuerda en el aparato: es una preferencia de cómo se usa,
    * no un modo de una sola tarea.
    */
-  const [modoMouse, setModoMouse] = useState(() => localStorage.getItem('consola.modo') !== 'tactil')
-  const modoMouseRef = useRef(localStorage.getItem('consola.modo') !== 'tactil')
+  const [modoMouse, setModoMouse] = useState(() => localStorage.getItem('consola.modo') === 'mouse')
+  const modoMouseRef = useRef(localStorage.getItem('consola.modo') === 'mouse')
   const gestosRef = useRef<{ soltarTodo: () => void } | null>(null)
   const barraRef = useRef<HTMLDivElement>(null)
 
