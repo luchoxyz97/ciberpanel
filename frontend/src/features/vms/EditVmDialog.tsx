@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, Stack, TextField,
-  Typography, Alert, Card, CardActionArea, CardContent, Box, Chip, Checkbox,
-  FormControlLabel, Divider, Grid2 as Grid, CircularProgress, Table, TableBody,
+  Typography, Alert, Card, CardActionArea, CardContent, Box, Chip,
+  Divider, Grid2 as Grid, CircularProgress, Table, TableBody,
   TableCell, TableRow
 } from '@mui/material'
-import { vmsApi, plansApi, networkApi, hostApi, type Vm, type EditPreview } from '../../api/endpoints'
+import { vmsApi, plansApi, hostApi, type Vm, type EditPreview } from '../../api/endpoints'
 import { useAuthStore } from '../../auth/store'
 import { useDebounced } from '../../shared/useDebounced'
 import { CATALOGO_STALE_MS } from '../../app/queryClient'
@@ -40,7 +40,7 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
   onDone: (mensaje: string) => void
 }) {
   const t = useT()
-  const { precio, precioConMoneda, etiqueta, equivalencia } = useUnidadDePrecio()
+  const { precio, etiqueta, equivalencia } = useUnidadDePrecio()
   const hasPermission = useAuthStore((s) => s.hasPermission)
   const canCustom = hasPermission('plans.manage')
 
@@ -55,7 +55,6 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
     vcpus: String(vm.vcpus),
     memory_mb: String(vm.memory_mb),
     disk_gb: String(vm.disk_gb),
-    public_ip: Boolean(vm.network.ip_address),
     name: vm.name
   })
 
@@ -73,13 +72,11 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
       vcpus: String(vm.vcpus),
       memory_mb: String(vm.memory_mb),
       disk_gb: String(vm.disk_gb),
-      public_ip: Boolean(vm.network.ip_address),
       name: vm.name
     })
   }, [open, vm])
 
   const plans = useQuery({ queryKey: qk.plans, queryFn: plansApi.list, enabled: open, staleTime: CATALOGO_STALE_MS })
-  const netOptions = useQuery({ queryKey: qk.networkOptions, queryFn: networkApi.options, enabled: open, staleTime: CATALOGO_STALE_MS })
   const capacity = useQuery({ queryKey: qk.hostCapacity, queryFn: hostApi.capacity, enabled: open })
 
   /**
@@ -112,7 +109,6 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
     }
     // Tener pública, no el modo del bridge: con el binario viejo el check
     // aparecía DESMARCADO en una VM que sí la tenía.
-    if (form.public_ip !== Boolean(vm.network.ip_address)) p.public_ip = form.public_ip
     if (form.name !== vm.name) p.name = form.name
     return p
   }
@@ -281,80 +277,6 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
             )}
           </Box>
 
-          <Box>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>{t('vms.wizard.network')}</Typography>
-            <FormControlLabel
-              sx={{ alignItems: 'flex-start', ml: 0 }}
-              control={
-                <Checkbox
-                  checked={form.public_ip}
-                  // Sacarla siempre se puede; ponerla depende de que quede
-                  // alguna libre en el pool Y de que la cuenta no sea de prueba.
-                  // Las dos condiciones vienen resueltas en `available`; el
-                  // motivo se usa abajo para decir cuál de las dos falta.
-                  disabled={!form.public_ip && !netOptions.data?.public_ip.available}
-                  onChange={(e) => setForm({ ...form, public_ip: e.target.checked })}
-                />
-              }
-              label={
-                <Box sx={{ pt: 1 }}>
-                  <Typography variant="body2">
-                    {t('vms.wizard.dedicatedIp')}
-                    {netOptions.data && <Trans k="vms.edit.publicIpPrice" c={{ b: <b /> }}
-                      v={{ price: precioConMoneda(netOptions.data.public_ip.price_per_hour), unit: etiqueta }} />}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {t('vms.edit.uncheckHelp')}
-                  </Typography>
-                </Box>
-              }
-            />
-
-            {/* Solo cuando el check está deshabilitado por el motivo, no cada
-                vez que la VM no tiene pública: a quien ya la tiene, o a quien
-                simplemente eligió no ponerla, este cartel no le dice nada. */}
-            {!form.public_ip && netOptions.data?.public_ip.reason === 'trial' && (
-              <Alert severity="info" sx={{ mt: 1 }}>{t('vms.wizard.trialNoIp')}</Alert>
-            )}
-            {/* El operador apagó la oferta: acá importa MÁS que en el alta,
-                porque esta VM ya existe y su dueño puede estar intentando
-                agregarle la pública justo ahora. Sin este cartel, el check
-                aparece deshabilitado y sin explicación. */}
-            {!form.public_ip && netOptions.data?.public_ip.reason === 'disabled' && (
-              <Alert severity="info" sx={{ mt: 1 }}>{t('vms.wizard.dedicatedIpDisabled')}</Alert>
-            )}
-
-            {/* El dueño es una cuenta de prueba. Los carteles de arriba no
-                cubren este caso: se calculan para QUIEN MIRA, y a un
-                administrador nunca le aparecen. Este sale del preview, que
-                pregunta por el dueño. */}
-            {p?.excepcion_trial_ip?.necesaria && !p.excepcion_trial_ip.disponible && (
-              <Alert severity="info" sx={{ mt: 1 }}>{t('vms.trialException.noPermission')}</Alert>
-            )}
-            {requiereConsentimiento && (
-              <Alert severity="warning" sx={{ mt: 1 }}>
-                <Trans k="vms.trialException.owner" c={{ b: <b /> }} v={{ email: vm.owner.email }} />
-                <FormControlLabel
-                  sx={{ alignItems: 'flex-start', ml: 0, mt: 1 }}
-                  control={<Checkbox checked={excepcionTrial} onChange={(e) => setExcepcionTrial(e.target.checked)} />}
-                  label={
-                    <Box sx={{ pt: 1 }}>
-                      <Typography variant="body2">{t('vms.trialException.consent')}</Typography>
-                      <Typography variant="caption" color="text.secondary" display="block">
-                        {t('vms.trialException.stillTrial')}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary" display="block">
-                        {t('vms.trialException.sweepRisk')}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary" display="block">
-                        {t('vms.trialException.audited')}
-                      </Typography>
-                    </Box>
-                  }
-                />
-              </Alert>
-            )}
-          </Box>
         </Stack>
 
         {/* --- Qué va a pasar --------------------------------------------- */}

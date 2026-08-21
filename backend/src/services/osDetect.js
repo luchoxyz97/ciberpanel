@@ -48,7 +48,6 @@
 const db = require('../db/knex')
 const guestAgent = require('./guestAgent')
 const osInspect = require('./osInspect')
-const networkEngine = require('./networkEngine')
 
 const SSH_PORT = 22
 const RDP_PORT = 3389
@@ -133,29 +132,6 @@ async function detectAndPersist (vm, templateFamily = null, trx = db) {
   if (result.windowsBranch) patch.windows_branch = result.windowsBranch
 
   await trx('vms').where({ id: vm.id }).update(patch)
-
-  // El puerto de acceso que nadie abria.
-  //
-  // El alta saltea `provisionDefaultPorts` en las VMs vacias, con el comentario
-  // de que "se abre despues, cuando `detect-os` confirme que hay algo
-  // instalado". Ese despues no existia: se instalaba Windows, se detectaba, y el
-  // 3389 no se publicaba nunca -- habia que abrirlo a mano desde Puertos.
-  //
-  // Se llama solo en la transicion, no en cada redeteccion: `provisionDefaultPorts`
-  // ya es idempotente (no duplica si hay forward de acceso), pero llamarlo de mas
-  // haria trabajo y un `syncAllRules` por cada clic del boton.
-  //
-  // Devuelve `null` solo si la VM no tiene IP publica, asi que decide el.
-  // Best-effort: la deteccion ya quedo guardada y es lo que se pidio; si esto
-  // falla se avisa en la respuesta y el puerto se abre a mano.
-  if (recienInstalada) {
-    try {
-      result.accessPort = await networkEngine.provisionDefaultPorts(vm.id, { os: result.family })
-    } catch (err) {
-      result.accessPortError = err.message
-      console.warn(`[os-detect] ${vm.name}: no se pudo publicar el puerto de acceso -- ${err.message}`)
-    }
-  }
 
   return result
 }

@@ -1,4 +1,4 @@
-import { apiRequest, apiRequestWithMeta, apiDownload } from './client'
+import { apiRequest, apiRequestWithMeta } from './client'
 import type { AuthUser, Role } from '../auth/store'
 import type { Periodo } from '../shared/constants'
 
@@ -222,29 +222,6 @@ export interface ConnectionMethod {
   recommended?: boolean
 }
 
-export interface ConnectionInfo {
-  os_family: OsFamily
-  os_name: string | null
-  os_detected_at: string | null
-  /** `ubuntu`, `debian`, `redhat-based`… Mismo vocabulario que las plantillas. */
-  os_variant: string | null
-  /** Solo Windows: rama cliente o servidor, tal como la reporta el disco. */
-  windows_branch: 'client' | 'server' | null
-  /**
-   * De dónde salió el dato. No valen lo mismo: `guest-agent` lo dijo el sistema
-   * que está corriendo, `disk` es lo que hay instalado (que puede no ser lo que
-   * arrancó), y `template` ni siquiera miró la máquina.
-   */
-  os_detected_source: 'guest-agent' | 'disk' | 'template' | null
-  /**
-   * Si el qemu-guest-agent responde. `desconocido` con la VM apagada, donde
-   * preguntarlo no informa nada. Sin él no hay reconfiguración de red ni
-   * reseteo de contraseña en caliente.
-   */
-  agente: 'ok' | 'ausente' | 'desconocido'
-  methods: ConnectionMethod[]
-}
-
 /**
  * Consumo real de una VM. Cada métrica es `null` por separado cuando no se pudo
  * medir (VM apagada, sin guest agent, primera lectura de CPU): eso es «no se
@@ -339,16 +316,6 @@ export interface CredentialsState {
   at: string | null
 }
 
-export interface PortForward {
-  id: number
-  vm_id: number
-  public_port: number
-  private_port: number
-  protocol: 'tcp' | 'udp'
-  label: string | null
-  kind: 'user' | 'system'
-}
-
 export const vmsApi = {
   list: (params: { page?: number, limit?: number, owner_id?: number, managed?: boolean } = {}) =>
     apiRequestWithMeta<Vm[]>('/vms', { query: { ...params, managed: params.managed === undefined ? undefined : String(params.managed) } }),
@@ -439,22 +406,16 @@ export const vmsApi = {
   /** Reaplica la config de red dentro del huésped (Windows) vía guest agent. */
   reapplyNetwork: (id: number) =>
     apiRequest<{ status: 'ok' | 'reparada', detail?: string }>(`/vms/${id}/network/reapply`, { method: 'POST' }),
-  connection: (id: number) => apiRequest<ConnectionInfo>(`/vms/${id}/connection`),
   detectOs: (id: number) => apiRequest<{ family: OsFamily, name: string | null, source: string, vm: Vm }>(`/vms/${id}/detect-os`, { method: 'POST' }),
   usage: (id: number) => apiRequest<VmUsage>(`/vms/${id}/usage`),
   editPreview: (id: number, body: Record<string, unknown>) =>
     apiRequest<EditPreview>(`/vms/${id}/edit-preview`, { method: 'POST', body }),
-  listPorts: (id: number) => apiRequest<PortForward[]>(`/vms/${id}/ports`),
-  openPort: (id: number, body: Record<string, unknown>) => apiRequest<PortForward>(`/vms/${id}/ports`, { method: 'POST', body }),
-  closePort: (id: number, portId: number) => apiRequest<void>(`/vms/${id}/ports/${portId}`, { method: 'DELETE' }),
-  setEgress: (id: number, enabled: boolean) => apiRequest<Vm>(`/vms/${id}/egress`, { method: 'PATCH', body: { enabled } }),
   consoleTicket: (id: number, kind: 'console' | 'serial') => apiRequest<{ ticket: string, ws_url: string }>(`/vms/${id}/console/ticket`, { method: 'POST', body: { kind } }),
   /**
    * El .rdp requiere el header Authorization, así que no puede bajarse con un
    * `<a href>` pelado (así estaba antes y devolvía 401): se baja por fetch y se
    * entrega como blob.
    */
-  downloadRdp: (id: number, vmName: string) => apiDownload(`/vms/${id}/rdp`, `${vmName}.rdp`),
 
   // --- Armado de plantillas ---
   /**
@@ -579,40 +540,6 @@ export const templatesApi = {
 }
 
 // --- IP pool ------------------------------------------------------------
-
-export interface IpPoolEntry {
-  id: number
-  ip_address: string
-  prefix_len: number
-  gateway: string
-  mtu: number
-  status: 'free' | 'assigned' | 'reserved'
-  assigned_vm_id: number | null
-  vm_name?: string
-  notes?: string | null
-  /**
-   * Es la dirección con la que salen a internet las máquinas en NAT compartida.
-   * Se calcula en cada listado a partir de `network_bridges.nat_gateway_ip`, que
-   * es la fuente de verdad: no hay columna en `ip_pool` que pueda contradecirla.
-   */
-  nat_egress?: boolean
-}
-
-export const ipPoolApi = {
-  list: (status?: string) => apiRequestWithMeta<IpPoolEntry[]>('/ip-pool', { query: { status } }),
-  // El alta AVISA SIEMPRE que la ruta /32 no queda persistida en wg0.conf: el
-  // panel no toca ese archivo. Sin mostrar esto, la IP anda hasta el reboot.
-  create: (body: Record<string, unknown>) =>
-    apiRequest<IpPoolEntry & { warning?: string }>('/ip-pool', { method: 'POST', body }),
-  /**
-   * `nat_egress: true` designa esta IP como la salida a internet de la NAT
-   * compartida. Sólo se manda para MARCARLA: el backend rechaza `false`, porque
-   * dejar el bridge sin dirección de salida deja a las VMs sin internet.
-   */
-  update: (id: number, body: Record<string, unknown>) =>
-    apiRequest<IpPoolEntry & { warning?: string }>(`/ip-pool/${id}`, { method: 'PATCH', body }),
-  remove: (id: number) => apiRequest<void>(`/ip-pool/${id}`, { method: 'DELETE' })
-}
 
 // --- Users ----------------------------------------------------------------
 
@@ -860,49 +787,6 @@ export interface NetworkBridge {
   link_exists: boolean
 }
 
-export const bridgesApi = {
-  list: (enabled?: boolean) => apiRequest<NetworkBridge[]>('/network/bridges', { query: { enabled: enabled === undefined ? undefined : String(enabled) } }),
-  create: (body: Record<string, unknown>) => apiRequest<NetworkBridge>('/network/bridges', { method: 'POST', body }),
-  update: (id: number, body: Record<string, unknown>) => apiRequest<NetworkBridge>(`/network/bridges/${id}`, { method: 'PATCH', body }),
-  remove: (id: number) => apiRequest<void>(`/network/bridges/${id}`, { method: 'DELETE' })
-}
-
-/**
- * Lo que el asistente de alta necesita saber de la red. NO es un `NetworkBridge`
- * recortado: es otro recurso, y a propósito. Al usuario no le interesa qué
- * bridges hay —ni tiene por qué saber que existe un `vmlan`—, le interesa si
- * puede pedir una IP pública y cuánto cuesta. Así la topología (subredes,
- * gateways, la IP de salida compartida) nunca sale del backend, y el asistente
- * no necesita `network.bridges.read`, que es un permiso de infraestructura.
- */
-export interface NetworkOptions {
-  public_ip: {
-    available: boolean
-    /**
-     * Por qué no está disponible, o `null` si lo está. Hace falta porque los
-     * motivos no se arreglan igual: `trial` se resuelve comprando créditos,
-     * `no_ips` esperando a que se libere una, y `no_bridge` avisándole a un
-     * administrador. Con solo el booleano, la pantalla mostraba el mensaje de
-     * "no hay IPs libres" en los tres casos.
-     *
-     * `disabled` es el operador apagando la oferta entera, y es el único que no
-     * se destraba ni pagando ni esperando: hay que preguntarle a él. Por eso el
-     * backend lo devuelve con prioridad sobre los otros tres.
-     *
-     * `homelab` es distinto de todos los demás y por eso el backend lo devuelve
-     * primero: no describe una situación sino la naturaleza del panel. En un
-     * panel sobre red privada no hay pool, no hay bridge dedicado y no hay nada
-     * que se destrabe pagando, esperando ni preguntando.
-     */
-    reason: 'trial' | 'no_ips' | 'no_bridge' | 'disabled' | 'homelab' | null
-    /** Siempre por hora. La unidad de venta la aplica `useUnidadDePrecio`. */
-    price_per_hour: number
-    /** Solo para quien administra el pool: al usuario le alcanza `available`. */
-    free_ips?: number
-  }
-  private: { available: boolean }
-  operation_mode: OperationMode
-}
 
 /**
  * Cómo está armado este panel.
@@ -915,59 +799,6 @@ export interface NetworkOptions {
  * pantallas preguntan por esto antes de ofrecer algo.
  */
 export type OperationMode = 'provider' | 'homelab'
-
-/** Lo que ve cualquier sesión. Los detalles de la red son de quien puede cambiarlos. */
-export interface OperationModeInfo {
-  operation_mode: OperationMode
-  /**
-   * Dónde salen publicados los puertos, en modo laboratorio. Es exactamente lo
-   * que el usuario escribe en su cliente de SSH para entrar a su máquina, así
-   * que se publica a cualquier sesión: esconderlo dejaría al panel publicando un
-   * puerto sin decir dónde. En modo proveedor va `null` —ahí la dirección es la
-   * de cada VM, y esa la muestra el detalle de la VM.
-   */
-  publish_address: string | null
-  /**
-   * Con qué dirección se llega DESDE INTERNET: un dominio o un DDNS. Sólo en
-   * modo laboratorio, y opcional.
-   *
-   * Es el par de `publish_address` y no su reemplazo: aquella es donde el
-   * firewall recibe —una IPv4, porque va cruda adentro de una regla de
-   * nftables— y ésta es lo que se le dice a una persona. En una casa son
-   * distintas: se recibe en `192.168.15.2` y se llega desde afuera por
-   * `casa.duckdns.org`, si el operador reenvió el puerto en su router.
-   */
-  public_hostname: string | null
-  offers_public_ip: boolean
-}
-
-/** Lo demás sólo llega con `network.mode.manage`. */
-export interface OperationModeSettings extends OperationModeInfo {
-  operation_mode_changed_at?: string | null
-  /**
-   * Los valores CRUDOS de la fila. Vacío significa «usá el default del modo», y
-   * el formulario tiene que poder distinguirlo de «cargado con el mismo valor
-   * que el default»: si mostrara los resueltos, guardar sin tocar nada
-   * convertiría cada default en un valor fijo.
-   */
-  uplink_interface?: string | null
-  publish_address_raw?: string | null
-  public_hostname_raw?: string | null
-  trusted_cidrs?: string | null
-  public_port_max?: number | null
-  reserved_host_ports?: string | null
-  /** Y los que de verdad están rigiendo, para poder mostrarlos al lado. */
-  effective?: {
-    uplink_interface: string | null
-    publish_address: string | null
-    public_hostname: string | null
-    trusted_cidrs: string[]
-    public_port_max: number
-    reserved_host_ports: number[]
-    uses_masquerade: boolean
-    uses_mark_routing: boolean
-  }
-}
 
 export interface HostInterface {
   name: string
@@ -1244,76 +1075,6 @@ export const supportApi = {
     apiRequest<Ticket>(`/support/tickets/${id}`, { method: 'PATCH', body }),
   /** Ruta del adjunto. Se baja con `apiBlob`: la URL exige Authorization. */
   attachmentPath: (ticketId: number, attId: number) => `/support/tickets/${ticketId}/attachments/${attId}`
-}
-
-/** Estado de la oferta de IP pública dedicada, con lo que hace falta para avisar. */
-export interface DedicatedIpSettings {
-  operation_mode: OperationMode
-  dedicated_ip_enabled: boolean
-  /** Desde cuándo está apagada. `null` mientras esté encendida. */
-  dedicated_ip_disabled_at: string | null
-  assigned_public_ips: number
-  /**
-   * Las que tienen la IP configurada ADENTRO del huésped (modelo viejo). No
-   * entran en la migración automática y necesitan el procedimiento manual.
-   */
-  legacy_dedicated_ip_vms: number
-}
-
-export interface DedicatedIpVmRow {
-  vm_id: number
-  vm_name: string
-  owner_user_id: number
-  owner_email: string
-  hourly_rate: string
-  last_known_state: string
-  ip_address: string
-  bridge_mode: string | null
-}
-
-export interface DedicatedIpMigrationPreview {
-  eligible: DedicatedIpVmRow[]
-  legacy_blocked: DedicatedIpVmRow[]
-  /** `clients` cuenta PERSONAS, no VMs: dos máquinas de un mismo cliente son un aviso. */
-  summary: { vms: number, clients: number, legacy_vms: number }
-}
-
-export interface DedicatedIpMigrationResult {
-  migrated: Array<{ vmId: number, name: string, freedIp: string | null, oldRate: number, newRate: number }>
-  skipped: Array<{ vmId: number, name: string | null, skipped: string, error?: string }>
-}
-
-export const networkApi = {
-  options: () => apiRequest<NetworkOptions>('/network/options'),
-  /**
-   * El modo de operación. La lectura no pide permiso porque la necesitan
-   * pantallas de usuario común (el asistente de alta, el detalle de una VM);
-   * el backend recorta la respuesta a `OperationModeInfo` para quien no puede
-   * cambiarla.
-   */
-  mode: {
-    get: () => apiRequest<OperationModeSettings>('/network/mode'),
-    update: (body: Record<string, unknown>) =>
-      apiRequest<OperationModeInfo & { warnings: string[] }>('/network/mode', { method: 'PUT', body }),
-    hostInterfaces: () => apiRequest<HostInterface[]>('/network/host-interfaces')
-  },
-  resync: () => apiRequest<{ synced: boolean }>('/network/resync', { method: 'POST' }),
-  // `POST /network/cutover` existe en el backend pero no se expone acá: es una
-  // operación de una sola vez, ya ejecutada, y se corre con `curl` según el
-  // runbook. Tenerla a un import de distancia de un botón era el riesgo.
-  dedicatedIp: {
-    get: () => apiRequest<DedicatedIpSettings>('/network/dedicated-ip'),
-    toggle: (enabled: boolean) =>
-      apiRequest<Record<string, unknown>>('/network/dedicated-ip', { method: 'PUT', body: { enabled } }),
-    migrationPreview: () =>
-      apiRequest<DedicatedIpMigrationPreview>('/network/dedicated-ip/migration-preview'),
-    /**
-     * Le saca la IP pública a todas las VMs del modelo nuevo y las deja en NAT.
-     * No se deshace: la dirección vuelve al pool y puede tomarla otra cuenta.
-     */
-    migrate: () =>
-      apiRequest<DedicatedIpMigrationResult>('/network/dedicated-ip/migrate', { method: 'POST' })
-  }
 }
 
 // --- Pagos y recarga de saldo ----------------------------------------------

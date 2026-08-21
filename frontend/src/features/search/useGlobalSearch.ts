@@ -1,7 +1,7 @@
 import { tRaw } from '../../i18n/t'
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { vmsApi, usersApi, templatesApi, ipPoolApi, MAX_PAGE_LIMIT } from '../../api/endpoints'
+import { vmsApi, usersApi, templatesApi, MAX_PAGE_LIMIT } from '../../api/endpoints'
 import { useAuthStore } from '../../auth/store'
 import { qk } from '../../shared/queryKeys'
 
@@ -54,7 +54,6 @@ export function useGlobalSearch (term: string, enabled: boolean) {
 
   const canUsers = hasPermission('users.read')
   const canTemplates = hasPermission('templates.read')
-  const canIps = hasPermission('ippool.read')
 
   // El panel de resultados aparece con dos caracteres (ver `results`): pedir
   // antes es trabajo garantizado para nadie.
@@ -78,12 +77,7 @@ export function useGlobalSearch (term: string, enabled: boolean) {
     enabled: buscando && canTemplates,
     staleTime: STALE
   })
-  const ips = useQuery({
-    queryKey: qk.ipPool(),
-    queryFn: () => ipPoolApi.list(),
-    enabled: buscando && canIps,
-    staleTime: STALE
-  })
+
 
   const results = useMemo<SearchResult[]>(() => {
     const q = term.trim().toLowerCase()
@@ -114,19 +108,8 @@ export function useGlobalSearch (term: string, enabled: boolean) {
       out.push({ kind: 'template', id: `tpl-${t.id}`, title: t.name, subtitle: t.os_family, path: '/admin/templates' })
     }
 
-    for (const ip of ips.data?.data || []) {
-      if (!match(ip.ip_address, ip.vm_name)) continue
-      out.push({
-        kind: 'ip',
-        id: `ip-${ip.id}`,
-        title: ip.ip_address,
-        subtitle: ip.vm_name ? `asignada a ${ip.vm_name}` : ip.status,
-        path: '/admin/ip-pool'
-      })
-    }
-
     return out.slice(0, 20)
-  }, [term, vms.data, users.data, templates.data, ips.data])
+  }, [term, vms.data, users.data, templates.data])
 
   const grouped = useMemo(() => {
     const map = new Map<ResultKind, SearchResult[]>()

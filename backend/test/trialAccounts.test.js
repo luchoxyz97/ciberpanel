@@ -69,72 +69,6 @@ test('esTrial avisa si el usuario no existe en vez de tratarlo como no-trial', a
   )
 })
 
-test('assertPuedeTomarIpPublica deja pasar a una cuenta que ya pago', async () => {
-  assert.deepEqual(
-    await trialAccounts.assertPuedeTomarIpPublica(1, trxConUsuario({ is_trial: 0 })),
-    { excepcionUsada: false }
-  )
-})
-
-test('assertPuedeTomarIpPublica no inventa una excepcion sobre una cuenta que ya pago', async () => {
-  // El flag mandado de mas no tiene que contar como excepcion: si contara, un
-  // superadministrador editando SU PROPIA VM figuraria en la bitacora dandose
-  // una excepcion a si mismo, y la pregunta "a quien se le hizo una excepcion"
-  // dejaria de tener una respuesta util.
-  assert.deepEqual(
-    await trialAccounts.assertPuedeTomarIpPublica(1, trxConUsuario({ is_trial: 0 }), { puedeExceptuar: true, pidioExcepcion: true }),
-    { excepcionUsada: false }
-  )
-})
-
-test('assertPuedeTomarIpPublica rechaza a una cuenta de prueba con la clave traducible', async () => {
-  await assert.rejects(
-    () => trialAccounts.assertPuedeTomarIpPublica(1, trxConUsuario({ is_trial: 1 })),
-    (err) => {
-      assert.equal(err.status, 400)
-      // Por clave y no por texto: el mensaje viaja en el idioma del pedido, y es
-      // el que explica las dos salidas (pagar o soporte).
-      assert.equal(err.messageKey, 'errors.vm.trialNoPublicIp')
-      return true
-    }
-  )
-})
-
-test('assertPuedeTomarIpPublica le habla distinto a quien puede hacer la excepcion', async () => {
-  // Mismo estado de la cuenta, dos mensajes: el del cliente manda a recargar
-  // creditos, y ese texto leido por un administrador lo manda a resolver una
-  // falta de saldo que no existe. Es el incidente que origino la excepcion.
-  await assert.rejects(
-    () => trialAccounts.assertPuedeTomarIpPublica(57, trxConUsuario({ is_trial: 1 }), { puedeExceptuar: true }),
-    (err) => {
-      assert.equal(err.status, 400)
-      assert.equal(err.messageKey, 'errors.vm.trialNoPublicIpAdmin')
-      // El id viaja como parametro para que el mensaje pueda nombrar al dueño.
-      assert.deepEqual(err.params, { userId: 57 })
-      return true
-    }
-  )
-})
-
-test('assertPuedeTomarIpPublica deja pasar la excepcion pedida por quien puede', async () => {
-  assert.deepEqual(
-    await trialAccounts.assertPuedeTomarIpPublica(57, trxConUsuario({ is_trial: 1 }), { puedeExceptuar: true, pidioExcepcion: true }),
-    { excepcionUsada: true }
-  )
-})
-
-test('assertPuedeTomarIpPublica rechaza la excepcion de quien no puede hacerla', async () => {
-  // La ruta ya lo rebota antes de llegar hasta aca; esto es el invariante para
-  // el proximo llamador, que puede no acordarse de mirar el permiso.
-  await assert.rejects(
-    () => trialAccounts.assertPuedeTomarIpPublica(57, trxConUsuario({ is_trial: 1 }), { pidioExcepcion: true }),
-    (err) => {
-      assert.equal(err.status, 403)
-      return true
-    }
-  )
-})
-
 test('salirDeTrial solo toca las filas que siguen en trial', async () => {
   const trx = trxConUsuario({ is_trial: 1 })
   await trialAccounts.salirDeTrial(7, trx)
@@ -338,14 +272,3 @@ test('el mensaje para el administrador no habla de saldo y ofrece la excepcion',
   }
 })
 
-test('solo el superadministrador puede hacer la excepcion de IP publica', () => {
-  // Congela la decision, que es de politica y no de codigo: entregarle una de
-  // las 17 direcciones a una cuenta que no pago es del dueño del panel. El dia
-  // que alguien le agregue el permiso al rol Administrador "para que pueda
-  // ayudar", este test lo frena y lo obliga a discutirlo.
-  const { ROLES } = require('../src/config/rbac')
-  const permisos = (slug) => ROLES.find((r) => r.slug === slug).permissions
-
-  assert.ok(!permisos('admin').includes('network.public_ip.manage'), 'el rol Administrador no puede exceptuar')
-  assert.ok(permisos('superadmin').includes('network.public_ip.manage'), 'el Super Administrador si')
-})

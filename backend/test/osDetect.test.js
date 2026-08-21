@@ -146,37 +146,3 @@ test('el agente no borra la variante que ya habia leido el disco', async () => {
   })
 })
 
-test('al pasar de unknown a un SO real se publica el puerto de acceso', async () => {
-  await conCanales({
-    disco: { family: 'windows', name: 'Win', variant: null, windowsBranch: null },
-    publicar: async () => ({ public_port: 31234 })
-  }, async (llamadas) => {
-    const r = await osDetect.detectAndPersist({ ...VM, os_family: 'unknown' }, null, trxQueAnota({}))
-    // Es la brecha que esto vino a cerrar: antes se detectaba y el 3389
-    // quedaba sin publicar para siempre.
-    assert.deepEqual(llamadas, [{ id: 7, opts: { os: 'windows' } }])
-    assert.deepEqual(r.accessPort, { public_port: 31234 })
-  })
-})
-
-test('una redeteccion sobre una VM que YA tenia SO no vuelve a publicar', async () => {
-  await conCanales({ agente: { family: 'linux', name: 'Debian 13' } }, async (llamadas) => {
-    // Ya estaba en 'linux': no hay transicion, y cada clic del boton
-    // dispararia un `syncAllRules` al pedo.
-    await osDetect.detectAndPersist({ ...VM, os_family: 'linux' }, null, trxQueAnota({}))
-    assert.deepEqual(llamadas, [])
-  })
-})
-
-test('si falla publicar el puerto, la deteccion igual queda guardada', async () => {
-  await conCanales({
-    disco: { family: 'linux', name: 'Debian 13', variant: 'debian', windowsBranch: null },
-    publicar: async () => { throw new Error('no hay puertos libres') }
-  }, async () => {
-    const anotador = {}
-    const r = await osDetect.detectAndPersist(VM, null, trxQueAnota(anotador))
-    assert.equal(r.family, 'linux')
-    assert.equal(anotador.patch.os_family, 'linux')
-    assert.match(r.accessPortError, /no hay puertos libres/)
-  })
-})

@@ -106,50 +106,21 @@ function invalidateSettings () {
 }
 
 /**
- * Precio horario de la IP publica dedicada para una VM.
- *
- * El plan puede pisar el global, pero solo si lo dice explicitamente: `NULL`
- * significa "seguime el global" y NO "sale 0". Es la diferencia entre un plan
- * que no opina -y que acompaña cualquier cambio futuro del precio base- y uno
- * que decidio regalar la IP. Colapsar las dos cosas en un unico 0 haria que
- * subir el global no alcanzara a ningun plan.
- *
- * Las VMs a medida (sin plan) usan siempre el global: no hay plan del cual
- * heredar. Por eso un resize -que convierte la VM en a medida- la devuelve al
- * precio global, aunque su plan anterior tuviera la IP mas barata.
- */
-function publicIpRate (plan, settings) {
-  if (plan && plan.price_per_public_ip_hour !== null && plan.price_per_public_ip_hour !== undefined) {
-    return Number(plan.price_per_public_ip_hour)
-  }
-  return Number(settings.price_per_public_ip_hour)
-}
-
-
-/**
  * Tarifa horaria de una VM. Con plan, la del plan; sin plan (VM a medida que
  * arma un administrador), la suma de los precios por unidad.
  */
-function rateFor ({ plan, vcpus, memoryMb, diskGb, hasPublicIp, exempt = false }, settings) {
+function rateFor ({ plan, vcpus, memoryMb, diskGb, exempt = false }, settings) {
   // Sin cargo: infraestructura propia de la casa. Devuelve 0 antes de mirar
   // nada mas, asi la VM queda fuera del barrido de cobro (que filtra por
   // `hourly_rate <> 0`).
   if (exempt) return 0
 
-  // La IP publica dedicada se cobra APARTE, tenga plan o no. El plan pone el
-  // computo; la IP es un recurso escaso e independiente -no se fabrican IPv4
-  // nuevas- y una VM en NAT compartida no la usa. Antes esto vivia dentro del
-  // calculo por unidad y un `if (plan) return` lo salteaba: todas las VMs con
-  // plan tenian su IP gratis.
-  const ip = hasPublicIp ? publicIpRate(plan, settings) : 0
-
-  if (plan) return Number(plan.price_per_hour) + ip
+  if (plan) return Number(plan.price_per_hour)
 
   return (
     Number(settings.price_per_vcpu_hour) * vcpus +
     Number(settings.price_per_gb_ram_hour) * (memoryMb / 1024) +
-    Number(settings.price_per_gb_disk_hour) * diskGb +
-    ip
+    Number(settings.price_per_gb_disk_hour) * diskGb
   )
 }
 
@@ -678,7 +649,6 @@ module.exports = {
   getSettings,
   invalidateSettings,
   rateFor,
-  publicIpRate,
   record,
   topUp,
   getLedger,

@@ -30,12 +30,6 @@ const planSchema = z.object({
   memory_mb: z.coerce.number().int().min(256).max(1024 * 1024),
   disk_gb: z.coerce.number().int().min(1).max(10000),
   price_per_hour: z.coerce.number().min(0).max(10000),
-  // Precio de la IP publica dedicada SOLO para este plan. `null` lo devuelve al
-  // global de `billing_settings`, que no es lo mismo que 0 -- ver
-  // billing.publicIpRate. Por eso `nullish` y no `optional`: mandar null tiene
-  // que poder limpiar el override, y con `optional` seria indistinguible de no
-  // mandar nada.
-  price_per_public_ip_hour: z.coerce.number().min(0).max(10000).nullish(),
   enabled: z.boolean().optional(),
   // Si una cuenta de prueba puede elegirlo. Distinto de `enabled`: aquel saca el
   // plan del catalogo, este lo deja a la vista pero sin poder elegirse -- que es
@@ -59,10 +53,6 @@ const planSchema = z.object({
  * elegir cualquier plan.
  */
 function serialize (row, settings, esTrial = false) {
-  const ownIpRate = row.price_per_public_ip_hour === null || row.price_per_public_ip_hour === undefined
-    ? null
-    : Number(row.price_per_public_ip_hour)
-  const effectiveIpRate = billing.publicIpRate(row, settings)
   const trialAllowed = Boolean(row.trial_allowed)
 
   return {
@@ -75,13 +65,7 @@ function serialize (row, settings, esTrial = false) {
     // un campo que se llama "per_month" y trae minutos miente, y quitarle el
     // nombre lo deja siendo "la tarifa por el factor de una tabla que el
     // frontend ya tiene". No es una regla de negocio, es una multiplicacion.
-    //
-    // La herencia del precio de IP SI es una regla, y por eso `effective_*` se
-    // queda: replicarla en la pantalla es donde una copia se desincronizaria.
     price_per_hour: Number(row.price_per_hour),
-    // `null` = el plan no fija precio de IP y sigue al global.
-    price_per_public_ip_hour: ownIpRate,
-    effective_public_ip_price_per_hour: effectiveIpRate,
     // Los booleanos van DESPUES del spread: MariaDB los devuelve como 0/1 y el
     // `...row` de arriba trae el crudo. Es la misma correccion que ya tenia
     // `enabled`, y el motivo por el que conviene que sigan juntos.

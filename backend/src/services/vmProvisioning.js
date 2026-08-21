@@ -50,62 +50,25 @@ function windowsHostname (name) {
 }
 
 /**
- * Elige el bridge de una VM nueva. Tres caminos, en orden de precedencia:
+ * A que bridge va la VM.
  *
- *  1. `networkBridgeId` explicito (camino de administrador): manda, sin
- *     interpretar.
- *  2. `publicIp` (camino del usuario): se busca un bridge del MODO pedido. Va
- *     antes que el default a proposito -- que el default sea `vmlan` es una
- *     etiqueta del panel, no puede ser lo que decida si una VM que pidio IP
- *     publica la recibe.
- *  3. Sin ninguna de las dos: el `is_default`. Queda para los llamadores viejos
- *     (scripts, backfills) que no dicen nada.
- *
- * Dentro de un modo se prefiere el marcado por defecto y despues el de menor id,
- * para que agregar un segundo bridge NAT mañana no cambie a donde van las VMs de
- * hoy.
+ * En el ciber hay UN bridge y todas las maquinas van ahi. Se sigue resolviendo
+ * por funcion en vez de leer una constante porque el `is_default` de la base es
+ * lo que permite mover todas las altas nuevas a otro bridge sin tocar codigo --
+ * por ejemplo para probar una subred distinta sin migrar las sesiones vivas.
  */
-async function resolveBridge ({ networkBridgeId, publicIp } = {}, trx = db) {
-  if (networkBridgeId) {
-    const bridge = await trx('network_bridges').where({ id: networkBridgeId, enabled: true }).first()
-    if (!bridge) throw ApiError.badRequest(`No existe el bridge ${networkBridgeId} (o esta deshabilitado)`)
-    return bridge
-  }
-
-  if (publicIp !== undefined) {
-    // La IP publica YA NO decide el bridge. Toda VM nueva nace en la NAT
-    // compartida con su privada fija, y la publica -si la pide- se publica con
-    // NAT 1:1 desde el host. Antes esto devolvia el bridge `dedicated_ip` y la
-    // publica quedaba configurada adentro del huesped, que es lo que hacia que
-    // ponerla o sacarla obligara a mudar la interfaz y reconfigurar la VM.
-    //
-    // El modo legacy sigue siendo alcanzable, pero solo indicando
-    // `network_bridge_id` a mano (via de superadmin), no por este camino.
-    const bridge = await trx('network_bridges')
-      .where({ mode: 'nat_shared', enabled: true })
-      .orderBy([{ column: 'is_default', order: 'desc' }, { column: 'id' }])
-      .first()
-    if (!bridge) throw ApiError.badRequest('No hay ningun bridge de NAT compartida habilitado')
-    return bridge
-  }
-
-  const fallback = await trx('network_bridges').where({ is_default: true, enabled: true }).first()
-  if (!fallback) throw ApiError.badRequest('No hay un bridge de red valido (indicado o por defecto)')
-  return fallback
+async function resolveBridge ({ networkBridgeId } = {}, trx = db) {
+  const q = trx('network_bridges').where({ enabled: true })
+  const bridge = networkBridgeId
+    ? await q.where({ id: networkBridgeId }).first()
+    : await q.where({ is_default: true }).first()
+  if (!bridge) throw ApiError.badRequest('No hay ningun bridge habilitado para crear la maquina')
+  return bridge
 }
 
-/**
- * Como se traduce el pedido del usuario a los argumentos de `resolveBridge`.
- *
- * `ip_pool_id` implica IP publica: pedir una IP concreta del pool es pedir el
- * modo dedicado, aunque el body no traiga `public_ip`. La ruta ya rechaza la
- * combinacion contradictoria (`ip_pool_id` con `public_ip: false`).
- */
+/** Lo unico que el body puede decir sobre la red: en que bridge va. */
 function bridgeRequestFrom (body) {
-  return {
-    networkBridgeId: body.network_bridge_id,
-    publicIp: body.public_ip ?? (body.ip_pool_id ? true : undefined)
-  }
+  return { networkBridgeId: body.network_bridge_id }
 }
 
 /** Marca la VM como "hay una operacion de sistema en curso": evita mutaciones concurrentes. */
@@ -193,25 +156,6 @@ async function buildSeed ({ template, vmName, uuid, sshPublicKey, network, force
 }
 
 /**
- * ¿Este pedido de alta lleva IP publica dedicada?
- *
- * Son TRES formas de pedirla y las tres valen: el `public_ip` del usuario, el
- * `ip_pool_id` del administrador que elige cual dar, y el bridge legacy
- * `dedicated_ip`, donde la publica es obligatoria porque no hay privada que
- * valga.
- *
- * Vive en una funcion y no repetida en cada lugar porque las dos veces que se
- * pregunta -- para COBRARLA y para ASIGNARLA-- tienen que contestar lo mismo.
- * Cuando no era asi, la tarifa miraba solo el bridge: en el modelo nuevo la VM
- * con publica vive en un bridge `nat_shared` con un /32 del pool, asi que daba
- * falso y la IP se entregaba sin cobrarse, aunque el asistente le mostrara el
- * precio al usuario y la edicion si la cobrara al agregarla despues.
- */
-function pidePublica (body, bridgeMode) {
-  return bridgeMode === 'dedicated_ip' || Boolean(body.public_ip) || Boolean(body.ip_pool_id)
-}
-
-/**
  * Resuelve los recursos y la tarifa de una VM nueva.
  *
  * Con plan, los recursos salen del plan y el precio tambien. Sin plan (camino
@@ -242,7 +186,6 @@ async function resolveSizingAndRate (body, bridgeMode, ownerId) {
     vcpus: sizing.vcpus,
     memoryMb: sizing.memory_mb,
     diskGb: sizing.disk_gb,
-    hasPublicIp: pidePublica(body, bridgeMode),
     exempt
   }, settings)
 
@@ -296,10 +239,9 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
   // agent empieza a responder.
   const osFamily = template ? template.os_family : 'unknown'
 
-  let vmId, bridge, ipPoolRow, privateIp
+  let vmId, bridge, privateIp
   // Si la publica salio por la excepcion del superadministrador. La ruta la
   // audita aparte, y solo cuando de verdad se uso.
-  let excepcionTrialIp = false
   await db.transaction(async (trx) => {
     // Crear pide TRES condiciones, y son preguntas distintas: si el usuario
     // puede pagarlo (saldo para al menos una hora), si el host puede
@@ -321,59 +263,9 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
 
     bridge = await resolveBridge(bridgeRequestFrom(body), trx)
 
-    // La privada la tiene TODA VM del modelo nuevo, tenga o no IP publica: es su
-    // direccion estable, la que conoce el huesped y la que ve la VPN. La publica
-    // es un agregado del host que se pone y se saca sin tocarla.
-    if (bridge.mode === 'nat_shared') {
-      privateIp = await privateIpAllocator.allocatePrivateIp(bridge, trx)
-    }
-
-    // Se pide IP publica cuando el body lo dice, o cuando se eligio una concreta
-    // del pool. En un bridge `dedicated_ip` (modo legacy, solo alcanzable
-    // indicando `network_bridge_id` a mano) la publica es obligatoria: ahi no hay
-    // privada que valga.
-    const quierePublica = pidePublica(body, bridge.mode)
-
-    if (quierePublica) {
-      // La tercera condicion para crear, y va ACA y no en la ruta a proposito:
-      // esta linea es el unico lugar por el que pasan las TRES formas de pedir
-      // una publica -- el `public_ip` del usuario, el `ip_pool_id` del
-      // administrador y el bridge legacy--, asi que es el unico punto donde el
-      // limite no se puede esquivar por el costado.
-      //
-      // Se pregunta por el DUEÑO y no por quien manda el pedido, igual que
-      // `assertCanAfford` unas lineas mas arriba: la IP la va a retener la cuenta
-      // que recibe la VM.
-      //
-      // Un superadministrador puede otorgarla igual, pidiendolo explicitamente
-      // (`override_trial_ip`). Antes la unica via era sacar a la cuenta del
-      // trial, y eso es peor de lo que parece: `salirDeTrial` tambien le borra
-      // `created_by_trial` a TODAS sus VMs, o sea que para dar una direccion se
-      // terminaba ascendiendo al cliente a cuenta que pago -- sin borrado
-      // automatico y con el catalogo entero de planes--. Paso de verdad.
-      // Primero el limite del PANEL y despues el de la CUENTA. Cuando los dos
-      // aplican, el que hay que contar es el que el usuario no puede accionar:
-      // decirle "sos trial" a alguien que no va a conseguir una IP ni pagando lo
-      // manda a comprar creditos para desbloquear algo que no se desbloquea asi.
-      await networkSettings.assertPuedeOfrecerIpPublica(trx)
-      const excepcion = await trialAccounts.assertPuedeTomarIpPublica(ownerId, trx, {
-        puedeExceptuar,
-        pidioExcepcion: body.override_trial_ip === true
-      })
-      excepcionTrialIp = excepcion.excepcionUsada
-
-      // `ip_pool_id` explicito es la via del administrador (elige cual IP dar);
-      // sin el, se toma la primera libre -que es el camino del usuario comun,
-      // al que la IP publica se le asigna sola.
-      ipPoolRow = body.ip_pool_id
-        ? await trx('ip_pool').where({ id: body.ip_pool_id, status: 'free' }).forUpdate().first()
-        : await trx('ip_pool').where({ status: 'free' }).orderBy('id').forUpdate().first()
-      if (!ipPoolRow) {
-        throw body.ip_pool_id
-          ? ApiError.conflict('La IP indicada no esta libre')
-          : ApiError.conflict('No hay IPs publicas libres en el pool')
-      }
-    }
+    // La direccion privada es LA direccion de la maquina: la que conoce el
+    // huesped y la unica que existe. No hay publica que agregarle.
+    privateIp = await privateIpAllocator.allocatePrivateIp(bridge, trx)
 
     // La marca de procedencia. Se relee en vez de sacarla de
     // `assertPuedeCrearVm` --que ya lo consulto-- para no ensuciarle el contrato
@@ -395,11 +287,9 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
       // Sin SO instalado no hay puerto de administracion al que conectarse:
       // publicar uno seria abrir un NAT hacia nada. Lo completa `detect-os`
       // cuando efectivamente haya algo escuchando.
-      remote_port: template ? networkEngine.puertoDeAcceso(osFamily) : null,
       vcpus: body.vcpus,
       memory_mb: body.memory_mb,
       disk_gb: body.disk_gb,
-      ip_pool_id: ipPoolRow ? ipPoolRow.id : null,
       mac_address: mac,
       bridge: bridge.name,
       network_bridge_id: bridge.id,
@@ -427,20 +317,17 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
       billed_until: trx.fn.now()
     })
 
-    if (ipPoolRow) {
-      await trx('ip_pool').where({ id: ipPoolRow.id }).update({ status: 'assigned', assigned_vm_id: vmId, updated_at: trx.fn.now() })
-    }
   })
 
   const diskPath = diskImage.vmDiskPath(body.name)
   // Lo que se le escribe ADENTRO al huesped: la privada si la tiene, y la
   // publica solo en el modo legacy `dedicated_ip`, que es el unico donde vive
-  // adentro. Antes esto era `ipPoolRow ? publica : privada`, o sea que pedir una
+  // adentro. Antes esto podia ser la publica, o sea que pedir una
   // IP publica dejaba al huesped configurado con ella -- justo lo que el modelo
   // nuevo elimino, porque es lo que obligaba a reconfigurar la VM para poner o
   // sacar la publica.
-  const ipAddress = privateIp || (ipPoolRow ? ipPoolRow.ip_address : null)
-  const gatewayIp = guestNetwork.gatewayDelHuesped({ privateIp, gateway: ipPoolRow ? ipPoolRow.gateway : null, bridgeGateway: bridge.gateway_ip })
+  const ipAddress = privateIp
+  const gatewayIp = guestNetwork.gatewayDelHuesped({ privateIp, gateway: null, bridgeGateway: bridge.gateway_ip })
   // /32 tambien en NAT, no el /24 de la subred del bridge. No es cosmetico: con
   // /24 dos VMs del mismo bridge son on-link entre si, el switch las conecta en
   // L2 y el paquete NUNCA pasa por el hook `forward` del host (y `br_netfilter`
@@ -455,7 +342,7 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
   //
   // La subred sigue siendo del HOST: `privateIpAllocator` reparte dentro del
   // /24 de `bridge.subnet_cidr`, que es quien conoce el rango.
-  const prefixLen = ipPoolRow ? ipPoolRow.prefix_len : 32
+  const prefixLen = 32
   // El MTU sale del bridge, no de la constante global: cada red puede tener el
   // suyo y el panel debe respetarlo (hoy los dos bridges estan en 1400 por el
   // tunel WireGuard, pero eso es un dato, no una regla del codigo).
@@ -533,7 +420,7 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
     // No se toca `hostRoute` aca: las 17 IPs del pool ya tienen su ruta /32
     // permanente via wg0.conf (PostUp), independiente de si estan asignadas a
     // una VM o libres. Agregar/quitar esa ruta es un evento de alta/baja de IP
-    // en el POOL (ver ipPool.js), no de creacion/borrado de una VM particular.
+    // del host, no de creacion/borrado de una VM particular.
 
     // Una VM vacia NO se enciende sola. Sin ISO montado arrancaria a un firmware
     // sin nada que bootear, reintentando en un bucle de "no bootable device", y
@@ -577,31 +464,8 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
       }
     }
   } catch (err) {
-    await compensateCreate({ vmId, diskPath, seedIsoPath, ipPoolRow, name: body.name })
+    await compensateCreate({ vmId, diskPath, seedIsoPath, name: body.name })
     throw ApiError.badRequest(`No se pudo aprovisionar la VM: ${err.message}`)
-  }
-
-  // Contrato de integracion Fase 2 -> Fase 3: solo Fase 3 toca nftables. Si
-  // esto falla, la VM ya quedo creada y corriendo -no vale la pena revertir
-  // todo por un puerto que se puede reintentar despues- se avisa como nota, no
-  // como error.
-  //
-  // Se llama siempre y devuelve `null` si la VM no tiene IP publica: sin
-  // publica no hay nada que publicar, la maquina ya es alcanzable entera desde
-  // los origenes de confianza de su dueño. Quien decide es el service, que es
-  // el que conoce el modo.
-  //
-  // La VM vacia queda afuera: `puertoDeAcceso` cae a 22 para todo lo que no sea
-  // Windows, y publicar el 22 de una maquina sin sistema operativo seria abrir
-  // un NAT hacia un puerto donde no escucha nadie. Se abre despues, cuando
-  // `detect-os` confirme que hay algo instalado.
-  let access = null
-  if (template) {
-    try {
-      access = await networkEngine.provisionDefaultPorts(vmId, { os: osFamily })
-    } catch (err) {
-      provisioningNotes = `${provisioningNotes ? provisioningNotes + ' ' : ''}No se pudo registrar el puerto de acceso: ${err.message}`
-    }
   }
 
   const row = await db('vms').where({ id: vmId }).first()
@@ -612,14 +476,6 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
     // trae el suyo (`vpscp` en las nuestras, `Administrator` en Windows).
     initial_user: initialUser,
     provisioning_notes: provisioningNotes,
-    // Se conserva el nombre viejo por compatibilidad, pero solo lleva valor
-    // cuando el puerto es realmente ofuscado: en NAT no hay ofuscacion que
-    // anunciar y el cartel de credenciales no debe ofrecer un destino externo.
-    obfuscated_ssh_port: access && access.obfuscated ? access.port : null,
-    access_port: access ? access.port : null,
-    // Para que la ruta pueda auditar la excepcion sin volver a preguntar si el
-    // dueño es trial, que seria una segunda copia de la misma regla.
-    trial_ip_override: excepcionTrialIp
     // El estado de la credencial NO se devuelve aca: ya viaja en la fila, y el
     // llamador vuelve a leerla con `loadVm` para armar la respuesta. Duplicarlo
     // seria una segunda fuente del mismo dato, que es como se desincronizan.
@@ -651,7 +507,7 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
  * Lo que NO se toca, y por que
  * ---------------------------------------------------------------------------
  *
- * La fila `vms` entera (id, nombre, MAC, `private_ip`, `ip_pool_id`, plan,
+ * La fila `vms` entera (id, nombre, MAC, `private_ip`, plan,
  * `hourly_rate`, `billed_until`, `libvirt_uuid`), `vm_port_forwards`,
  * las reglas de nftables y la ruta /32 del host. Como el
  * nombre, la MAC y las IPs se conservan, el ruleset sigue siendo correcto: no
@@ -682,13 +538,10 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
 async function cargarRedDeVm (vmId) {
   const net = await db('vms')
     .join('network_bridges', 'network_bridges.id', 'vms.network_bridge_id')
-    .leftJoin('ip_pool', 'ip_pool.id', 'vms.ip_pool_id')
     .where('vms.id', vmId)
     .select(
       'network_bridges.name as bridge_name', 'network_bridges.mode as bridge_mode',
       'network_bridges.mtu as bridge_mtu', 'network_bridges.gateway_ip as bridge_gateway',
-      'ip_pool.ip_address as pool_ip',
-      'ip_pool.prefix_len', 'ip_pool.gateway', 'ip_pool.mtu'
     ).first()
   if (!net) throw ApiError.badRequest('La VM no tiene un bridge de red asociado')
   return net
@@ -898,16 +751,13 @@ async function reinstallVm (vm, { sshPublicKey = null } = {}) {
   return { row, initial_password: initialPassword, initial_user: initialUser }
 }
 
-async function compensateCreate ({ vmId, diskPath, seedIsoPath, ipPoolRow, name }) {
+async function compensateCreate ({ vmId, diskPath, seedIsoPath, name }) {
   await libvirtDomain.undefineDomain(name).catch(() => {})
   await diskImage.deleteDisk(diskPath).catch(() => {})
   await cloudInit.deleteSeedIso(seedIsoPath).catch(() => {})
   // La ruta /32 de la IP (si habia) no se toca: es permanente a nivel pool, no de esta VM.
 
   await db.transaction(async (trx) => {
-    if (ipPoolRow) {
-      await trx('ip_pool').where({ id: ipPoolRow.id }).update({ status: 'free', assigned_vm_id: null, updated_at: trx.fn.now() })
-    }
     await trx('vms').where({ id: vmId }).del()
   })
 }
@@ -939,7 +789,6 @@ async function deleteVm (vm) {
   // (wg0.conf la mantiene para las 17 IPs, esten o no asignadas a una VM).
 
   await db.transaction(async (trx) => {
-    if (vm.ip_pool_id) await trx('ip_pool').where({ id: vm.ip_pool_id }).update({ status: 'free', assigned_vm_id: null, updated_at: trx.fn.now() })
     // vm_port_forwards se borra solo (ON DELETE CASCADE); regenerar el
     // ruleset despues para que nftables deje de tener el DNAT de esta VM.
     await trx('vms').where({ id: vm.id }).del()
@@ -1000,59 +849,6 @@ async function resolveEditSizing (vm, patch) {
 }
 
 /**
- * Pone o saca la IP publica de una VM, dentro de una transaccion ya abierta.
- *
- * **Ya no muda la VM de red.** En el modelo nuevo el huesped solo conoce su IP
- * privada, que es fija y para siempre; la publica es del HOST y se publica con
- * NAT 1:1 (DNAT entrante + SNAT saliente, ver `nftGenerator`). Entonces ponerla
- * o sacarla es reservar o liberar una fila de `ip_pool` y regenerar reglas: no
- * hay interfaz que reemplazar, ni configuracion que reescribir adentro de la VM,
- * ni por lo tanto reinicio. Tampoco cambia la direccion que ve la VPN, asi que
- * los `.conf` ya repartidos siguen valiendo.
- *
- * Al SACAR la publica se borran todos los port-forwards de la VM: sin direccion
- * publica no hay nada que publicar, y conservarlos dejaria filas que el
- * generador ignora y la pantalla muestra. La red interna no los necesita --
- * llega entera desde los origenes de confianza.
- *
- * Las VMs legacy (`dedicated_ip`, con la publica adentro del huesped) no pasan
- * por aca: para ellas quitar la IP publica no es un cambio de reglas sino una
- * migracion, y se hace aparte.
- */
-async function switchNetwork (vm, wantPublic, trx) {
-  const bridge = await trx('network_bridges').where({ id: vm.network_bridge_id }).first()
-
-  if (bridge && bridge.mode === 'dedicated_ip') {
-    throw ApiError.badRequest(
-      'Esta VM tiene la IP publica configurada adentro del huesped (modo anterior). ' +
-      'Cambiarle la red exige migrarla al modelo nuevo, que es una operacion aparte.'
-    )
-  }
-
-  let ipPoolRow = null
-
-  if (wantPublic) {
-    ipPoolRow = await trx('ip_pool').where({ status: 'free' }).orderBy('id').forUpdate().first()
-    if (!ipPoolRow) throw ApiError.conflict('No hay IPs publicas libres en el pool')
-    await trx('ip_pool').where({ id: ipPoolRow.id })
-      .update({ status: 'assigned', assigned_vm_id: vm.id, updated_at: trx.fn.now() })
-  } else if (vm.ip_pool_id) {
-    await trx('ip_pool').where({ id: vm.ip_pool_id })
-      .update({ status: 'free', assigned_vm_id: null, updated_at: trx.fn.now() })
-    await trx('vm_port_forwards').where({ vm_id: vm.id }).del()
-  }
-
-  // `private_ip`, `network_bridge_id` y `bridge` NO se tocan: son justamente lo
-  // que ahora se mantiene estable de un lado y del otro.
-  await trx('vms').where({ id: vm.id }).update({
-    ip_pool_id: ipPoolRow ? ipPoolRow.id : null,
-    updated_at: trx.fn.now()
-  })
-
-  return { bridge, ipPoolRow, privateIp: vm.private_ip }
-}
-
-/**
  * Edita una VM: plan, recursos, red y nombre.
  *
  * **Siempre con la VM apagada.** Los cuatro cambios tocan cosas que no se pueden
@@ -1077,27 +873,6 @@ async function editVm (vm, patch, { puedeExceptuar = false } = {}) {
   const sizing = await resolveEditSizing(vm, patch)
   const settings = await billing.getSettings()
   const exempt = Boolean(vm.billing_exempt)
-
-  const teniaPublica = Boolean(vm.ip_pool_id)
-  const quierePublica = patch.public_ip === undefined ? teniaPublica : Boolean(patch.public_ip)
-  const cambiaRed = quierePublica !== teniaPublica
-
-  // El mismo limite que en el alta, y sin esto el del alta no serviria de nada:
-  // se crea la VM en NAT --que a una cuenta trial se le permite-- y se la agranda
-  // enseguida pidiendo la publica. Es GANARLA lo que se bloquea, no tenerla: una
-  // VM que ya la tiene puede seguir editandose (y si la suelta, la suelta).
-  let excepcionTrialIp = false
-  if (quierePublica && !teniaPublica) {
-    await networkSettings.assertPuedeOfrecerIpPublica()
-    // Igual que en el alta: pregunta por el DUEÑO, y un superadministrador puede
-    // exceptuarla pidiendolo explicitamente, sin tener que sacar a la cuenta del
-    // trial -- que ademas le borraria la marca de origen a todas sus VMs--.
-    const excepcion = await trialAccounts.assertPuedeTomarIpPublica(vm.owner_user_id, db, {
-      puedeExceptuar,
-      pidioExcepcion: patch.override_trial_ip === true
-    })
-    excepcionTrialIp = excepcion.excepcionUsada
-  }
 
   const nextName = patch.name && patch.name !== vm.name ? patch.name : null
   if (nextName && await db('vms').where({ name: nextName }).first()) {
@@ -1124,7 +899,6 @@ async function editVm (vm, patch, { puedeExceptuar = false } = {}) {
       vcpus: sizing.vcpus,
       memoryMb: sizing.memory_mb,
       diskGb: sizing.disk_gb,
-      hasPublicIp: quierePublica,
       exempt
     }, settings)
 
@@ -1132,7 +906,6 @@ async function editVm (vm, patch, { puedeExceptuar = false } = {}) {
   if (nextRate > Number(vm.hourly_rate)) await billing.assertCanAfford(vm.owner_user_id, nextRate)
 
   // --- Base de datos, en una transaccion -------------------------------------
-  let red = null
   await db.transaction(async (trx) => {
     // Al editar, lo que se controla contra el host es el DELTA y no el tamaño
     // final: los recursos que la VM ya tiene estan contados en la suma, y
@@ -1147,7 +920,6 @@ async function editVm (vm, patch, { puedeExceptuar = false } = {}) {
       disk_gb: sizing.disk_gb - vm.disk_gb
     }, trx)
 
-    if (cambiaRed) red = await switchNetwork(vm, quierePublica, trx)
 
     await trx('vms').where({ id: vm.id }).update({
       vcpus: sizing.vcpus,
@@ -1189,37 +961,13 @@ async function editVm (vm, patch, { puedeExceptuar = false } = {}) {
     ])
   }
 
-  let notes = null
-  if (cambiaRed) {
-    if (quierePublica) {
-      // El puerto ofuscado se genera DESPUES de que la red quedo escrita: lo
-      // sortea `provisionDefaultPorts` mirando el modo de la VM en la base.
-      //
-      // El error NO se silencia: sin este puerto la VM queda con IP publica pero
-      // sin ninguna via de acceso DESDE INTERNET -- la consola y la VPN siguen
-      // entrando --, y como acaba de pedir justamente eso, tiene que enterarse.
-      // Tampoco tumba la edicion, que ya se aplico entera.
-      try {
-        await networkEngine.provisionDefaultPorts(vm.id, { os: vm.os_family })
-      } catch (err) {
-        notes = `No se pudo generar el puerto de acceso ofuscado: ${err.message}. Abrilo a mano desde la pestaña Puertos.`
-        console.warn(`[vm-edit] ${finalName}: ${notes}`)
-      }
-    }
-    await networkEngine.syncAllRules().catch(() => {})
-  }
+  const notes = null
 
   return {
     row: await db('vms').where({ id: vm.id }).first(),
-    // Sigue informandose, pero ya no significa "hay que encenderla para que la
-    // red de adentro se aplique": el huesped no se entera de este cambio. Ahora
-    // solo dice que la VM gano o perdio su direccion publica.
-    network_changed: cambiaRed,
     renamed_from: nextName ? oldName : null,
     name: finalName,
-    notes,
-    // Ver el comentario del mismo campo en `createVm`.
-    trial_ip_override: excepcionTrialIp
+    notes
   }
 }
 
@@ -1249,36 +997,6 @@ async function transferVm (vm, toUserId) {
     console.error(`[network] no se pudo reconciliar el firewall tras transferir la VM ${vm.id}: ${err.message}`)
   )
 
-  return db('vms').where({ id: vm.id }).first()
-}
-
-/**
- * Reasigna la IP publica de una VM (operacion de administrador). No toca el
- * huesped: la config de red vive adentro y se inyecto por cloud-init, asi que
- * la VM necesita recrearse o reconfigurarse a mano para tomar la IP nueva. Se
- * devuelve esa advertencia para que la UI la muestre.
- */
-async function reassignIp (vm, newIpPoolId) {
-  const bridge = await db('network_bridges').where({ id: vm.network_bridge_id }).first()
-  if (!bridge || bridge.mode !== 'dedicated_ip') {
-    throw ApiError.badRequest('Solo se puede reasignar la IP de una VM con IP publica dedicada')
-  }
-
-  await db.transaction(async (trx) => {
-    const target = await trx('ip_pool').where({ id: newIpPoolId }).forUpdate().first()
-    if (!target) throw ApiError.notFound(`No existe la IP ${newIpPoolId} en el pool`)
-    if (target.status !== 'free' && target.assigned_vm_id !== vm.id) {
-      throw ApiError.conflict(`La IP ${target.ip_address} no esta libre`)
-    }
-
-    if (vm.ip_pool_id && vm.ip_pool_id !== newIpPoolId) {
-      await trx('ip_pool').where({ id: vm.ip_pool_id }).update({ status: 'free', assigned_vm_id: null, updated_at: trx.fn.now() })
-    }
-    await trx('ip_pool').where({ id: newIpPoolId }).update({ status: 'assigned', assigned_vm_id: vm.id, updated_at: trx.fn.now() })
-    await trx('vms').where({ id: vm.id }).update({ ip_pool_id: newIpPoolId, updated_at: trx.fn.now() })
-  })
-
-  await networkEngine.syncAllRules().catch(() => {})
   return db('vms').where({ id: vm.id }).first()
 }
 
@@ -1420,207 +1138,6 @@ async function ejectIso (vm, { restartNow = false } = {}) {
  * generador del panel no conoce.
  */
 
-/** Lo que hay que revisar ANTES de mover una VM legacy. Nunca escribe. */
-async function previewMigracionLegacy (vm) {
-  const problemas = []
-  const avisos = []
-
-  const bridge = vm.network_bridge_id
-    ? await db('network_bridges').where({ id: vm.network_bridge_id }).first()
-    : null
-  if (!bridge || bridge.mode !== 'dedicated_ip') {
-    problemas.push('Esta VM no está en el modelo anterior: no hay nada que migrar por acá.')
-  }
-
-  const destino = await db('network_bridges').where({ mode: 'nat_shared', enabled: true }).orderBy('is_default', 'desc').first()
-  if (!destino) problemas.push('No hay ningún bridge de NAT compartida habilitado al cual mover la VM.')
-  else if (!destino.subnet_cidr) problemas.push(`El bridge "${destino.name}" no tiene subnet_cidr configurado: no se le puede asignar una IP privada.`)
-
-  const estado = await vmState.estadoReal(vm).catch(() => vm.last_known_state)
-  if (estado !== 'shut off') {
-    problemas.push('La VM tiene que estar apagada: el cambio le toca la interfaz de red al sistema operativo de adentro.')
-  }
-
-  if (!vm.ip_pool_id) avisos.push('Esta VM no tiene una IP pública asignada en el panel; igual se la mueve de bridge.')
-
-  avisos.push(
-    'Después de aplicar, la red de adentro del huésped queda apuntando a la IP pública vieja y la VM va a arrancar SIN RED. ' +
-    'Hay que entrar por la consola del panel —que funciona sin red— y reconfigurarla con la IP privada nueva.'
-  )
-
-  const forwards = await db('vm_port_forwards').where({ vm_id: vm.id }).count({ n: '*' }).first()
-  if (Number(forwards.n) > 0) {
-    avisos.push(`Se van a borrar ${forwards.n} puerto(s) publicado(s): sin IP pública no hay nada que publicar.`)
-  }
-
-  return {
-    aplicable: problemas.length === 0,
-    problemas,
-    avisos,
-    destino: destino ? { id: destino.id, name: destino.name, subnet_cidr: destino.subnet_cidr, gateway_ip: destino.gateway_ip } : null
-  }
-}
-
-/** Mueve una VM legacy a NAT compartida. Exige la VM apagada. */
-async function migrarLegacyANat (vm) {
-  const pre = await previewMigracionLegacy(vm)
-  if (!pre.aplicable) throw ApiError.badRequest(pre.problemas.join(' '))
-
-  const destino = await db('network_bridges').where({ id: pre.destino.id }).first()
-
-  const settings = await billing.getSettings()
-  const plan = vm.plan_id ? await db('plans').where({ id: vm.plan_id }).first() : null
-  const exempt = Boolean(vm.billing_exempt)
-  const nextRate = exempt
-    ? 0
-    : billing.rateFor({
-      plan, vcpus: vm.vcpus, memoryMb: vm.memory_mb, diskGb: vm.disk_gb, hasPublicIp: false, exempt
-    }, settings)
-
-  // Liquidar a la tarifa vieja antes de bajarla, igual que `editVm`.
-  await billing.settleVm(vm.id)
-
-  let privateIp = null
-  let ipLiberada = null
-  await db.transaction(async (trx) => {
-    privateIp = await privateIpAllocator.allocatePrivateIp(destino, trx)
-
-    if (vm.ip_pool_id) {
-      const fila = await trx('ip_pool').where({ id: vm.ip_pool_id }).first()
-      ipLiberada = fila ? fila.ip_address : null
-      await trx('ip_pool').where({ id: vm.ip_pool_id })
-        .update({ status: 'free', assigned_vm_id: null, updated_at: trx.fn.now() })
-    }
-    await trx('vm_port_forwards').where({ vm_id: vm.id }).del()
-
-    await trx('vms').where({ id: vm.id }).update({
-      network_bridge_id: destino.id,
-      bridge: destino.name,
-      private_ip: privateIp,
-      ip_pool_id: null,
-      hourly_rate: nextRate,
-      updated_at: trx.fn.now()
-    })
-  })
-
-  // El XML: SOLO la interfaz. El `<address>` PCI se conserva para que el huesped
-  // siga viendo la misma placa y no le aparezca una interfaz nueva con otro
-  // nombre, que es lo que convertiria una reconfiguracion en un rompecabezas.
-  const iface =
-    `<interface type='bridge'>\n` +
-    `  <mac address='${vm.mac_address}'/>\n` +
-    `  <source bridge='${destino.name}'/>\n` +
-    `  <model type='virtio'/>\n` +
-    '  <port isolated=\'yes\'/>\n' +
-    '</interface>\n'
-  await libvirtDomain.updateDevice(vm.name, iface)
-
-  await networkEngine.syncAllRules().catch((err) => {
-    console.error(`[network] no se pudo reconciliar el ruleset tras migrar ${vm.name}: ${err.message}`)
-  })
-
-  return {
-    private_ip: privateIp,
-    freed_ip: ipLiberada,
-    bridge: destino.name,
-    old_rate: Number(vm.hourly_rate),
-    new_rate: nextRate,
-    gateway_ip: destino.gateway_ip
-  }
-}
-
-/**
- * ¿Se le puede sacar la IP publica a esta VM sin intervencion humana?
- *
- * Pura a proposito: es la unica parte de la migracion masiva que se puede
- * probar sin base ni libvirt, y es donde estan todas las decisiones.
- */
-function clasificarParaMigracion (vm, bridge) {
-  if (!vm) return 'not_found'
-  if (['provisioning', 'deleting'].includes(vm.last_known_state)) return 'operation_in_progress'
-  if (!vm.ip_pool_id) return 'no_public_ip'
-  // Modelo viejo: la direccion publica esta configurada ADENTRO del huesped, asi
-  // que soltarla no es cambiar reglas del host sino reconfigurarle la red al
-  // sistema operativo. Eso es una migracion aparte, con la VM apagada y por
-  // consola serie -- `switchNetwork` la rechaza por lo mismo.
-  if (bridge && bridge.mode === 'dedicated_ip') return 'legacy_dedicated_ip'
-  return 'ok'
-}
-
-/**
- * Saca a UNA VM de su IP publica y la deja en NAT compartida, con la tarifa al
- * dia. La llama `POST /network/dedicated-ip/migrate`, una vez por VM.
- *
- * Cada VM va en su propia transaccion corta: si una falla, no le traba la
- * migracion a las demas. Y se relee adentro con `forUpdate` porque entre el
- * listado y el momento de tocarla alguien pudo borrarla, editarla o soltarle la
- * IP -- en ese caso se saltea (`raced`) en vez de escribir sobre un estado que
- * ya no es el que se leyo.
- *
- * NO exige la VM apagada, al reves que `editVm`: en el modelo nuevo la publica
- * es un NAT 1:1 del host y soltarla no toca la interfaz del huesped. Pedir
- * apagado seria cortarle el servicio a un cliente por una operacion que no lo
- * necesita.
- */
-async function migrateVmOffDedicatedIp (vmId) {
-  const vm = await db('vms').where({ id: vmId }).first()
-  const bridge = vm && vm.network_bridge_id
-    ? await db('network_bridges').where({ id: vm.network_bridge_id }).first()
-    : null
-
-  const clase = clasificarParaMigracion(vm, bridge)
-  if (clase !== 'ok') return { vmId, name: vm ? vm.name : null, skipped: clase }
-
-  // La tarifa nueva se calcula ANTES de abrir la transaccion: `rateFor` necesita
-  // los ajustes y el plan, y no hay por que sostener el candado de la fila
-  // mientras se leen dos tablas que no cambian en el medio.
-  const settings = await billing.getSettings()
-  const plan = vm.plan_id ? await db('plans').where({ id: vm.plan_id }).first() : null
-  const exempt = Boolean(vm.billing_exempt)
-  const nextRate = exempt
-    ? 0
-    : billing.rateFor({
-      plan,
-      vcpus: vm.vcpus,
-      memoryMb: vm.memory_mb,
-      diskGb: vm.disk_gb,
-      hasPublicIp: false,
-      exempt
-    }, settings)
-
-  // Se liquida a la tarifa VIEJA -- con IP-- antes de bajarla. Mismo orden que
-  // `editVm`: al reves, el cliente dejaria de pagar retroactivamente el tiempo
-  // en que si tuvo la direccion.
-  await billing.settleVm(vm.id)
-
-  let resultado = null
-  await db.transaction(async (trx) => {
-    const fresca = await trx('vms').where({ id: vmId }).forUpdate().first()
-    const bridgeFresco = fresca && fresca.network_bridge_id
-      ? await trx('network_bridges').where({ id: fresca.network_bridge_id }).first()
-      : null
-    if (clasificarParaMigracion(fresca, bridgeFresco) !== 'ok') {
-      resultado = { vmId, name: vm.name, skipped: 'raced' }
-      return
-    }
-
-    const fila = await trx('ip_pool').where({ id: fresca.ip_pool_id }).first()
-    await switchNetwork(fresca, false, trx)
-    await trx('vms').where({ id: vmId }).update({ hourly_rate: nextRate, updated_at: trx.fn.now() })
-
-    resultado = {
-      vmId,
-      name: vm.name,
-      migrated: true,
-      freedIp: fila ? fila.ip_address : null,
-      oldRate: Number(vm.hourly_rate),
-      newRate: nextRate
-    }
-  })
-
-  return resultado
-}
-
 /**
  * Le monta a la VM el kit de aprovisionamiento y la enciende.
  *
@@ -1699,12 +1216,8 @@ async function clearTemplateKit (vm) {
 }
 
 module.exports = {
-  createVm, reinstallVm, deleteVm, editVm, transferVm, reassignIp,
-  beginOp, windowsHostname, migrateVmOffDedicatedIp,
+  createVm, reinstallVm, deleteVm, editVm, transferVm,
+  beginOp, windowsHostname,
   mountIso, ejectIso, hardCycle, formatBlankVm,
-  prepareForTemplate, clearTemplateKit, redefinirDominio,
-  previewMigracionLegacy, migrarLegacyANat,
-  // Se exportan para poder probarlas sin base ni libvirt: son las dos reglas
-  // puras de todo este modulo.
-  pidePublica, clasificarParaMigracion
+  prepareForTemplate, clearTemplateKit, redefinirDominio
 }

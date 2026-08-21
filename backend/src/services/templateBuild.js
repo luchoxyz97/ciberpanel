@@ -138,7 +138,6 @@ async function iniciarBuildWindows ({ actorId, isoFilename, index, productKey, n
       memory_mb: memoryMb || DEFAULTS.memory_mb,
       disk_gb: diskGb || DEFAULTS.disk_gb,
       billing_exempt: true,
-      public_ip: false
     }
   })
 

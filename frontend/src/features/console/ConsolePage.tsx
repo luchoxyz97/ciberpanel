@@ -2,15 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import {
   Box, Stack, Typography, Chip, Button, ToggleButtonGroup, ToggleButton, Alert,
-  IconButton, Tooltip, Card, CardContent, Table, TableBody, TableCell, TableRow,
+  IconButton, Tooltip,
   CircularProgress, Snackbar, useTheme, useMediaQuery
 } from '@mui/material'
 import KeyboardIcon from '@mui/icons-material/KeyboardOutlined'
 import RefreshIcon from '@mui/icons-material/RefreshOutlined'
 import FullscreenIcon from '@mui/icons-material/FullscreenOutlined'
 import FullscreenExitIcon from '@mui/icons-material/FullscreenExitOutlined'
-import DownloadIcon from '@mui/icons-material/DownloadOutlined'
-import ContentCopyIcon from '@mui/icons-material/ContentCopyOutlined'
 import VolumeUpIcon from '@mui/icons-material/VolumeUpOutlined'
 import VolumeOffIcon from '@mui/icons-material/VolumeOffOutlined'
 import FitScreenIcon from '@mui/icons-material/FitScreenOutlined'
@@ -24,7 +22,7 @@ import { useQuery } from '@tanstack/react-query'
 // Sin esta hoja de estilos xterm renderiza las filas superpuestas y la consola
 // de texto queda ilegible.
 import '@xterm/xterm/css/xterm.css'
-import { vmsApi, type ConnectionInfo } from '../../api/endpoints'
+import { vmsApi } from '../../api/endpoints'
 import { OnScreenKeyboard, type KeyboardTarget } from './OnScreenKeyboard'
 import { ConsolaRemota } from './spiceClient'
 import { crearTargetDeTeclado } from './spiceTarget'
@@ -35,9 +33,8 @@ import {
 import { errorMessage } from '../../shared/errorMessage'
 import { qk } from '../../shared/queryKeys'
 import { useT } from '../../i18n/t'
-import { Trans } from '../../i18n/Trans'
 
-type Mode = 'console' | 'serial' | 'rdp'
+type Mode = 'console' | 'serial'
 
 const VISTA_INICIAL: Vista = { escala: 1, x: 0, y: 0 }
 
@@ -193,10 +190,8 @@ export function ConsolePage () {
   const enConsola = mode === 'console'
 
   const vmQuery = useQuery({ queryKey: qk.vm(vmId), queryFn: () => vmsApi.get(vmId) })
-  const connQuery = useQuery({ queryKey: [...qk.vm(vmId), 'connection'], queryFn: () => vmsApi.connection(vmId) })
 
   const vm = vmQuery.data
-  const conn: ConnectionInfo | undefined = connQuery.data
 
   useEffect(() => {
     if (vm) document.title = `${vm.name} — consola`
@@ -340,12 +335,11 @@ export function ConsolePage () {
   }, [])
 
   const connect = useCallback(async () => {
-    // El desmontaje va PRIMERO y para cualquier modo, incluido RDP. Antes esta
-    // funcion salia por la puerta de atras al ver `rdp` y la sesion de consola
+    // El desmontaje va PRIMERO y para cualquier modo. Antes esta
+    // funcion salia por la puerta de atras y la sesion de consola
     // quedaba viva: sus canales abiertos, su audio sonando y su lienzo colgado
     // del contenedor. Cambiar de pestaña tiene que cerrar lo anterior, siempre.
     teardown()
-    if (mode === 'rdp') return
     setError(null)
     setStatus('connecting')
 
@@ -500,26 +494,11 @@ export function ConsolePage () {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, vmId])
 
-  const rdpMethod = conn?.methods.find((m) => m.type === 'rdp')
-  const serialMethod = conn?.methods.find((m) => m.type === 'serial')
-  // Que el método EXISTA para este sistema operativo, que es lo que decide si
-  // la pestaña se ve.
-  const availableModes: Mode[] = ['console', ...(serialMethod ? ['serial' as Mode] : []), ...(rdpMethod ? ['rdp' as Mode] : [])]
+  // La consola grafica y la serie existen SIEMPRE: las dos las sirve el panel
+  // por su propio WebSocket y no dependen de la red del huesped. El modo RDP se
+  // fue con los puertos publicados -- sin puerto no hay destino al que apuntar,
+  // y por eso tampoco hace falta preguntarle al backend que metodos hay.
 
-  // Y aparte: si HAY POR DÓNDE. Un RDP contra una VM sin IP pública no tiene
-  // destino —el backend ya contesta `available: false`, `host: null` y una nota
-  // que lo explica— y esta pantalla lo ignoraba: mostraba la dirección como
-  // `:3389` y un botón de descarga que disparaba un 400 que nadie veía.
-  //
-  // Se grisa en vez de esconderse, que es el criterio del resto del panel.
-  const rdpAlcanzable = Boolean(rdpMethod?.available)
-
-  // Si el SO detectado no ofrece el modo activo (ej. RDP en una VM Linux), se
-  // vuelve a la consola en vez de mostrar una pestaña rota.
-  useEffect(() => {
-    if (conn && !availableModes.includes(mode)) setMode('console')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conn])
 
   /**
    * Reencuadre automático.
@@ -755,10 +734,6 @@ export function ConsolePage () {
     error: { label: t('console.error'), color: 'error' as const }
   }[status]
 
-  function copy (value: string) {
-    navigator.clipboard.writeText(value).then(() => setCopied(true)).catch(() => {})
-  }
-
   return (
     <Box sx={{ height: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: 'console.surface', position: 'relative', overflow: 'hidden' }}>
       {/*
@@ -797,7 +772,7 @@ export function ConsolePage () {
         >
           {vm?.name || `VM ${vmId}`}
         </Typography>
-        {conn?.os_name && <Chip size="small" variant="outlined" label={conn.os_name} sx={{ display: { xs: 'none', md: 'inline-flex' } }} />}
+        {vm?.os_name && <Chip size="small" variant="outlined" label={vm.os_name} sx={{ display: { xs: 'none', md: 'inline-flex' } }} />}
         <Chip size="small" color={statusChip.color} label={statusChip.label} variant="outlined" />
         <Box sx={{ flexGrow: 1 }} />
 
@@ -807,10 +782,7 @@ export function ConsolePage () {
               consola SERIE de libvirt, y cuando la VM no tiene una vía de entrada
               externa se llama «Terminal del panel». Decirle SSH ahí hace creer
               que el SSH está roto, cuando lo que no hay es por dónde. */}
-          {serialMethod && <ToggleButton value="serial">{serialMethod.label}</ToggleButton>}
-          {rdpMethod && (
-            <ToggleButton value="rdp" disabled={!rdpAlcanzable}>{rdpMethod.label}</ToggleButton>
-          )}
+          <ToggleButton value="serial">{t('console.serial')}</ToggleButton>
         </ToggleButtonGroup>
 
         {enConsola && (
@@ -900,11 +872,9 @@ export function ConsolePage () {
             </Tooltip>
           </>
         )}
-        {mode !== 'rdp' && (
           <Tooltip title={t('console.reconnect')}>
             <IconButton size="small" onClick={connect} aria-label={t('console.reconnect')}><RefreshIcon /></IconButton>
           </Tooltip>
-        )}
         <Tooltip title={isFullscreen ? t('console.exitFullscreen') : t('console.fullscreen')}>
           <IconButton
             size="small"
@@ -1020,64 +990,7 @@ export function ConsolePage () {
           })
         }}
       >
-        {mode === 'rdp' ? (
-          <Box sx={{
-            p: { xs: 2, sm: 3 }, overflow: 'auto', height: '100%',
-            // Centrada: es una tarjeta suelta en una ventana vacía, y pegada a
-            // la esquina parece que algo quedó a medio cargar.
-            display: 'flex', alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'center'
-          }}>
-            <Card variant="outlined" sx={{ maxWidth: 640, width: '100%' }}>
-              <CardContent>
-                <Typography variant="h6" gutterBottom>{t('console.rdp')}</Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  <Trans k="console.rdpHelp" c={{ c: <code /> }} />
-                </Typography>
-                {/* Sin destino no hay tarjeta de datos: la nota del backend dice
-                    por qué y a dónde ir. Va como TEXTO y no como tooltip de la
-                    pestaña gris —en un teléfono no hay hover, y un tooltip es una
-                    explicación que nadie lee. */}
-                {!rdpAlcanzable && (
-                  <Alert severity="info">{rdpMethod?.note || t('console.rdpUnreachable')}</Alert>
-                )}
-                {rdpAlcanzable && <Box sx={{ overflowX: 'auto' }}><Table size="small">
-                  <TableBody>
-                    <TableRow>
-                      <TableCell>{t('console.address')}</TableCell>
-                      <TableCell>
-                        <code>{rdpMethod?.host}:{rdpMethod?.port}</code>
-                        <IconButton size="small" onClick={() => copy(`${rdpMethod?.host}:${rdpMethod?.port}`)}>
-                          <ContentCopyIcon sx={{ fontSize: 14 }} />
-                        </IconButton>
-                      </TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell>{t('console.user')}</TableCell>
-                      <TableCell>
-                        <code>{rdpMethod?.username}</code>
-                        <IconButton size="small" onClick={() => copy(rdpMethod?.username || '')}>
-                          <ContentCopyIcon sx={{ fontSize: 14 }} />
-                        </IconButton>
-                      </TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell>{t('console.password')}</TableCell>
-                      <TableCell>{t('console.passwordHint')}</TableCell>
-                    </TableRow>
-                  </TableBody>
-                </Table></Box>}
-                <Button
-                  sx={{ mt: 2 }} variant="contained" startIcon={<DownloadIcon />}
-                  disabled={!rdpAlcanzable}
-                  onClick={() => vmsApi.downloadRdp(vmId, vm?.name || `vm-${vmId}`).catch((e) => setError(errorMessage(e, t('console.rdpDownloadFailed'))))}
-                >
-                  {t('common.actions.download', { what: '.rdp' })}
-                </Button>
-              </CardContent>
-            </Card>
-          </Box>
-        ) : (
-          <>
+        <>
             {/* Contenedor de montaje: SIEMPRE sin hijos JSX (ver comentario del
                 encabezado). El cliente y xterm escriben acá directamente.
                 `touchAction: none` es lo que evita que el navegador se quede con
@@ -1113,19 +1026,8 @@ export function ConsolePage () {
               </Box>
             )}
           </>
-        )}
       </Box>
 
-      {mode === 'serial' && serialMethod?.host && (
-        <Box sx={{ px: 2, py: 0.75, bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider', overflowX: 'auto' }}>
-          <Typography variant="caption" color="text.secondary" noWrap>
-            {t('console.serialHelp')} <code>ssh {serialMethod.username}@{serialMethod.host} -p {serialMethod.port}</code>
-            <IconButton size="small" onClick={() => copy(`ssh ${serialMethod.username}@${serialMethod.host} -p ${serialMethod.port}`)}>
-              <ContentCopyIcon sx={{ fontSize: 13 }} />
-            </IconButton>
-          </Typography>
-        </Box>
-      )}
 
       {/* La ayuda de gestos solo donde hay dedos, mientras el teclado no esté
           ocupando la parte de abajo, y SOLO HASTA QUE SE LA CIERRE.

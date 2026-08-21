@@ -31,8 +31,6 @@ const PERMISSIONS = {
   'roles.assign.admin': 'Crear o promover usuarios con rol Administrador',
   'templates.read': 'Ver el catalogo de plantillas',
   'templates.write': 'Alta, baja y modificacion de plantillas qcow2',
-  'ippool.read': 'Ver el pool de IPs publicas',
-  'ippool.write': 'Alta, baja y modificacion de IPs del pool',
   'vms.read.own': 'Ver las VMs propias',
   'vms.read.all': 'Ver las VMs de cualquier usuario',
   'vms.create': 'Aprovisionar VMs nuevas',
@@ -63,31 +61,11 @@ const PERMISSIONS = {
   'console.own': 'Acceder a la consola, al SSH y al RDP de las VMs propias',
   'console.all': 'Acceder a la consola de cualquier VM',
   'audit.read': 'Consultar la bitacora de auditoria',
-  // Infraestructura del host: exclusivo de Super Administrador (ver rbac abajo).
-  'network.bridges.read': 'Ver los bridges de red configurados',
-  'network.bridges.manage': 'Crear, editar y eliminar bridges de red (infraestructura del host)',
-  // Ya no dice "(con IP dedicada)": una VM en NAT compartida tambien administra
-  // puertos, solo que definen que la alcanza desde la red interna en vez de
-  // desde internet. Ver networkEngine.resolvePortMode.
-  'network.ports.manage.own': 'Abrir y cerrar puertos de las VMs propias',
-  'network.ports.manage.all': 'Abrir y cerrar puertos publicos de cualquier VM',
-  'network.ports.manage.system': 'Editar o borrar forwards de sistema (SSH/RDP ofuscados)',
-  'network.egress.toggle.own': 'Habilitar o deshabilitar la salida a internet de las VMs propias',
-  'network.egress.toggle.all': 'Habilitar o deshabilitar la salida a internet de cualquier VM',
+  // Lo unico que queda de la red administrable. El ciber no tiene topologia que
+  // elegir --una NAT, sin puertos publicados ni direcciones que repartir--, asi
+  // que no hay nada que configurar: solo forzar que el kernel vuelva a decir lo
+  // que dice la base.
   'network.resync': 'Forzar la reconciliacion completa de reglas de red (soporte/debug)',
-  'network.cutover': 'Ejecutar el corte a deny-by-default del firewall (operacion critica, una vez)',
-  // Separado de `network.bridges.manage` por la misma razon que `network.cutover`
-  // esta separado: tocan la misma tabla, pero apagar la oferta de IPs publicas
-  // -- y sobre todo migrar a NAT las VMs que ya tienen una, que les cambia la
-  // direccion a clientes reales-- es de otra magnitud que editar un bridge.
-  'network.public_ip.manage': 'Activar o desactivar la oferta de IP publica dedicada, y migrar VMs a NAT compartida',
-  // Aparte de `network.public_ip.manage` por la misma razon que aquel esta
-  // aparte de `network.bridges.manage`: no es un ajuste mas de infraestructura,
-  // es que producto ES este panel. Alternar a laboratorio apaga el pool entero,
-  // cambia sobre que direccion publican TODAS las VMs y reescribe el firewall
-  // del host de punta a punta. Quien puede editar un bridge no tiene por que
-  // poder cambiar eso.
-  'network.mode.manage': 'Alternar el modo de operacion del panel (proveedor o laboratorio) y su configuracion de red',
   // Soporte. `support.manage` es la puerta del EQUIPO: incluye responder,
   // asignar, cambiar estado y escribir notas internas -- que el dueño del ticket
   // no ve nunca.
@@ -120,8 +98,6 @@ const USER_PERMISSIONS = [
   // -- un live-CD de rescate es justamente lo que se usa cuando el SO no arranca.
   'vms.media.manage.own',
   'console.own',
-  'network.ports.manage.own',
-  'network.egress.toggle.own',
   // La VPN es una herramienta del usuario, no de infraestructura: arma su red
   // cerrada para llegar a SUS VMs. El aislamiento entre usuarios no depende de
   // este permiso sino de las reglas de nftables por dueno (ver nftGenerator).
@@ -145,7 +121,6 @@ const ADMIN_PERMISSIONS = [
   'plans.manage',
   'roles.read',
   'templates.write',
-  'ippool.read',
   'vms.read.all',
   'vms.update.all',
   'vms.delete.all',
@@ -157,20 +132,13 @@ const ADMIN_PERMISSIONS = [
   'vms.transfer',
   'console.all',
   'audit.read',
-  'network.bridges.read',
-  'network.ports.manage.all',
-  'network.ports.manage.system',
-  'network.egress.toggle.all',
   'network.resync',
   // Atender soporte es exactamente lo que hace un Administrador.
   'support.read.all',
   'support.manage'
-  // network.bridges.manage, network.cutover, network.public_ip.manage,
-  // network.mode.manage, billing.manage y settings.manage quedan
-  // deliberadamente afuera: la infraestructura del host, el corte a
-  // deny-by-default, la oferta de IPs publicas, el modo de operacion del panel,
-  // los precios base y la identidad del panel son exclusivos de Super
-  // Administrador. Un Administrador administra planes y acredita saldo, pero no
+  // billing.manage y settings.manage quedan deliberadamente afuera: los precios
+  // base y la identidad del panel son exclusivos de Super Administrador. Un
+  // Administrador administra planes y acredita saldo, pero no
   // fija cuanto vale una vCPU ni como se llama el producto -- ni decide que el
   // panel deje de entregar direcciones publicas, que le cambia el producto a
   // todos los clientes a la vez.

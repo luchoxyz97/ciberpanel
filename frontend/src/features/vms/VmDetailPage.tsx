@@ -5,7 +5,7 @@ import {
   Box, Typography, Tabs, Tab, Card, CardContent, Chip, Button, Stack, Grid2 as Grid,
   Table, TableBody, TableCell, TableHead, TableRow, TextField, MenuItem, IconButton,
   Alert, CircularProgress, Tooltip, Dialog, DialogTitle, DialogContent, DialogActions,
-  Switch, FormControlLabel, LinearProgress
+  LinearProgress
 , alpha } from '@mui/material'
 import DeleteIcon from '@mui/icons-material/DeleteOutline'
 import TerminalIcon from '@mui/icons-material/TerminalOutlined'
@@ -21,12 +21,11 @@ import ReinstallIcon from '@mui/icons-material/SettingsBackupRestoreOutlined'
 import KeyIcon from '@mui/icons-material/VpnKeyOutlined'
 import TuneIcon from '@mui/icons-material/TuneOutlined'
 import SearchIcon from '@mui/icons-material/ManageSearchOutlined'
-import ContentCopyIcon from '@mui/icons-material/ContentCopyOutlined'
 import CpuIcon from '@mui/icons-material/MemoryOutlined'
 import RamIcon from '@mui/icons-material/DeveloperBoardOutlined'
 import DiskIcon from '@mui/icons-material/StorageOutlined'
 import AlbumIcon from '@mui/icons-material/AlbumOutlined'
-import { vmsApi, usersApi, ipPoolApi, MAX_PAGE_LIMIT } from '../../api/endpoints'
+import { vmsApi, usersApi, MAX_PAGE_LIMIT } from '../../api/endpoints'
 import { ApiError } from '../../api/client'
 import { useAuthStore } from '../../auth/store'
 import { PrepareTemplateDialog } from './PrepareTemplateDialog'
@@ -44,36 +43,12 @@ import { errorMessage } from '../../shared/errorMessage'
 import { useToast } from '../../shared/useToast'
 import { useUnidadDePrecio } from '../../shared/useUnidadDePrecio'
 import { qk } from '../../shared/queryKeys'
-import { useOperationMode } from '../../shared/useOperationMode'
 import { useT } from '../../i18n/t'
 import { useFormato } from '../../i18n/format'
 import { Trans } from '../../i18n/Trans'
 
-const TABS = ['overview', 'access', 'network', 'ports'] as const
+const TABS = ['overview', 'access', 'network'] as const
 type TabKey = typeof TABS[number]
-
-/**
- * Cómo instalar el qemu-guest-agent en el sistema que se detectó.
- *
- * Se da el comando concreto y no un «instalá el guest agent» genérico: el
- * usuario que llega acá acaba de instalar un sistema a mano y lo que necesita es
- * poder copiar y pegar, no ponerse a buscar cómo se llama el paquete en su
- * distribución.
- *
- * La variante viene de `virt-inspector`, que usa el mismo vocabulario que las
- * plantillas: `ubuntu`, `debian` y `redhat-based` cubren todo lo que hay en la
- * biblioteca de ISOs del host.
- */
-function comandoDelAgente (osFamily: string, variant: string | null): string {
-  if (osFamily === 'windows') {
-    // En una VM vacía el virtio-win.iso ya está montado en la segunda unidad, así
-    // que el instalador está a mano y no hay nada que descargar.
-    return 'Abrí la unidad de drivers (virtio-win) y ejecutá:\n  guest-agent\\qemu-ga-x86_64.msi'
-  }
-  if (variant === 'redhat-based') return 'sudo dnf install -y qemu-guest-agent\nsudo systemctl enable --now qemu-guest-agent'
-  // Debian, Ubuntu y cualquier otro Linux: apt es lo que van a tener.
-  return 'sudo apt update && sudo apt install -y qemu-guest-agent\nsudo systemctl enable --now qemu-guest-agent'
-}
 
 /**
  * Indicador de consumo: cuánto de lo asignado está usando la VM ahora.
@@ -179,21 +154,13 @@ export function VmDetailPage () {
   // Solo se pinta en la pestaña de Acceso, igual que `netQuery` y `portsQuery`:
   // pedirlo siempre le agregaba una consulta a cada apertura de VM, y el caso
   // mayoritario es quedarse en Resumen y no abrir esta pestaña nunca.
-  const connQuery = useQuery({
-    queryKey: [...qk.vm(vmId), 'connection'],
-    queryFn: () => vmsApi.connection(vmId),
-    enabled: tab === 'access'
-  })
+
   const netQuery = useQuery({
     queryKey: [...qk.vm(vmId), 'netinfo'],
     queryFn: () => vmsApi.networkInfo(vmId),
     enabled: tab === 'network'
   })
-  const portsQuery = useQuery({
-    queryKey: [...qk.vm(vmId), 'ports'],
-    queryFn: () => vmsApi.listPorts(vmId),
-    enabled: tab === 'ports'
-  })
+
   // A qué redes internas pertenece esta máquina. Solo en su solapa, como las
   // demás: es un dato de red y no vale la consulta en las otras tres.
 
@@ -345,11 +312,7 @@ export function VmDetailPage () {
     onSuccess: () => { setTransferOpen(false); invalidate(); setToast(t('vms.toast.transferred')) },
     onError
   })
-  const egressMutation = useMutation({
-    mutationFn: (enabled: boolean) => vmsApi.setEgress(vmId, enabled),
-    onSuccess: () => { invalidate(); setToast(t('vms.toast.egressUpdated')) },
-    onError
-  })
+
   const detectOsMutation = useMutation({
     mutationFn: () => vmsApi.detectOs(vmId),
     onSuccess: (r) => {
@@ -371,12 +334,6 @@ export function VmDetailPage () {
     },
     onError
   })
-  const reassignIpMutation = useMutation({
-    mutationFn: (ipPoolId: number) => vmsApi.reassignIp(vmId, ipPoolId),
-    onSuccess: (r) => { setIpOpen(false); invalidate(); setToast(r.warning || t('vms.toast.ipReassigned')) },
-    onError
-  })
-
   const [suspendOpen, setSuspendOpen] = useState(false)
   const [suspendReason, setSuspendReason] = useState('')
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -388,42 +345,20 @@ export function VmDetailPage () {
   const [transferOpen, setTransferOpen] = useState(false)
   const [transferTo, setTransferTo] = useState('')
   const [editOpen, setEditOpen] = useState(false)
-  const [ipOpen, setIpOpen] = useState(false)
-  const [newIpId, setNewIpId] = useState('')
-  const [newPort, setNewPort] = useState({ private_port: '', public_port: '', protocol: 'tcp', label: '' })
 
   const usersQuery = useQuery({ queryKey: qk.users, queryFn: () => usersApi.list({ limit: MAX_PAGE_LIMIT }), enabled: transferOpen })
-  const freeIpsQuery = useQuery({ queryKey: qk.ipPool('free'), queryFn: () => ipPoolApi.list('free'), enabled: ipOpen })
 
-  const openPort = useMutation({
-    mutationFn: () => vmsApi.openPort(vmId, {
-      private_port: Number(newPort.private_port),
-      public_port: newPort.public_port ? Number(newPort.public_port) : undefined,
-      protocol: newPort.protocol,
-      label: newPort.label || undefined
-    }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: [...qk.vm(vmId), 'ports'] })
-      setNewPort({ private_port: '', public_port: '', protocol: 'tcp', label: '' })
-    },
-    onError
-  })
-  const closePort = useMutation({
-    mutationFn: (portId: number) => vmsApi.closePort(vmId, portId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: [...qk.vm(vmId), 'ports'] }),
-    onError
-  })
+
+
 
   // Arriba de los `return` de carga a propósito: es un hook, y llamarlo después
   // de un return condicional lo saltearía en el primer render y React tiraría
   // "rendered fewer hooks than expected".
-  const { esLaboratorio, publishAddress, publicHostname } = useOperationMode()
 
   if (vmQuery.isLoading) return <CircularProgress />
   if (vmQuery.isError || !vmQuery.data) return <Alert severity="error">{t('vms.detail.loadError')}</Alert>
 
   const vm = vmQuery.data
-  const conn = connQuery.data
   const running = (vm.live_state || vm.last_known_state) === 'running'
   const canPower = hasPermission('vms.power.own') || hasPermission('vms.power.all')
   const canDelete = hasPermission('vms.delete.own') || hasPermission('vms.delete.all')
@@ -474,11 +409,8 @@ export function VmDetailPage () {
   })()
   const puedeResetear = canResetPassword && !motivoSinReseteo
   const canUpdate = hasPermission('vms.update.own') || hasPermission('vms.update.all')
-  const canPorts = hasPermission('network.ports.manage.own') || hasPermission('network.ports.manage.all')
-  const canEgress = hasPermission('network.egress.toggle.own') || hasPermission('network.egress.toggle.all')
   const canSuspend = hasPermission('vms.suspend')
   const canTransfer = hasPermission('vms.transfer')
-  const canEditIp = hasPermission('ippool.write')
   const canMedia = hasPermission('vms.media.manage.own') || hasPermission('vms.media.manage.all')
   // El XML tiene que ser del panel: en una VM adoptada del host, regenerarlo le
   // borraría lo que se configuró a mano. `managed` no sirve para distinguirlas.
@@ -516,19 +448,11 @@ export function VmDetailPage () {
    * afuera la de la LAN no funciona nunca. Mostrar una sola obliga a la mitad de
    * la gente a adivinar cuál es la suya.
    */
-  const direccionEnLaRed = esLaboratorio
-    ? (vm.network.ip_address || publishAddress)
-    : vm.network.ip_address
-  const direccionPublicada = (esLaboratorio && publicHostname) || direccionEnLaRed
   // La segunda línea solo cuando aporta algo: sin nombre público las dos serían
   // la misma cadena, y repetirla se lee como si fueran dos caminos distintos.
-  const direccionAlternativa = direccionPublicada === direccionEnLaRed ? null : direccionEnLaRed
-  const puedePublicar = esLaboratorio ? Boolean(direccionEnLaRed) : tienePublica
   // Si le quitan la IP pública mientras se mira la solapa de Puertos, esa solapa
   // deja de existir: sin esto la pantalla quedaría en blanco.
-  const solapa = tab === 'ports' && !puedePublicar ? 'overview' : tab
-
-  function copy (v: string) { navigator.clipboard.writeText(v).then(() => setToast(t('common.actions.copied'))).catch(() => {}) }
+  const solapa = tab
 
   return (
     <Box>
@@ -754,7 +678,6 @@ export function VmDetailPage () {
         <Tab value="overview" label={t('vms.detail.tabs.overview')} />
         <Tab value="access" label={t('vms.detail.tabs.access')} />
         <Tab value="network" label={t('vms.detail.tabs.network')} />
-        {puedePublicar && <Tab value="ports" label={t('vms.detail.tabs.ports')} />}
       </Tabs>
 
       {solapa === 'overview' && (
@@ -926,98 +849,17 @@ export function VmDetailPage () {
               </Alert>
             )}
 
-            {/* De dónde salió el dato. Leer el disco dice qué hay INSTALADO, que
-                no siempre es lo que arrancó, así que se aclara en vez de
-                afirmar de más. */}
-            {conn?.os_detected_source === 'disk' && (
-              <Alert severity="info" sx={{ mb: 2 }}>
-                {t('vms.detail.osFromDisk', { name: conn.os_name || conn.os_family })}
-              </Alert>
-            )}
-
-            {/* Sin el agente no hay reconfiguración de red ni reseteo de
-                contraseña en caliente. Se dice acá, con el comando exacto para
-                el sistema detectado, en vez de dejar que el usuario descubra
-                solo por qué esos botones no le funcionan. */}
-            {conn?.agente === 'ausente' && (
-              <Alert severity="warning" sx={{ mb: 2 }}>
-                {t('vms.detail.agentMissing')}
-                <Box component="pre" sx={{ m: 0, mt: 1, p: 1, borderRadius: 1, bgcolor: 'action.hover', fontSize: 12, overflowX: 'auto' }}>
-                  {comandoDelAgente(conn.os_family, conn.os_variant)}
-                </Box>
-              </Alert>
-            )}
-            <Stack spacing={2}>
-              {(conn?.methods || []).map((m) => (
-                <Card key={m.type} variant="outlined" sx={{ bgcolor: m.recommended ? 'action.hover' : undefined }}>
-                  <CardContent>
-                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} justifyContent="space-between" alignItems={{ sm: 'center' }}>
-                      <Box>
-                        <Stack direction="row" spacing={1} alignItems="center">
-                          <Typography variant="subtitle1" fontWeight={600}>{m.label}</Typography>
-                          {m.recommended && <Chip size="small" color="primary" label={t('vms.detail.recommended')} />}
-                        </Stack>
-                        {m.host && (
-                          <Typography variant="body2" color="text.secondary">
-                            {m.type === 'serial'
-                              ? <code>ssh {m.username}@{m.host} -p {m.port}</code>
-                              : <code>{m.host}:{m.port}</code>}
-                            <IconButton size="small" onClick={() => copy(m.type === 'serial' ? `ssh ${m.username}@${m.host} -p ${m.port}` : `${m.host}:${m.port}`)}>
-                              <ContentCopyIcon sx={{ fontSize: 13 }} />
-                            </IconButton>
-                          </Typography>
-                        )}
-                        {/* El segundo comando, para quien está en la MISMA red
-                            que el servidor. Sólo aparece cuando el de arriba es
-                            un nombre público: desde la casa ese nombre suele no
-                            resolver hacia adentro —el router típico no hace NAT
-                            loopback— y quien esté ahí necesita éste. */}
-                        {m.host && m.lan_host && (
-                          <Typography variant="body2" color="text.secondary">
-                            {t('vms.detail.fromLanPrefix')}{' '}
-                            {m.type === 'serial'
-                              ? <code>ssh {m.username}@{m.lan_host} -p {m.port}</code>
-                              : <code>{m.lan_host}:{m.port}</code>}
-                            <IconButton size="small" onClick={() => copy(m.type === 'serial' ? `ssh ${m.username}@${m.lan_host} -p ${m.port}` : `${m.lan_host}:${m.port}`)}>
-                              <ContentCopyIcon sx={{ fontSize: 13 }} />
-                            </IconButton>
-                          </Typography>
-                        )}
-                        {m.type === 'console' && (
-                          <Typography variant="body2" color="text.secondary">
-                            {t('vms.detail.consoleOutOfBand')}
-                          </Typography>
-                        )}
-                        {/* Lo manda el backend cuando no hay destino externo que
-                            mostrar, que es el caso de las VMs en NAT: sin esto,
-                            la tarjeta quedaba sin explicar por qué no hay un
-                            comando para copiar. */}
-                        {m.note && (
-                          <Typography variant="body2" color="text.secondary">{m.note}</Typography>
-                        )}
-                      </Box>
-                      <Stack direction="row" spacing={1}>
-                        {m.in_browser && (
-                          <Button variant="contained" size="small" disabled={!m.available}
-                            onClick={() => openConsoleWindow(vm.id, m.type as 'console' | 'serial')}>
-                            {t('vms.ports.open')}
-                          </Button>
-                        )}
-                        {m.type === 'rdp' && (
-                          <>
-                            <Button variant="outlined" size="small" disabled={!m.available}
-                              onClick={() => openConsoleWindow(vm.id, 'rdp')}>{t('vms.detail.viewData')}</Button>
-                            <Button variant="contained" size="small" disabled={!m.available}
-                              onClick={() => vmsApi.downloadRdp(vm.id, vm.name).catch(onError)}>
-                              {t('common.actions.download', { what: '.rdp' })}
-                            </Button>
-                          </>
-                        )}
-                      </Stack>
-                    </Stack>
-                  </CardContent>
-                </Card>
-              ))}
+            {/* Las dos unicas vias, y las dos las sirve el panel por su propio
+                WebSocket: no dependen de la red del huesped ni de ningun puerto
+                publicado. El ciber no publica ninguno, asi que no hay una
+                tercera que listar ni un `available` que consultar. */}
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <Button variant="contained" onClick={() => openConsoleWindow(vm.id, 'console')}>
+                {t('vms.detail.tabs.console')}
+              </Button>
+              <Button variant="outlined" onClick={() => openConsoleWindow(vm.id, 'serial')}>
+                {t('console.serial')}
+              </Button>
             </Stack>
           </CardContent>
         </Card>
@@ -1025,28 +867,6 @@ export function VmDetailPage () {
 
       {solapa === 'network' && (
         <Stack spacing={2}>
-          <Card variant="outlined">
-            <CardContent>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} justifyContent="space-between">
-                <Box>
-                  <Typography variant="subtitle2">{t('vms.detail.internetEgress')}</Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {tienePublica
-                      ? t('vms.detail.egressHelpPublic')
-                      : t('vms.detail.egressHelpPrivate')}
-                  </Typography>
-                </Box>
-                <FormControlLabel
-                  control={
-                    <Switch checked={vm.internet_egress} disabled={!canEgress || egressMutation.isPending}
-                      onChange={(e) => egressMutation.mutate(e.target.checked)} />
-                  }
-                  label={vm.internet_egress ? t('vms.detail.egressOn') : t('vms.detail.egressOff')}
-                />
-              </Stack>
-            </CardContent>
-          </Card>
-
           <Card variant="outlined">
             <CardContent>
               <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
@@ -1080,9 +900,6 @@ export function VmDetailPage () {
                         </Button>
                       </span>
                     </Tooltip>
-                  )}
-                  {canEditIp && dedicated && (
-                    <Button size="small" variant="outlined" onClick={() => setIpOpen(true)}>{t('vms.detail.changeIp')}</Button>
                   )}
                 </Stack>
               </Stack>
@@ -1168,91 +985,6 @@ export function VmDetailPage () {
         </Stack>
       )}
 
-      {solapa === 'ports' && (
-        <Card variant="outlined">
-          <CardContent>
-            <Alert severity="info" sx={{ mb: 2 }}>
-              {/* El «desde dónde» sale del modo del panel: en un laboratorio
-                  decir «desde internet» sería falso, y es justo la frase que
-                  decide si alguien publica o no un puerto. */}
-              <Trans k="vms.ports.help" c={{ b: <b /> }}
-                v={{ from: esLaboratorio ? t('vms.detail.fromLanInline') : t('vms.detail.fromInternetInline') }} />
-            </Alert>
-            {esLaboratorio && (
-              <Alert severity="info" sx={{ mb: 2 }}>
-                {t('vms.ports.homelabHelp', { direccion: direccionEnLaRed || '—' })}
-                {publicHostname && ` ${t('vms.ports.homelabPublicHelp', { nombre: publicHostname })}`}
-              </Alert>
-            )}
-            {canPorts && (
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }} alignItems={{ sm: 'center' }}>
-                <TextField size="small" label={t('vms.ports.vmPort')} type="number" required
-                  value={newPort.private_port} onChange={(e) => setNewPort({ ...newPort, private_port: e.target.value })} />
-                <TextField size="small" label={t('vms.ports.publicPort')} type="number" helperText={t('vms.ports.optional')}
-                  value={newPort.public_port} onChange={(e) => setNewPort({ ...newPort, public_port: e.target.value })} />
-                <TextField size="small" select label={t('vms.ports.protocol')} value={newPort.protocol} sx={{ minWidth: 110 }}
-                  onChange={(e) => setNewPort({ ...newPort, protocol: e.target.value })}>
-                  <MenuItem value="tcp">TCP</MenuItem>
-                  <MenuItem value="udp">UDP</MenuItem>
-                </TextField>
-                <TextField size="small" label={t('vms.ports.label')} value={newPort.label}
-                  onChange={(e) => setNewPort({ ...newPort, label: e.target.value })} />
-                <Button variant="contained" disabled={!newPort.private_port || openPort.isPending}
-                  onClick={() => openPort.mutate()}>{t('vms.ports.open')}</Button>
-              </Stack>
-            )}
-            <Box sx={{ overflowX: 'auto' }}>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>{t('vms.ports.public')}</TableCell>
-                    <TableCell>{t('vms.ports.inVm')}</TableCell>
-                    <TableCell>{t('vms.ports.protocol')}</TableCell>
-                    <TableCell>{t('vms.ports.label')}</TableCell>
-                    <TableCell align="right" />
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {(portsQuery.data || []).map((p) => (
-                    <TableRow key={p.id}>
-                      <TableCell>
-                        {/* Siempre el lado publico: esta solapa solo existe con IP
-                            publica, y con NAT 1:1 el puerto de afuera NO es el de
-                            adentro. Mostrar `private_ip:private_port` escondia el
-                            puerto sorteado y hacia parecer que no se habia
-                            publicado nada. */}
-                        <code>{`${direccionPublicada}:${p.public_port}`}</code>
-                        {direccionAlternativa && (
-                          <Typography variant="caption" color="text.secondary" display="block">
-                            {t('vms.ports.fromLan', { direccion: `${direccionAlternativa}:${p.public_port}` })}
-                          </Typography>
-                        )}
-                      </TableCell>
-                      <TableCell>{p.private_port}</TableCell>
-                      <TableCell>{p.protocol.toUpperCase()}</TableCell>
-                      <TableCell>
-                        {p.label || '—'}
-                        {p.kind === 'system' && <Chip size="small" sx={{ ml: 1 }} label={t('vms.ports.system')} variant="outlined" />}
-                      </TableCell>
-                      <TableCell align="right">
-                        {canPorts && (
-                          <IconButton size="small" disabled={closePort.isPending} onClick={() => closePort.mutate(p.id)}>
-                            <DeleteIcon fontSize="small" />
-                          </IconButton>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                  {portsQuery.data?.length === 0 && (
-                    <TableRow><TableCell colSpan={5}>{t('vms.ports.empty')}</TableCell></TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </Box>
-          </CardContent>
-        </Card>
-      )}
-
       {/* --- Diálogos --- */}
 
       <Dialog open={suspendOpen} onClose={() => setSuspendOpen(false)} fullWidth maxWidth="xs">
@@ -1278,7 +1010,7 @@ export function VmDetailPage () {
         confirmLabel={t('vms.actions.deleteConfirm')}
         loading={deleteMutation.isPending}
         error={deleteMutation.isError ? errorMessage(deleteMutation.error, t('vms.errors.deleteFailed')) : null}
-        message={<>{t('vms.delete.body')} <b>{t('vms.actions.deleteWarning')}</b> {t('vms.delete.ipReturns')}</>}
+        message={<>{t('vms.delete.body')} <b>{t('vms.actions.deleteWarning')}</b></>}
         onConfirm={() => deleteMutation.mutate()}
         onClose={() => setDeleteOpen(false)}
       />
@@ -1377,27 +1109,6 @@ export function VmDetailPage () {
         onClose={() => setIsoOpen(false)}
         onDone={(mensaje) => { setIsoOpen(false); invalidate(); setToast(mensaje) }}
       />
-
-      <Dialog open={ipOpen} onClose={() => setIpOpen(false)} fullWidth maxWidth="xs">
-        <DialogTitle>{t('vms.changeIp.title')}</DialogTitle>
-        <DialogContent>
-          <Alert severity="warning" sx={{ mb: 2 }}>
-            {t('vms.changeIp.warning')}
-          </Alert>
-          <Typography variant="body2" sx={{ mb: 1 }}>{t('vms.changeIp.current')} <code>{vm.network.ip_address || '—'}</code></Typography>
-          <TextField select fullWidth size="small" label={t('vms.changeIp.new')} value={newIpId}
-            onChange={(e) => setNewIpId(e.target.value)}>
-            {(freeIpsQuery.data?.data || []).map((ip) => (
-              <MenuItem key={ip.id} value={String(ip.id)}>{ip.ip_address}</MenuItem>
-            ))}
-          </TextField>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setIpOpen(false)}>{t('common.actions.cancel')}</Button>
-          <Button variant="contained" disabled={!newIpId || reassignIpMutation.isPending}
-            onClick={() => reassignIpMutation.mutate(Number(newIpId))}>{t('vms.changeIp.submit')}</Button>
-        </DialogActions>
-      </Dialog>
 
       {toast}
     </Box>

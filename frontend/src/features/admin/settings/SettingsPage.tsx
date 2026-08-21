@@ -11,7 +11,6 @@ import RestoreIcon from '@mui/icons-material/RestoreOutlined'
 import ShieldIcon from '@mui/icons-material/ShieldOutlined'
 import { settingsApi, type EmailTemplate } from '../../../api/endpoints'
 import { CapacidadDelHost } from './CapacidadDelHost'
-import { ModoDeOperacionCard } from '../network/ModoDeOperacionCard'
 import { useAuthStore } from '../../../auth/store'
 import { qk } from '../../../shared/queryKeys'
 import { PANEL_NAME_QUERY_KEY } from '../../../app/usePanelName'
@@ -141,7 +140,6 @@ export function SettingsPage () {
           es peor que una pestaña que no está. */}
       {pestañaActual === 'modo' && (
         <Box sx={{ maxWidth: 900 }}>
-          <ModoDeOperacionCard />
         </Box>
       )}
 

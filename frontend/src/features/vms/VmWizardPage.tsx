@@ -3,19 +3,18 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
   Box, Typography, Card, CardContent, CardActionArea, Button, Grid2 as Grid, TextField,
-  MenuItem, Stack, Alert, Checkbox, FormControlLabel, Chip, Divider, Collapse, Switch
+  MenuItem, Stack, Alert, FormControlLabel, Chip, Divider, Collapse, Switch
 } from '@mui/material'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import ExpandLessIcon from '@mui/icons-material/ExpandLess'
 import {
-  templatesApi, networkApi, hostApi, vmsApi, usersApi, ipPoolApi, plansApi, billingApi, MAX_PAGE_LIMIT,
+  templatesApi, hostApi, vmsApi, usersApi, plansApi, billingApi, MAX_PAGE_LIMIT,
   type OsTemplate
 } from '../../api/endpoints'
 import { useAuthStore } from '../../auth/store'
 import { useProvisioningStore } from './provisioningStore'
 import { CATALOGO_STALE_MS } from '../../app/queryClient'
 import { qk } from '../../shared/queryKeys'
-import { useOperationMode } from '../../shared/useOperationMode'
 import { errorMessage } from '../../shared/errorMessage'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { gb } from '../../shared/format'
@@ -76,7 +75,6 @@ export function VmWizardPage () {
 
   // Elegir una IP puntual del pool es atribución de administrador; el usuario
   // común recibe la primera libre automáticamente (lo resuelve el backend).
-  const canChooseIp = hasPermission('ippool.read')
   const canAssignOwner = hasPermission('vms.update.all')
   // Salirse del catálogo es atribución de quien lo administra: el precio de una
   // VM a medida no sale de un plan sino de los precios por unidad. El backend
@@ -95,17 +93,15 @@ export function VmWizardPage () {
   // El consentimiento para exceptuar la regla de cuentas de prueba. Fuera de
   // `form` porque no describe la VM que se pide, sino lo que confirma quien la
   // crea.
-  const [excepcionTrial, setExcepcionTrial] = useState(false)
   const [form, setForm] = useState({
     name: '', template_id: '', blank: false, plan_id: '', custom: false, billing_exempt: false,
     vcpus: 2, memory_mb: 4096, disk_gb: 40,
     // Sin tildar = IP privada con NAT compartida, el modo por defecto.
-    public_ip: false, ip_pool_id: '', ssh_public_key: '', owner_user_id: ''
+    ssh_public_key: '', owner_user_id: ''
   })
 
   // Un consentimiento pegado entre dos dueños es una excepción que nadie dio
   // para ESA persona: cambiar de dueño, o soltar la IP pública, lo destildan.
-  useEffect(() => { setExcepcionTrial(false) }, [form.owner_user_id, form.public_ip])
 
   const templates = useQuery({ queryKey: qk.templates, queryFn: templatesApi.list, staleTime: CATALOGO_STALE_MS })
   const plans = useQuery({ queryKey: qk.plans, queryFn: plansApi.list, staleTime: CATALOGO_STALE_MS })
@@ -113,7 +109,6 @@ export function VmWizardPage () {
   // `network.bridges.read`, un permiso de infraestructura que el rol Usuario no
   // tiene, así que la query devolvía 403, `bridges.data` quedaba undefined y la
   // sección Red se renderizaba vacía. Ese era el bug de "opciones en blanco".
-  const netOptions = useQuery({ queryKey: qk.networkOptions, queryFn: networkApi.options, staleTime: CATALOGO_STALE_MS })
   // Cuánto hierro le queda al servidor. NO se cachea con `CATALOGO_STALE_MS`
   // como los planes: esto cambia cada vez que alguien crea o borra una VM, y un
   // dato viejo acá ofrece un plan que el backend ya no puede dar.
@@ -122,7 +117,6 @@ export function VmWizardPage () {
   // misma clave: son el mismo `BillingSummary` del mismo usuario.
   const summary = useQuery({ queryKey: qk.billingMe, queryFn: billingApi.me, enabled: Boolean(user) })
   const settings = useQuery({ queryKey: qk.billingSettings, queryFn: billingApi.settings, staleTime: CATALOGO_STALE_MS })
-  const freeIps = useQuery({ queryKey: qk.ipPool('free'), queryFn: () => ipPoolApi.list('free'), enabled: canChooseIp })
   const users = useQuery({ queryKey: qk.users, queryFn: () => usersApi.list({ limit: MAX_PAGE_LIMIT }), enabled: canAssignOwner })
 
   const createMutation = useMutation({
@@ -142,11 +136,8 @@ export function VmWizardPage () {
       billing_exempt: form.billing_exempt || undefined,
       // Un booleano y no un id de bridge: el backend resuelve el bridge a partir
       // del modo pedido. El usuario no conoce -ni tiene por qué- la topología.
-      public_ip: form.public_ip,
       // Solo cuando de verdad hace falta: mandarlo siempre convertiría la
       // excepción explícita en una implícita de hecho.
-      override_trial_ip: requiereExcepcionTrial && excepcionTrial ? true : undefined,
-      ip_pool_id: form.public_ip && form.ip_pool_id ? Number(form.ip_pool_id) : undefined,
       ssh_public_key: form.ssh_public_key || undefined,
       owner_user_id: form.owner_user_id ? Number(form.owner_user_id) : undefined
     }),
@@ -200,14 +191,11 @@ export function VmWizardPage () {
   })
 
   const selectedTemplate = templates.data?.find((t) => String(t.id) === form.template_id)
-  const publicIpAvailable = netOptions.data?.public_ip.available ?? false
   // El motivo por el que no se puede, para elegir QUÉ decir. Los tres se
   // arreglan de formas distintas —pagar, esperar una IP, avisarle a un admin— y
   // el mensaje equivocado manda al usuario a hacer lo que no lo desbloquea.
-  const publicIpReason = netOptions.data?.public_ip.reason ?? null
   // En un panel sobre red privada la pregunta «¿querés IP pública?» no existe:
   // se cambia el control entero, no se lo deshabilita. Ver la sección Red.
-  const { esLaboratorio } = useOperationMode()
 
   // Al elegir plantilla, subir los recursos al mínimo que exige (Windows pide
   // 40 GB y 2 GB de RAM): evita que el alta falle recién al confirmar.
@@ -231,12 +219,7 @@ export function VmWizardPage () {
   // El precio sale del PLAN elegido (`effective_*` ya trae resuelta la herencia
   // del global) y no del global a secas, porque un plan puede fijar el suyo. Las
   // VMs a medida no tienen plan del cual heredar y usan siempre el global.
-  const globalIpRate = netOptions.data?.public_ip.price_per_hour ?? settings.data?.price_per_public_ip_hour ?? 0
-  const ipRate = !form.public_ip
-    ? 0
-    : (form.custom ? globalIpRate : (selectedPlan?.effective_public_ip_price_per_hour ?? globalIpRate))
   // El del rótulo del check, que se muestra antes de haber elegido plan.
-  const ipRateLabel = selectedPlan?.effective_public_ip_price_per_hour ?? globalIpRate
 
   const computeRate = form.custom
     ? (settings.data
@@ -246,7 +229,7 @@ export function VmWizardPage () {
         : 0)
     : (selectedPlan?.price_per_hour ?? 0)
 
-  const hourlyRate = form.billing_exempt ? 0 : computeRate + ipRate
+  const hourlyRate = form.billing_exempt ? 0 : computeRate
 
   // El mismo cálculo que `billing.assertCanAfford` hace en el servidor: hace
   // falta saldo para UN CICLO de cobro, no para una hora. `min_hours_to_create`
@@ -264,14 +247,8 @@ export function VmWizardPage () {
   // lista de usuarios, que ya viene cargada para quien puede elegir dueño y ya
   // trae `is_trial`. No duplica ninguna regla: quien decide sigue siendo
   // `createVm`, que pregunta por el dueño dentro de la transacción.
-  const dueño = users.data?.data.find((u) => String(u.id) === form.owner_user_id)
-  const dueñoEsTrial = Boolean(dueño?.is_trial)
-  const puedeExceptuarTrialIp = hasPermission('network.public_ip.manage')
-  const requiereExcepcionTrial = form.public_ip && dueñoEsTrial
-
-  const canPickIp = canChooseIp && form.public_ip
   const showsSshKey = selectedTemplate?.os_family === 'linux'
-  const hasAdvanced = canCustom || canPickIp || showsSshKey || canAssignOwner
+  const hasAdvanced = canCustom || showsSshKey || canAssignOwner
 
   // Lo que el servidor puede dar todavía. Mientras la consulta no volvió se
   // asume que sí: bloquear el formulario por una query en vuelo mostraría «no
@@ -297,7 +274,7 @@ export function VmWizardPage () {
     // Si el dueño es de prueba, o se confirma la excepción o no se puede crear.
     // Sin esto el formulario se completa entero para comerse un 400 al final,
     // que es lo que pasaba hasta ahora.
-    (!requiereExcepcionTrial || (puedeExceptuarTrialIp && excepcionTrial))
+    true
 
   return (
     <Box>
@@ -487,9 +464,6 @@ export function VmWizardPage () {
                       <Trans k="vms.wizard.costs" c={{ b: <b /> }}
                         v={{ price: precio(hourlyRate), unit: etiqueta, equivalence: equivalencia(hourlyRate) }} />
                     )}
-                    {ipRate > 0 && computeRate > 0 && (
-                      <>{t('vms.wizard.costBreakdown', { plan: precio(computeRate), ip: precio(ipRate) })}</>
-                    )}
                     {!afford && <>{t('vms.wizard.notEnoughBalance')}</>}
                   </Alert>
                 )}
@@ -499,128 +473,10 @@ export function VmWizardPage () {
               </Section>
 
               <Section title={t('vms.wizard.network')}>
-                {/* En un panel sobre red privada la pregunta directamente no
-                    existe: no hay ninguna dirección pública que pedir. Se
-                    reemplaza el checkbox por la explicación de cómo se llega a
-                    la máquina en este panel, en vez de dejar un control
-                    deshabilitado que hay que leer y descartar en cada alta.
-
-                    Es una rama y no un `disabled` porque las dos cosas dicen
-                    distinto: deshabilitado significa «hoy no podés», y acá el
-                    mensaje correcto es «acá se entra de otra forma». */}
-                {esLaboratorio
-                  ? <Alert severity="info">{t('vms.wizard.homelabNetwork')}</Alert>
-                  : <>
-                {/* Un checkbox y no el RadioGroup sobre bridges que estaba antes.
-                    Aquel se le renderizaba VACÍO al usuario común: se alimentaba
-                    de `GET /network/bridges`, que exige `network.bridges.read`
-                    —un permiso de infraestructura que el rol Usuario no tiene—,
-                    así que la query devolvía 403 y la lista quedaba `undefined`.
-                    Y la pregunta correcta tampoco era «qué bridge querés»: el
-                    usuario no sabe ni tiene por qué saber que existe un `vmlan`.
-                    Lo que decide es si quiere una IP pública; el bridge lo elige
-                    el backend a partir de ese booleano. */}
-                <FormControlLabel
-                  sx={{ alignItems: 'flex-start', ml: 0 }}
-                  control={
-                    <Checkbox
-                      checked={form.public_ip}
-                      disabled={!publicIpAvailable}
-                      onChange={(e) => setForm({ ...form, public_ip: e.target.checked, ip_pool_id: '' })}
-                    />
-                  }
-                  label={
-                    <Box sx={{ pt: 1 }}>
-                      <Typography variant="body2">
-                        {t('vms.wizard.dedicatedIp')}
-                        {ipRateLabel > 0 && <Trans k="vms.wizard.dedicatedIpPrice" c={{ b: <b /> }} v={{ price: precio(ipRateLabel), unit: etiqueta }} />}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {t('vms.wizard.dedicatedIpHelp')}
-                      </Typography>
-                    </Box>
-                  }
-                />
-
-                {!publicIpAvailable && (
-                  // `info` y no `warning` para el trial: no es que algo salió
-                  // mal, es una función que todavía no está habilitada y que se
-                  // habilita sola pagando. Pintarlo de amarillo lo haría leer
-                  // como una falla del panel.
-                  //
-                  // `disabled` va en el mismo grupo por la misma razón: es una
-                  // decisión deliberada del operador, no algo roto. Se quedan en
-                  // amarillo los dos que sí son una carencia -- no queda ninguna
-                  // dirección libre, o falta configurar el bridge.
-                  <Alert
-                    severity={publicIpReason === 'trial' || publicIpReason === 'disabled' ? 'info' : 'warning'}
-                    sx={{ mt: 1 }}
-                  >
-                    {publicIpReason === 'trial' && (
-                      <>
-                        {t('vms.wizard.trialNoIp')}
-                        <Typography variant="caption" component="p" sx={{ mt: 1 }}>
-                          {t('vms.wizard.trialNoIpStillWorks')}
-                        </Typography>
-                      </>
-                    )}
-                    {publicIpReason === 'no_bridge' && t('vms.wizard.noBridge')}
-                    {publicIpReason === 'disabled' && t('vms.wizard.dedicatedIpDisabled')}
-                    {/* Un caso por motivo, y NO un `else` que se lleve todo lo que
-                        sobre: cuando esto era una lista negra, cada motivo nuevo
-                        caía en «no hay IPs libres» -- el mensaje que manda a
-                        esperar a que se libere una, que es justo lo que no
-                        destraba ni a `trial` ni a `disabled`. */}
-                    {publicIpReason === 'no_ips' && t('vms.wizard.noFreeIps')}
-                  </Alert>
-                )}
-
-                {/* El dueño elegido es una cuenta de prueba. El cartel de arriba
-                    no lo cubre: se calcula para quien mira, y un administrador
-                    nunca es trial. Nombra el email porque el selector de dueño
-                    vive abajo, adentro de «opciones avanzadas», y se puede estar
-                    mirando esta sección sin recordar a quién se le crea la VM. */}
-                {requiereExcepcionTrial && !puedeExceptuarTrialIp && (
-                  <Alert severity="info" sx={{ mt: 1 }}>{t('vms.trialException.noPermission')}</Alert>
-                )}
-                {requiereExcepcionTrial && puedeExceptuarTrialIp && (
-                  <Alert severity="warning" sx={{ mt: 1 }}>
-                    <Trans k="vms.trialException.owner" c={{ b: <b /> }} v={{ email: dueño?.email ?? '' }} />
-                    <FormControlLabel
-                      sx={{ alignItems: 'flex-start', ml: 0, mt: 1 }}
-                      control={<Checkbox checked={excepcionTrial} onChange={(e) => setExcepcionTrial(e.target.checked)} />}
-                      label={
-                        <Box sx={{ pt: 1 }}>
-                          <Typography variant="body2">{t('vms.trialException.consent')}</Typography>
-                          <Typography variant="caption" color="text.secondary" display="block">
-                            {t('vms.trialException.stillTrial')}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary" display="block">
-                            {t('vms.trialException.sweepRisk')}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary" display="block">
-                            {t('vms.trialException.audited')}
-                          </Typography>
-                        </Box>
-                      }
-                    />
-                  </Alert>
-                )}
-
-                {form.public_ip
-                  ? !canChooseIp && (
-                    <Alert severity="info" sx={{ mt: 1 }}>
-                      {t('vms.wizard.autoAssigned')}
-                    </Alert>
-                    )
-                  : (
-                    <Alert severity="info" sx={{ mt: 1 }}>
-                      <Trans k="vms.wizard.privateIpHelp" c={{ b: <b /> }}
-                        v={{ privateIp: t('vms.wizard.privateIp'), notReachable: t('vms.wizard.notReachable') }} />
-                    </Alert>
-                    )}
-                    </>}
-
+                {/* No hay nada que elegir: toda maquina nace en la NAT del ciber
+                    con su direccion privada, sin puertos publicados y sin
+                    direccion propia. Lo unico que queda por decir es como se le
+                    entrega esa configuracion al huesped. */}
                 <Alert severity="info" sx={{ mt: 2 }}>
                   <Trans k="vms.wizard.staticNetHelp" c={{ b: <b /> }}
                     v={{ provisioner: selectedTemplate?.os_family === 'windows' ? 'cloudbase-init' : 'cloud-init' }} />
@@ -728,16 +584,6 @@ export function VmWizardPage () {
                     </Box>
                   )}
 
-                  {canPickIp && (
-                    <TextField select fullWidth label={t('vms.wizard.ipAddress')} value={form.ip_pool_id}
-                      helperText={t('vms.wizard.autoIpHint')}
-                      onChange={(e) => setForm({ ...form, ip_pool_id: e.target.value })}>
-                      <MenuItem value="">{t('vms.wizard.autoAssign')}</MenuItem>
-                      {(freeIps.data?.data || []).map((ip) => (
-                        <MenuItem key={ip.id} value={String(ip.id)}>{ip.ip_address}</MenuItem>
-                      ))}
-                    </TextField>
-                  )}
 
                   {selectedTemplate?.os_family === 'linux' && (
                     <TextField fullWidth multiline minRows={2} label={t('vms.wizard.sshKey')}
@@ -816,28 +662,12 @@ export function VmWizardPage () {
                           : '—'}
                       </Typography>
                       {hourlyRate > 0 && <Equivalencia hourly={hourlyRate} />}
-                      {/* El desglose importa: la IP pública cuesta casi como un
-                          plan chico, y sin verlo separado parece que el plan
-                          subió de precio. */}
-                      {ipRate > 0 && computeRate > 0 && (
-                        <Typography variant="caption" color="text.secondary" display="block">
-                          {t('vms.wizard.costSplit', {
-                            compute: precio(computeRate),
-                            what: form.custom ? t('vms.wizard.compute') : t('vms.wizard.planWord'),
-                            ip: precio(ipRate)
-                          })}
-                        </Typography>
-                      )}
                     </>
                   )}
                 </Box>
                 <Box>
                   <Typography variant="caption" color="text.secondary">{t('vms.wizard.network')}</Typography>
-                  <Typography variant="body2">
-                    {form.public_ip ? t('vms.wizard.dedicatedIp') : t('vms.wizard.sharedNat')}
-                    {form.public_ip && form.ip_pool_id && ` — ${freeIps.data?.data.find((i) => String(i.id) === form.ip_pool_id)?.ip_address}`}
-                    {form.public_ip && !form.ip_pool_id && t('vms.wizard.autoIp')}
-                  </Typography>
+                  <Typography variant="body2">{t('vms.wizard.sharedNat')}</Typography>
                 </Box>
                 {form.owner_user_id && (
                   <Box>

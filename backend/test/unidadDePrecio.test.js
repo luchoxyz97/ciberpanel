@@ -53,22 +53,18 @@ function mostrar (hourly, unidad) {
 // ---------------------------------------------------------------------------
 
 test('la tarifa de una VM es la misma con cualquier unidad de venta', () => {
-  const plan = { price_per_hour: BASICO_POR_HORA, price_per_public_ip_hour: null }
+  const plan = { price_per_hour: BASICO_POR_HORA }
 
   const tarifas = UNIDADES_DE_PERIODO.map((price_unit) =>
-    billing.rateFor(
-      { plan, hasPublicIp: true },
-      { ...SETTINGS_BASE, price_unit }
-    ))
+    billing.rateFor({ plan }, { ...SETTINGS_BASE, price_unit }))
 
   // Todas iguales entre si Y iguales a la cuenta a mano: no alcanza con que no
   // varien, tienen que valer lo que corresponde.
-  const esperada = BASICO_POR_HORA + SETTINGS_BASE.price_per_public_ip_hour
-  for (const tarifa of tarifas) assert.equal(tarifa, esperada)
+  for (const tarifa of tarifas) assert.equal(tarifa, BASICO_POR_HORA)
 })
 
 test('la tarifa de una VM a medida tampoco depende de la unidad', () => {
-  const recursos = { vcpus: 2, memoryMb: 4096, diskGb: 40, hasPublicIp: false }
+  const recursos = { vcpus: 2, memoryMb: 4096, diskGb: 40 }
 
   const conMinutos = billing.rateFor(recursos, { ...SETTINGS_BASE, price_unit: 'minute' })
   const conMeses = billing.rateFor(recursos, { ...SETTINGS_BASE, price_unit: 'month' })

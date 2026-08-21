@@ -2,17 +2,16 @@ import { useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Grid2 as Grid, Card, CardContent, CardActionArea, Typography, LinearProgress, Box,
-  Stack, Divider, Button, Chip, Alert, AlertTitle
+  Grid2 as Grid, Card, CardContent, CardActionArea, Typography, Box,
+  Stack, Divider, Button, Alert
 } from '@mui/material'
 import DnsIcon from '@mui/icons-material/DnsOutlined'
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import ScheduleIcon from '@mui/icons-material/ScheduleOutlined'
 import { useAuthStore } from '../../auth/store'
-import { billingApi, vmsApi, ipPoolApi, MAX_PAGE_LIMIT } from '../../api/endpoints'
+import { billingApi, vmsApi, MAX_PAGE_LIMIT } from '../../api/endpoints'
 import { qk } from '../../shared/queryKeys'
-import { useOperationMode } from '../../shared/useOperationMode'
 import { readRecentVms, writeRecentVms, describeAge } from './recentVms'
 import { VmStateIcon } from './VmStateIcon'
 import { formatBalance } from '../billing/formatBalance'
@@ -22,20 +21,6 @@ import { envolverMoneda, useFormato } from '../../i18n/format'
 import { useUnidadDePrecio } from '../../shared/useUnidadDePrecio'
 import { useT } from '../../i18n/t'
 import { Trans } from '../../i18n/Trans'
-
-/** Barra de uso. Sin `max` no hay tope que mostrar: solo la cifra. */
-function UsageBar ({ label, used, max }: { label: string, used: number, max: number | null }) {
-  const pct = max ? Math.min(100, (used / max) * 100) : 0
-  return (
-    <Box sx={{ mb: 2 }}>
-      <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.5 }}>
-        <Typography variant="body2">{label}</Typography>
-        <Typography variant="body2" color="text.secondary">{used} / {max ?? '∞'}</Typography>
-      </Stack>
-      <LinearProgress variant="determinate" value={max ? pct : 0} sx={{ height: 6, borderRadius: 3 }} />
-    </Box>
-  )
-}
 
 /** Cifra grande con su rótulo debajo, como los contadores de la consola. */
 function Stat ({ value, label }: { value: number, label: string }) {
@@ -80,10 +65,6 @@ export function DashboardPage () {
   const { credito } = useFormato()
   const { etiqueta, precio, equivalencia } = useUnidadDePrecio()
   const user = useAuthStore((s) => s.user)
-  const hasPermission = useAuthStore((s) => s.hasPermission)
-  const canIps = hasPermission('ippool.read')
-  const puedeElegirModo = hasPermission('network.mode.manage')
-  const { configurado: modoConfigurado } = useOperationMode()
 
   // El mismo `BillingSummary` que muestra el saldo de la barra superior, bajo la
   // misma clave: antes esta pantalla lo pedía por `/users/:id/usage` y el badge
@@ -119,21 +100,7 @@ export function DashboardPage () {
   // Persistir la poda: sin esto la entrada muerta revive en la próxima visita.
   useEffect(() => { writeRecentVms(recent) }, [recent])
 
-  const ips = useQuery({
-    queryKey: qk.ipPool(),
-    queryFn: () => ipPoolApi.list(),
-    enabled: canIps
-  })
 
-  const ipStats = useMemo(() => {
-    const rows = ips.data?.data || []
-    return {
-      total: rows.length,
-      free: rows.filter((r) => r.status === 'free').length,
-      assigned: rows.filter((r) => r.status === 'assigned').length,
-      reserved: rows.filter((r) => r.status === 'reserved').length
-    }
-  }, [ips.data])
 
   const vmRows = vms.data?.data || []
   const running = vmRows.filter((v) => (v.live_state || v.last_known_state) === 'running').length
@@ -167,26 +134,6 @@ export function DashboardPage () {
           </Stack>
         </Card>
       </Stack>
-
-      {/* Lo más parecido a un «setup» que tiene el panel.
-          El modo de operación arranca en «proveedor» porque es lo que era el
-          panel antes de que el modo existiera, y ese default es correcto —pero
-          es un default, no una decisión. Quien instala esto en su casa lo deja
-          así sin enterarse de que había otra opción, y se pasa la tarde
-          preguntándose por qué le pide una IP pública que no tiene.
-          `configurado` es falso mientras nadie haya guardado el modo NI UNA
-          vez; se apaga aunque se guarde «Proveedor», porque lo que hacía falta
-          era la decisión, no un valor en particular. */}
-      {puedeElegirModo && !modoConfigurado && (
-        <Alert
-          severity="info"
-          sx={{ mb: 3 }}
-          action={<Button size="small" onClick={() => navigate('/admin/settings')}>{t('dashboard.setupMode.action')}</Button>}
-        >
-          <AlertTitle>{t('dashboard.setupMode.title')}</AlertTitle>
-          {t('dashboard.setupMode.body')}
-        </Alert>
-      )}
 
       {recent.length > 0 && (
         <Box sx={{ mb: 3 }}>
@@ -326,24 +273,6 @@ export function DashboardPage () {
           </PanelCard>
         </Grid>
 
-        {canIps && (
-          <Grid size={{ xs: 12, md: 6, lg: 4 }}>
-            <PanelCard title={t('dashboard.ipPool')} action={{ label: t('common.manage'), onClick: () => navigate('/admin/ip-pool') }}>
-              {ips.data ? (
-                <>
-                  <Stack direction="row" spacing={1} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
-                    <Chip size="small" label={`${ipStats.free} libres`} color="success" variant="outlined" />
-                    <Chip size="small" label={`${ipStats.assigned} asignadas`} color="primary" variant="outlined" />
-                    <Chip size="small" label={`${ipStats.reserved} reservadas`} variant="outlined" />
-                  </Stack>
-                  <UsageBar label={t('dashboard.occupancy')} used={ipStats.assigned + ipStats.reserved} max={ipStats.total || null} />
-                </>
-              ) : (
-                <Typography variant="body2" color="text.secondary">{t('common.state.loading')}</Typography>
-              )}
-            </PanelCard>
-          </Grid>
-        )}
       </Grid>
     </Box>
   )

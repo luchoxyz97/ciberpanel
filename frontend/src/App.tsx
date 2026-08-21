@@ -52,10 +52,8 @@ const TopUpPage = lazy(() => import('./features/billing/TopUpPage').then((m) => 
 const PaymentResultPage = lazy(() => import('./features/billing/PaymentResultPage').then((m) => ({ default: m.PaymentResultPage })))
 const UsersPage = lazy(() => import('./features/admin/users/UsersPage').then((m) => ({ default: m.UsersPage })))
 const TemplatesPage = lazy(() => import('./features/admin/templates/TemplatesPage').then((m) => ({ default: m.TemplatesPage })))
-const IpPoolPage = lazy(() => import('./features/admin/ippool/IpPoolPage').then((m) => ({ default: m.IpPoolPage })))
 const AuditPage = lazy(() => import('./features/admin/audit/AuditPage').then((m) => ({ default: m.AuditPage })))
 const PlansPage = lazy(() => import('./features/admin/plans/PlansPage').then((m) => ({ default: m.PlansPage })))
-const BridgesPage = lazy(() => import('./features/admin/bridges/BridgesPage').then((m) => ({ default: m.BridgesPage })))
 
 /** Mientras baja el trozo de la pantalla. Es el mismo spinner del `AuthGuard`. */
 function Cargando () {
@@ -112,9 +110,7 @@ export function App () {
                 usuario para poder elegir el SO al crear una VM. Con `.read` acá, la
                 ruta quedaba abierta escribiéndola a mano en la URL. */}
             <Route path="admin/templates" element={<PermissionGuard perm="templates.write"><TemplatesPage /></PermissionGuard>} />
-            <Route path="admin/ip-pool" element={<PermissionGuard perm="ippool.read"><IpPoolPage /></PermissionGuard>} />
             <Route path="admin/audit" element={<PermissionGuard perm="audit.read"><AuditPage /></PermissionGuard>} />
-            <Route path="admin/network" element={<PermissionGuard perm="network.bridges.read"><BridgesPage /></PermissionGuard>} />
             {/* Los dos, con `billing.manage` y `settings.manage`: son
                 exclusivos del superadmin. Crear un código promocional ES
                 acreditar saldo, solo que diferido y en lote. */}

@@ -26,7 +26,6 @@ const vmState = require('../services/vmState')
 const billing = require('../services/billing')
 const cloudInit = require('../services/cloudInit')
 const trialAccounts = require('../services/trialAccounts')
-const networkSettings = require('../services/networkSettings')
 const mailer = require('../services/mailer')
 const mailQueue = require('../services/mailQueue')
 const audit = require('../middleware/audit')
@@ -38,103 +37,34 @@ const { paginationSchema, nonEmptyPatch } = require('../utils/schemas')
 
 const router = express.Router()
 
-/**
- * Las DOS direcciones con las que se llega a una VM, ya resueltas.
- *
- * Existen dos porque son dos preguntas distintas y hasta el 2026-08-13 el panel
- * contestaba una sola:
- *
- *   - `desdeLaRed`: donde atiende de verdad. En proveedor, la publica de la VM;
- *     en laboratorio, su direccion de la LAN si tiene una del pool, y si no la
- *     del servidor, que comparte con las demas.
- *   - `desdeInternet`: lo que se le dice a alguien que NO esta en la casa. Es
- *     `public_hostname` -- un dominio o un DDNS-- y solo existe en laboratorio.
- *
- * Cuando hay una sola, `desdeInternet` la repite y `desdeLaRed` vuelve `null`:
- * asi la pantalla muestra un dato sin etiquetas en vez de dos iguales.
- *
- * Por que hacen falta las dos: desde la casa el nombre publico puede no
- * funcionar -- el router tipico no hace NAT loopback-- y desde afuera la
- * direccion de la LAN no funciona nunca. Mostrar una sola obliga a la mitad de
- * la gente a adivinar.
- */
-function direccionesDeAcceso (perfil, ipPropia) {
-  const desdeLaRed = perfil.laboratorio ? (ipPropia || perfil.publishAddress) : ipPropia
-  const nombre = perfil.laboratorio ? perfil.publicHostname : null
-  return {
-    desdeInternet: nombre || desdeLaRed || null,
-    // `null` cuando no aporta nada nuevo: sin nombre publico las dos serian la
-    // misma cadena, y repetirla se lee como si fueran dos caminos distintos.
-    desdeLaRed: nombre ? (desdeLaRed || null) : null
-  }
-}
 
 /**
- * Arma el aviso de alta: elige la plantilla segun el modo de red y le pasa los
- * accesos que de verdad quedaron habilitados.
+ * Arma el aviso de alta.
+ *
+ * Una sola plantilla, porque en el ciber hay un solo caso: la maquina no se
+ * alcanza desde afuera. No se publica ningun puerto ni existe la IP dedicada,
+ * asi que no hay direccion publica que anunciar ni puerto sorteado que decir.
+ * Lo unico que el aviso tiene que llevar es con que usuario y con que
+ * contraseña se entra, y desde donde -- la consola del panel.
  *
  * Devuelve `[templateKey, armarVariables]` para desestructurar en
  * `avisarPorCorreo`.
- *
- * Dos cosas que estaban mal en el correo anterior y que se arreglan aca:
- *
- *   - `vm_port` salia `—` en TODA VM sin IP publica, porque
- *     `provisionDefaultPorts` devuelve `null` cuando no hay publica (no publica
- *     ningun puerto a internet, que es el modelo). El comentario de esta misma
- *     ruta afirmaba lo contrario -- "en NAT es el 22/3389 real"--, pero el codigo
- *     no lo hacia. El puerto interno se calcula con `puertoDeAcceso`.
- *   - `vm_ip` mandaba la `172.20.0.x` sin aclarar que no se alcanza desde
- *     internet. Ahora la privada y la publica van en campos separados, y cada
- *     plantilla explica que se puede hacer con cada una.
  */
-function mailAltaDeVm (vm, { initialUser, initialPassword, accessPort, sshPort, perfil }) {
+function mailAltaDeVm (vm, { initialUser, initialPassword }) {
   // `shape()` y no la fila cruda de `loadVm`: es quien arma `network`, con la
   // precedencia correcta de `guest_ip` (la privada, la que va adentro del
   // huesped). Leer `full.network` de la fila cruda da `undefined` -- ahi las
   // columnas estan al ras-- y con optional chaining eso no explota: se degrada
-  // en silencio a "sin IP publica" y a una direccion en blanco. Que es
-  // exactamente lo que hacia el correo anterior.
-  const { network: net, os_family: osFamily, name, id } = shape(vm)
-  const tienePublica = Boolean(net.ip_address)
-  const puertoInterno = networkEngine.puertoDeAcceso(osFamily === 'windows' ? 'windows' : 'linux')
+  // en silencio a una direccion en blanco.
+  const { network: net, name, id } = shape(vm)
 
-  const comunes = (dueño) => ({
+  return ['vm.created.private', (dueño) => ({
     full_name: dueño.full_name,
     vm_name: name,
     vm_user: initialUser || 'root',
     vm_password: initialPassword || '',
     vm_private_ip: net.guest_ip || '—',
-    vm_private_port: String(puertoInterno),
     vm_url: `${config.mail.panelPublicUrl || ''}/vms/${id}`
-  })
-
-  // En un panel sobre red privada no aplica ninguna de las dos plantillas de
-  // siempre: la publica promete internet y la privada afirma que no se llega
-  // desde afuera y ofrece agregar una IP publica que este panel no tiene. La
-  // tercera dice lo que de verdad pasa -- se entra por la direccion del
-  // servidor, en el puerto sorteado de esta maquina.
-  if (perfil && perfil.laboratorio) {
-    // La que se anuncia, que con un nombre publico cargado es ese nombre: el
-    // correo lo lee alguien que casi seguro no esta en la casa.
-    const { desdeInternet } = direccionesDeAcceso(perfil, net.ip_address)
-    if (!desdeInternet || !(sshPort || accessPort)) return ['vm.created.private', comunes]
-    return ['vm.created.homelab', (dueño) => ({
-      ...comunes(dueño),
-      vm_host_ip: desdeInternet,
-      vm_host_port: String(sshPort || accessPort)
-    })]
-  }
-
-  if (!tienePublica) return ['vm.created.private', comunes]
-
-  return ['vm.created.public', (dueño) => ({
-    ...comunes(dueño),
-    // El mismo respaldo que `vm_private_ip`, y no por simetria decorativa: la
-    // asimetria es lo que dejo pasar el bug anterior. `escapeHtml(null)` no
-    // explota -- devuelve vacio-- asi que una direccion faltante se convertia en
-    // un hueco en el cuerpo del correo en vez de en un error visible.
-    vm_public_ip: net.ip_address || '—',
-    vm_public_port: String(sshPort || accessPort || puertoInterno)
   })]
 }
 
@@ -191,7 +121,6 @@ const createSchema = z.object({
   disk_gb: z.number().int().min(1).optional(),
   owner_user_id: z.number().int().min(1).optional(),
   ssh_public_key: z.string().min(1).max(4096).optional(),
-  ip_pool_id: z.number().int().min(1).optional(),
   // Como pide su red un usuario comun: un booleano, no un id de bridge. Ausente
   // o `false` = IP privada con NAT compartida, que es el default.
   //
@@ -201,7 +130,6 @@ const createSchema = z.object({
   // forma de conocer. Ademas el id es topologia: mañana puede haber tres bridges
   // NAT y la decision del usuario sigue siendo la misma, "con IP publica o sin
   // ella".
-  public_ip: z.boolean().optional(),
   network_bridge_id: z.number().int().min(1).optional(),
   // VM sin cargo, para infraestructura propia. Requiere `plans.manage`.
   billing_exempt: z.boolean().optional(),
@@ -210,11 +138,9 @@ const createSchema = z.object({
   // permiso porque un permiso no es un acto -- ver el encabezado de
   // `trialAccounts.assertPuedeTomarIpPublica`--. Sin el campo, el pedido
   // recorre exactamente el mismo camino que hoy.
-  override_trial_ip: z.boolean().optional(),
   // Opcional a proposito: "quien y cuando" ya lo contesta la fila de auditoria
   // sola, y un campo obligatorio de texto libre se llena con basura. Es el
   // lugar natural para el numero de ticket.
-  override_reason: z.string().max(255).optional()
 }).refine(
   // Una u otra, nunca las dos ni ninguna. "Las dos" no tiene desempate posible
   // (¿instala la plantilla o la deja vacía?) y "ninguna" era el request que
@@ -232,21 +158,6 @@ const createSchema = z.object({
 ).refine(
   (v) => v.plan_id || (v.vcpus && v.memory_mb && v.disk_gb),
   { message: 'Indicá un plan (plan_id) o los tres recursos (vcpus, memory_mb, disk_gb)' }
-).refine(
-  (v) => !(v.public_ip !== undefined && v.network_bridge_id !== undefined),
-  {
-    message: 'Indicá "public_ip" o "network_bridge_id", no los dos: son dos formas de decidir lo mismo y no hay una regla razonable para desempatarlas',
-    path: ['public_ip']
-  }
-).refine(
-  // La excepcion solo existe atada a un pedido de IP publica. Un request que
-  // solo la lleva no tiene nada que exceptuar, y aceptarlo dejaria una
-  // confirmacion suelta que alguien manda mañana "por las dudas".
-  (v) => !v.override_trial_ip || v.public_ip === true || v.ip_pool_id !== undefined || v.network_bridge_id !== undefined,
-  {
-    message: '"override_trial_ip" es la excepción para entregar una IP pública: mandalo junto con el pedido de la IP, no solo',
-    path: ['override_trial_ip']
-  }
 )
 
 /**
@@ -290,23 +201,10 @@ const editSchema = nonEmptyPatch(z.object({
   vcpus: z.number().int().min(1).max(64).optional(),
   memory_mb: z.number().int().min(256).optional(),
   disk_gb: z.number().int().min(1).optional(),
-  public_ip: z.boolean().optional(),
   name: nameSchema.optional(),
   // Ver el mismo par de campos en `createSchema`.
-  override_trial_ip: z.boolean().optional(),
-  override_reason: z.string().max(255).optional()
 }))
 
-  .refine(
-    // Igual que en el alta, y ademas tapa un agujero de `nonEmptyPatch`: un
-    // PATCH de solo `{override_trial_ip: true}` es "no vacio" pero no cambia
-    // nada.
-    (v) => !v.override_trial_ip || v.public_ip === true,
-    {
-      message: '"override_trial_ip" es la excepción para entregar una IP pública: mandalo junto con "public_ip": true',
-      path: ['override_trial_ip']
-    }
-  )
   .refine(
     // Un plan trae sus propios recursos; mandar ademas los sueltos deja dos
     // fuentes para el mismo dato, que es como se termina cobrando un tamaño y
@@ -335,7 +233,6 @@ const passwordResetSchema = z.object({
 
 const transferSchema = z.object({ to_user_id: z.number().int().min(1) })
 const suspendSchema = z.object({ reason: z.string().max(255).optional() })
-const reassignIpSchema = z.object({ ip_pool_id: z.number().int().min(1) })
 
 const openPortSchema = z.object({
   public_port: z.number().int().min(1).max(65535).optional(),
@@ -360,7 +257,7 @@ const VM_COLUMNS = [
   // que la ficha diga «esto lo lei del disco» en vez de afirmar de mas.
   'vms.os_variant', 'vms.windows_branch', 'vms.os_detected_source',
   'vms.windows_credentials_status', 'vms.windows_credentials_detail', 'vms.windows_credentials_at',
-  'vms.vcpus', 'vms.memory_mb', 'vms.disk_gb', 'vms.ip_pool_id', 'vms.mac_address',
+  'vms.vcpus', 'vms.memory_mb', 'vms.disk_gb', 'vms.mac_address',
   'vms.bridge', 'vms.network_bridge_id', 'vms.private_ip', 'vms.internet_egress',
   'vms.admin_suspended', 'vms.suspend_reason', 'vms.spice_port',
   // El ISO montado y quien manda sobre el XML. Los dos los necesita la ficha:
@@ -374,7 +271,7 @@ const VM_COLUMNS = [
   // quedas sin saldo"-- y la fecha recien cuando ya esta puesta, que es cuando el
   // aviso deja de ser informativo y pasa a ser urgente.
   'vms.created_by_trial', 'vms.trial_delete_after',
-  'users.email as owner_email', 'ip_pool.ip_address', 'ip_pool.prefix_len', 'ip_pool.gateway', 'ip_pool.mtu',
+  'users.email as owner_email',
   'os_templates.name as template_name', 'os_templates.os_family as template_os_family',
   // El usuario administrativo sale de la PLANTILLA (`ubuntu`, `debian`,
   // `almalinux`, `Administrator`), no de una constante: lo necesita el reseteo de
@@ -389,7 +286,6 @@ function shape (row) {
   if (!row) return null
   const {
     owner_user_id: ownerId, owner_email: ownerEmail,
-    ip_pool_id: ipId, ip_address: ip, prefix_len: poolPrefix, gateway, mtu,
     template_id: templateId, template_name: templateName, template_os_family: templateOsFamily,
     template_default_user: templateDefaultUser,
     network_bridge_id: bridgeId, bridge_name: bridgeName, bridge_mode: bridgeMode,
@@ -402,7 +298,7 @@ function shape (row) {
     ...rest
   } = row
 
-  const effectiveIp = ip || privateIp || null
+  const effectiveIp = privateIp || null
 
   // Lo que el HUESPED tiene que tener configurado adentro. NO es `effective_ip`:
   // con NAT 1:1 la publica vive en el HOST y adentro va siempre la privada.
@@ -416,7 +312,7 @@ function shape (row) {
   // huesped responde ARP por una IP que el host rutea a otro bridge, nadie
   // contesta por la privada, y el DNAT entrega a una direccion que ya no existe.
   // El panel sigue mostrando todo bien.
-  const guestIp = privateIp || ip || null
+  const guestIp = privateIp || null
   // La regla vive en `guestNetwork`: la comparten el alta, la reinstalacion y la
   // barra de progreso, y tres copias de la misma precedencia es una que se
   // olvida de un caso y configura la VM con la puerta de enlace del otro modo.
@@ -424,9 +320,9 @@ function shape (row) {
   // /32 en los dos modos. En NAT no es el prefijo de la subred del bridge sino
   // el que se le inyecta al huesped: con /24 las VMs quedarian on-link entre si
   // y el firewall este-oeste no llegaria a evaluarse (ver vmProvisioning).
-  const effectivePrefix = ip ? (poolPrefix || 32) : (privateIp ? 32 : null)
-  const effectiveGateway = gateway || bridgeGateway || null
-  const effectiveMtu = mtu || bridgeMtu || null
+  const effectivePrefix = privateIp ? 32 : null
+  const effectiveGateway = bridgeGateway || null
+  const effectiveMtu = bridgeMtu || null
 
   return {
     ...rest,
@@ -452,8 +348,6 @@ function shape (row) {
       bridge_id: bridgeId,
       bridge_name: bridgeName,
       mode: bridgeMode,
-      ip_pool_id: ipId,
-      ip_address: ip || null,
       prefix_len: effectivePrefix,
       netmask: effectivePrefix ? cloudInit.prefixToNetmask(effectivePrefix) : null,
       gateway: effectiveGateway,
@@ -470,7 +364,6 @@ function shape (row) {
 function baseQuery () {
   return db('vms')
     .join('users', 'users.id', 'vms.owner_user_id')
-    .leftJoin('ip_pool', 'ip_pool.id', 'vms.ip_pool_id')
     .leftJoin('os_templates', 'os_templates.id', 'vms.template_id')
     .leftJoin('network_bridges', 'network_bridges.id', 'vms.network_bridge_id')
     .leftJoin('plans', 'plans.id', 'vms.plan_id')
@@ -486,40 +379,6 @@ async function loadVm (id) {
   const row = await baseQuery().where('vms.id', id).select(VM_COLUMNS).first()
   if (!row) throw ApiError.notFound(`No existe la VM ${id}`)
   return row
-}
-
-/**
- * Deja constancia de que un superadministrador le entrego una IP publica a la
- * VM de una CUENTA DE PRUEBA, saltando la regla a proposito.
- *
- * Va en una accion propia y no dentro del `details` de `vm.create` / `vm.edit`
- * -- donde el campo igual aparece-- porque `GET /audit` filtra por `action`,
- * `target` y actor, y no busca adentro del JSON: sin fila propia, la pregunta
- * "a quien se le hizo una excepcion y quien la hizo" solo se contesta leyendo a
- * mano todas las ediciones de la historia.
- *
- * Se llama SOLO cuando la excepcion se uso de verdad -- lo decide
- * `trialAccounts.assertPuedeTomarIpPublica`, no este archivo--: un flag mandado
- * de mas sobre una cuenta que ya pago no tiene que ensuciar la bitacora.
- *
- * La direccion se guarda literal ademas del id: la fila de `ip_pool` se
- * reasigna, y en dos años un `ip_pool_id` no dice nada.
- */
-async function auditarExcepcionTrialIp (req, vm, { via, motivo }) {
-  await audit.record(req, {
-    action: 'network.public_ip.trial_override',
-    targetType: 'vm',
-    targetId: vm.id,
-    details: {
-      vm_name: vm.name,
-      owner_user_id: vm.owner_user_id,
-      owner_email: vm.owner_email || null,
-      ip_pool_id: vm.ip_pool_id || null,
-      ip_address: vm.ip_address || null,
-      via,
-      motivo: motivo || null
-    }
-  })
 }
 
 /**
@@ -633,49 +492,6 @@ router.post('/', authorize('vms.create'), validate(createSchema), asyncHandler(a
     ownerId = body.owner_user_id
   }
 
-  // Elegir una IP puntual del pool es una atribucion de administrador. Un
-  // usuario comun recibe la primera libre automaticamente (ver createVm).
-  if (body.ip_pool_id && !hasPermission(req.user, 'ippool.read')) {
-    throw ApiError.forbidden('No podes elegir la IP publica: se asigna automaticamente')
-  }
-
-  // Elegir el bridge a mano es atribucion de quien puede verlos. Sin esto, un
-  // usuario comun podia mandar cualquier `network_bridge_id` -- el handler nunca
-  // miraba el `mode` del bridge pedido -- y saltearse tanto el default como el
-  // cargo de la IP publica.
-  if (body.network_bridge_id && !hasPermission(req.user, 'network.bridges.read')) {
-    throw ApiError.forbidden('No podés elegir el bridge de red: usá "public_ip" para pedir una IP pública dedicada')
-  }
-
-  // Exceptuar la regla de cuentas de prueba es atribucion exclusiva del
-  // superadministrador (`network.public_ip.manage`, el mismo permiso con el que
-  // se enciende y se apaga la oferta de direcciones). Se rebota aca aunque el
-  // dueño no sea trial: es una atribucion, no una condicion. Quien decide si la
-  // excepcion hacia FALTA es `createVm`, que es el unico que sabe si el dueño es
-  // de prueba.
-  const puedeExceptuarTrialIp = hasPermission(req.user, 'network.public_ip.manage')
-  if (body.override_trial_ip && !puedeExceptuarTrialIp) {
-    throw ApiError.forbidden('Hacer una excepción a la regla de cuentas de prueba para entregar una IP pública dedicada es atribución exclusiva de un superadministrador')
-  }
-
-  // Pedir una IP concreta del pool y a la vez "sin IP publica" es una
-  // contradiccion, no un default que haya que resolver en silencio.
-  if (body.ip_pool_id && body.public_ip === false) {
-    throw ApiError.badRequest('Pediste una IP del pool y a la vez "sin IP pública": elegí una de las dos')
-  }
-
-  // Notar que pedir `public_ip: true` NO requiere permiso: no es una atribucion,
-  // es una compra. Lo que la limita son TRES cosas, y ninguna se comprueba aca:
-  // el saldo (`assertCanAfford` ya calcula la tarifa con la IP incluida), que
-  // queden IPs libres en el pool, y que la cuenta que va a recibir la VM no sea
-  // trial (`trialAccounts.assertPuedeTomarIpPublica`).
-  //
-  // Las tres viven en `vmProvisioning.createVm`, dentro de la transaccion y
-  // colgadas de `quierePublica`, que es el unico punto por el que pasan las tres
-  // formas de pedir una publica: `public_ip`, `ip_pool_id` y el bridge legacy.
-  // Repetir cualquiera de ellas aca seria una segunda copia de la regla que se
-  // desincroniza, y ademas una que se saltea entrando por otra puerta.
-
   // Salirse del catalogo es atribucion de quien lo administra: el precio de una
   // VM a medida no sale de un plan sino de los precios por unidad, y dejar que
   // cualquiera arme su propio tamano equivale a dejarlo fijar su propia factura.
@@ -709,42 +525,21 @@ router.post('/', authorize('vms.create'), validate(createSchema), asyncHandler(a
     initial_password: initialPassword,
     initial_user: initialUser,
     provisioning_notes: notes,
-    obfuscated_ssh_port: sshPort,
-    access_port: accessPort,
-    trial_ip_override: excepcionTrialIp
-  } = await vmProvisioning.createVm({ ownerId, body, puedeExceptuar: puedeExceptuarTrialIp })
+  } = await vmProvisioning.createVm({ ownerId, body })
 
   await audit.record(req, { action: 'vm.create', targetType: 'vm', targetId: row.id, details: { name: body.name, template_id: body.template_id, owner_user_id: ownerId } })
 
   const full = await loadVm(row.id)
 
-  // Despues del alta y en el mismo request: comparte actor e IP de origen, y el
-  // orden por id deja las dos filas contiguas y en el orden causal.
-  if (excepcionTrialIp) await auditarExcepcionTrialIp(req, full, { via: 'create', motivo: body.override_reason })
-
   // Aviso al dueño, CON la contraseña y con los accesos que le quedaron
   // habilitados. Ver el encabezado de `vm.created.*` en config/emailTemplates.js
   // sobre por que ahora la contraseña viaja en el cuerpo y cual es el costo.
-  await avisarPorCorreo(ownerId, ...mailAltaDeVm(full, {
-    initialUser, initialPassword, accessPort, sshPort,
-    perfil: await networkSettings.getPerfilDeRed()
-  }))
+  await avisarPorCorreo(ownerId, ...mailAltaDeVm(full, { initialUser, initialPassword }))
   return created(res, {
     ...shape(full),
     initial_password: initialPassword,
     initial_user: initialUser,
-    provisioning_notes: notes,
-    // Los dos son el PUERTO PUBLICADO A INTERNET, y por eso van en `null` cuando
-    // la VM no tiene IP publica: sin publica no se publica ningun puerto, que es
-    // el modelo y no un olvido.
-    //
-    // El comentario anterior afirmaba que `access_port` traia "el 22/3389 real"
-    // en modo NAT. No era cierto -- `provisionDefaultPorts` devuelve `null`-- y
-    // esa mentira se colaba al correo del alta, que mostraba el puerto como "—".
-    // El puerto interno se calcula con `networkEngine.puertoDeAcceso`; ver
-    // `mailAltaDeVm`.
-    obfuscated_ssh_port: sshPort,
-    access_port: accessPort
+    provisioning_notes: notes
   })
 }))
 
@@ -763,18 +558,10 @@ router.patch('/:id', authorizeAny('vms.update.own', 'vms.update.all'), validate(
 
   // Ver el mismo control en `POST /vms`: la atribucion se comprueba aca, y si la
   // excepcion hacia falta lo decide `editVm` preguntando por el dueño.
-  const puedeExceptuarTrialIp = hasPermission(req.user, 'network.public_ip.manage')
-  if (req.body.override_trial_ip && !puedeExceptuarTrialIp) {
-    throw ApiError.forbidden('Hacer una excepción a la regla de cuentas de prueba para entregar una IP pública dedicada es atribución exclusiva de un superadministrador')
-  }
-
-  const resultado = await vmProvisioning.editVm(vm, req.body, { puedeExceptuar: puedeExceptuarTrialIp })
+  const resultado = await vmProvisioning.editVm(vm, req.body)
   await audit.record(req, { action: 'vm.edit', targetType: 'vm', targetId: vm.id, details: req.body })
 
   const actualizada = await loadVm(vm.id)
-  if (resultado.trial_ip_override) {
-    await auditarExcepcionTrialIp(req, actualizada, { via: 'edit', motivo: req.body.override_reason })
-  }
 
   return ok(res, {
     ...shape(actualizada),
@@ -802,8 +589,6 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
 
   const patch = req.body
   const settings = await billing.getSettings()
-  const teniaPublica = Boolean(vm.ip_pool_id)
-  const quierePublica = patch.public_ip === undefined ? teniaPublica : Boolean(patch.public_ip)
 
   let plan = null
   let sizing = { vcpus: vm.vcpus, memory_mb: vm.memory_mb, disk_gb: vm.disk_gb }
@@ -837,89 +622,12 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
     plan = vm.plan_id ? await db('plans').where({ id: vm.plan_id }).first() : null
   }
 
-  // Forma estable, siempre presente: el dialogo pregunta por estos dos booleanos
-  // en vez de buscar una frase adentro de `avisos`, que es una cadena en español
-  // y no un contrato.
-  const excepcionTrialIp = {
-    necesaria: false,
-    // Se calcula para QUIEN MIRA -- es una atribucion suya-- a diferencia de
-    // `necesaria`, que es del DUEÑO de la VM.
-    disponible: hasPermission(req.user, 'network.public_ip.manage')
-  }
-
-  if (quierePublica && !teniaPublica) {
-    // Los dos motivos por los que ganar una publica puede fallar, y el preview
-    // los muestra JUNTOS: el diálogo lista todo lo que hay que resolver de una
-    // vez, en vez de hacer descubrir el segundo problema recien despues de
-    // arreglar el primero.
-    //
-    // Es un aviso y no la comprobacion: la que decide es
-    // `vmProvisioning.editVm`, que corre con la VM ya bloqueada. Aca se pregunta
-    // por el DUEÑO de la VM y no por quien mira, que es lo mismo que hace el
-    // apply -- si un administrador previsualiza el resize de una VM ajena, lo que
-    // importa es si el dueño puede tenerla.
-    // Primero el del panel, por el mismo orden que en `editVm`: si la oferta
-    // está apagada, los otros dos motivos son ruido -- no hay IP para nadie,
-    // pague quien pague y queden las que queden.
-    // El modo le gana al interruptor y dice otra cosa: con la oferta apagada la
-    // dirección puede volver, y en un panel sobre red privada no hay ninguna que
-    // esperar. Es el mismo orden y el mismo criterio que
-    // `networkSettings.assertPuedeOfrecerIpPublica`, que es quien decide de
-    // verdad; esto solo lo anticipa en el diálogo.
-    const perfilRed = await networkSettings.getPerfilDeRed()
-    if (perfilRed.laboratorio) {
-      problemas.push('Este panel funciona sobre una red privada: no reparte IP públicas.')
-    } else if (!perfilRed.ofrecePublicas) {
-      problemas.push('El panel no está entregando IP públicas dedicadas por el momento (lo decide un superadministrador).')
-    }
-    // Un superadministrador puede otorgarla igual (ver `trialAccounts`), asi que
-    // para el esto es un AVISO y no un impedimento: si siguiera en `problemas`,
-    // `aplicable` quedaria en false y el boton Aplicar del dialogo estaria
-    // muerto para la unica persona que puede destrabarlo. Para todos los demas
-    // no cambia nada.
-    //
-    // Y el texto tambien cambia: el del cliente habla de comprar creditos, y a
-    // un administrador eso lo manda a resolver una falta de saldo que no existe.
-    excepcionTrialIp.necesaria = await trialAccounts.esTrial(vm.owner_user_id)
-    if (excepcionTrialIp.necesaria) {
-      if (excepcionTrialIp.disponible) {
-        avisos.push(
-          'El dueño de esta VM es una cuenta de prueba. Aplicar el cambio va a ser una excepción tuya a esa regla: ' +
-          'la cuenta sigue siendo de prueba y la máquina conserva su marca de origen, así que si el plazo vence y se ' +
-          'borra, la IP vuelve al pool. Queda registrado a tu nombre en la bitácora.'
-        )
-      } else {
-        problemas.push('Las IP públicas dedicadas se habilitan con la primera compra de créditos, o a pedido por soporte.')
-      }
-    }
-    const [{ libres }] = await db('ip_pool').where({ status: 'free' }).count({ libres: 'id' })
-    if (Number(libres) === 0) problemas.push('No hay IPs públicas libres en el pool.')
-  }
   // A libvirt y no a la base: `last_known_state` es un cache que solo escribian
   // las acciones del panel, asi que una VM apagada desde adentro del huesped
   // -- o con un apagado que se paso del timeout de 30 s, que con Windows es lo
   // normal-- quedaba figurando encendida para siempre y este aviso no se podia
   // sacar de encima nunca. Ver `services/vmState.js`.
   if ((await vmState.estadoReal(vm)) !== 'shut off') problemas.push('La VM tiene que estar apagada para aplicar el cambio.')
-
-  // Un cambio de red se escribe en frio, y la configuracion de ADENTRO del
-  // huesped se aplica al encender, por el guest agent. Si el agente no esta, la
-  // VM va a arrancar con la red vieja y sin salida, y el panel no va a poder
-  // arreglarla: solo queda entrar por la consola del panel y configurarla a mano.
-  //
-  // Es un aviso, no un impedimento: puede ser exactamente lo que el usuario
-  // quiere hacer, y bloquearlo lo dejaria sin forma de mover una VM cuyo agente
-  // se rompio. Pero tiene que saberlo ANTES, no descubrirlo con la VM aislada.
-  if (quierePublica !== teniaPublica) {
-    const agente = await guestAgent.isResponsive(vm.name).catch(() => false)
-    if (!agente) {
-      avisos.push(
-        'El agente invitado no responde. La red de adentro de la VM se aplica al encender y necesita ese agente: ' +
-        'si no vuelve, la VM va a arrancar con la configuración vieja y sin salida, y vas a tener que arreglarla ' +
-        'a mano desde la consola del panel.'
-      )
-    }
-  }
 
   const nextRate = vm.billing_exempt
     ? 0
@@ -928,58 +636,16 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
       vcpus: sizing.vcpus,
       memoryMb: sizing.memory_mb,
       diskGb: sizing.disk_gb,
-      hasPublicIp: quierePublica,
       exempt: Boolean(vm.billing_exempt)
     }, settings)
-
-  // Que le pasa a cada puerto. Es lo menos evidente del cambio de red.
-  //
-  // Esto describia el modelo viejo, donde quitar la publica convertia los
-  // forwards en reglas hacia la red interna. Hoy `editVm` los BORRA, y una VM
-  // sin publica no tiene puertos ni puede tenerlos: sigue siendo alcanzable
-  // entera desde sus origenes de confianza -- las otras maquinas de su dueño y
-  // las redes VPN que la autoricen --, y eso no pasa por esta lista.
-  const forwards = await db('vm_port_forwards').where({ vm_id: vm.id }).orderBy('id')
-  const remotePort = networkEngine.puertoDeAcceso(vm.os_family)
-  const puertos = forwards.map((pf) => {
-    if (quierePublica === teniaPublica) return { ...pf, efecto: 'sin cambios' }
-    if (!quierePublica) return { ...pf, efecto: 'se elimina: sin IP publica no hay nada que publicar' }
-    return { ...pf, efecto: 'pasa a publicarse en internet' }
-  })
-
-  // Ganar la publica sortea el puerto de acceso (`provisionDefaultPorts`). En
-  // una VM que hoy no tiene forwards -- el caso normal, porque sin publica no
-  // puede tenerlos -- es lo unico que hay para anunciar, y es justo lo que el
-  // usuario va a necesitar para entrar.
-  if (quierePublica && !teniaPublica) {
-    puertos.push({
-      private_port: remotePort,
-      protocol: 'tcp',
-      kind: 'user',
-      label: vm.os_family === 'windows' ? 'rdp-obfuscated' : 'ssh-obfuscated',
-      efecto: 'se abre en un puerto publico sorteado'
-    })
-  }
 
   return ok(res, {
     aplicable: problemas.length === 0,
     problemas,
     avisos,
-    excepcion_trial_ip: excepcionTrialIp,
     plan: plan ? { id: plan.id, name: plan.name } : null,
     a_medida: !plan,
     recursos: sizing,
-    // Lo que cambia es TENER o no una IP publica, no el bridge: toda VM vive en
-    // la NAT compartida y la publica se agrega con NAT 1:1 encima. Esto viajaba
-    // como 'dedicated_ip'|'nat_shared', que nombra otra cosa -- el modo del
-    // bridge --, y esa confusion ya hizo que la pantalla de detalle anunciara
-    // como privada una VM que si publicaba a internet.
-    red: {
-      tenia_publica: teniaPublica,
-      tendra_publica: quierePublica,
-      cambia: quierePublica !== teniaPublica
-    },
-    puertos,
     // Solo la horaria. Aca vivia ademas el par `*_por_mes`, con el 730 escrito a
     // mano -- el unico sitio del backend fuera de la constante --, y ahora la
     // unidad la elige `billing_settings.price_unit`: la convierte la pantalla,
@@ -1062,22 +728,7 @@ router.post('/:id/reinstall', authorizeAny('vms.reinstall.own', 'vms.reinstall.a
 
   await audit.record(req, { action: 'vm.reinstall', targetType: 'vm', targetId: vm.id, details: { name: vm.name, template_id: vm.template_id } })
 
-  const full = await loadVm(vm.id)
-  // La familia sale de la PLANTILLA y no de `vms.os_family`: la reinstalacion
-  // resetea la deteccion, y el forward se creo en su momento con la familia de
-  // la plantilla. Con la equivocada, `accessForward` busca el 22 donde hay un
-  // 3389 y devuelve null: el correo saldria sin el puerto publicado.
-  const familia = full.template?.os_family || vm.os_family
-  const acceso = await networkEngine.accessForward(vm.id, familia).catch(() => null)
-
-  await avisarPorCorreo(vm.owner_user_id, ...mailAltaDeVm(full, {
-    initialUser,
-    initialPassword,
-    accessPort: acceso ? acceso.public_port : null,
-    sshPort: acceso ? acceso.public_port : null,
-    perfil: await networkSettings.getPerfilDeRed()
-  }))
-
+  await avisarPorCorreo(vm.owner_user_id, ...mailAltaDeVm(full, { initialUser, initialPassword }))
   return ok(res, {
     ...shape(full),
     initial_password: initialPassword,
@@ -1089,43 +740,7 @@ router.post('/:id/reinstall', authorizeAny('vms.reinstall.own', 'vms.reinstall.a
 }))
 
 /* --- Migracion del modelo viejo a NAT compartida --------------------------
- *
- * Permiso de superadmin (`network.public_ip.manage`) y no `vms.update.*`: le
- * cambia la direccion al cliente y le deja la VM sin red hasta que alguien
- * entre por consola a reconfigurarla. No es editar una VM, es una operacion de
- * infraestructura sobre una VM.
- */
 
-router.get('/:id/migrate-to-nat/preview', authorize('network.public_ip.manage'), asyncHandler(async (req, res) => {
-  const vm = await loadVm(Number(req.params.id))
-  return ok(res, await vmProvisioning.previewMigracionLegacy(vm))
-}))
-
-router.post('/:id/migrate-to-nat', authorize('network.public_ip.manage'), asyncHandler(async (req, res) => {
-  const vm = await loadVm(Number(req.params.id))
-  assertSinOperacionEnCurso(vm)
-
-  const r = await vmProvisioning.migrarLegacyANat(vm)
-
-  await audit.record(req, {
-    action: 'vm.migrate_to_nat',
-    targetType: 'vm',
-    targetId: vm.id,
-    details: { name: vm.name, freed_ip: r.freed_ip, private_ip: r.private_ip, bridge: r.bridge }
-  })
-
-  return ok(res, {
-    ...shape(await loadVm(vm.id)),
-    migration: r,
-    // Lo que falta hacer a mano, con el dato concreto adentro: sin esto, el
-    // operador queda con una VM que no levanta y sin saber que numero poner.
-    next_steps: [
-      `Entrá por la consola del panel (funciona sin red) y configurá la interfaz con ${r.private_ip}/32, gateway ${r.gateway_ip}.`,
-      'Encendé la VM y verificá que salga a internet antes de dar por terminada la migración.',
-      `La IP ${r.freed_ip || 'pública'} volvió al pool y puede tomarla otra VM: no la reutilices adentro del huésped.`
-    ]
-  })
-}))
 
 /* --- ISO de arranque ------------------------------------------------------ */
 
@@ -1298,36 +913,15 @@ router.post('/:id/password/reset', authorizeAny('vms.password.reset.own', 'vms.p
     vm_url: `${config.mail.panelPublicUrl || ''}/vms/${vm.id}`
   }))
 
-  // El puerto PUBLICADO, no el interno: el cartel del panel arma con esto el
-  // `ssh usuario@ip -p N` que el usuario copia. Con el 22 pelado sobre una IP
-  // publica ese comando no conecta -- el acceso va siempre por el puerto sorteado.
-  const acceso = await networkEngine.accessForward(vm.id, familia).catch(() => null)
-
   return ok(res, {
     status: resultado.status,
     mode: modo,
     username: usuario,
     password,
-    access_port: acceso ? acceso.public_port : null,
     notes: resultado.notes || null
   })
 }))
 
-/** Reasignar la IP publica: exclusivo de quien administra el pool. */
-router.patch('/:id/ip', authorize('ippool.write'), validate(reassignIpSchema), asyncHandler(async (req, res) => {
-  const vm = await loadVm(Number(req.params.id))
-  await vmProvisioning.reassignIp(vm, req.body.ip_pool_id)
-
-  await audit.record(req, { action: 'vm.ip.reassign', targetType: 'vm', targetId: vm.id, details: { from: vm.ip_pool_id, to: req.body.ip_pool_id } })
-
-  return ok(res, {
-    ...shape(await loadVm(vm.id)),
-    // La IP vive dentro del huesped (se inyecto por cloud-init al crear): el
-    // panel cambia el ruteo y el firewall, pero la VM sigue con la vieja hasta
-    // que se la reconfigure adentro.
-    warning: 'La IP cambio en el panel y en el firewall, pero la VM la tiene fija adentro: reconfigurala por consola o recrea la VM.'
-  })
-}))
 
 // --- Acciones de estado -------------------------------------------------------
 
@@ -1506,42 +1100,9 @@ router.post('/:id/transfer', authorize('vms.transfer'), validate(transferSchema)
   return ok(res, shape(await loadVm(vm.id)))
 }))
 
-// --- Red: puertos y egress ----------------------------------------------------
 
-router.get('/:id/ports', authorizeAny('vms.read.own', 'vms.read.all'), asyncHandler(async (req, res) => {
-  const vm = await loadVm(Number(req.params.id))
-  assertVmAccess(req.user, vm, 'vms.read.own', 'vms.read.all')
-  return ok(res, await networkEngine.listPorts(vm.id))
-}))
 
-router.post('/:id/ports', authorizeAny('network.ports.manage.own', 'network.ports.manage.all'), validate(openPortSchema), asyncHandler(async (req, res) => {
-  const vm = await loadVm(Number(req.params.id))
-  assertVmAccess(req.user, vm, 'network.ports.manage.own', 'network.ports.manage.all')
 
-  const row = await networkEngine.openPort(vm.id, {
-    publicPort: req.body.public_port, privatePort: req.body.private_port, protocol: req.body.protocol, label: req.body.label
-  })
-  await audit.record(req, { action: 'network.port.open', targetType: 'vm', targetId: vm.id, details: row })
-  return created(res, row)
-}))
-
-router.delete('/:id/ports/:portId', authorizeAny('network.ports.manage.own', 'network.ports.manage.all'), asyncHandler(async (req, res) => {
-  const vm = await loadVm(Number(req.params.id))
-  assertVmAccess(req.user, vm, 'network.ports.manage.own', 'network.ports.manage.all')
-
-  await networkEngine.closePort(vm.id, Number(req.params.portId), { allowSystem: hasPermission(req.user, 'network.ports.manage.system') })
-  await audit.record(req, { action: 'network.port.close', targetType: 'vm', targetId: vm.id, details: { port_id: Number(req.params.portId) } })
-  return noContent(res)
-}))
-
-router.patch('/:id/egress', authorizeAny('network.egress.toggle.own', 'network.egress.toggle.all'), validate(egressSchema), asyncHandler(async (req, res) => {
-  const vm = await loadVm(Number(req.params.id))
-  assertVmAccess(req.user, vm, 'network.egress.toggle.own', 'network.egress.toggle.all')
-
-  await networkEngine.setEgress(vm.id, req.body.enabled)
-  await audit.record(req, { action: 'network.egress.toggle', targetType: 'vm', targetId: vm.id, details: req.body })
-  return ok(res, shape(await loadVm(vm.id)))
-}))
 
 /**
  * Progreso real del aprovisionamiento, para la barra del dialogo de alta.
@@ -1847,183 +1408,6 @@ router.post('/:id/detect-os', authorizeAny('vms.read.own', 'vms.read.all'), asyn
   return ok(res, { ...result, vm: shape(await loadVm(vm.id)) })
 }))
 
-/**
- * Que vias de acceso ofrecer para esta VM y con que datos. Es lo que le permite
- * al frontend mostrar RDP en Windows y SSH en Linux en vez de ofrecer las dos y
- * que el usuario elija mal (el bug que generaba el "error de autenticacion" al
- * apuntar un cliente RDP contra un huesped Linux).
- */
-router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncHandler(async (req, res) => {
-  const vm = await loadVm(Number(req.params.id))
-  assertVmAccess(req.user, vm, 'console.own', 'console.all')
-
-  const shaped = shape(vm)
-  // De donde se entra a esta VM desde afuera de su red de confianza.
-  //
-  // En PROVEEDOR es su propia IP publica; en LABORATORIO es la direccion del
-  // servidor dentro de la red de casa, la MISMA para todas las maquinas -- lo
-  // que las distingue es el puerto. Sin esta rama el panel le mostraba a un
-  // laboratorio "esta VM no es alcanzable" sobre maquinas que se alcanzan
-  // perfectamente, y la unica via ofrecida era la consola.
-  const perfil = await networkSettings.getPerfilDeRed()
-  const { desdeInternet, desdeLaRed } = direccionesDeAcceso(perfil, shaped.network.ip_address)
-  const publicIp = desdeInternet
-  // Sin filtrar por `kind`: el forward de acceso se crea como 'user' (ver
-  // networkEngine.provisionDefaultPorts) y filtrar por 'system' hacia que este
-  // endpoint anunciara siempre el 3389/22 en vez del puerto real.
-  //
-  // Se piden los dos por separado y no uno segun `vm.os_family`, porque con
-  // 'unknown' se ofrecen AMBOS metodos: una sola busqueda devolveria el forward
-  // del 22 y el metodo RDP anunciaria el puerto del SSH.
-  const [rdpForward, sshForward] = await Promise.all([
-    networkEngine.accessForward(vm.id, 'windows'),
-    networkEngine.accessForward(vm.id, 'linux')
-  ])
-
-  const template = vm.template_id ? await db('os_templates').where({ id: vm.template_id }).first() : null
-  const defaultUser = template && template.default_user
-    ? template.default_user
-    : (vm.os_family === 'windows' ? 'Administrator' : 'vpscp')
-
-  // Estado real y no el de la base: de esto depende si se ofrecen la consola y
-  // los comandos de acceso, y con el cache viejo una VM encendida por fuera del
-  // panel aparecia sin ninguna forma de entrar.
-  const running = (await vmState.estadoReal(vm)) === 'running'
-  // Una VM en NAT compartida no es alcanzable desde internet: no hay comando ni
-  // archivo .rdp que darle al usuario, y su unico acceso son las dos consolas
-  // del panel.
-  //
-  // En laboratorio la direccion existe siempre (es la del servidor), asi que lo
-  // que decide no es tenerla sino que la VM tenga ESE puerto publicado: sin
-  // forward no hay DNAT, y anunciar el 22 o el 3389 mandaria al usuario contra
-  // un puerto del propio host. `alcanzable` se resuelve por metodo por eso.
-  const reachable = Boolean(publicIp)
-  const alcanzable = (fwd) => reachable && (!perfil.laboratorio || Boolean(fwd))
-  const puertoDe = (fwd, pordefecto) => fwd ? fwd.public_port : (perfil.laboratorio ? null : pordefecto)
-  // Por que no se llega, dicho en los terminos de ESTE panel. En un laboratorio
-  // "desde internet" seria una explicacion equivocada: la maquina no se alcanza
-  // desde la red de casa, y lo que falta es publicarle el puerto.
-  const sinVia = perfil.laboratorio
-    ? 'Esta máquina no tiene ese puerto publicado: entrá por la consola del panel, o publicáselo desde Puertos.'
-    : 'Esta VM no recibe conexiones desde internet: entrá por la consola del panel.'
-
-  // Una VM que el panel creo VACIA y a la que todavia no se le detecto nada: no
-  // hay sistema operativo adentro, ni instalandose siquiera hasta que alguien
-  // arranque un ISO.
-  //
-  // Se distingue de `os_family = 'unknown'` a secas, que es otra cosa: una VM
-  // ADOPTADA del host antes de que corriera la deteccion SI tiene un sistema, y
-  // ahi ofrecer las dos vias es lo correcto -- una de las dos va a andar. Aca no
-  // va a andar ninguna: no hay nada escuchando en el 22 ni en el 3389, y
-  // anunciarlos manda al usuario a un cliente que va a dar "conexion rechazada"
-  // sin explicarle que el problema es que su maquina esta vacia.
-  //
-  // `xml_gestionado_por_panel` es lo que separa "la creo el panel" de "estaba en
-  // el host": sin eso, una VM adoptada recien inventariada caeria aca tambien.
-  const sinSistema = sinSistemaOperativo(vm)
-
-  const methods = []
-
-  // La consola grafica siempre: es out-of-band, funciona aunque la red del
-  // huesped este rota. En una VM vacia es ADEMAS la unica via: es la pantalla
-  // del hipervisor, asi que muestra el instalador desde el primer segundo, sin
-  // depender de que haya un sistema operativo ni un servicio escuchando.
-  //
-  // Se llama «Consola local» y no por el protocolo que usa por debajo. Al dueno
-  // de la VM el protocolo no le dice nada, y ponerlo en la etiqueta ya causo un
-  // malentendido caro: la pestana serie decia «SSH» y la gente reportaba que el
-  // SSH no andaba cuando lo que no habia era una via externa.
-  methods.push({
-    type: 'console',
-    label: 'Consola local',
-    available: running,
-    in_browser: true,
-    note: sinSistema
-      ? 'Esta máquina todavía no tiene sistema operativo, así que la consola gráfica es la única forma de entrar. Montale un ISO y encendela para instalar uno.'
-      : undefined,
-    recommended: sinSistema
-  })
-
-  if (!sinSistema && (vm.os_family === 'windows' || vm.os_family === 'unknown')) {
-    // Un forward cerrado a mano no esta en nftables: anunciarlo como disponible
-    // manda al usuario contra un puerto que no responde.
-    const cerrado = Boolean(rdpForward && !rdpForward.enabled)
-    methods.push({
-      type: 'rdp',
-      label: 'Escritorio remoto (RDP)',
-      available: alcanzable(rdpForward) && !cerrado,
-      host: alcanzable(rdpForward) ? publicIp : null,
-      // La de la red local, solo cuando es OTRA que la anunciada (o sea, cuando
-      // hay nombre publico). Desde la casa el nombre suele no resolver hacia
-      // adentro -- el router tipico no hace NAT loopback --, asi que quien esta
-      // ahi necesita esta.
-      lan_host: alcanzable(rdpForward) ? desdeLaRed : null,
-      // En null cuando no hay a donde conectarse, igual que `host`: un puerto
-      // suelto sin direccion es un dato huerfano, y la ventana de consola lo
-      // renderizaba como «:3389», que parece una direccion y no lo es.
-      port: alcanzable(rdpForward) ? puertoDe(rdpForward, 3389) : null,
-      username: defaultUser,
-      note: !alcanzable(rdpForward)
-        ? sinVia
-        : (cerrado ? 'El puerto de acceso RDP está cerrado: volvé a abrirlo desde Puertos.' : undefined),
-      recommended: vm.os_family === 'windows' && alcanzable(rdpForward) && !cerrado
-    })
-  }
-
-  if (!sinSistema && (vm.os_family === 'linux' || vm.os_family === 'unknown')) {
-    // La terminal del panel NO es un cliente SSH: es la consola serie de libvirt
-    // (ver services/serialConsole.js), tan out-of-band como la grafica. Por eso
-    // `available` mira si la VM esta encendida y no si tiene IP publica: sin esa
-    // distincion, una VM NAT mostraba el boton "Abrir" deshabilitado sobre una
-    // consola que funciona perfectamente.
-    //
-    // `host` en null es lo que hace que el panel no muestre un `ssh usuario@ip`
-    // que no anda desde ningun lado donde el usuario este.
-    const porSsh = alcanzable(sshForward)
-    methods.push({
-      type: 'serial',
-      label: porSsh ? 'SSH' : 'Terminal del panel',
-      available: running,
-      host: porSsh ? publicIp : null,
-      lan_host: porSsh ? desdeLaRed : null,
-      port: porSsh ? puertoDe(sshForward, 22) : null,
-      username: defaultUser,
-      in_browser: true,
-      note: porSsh
-        ? undefined
-        : (perfil.laboratorio
-            ? 'Consola serie del panel, out-of-band: anda aunque la VM no tenga red. Para un comando SSH desde tu red, publicale el puerto 22 desde Puertos.'
-            : 'Consola serie del panel, out-of-band: anda aunque la VM no tenga red. Esta VM no es alcanzable desde internet, así que no hay un comando SSH externo.'),
-      recommended: vm.os_family === 'linux'
-    })
-  }
-
-  // Si el qemu-guest-agent contesta. Es el unico canal por el que el panel puede
-  // entrar a la VM sin depender de su red, y de el dependen tres cosas que el
-  // usuario va a buscar y no va a encontrar si falta: reconfigurar la red,
-  // restablecer la contrasena con la VM encendida, y la deteccion fina del SO.
-  //
-  // Solo se pregunta con la VM prendida: apagada la respuesta seria siempre "no
-  // responde", que no informa nada y ademas cuesta 5 segundos de timeout.
-  //
-  // Importa sobre todo en las VMs instaladas a mano: las imagenes cloud traen el
-  // agente, un ISO de instalacion no.
-  const agente = running ? (await guestAgent.isResponsive(vm.name) ? 'ok' : 'ausente') : 'desconocido'
-
-  return ok(res, {
-    os_family: vm.os_family,
-    os_name: vm.os_name,
-    os_variant: vm.os_variant,
-    windows_branch: vm.windows_branch,
-    os_detected_at: vm.os_detected_at,
-    // De donde salio el dato: no es lo mismo que lo haya dicho el sistema que
-    // corre a que se haya leido del disco. La pantalla lo aclara en vez de
-    // afirmar de mas.
-    os_detected_source: vm.os_detected_source,
-    agente,
-    methods
-  })
-}))
 
 // --- Consolas -----------------------------------------------------------------
 
@@ -2043,84 +1427,5 @@ router.post('/:id/console/ticket', authorizeAny('console.own', 'console.all'), v
   return ok(res, { ticket, ws_url: wsUrl })
 }))
 
-/**
- * Archivo .rdp preconfigurado. Solo tiene sentido contra un huesped Windows:
- * generarlo para una VM Linux era exactamente lo que producia el "error de
- * autenticacion" reportado (el cliente RDP se conectaba a un puerto que no
- * habla RDP, o a nada).
- */
-router.get('/:id/rdp', authorizeAny('console.own', 'console.all'), asyncHandler(async (req, res) => {
-  const vm = await loadVm(Number(req.params.id))
-  assertVmAccess(req.user, vm, 'console.own', 'console.all')
-
-  // La direccion del archivo sale del perfil, igual que en `/connection`: en un
-  // laboratorio es la del servidor en la red de casa, y el `.rdp` es
-  // exactamente igual de util ahi -- lo unico que no llega es desde internet.
-  const perfil = await networkSettings.getPerfilDeRed()
-  // La anunciada: un `.rdp` se baja del panel y se abre desde donde sea, no
-  // necesariamente desde la misma red que el servidor.
-  const { desdeInternet: direccion } = direccionesDeAcceso(perfil, vm.ip_address)
-  if (!direccion) {
-    throw ApiError.badRequest(perfil.laboratorio
-      ? 'Este panel todavia no tiene cargada la direccion del servidor en tu red: sin eso no se puede armar un .rdp'
-      : 'Esta VM no tiene IP publica dedicada: no se puede generar un .rdp')
-  }
-  if (vm.os_family === 'linux') {
-    throw ApiError.badRequest('Esta VM corre Linux: usá SSH o la consola del panel, no RDP')
-  }
-
-  // El puerto sale del helper de `networkEngine` -- el mismo que usa
-  // `/connection` -- y no de una consulta propia: cuando esta ruta filtraba por
-  // su cuenta se quedo atras del insert que la crea y sirvio el 3389 durante
-  // meses. Ver networkEngine.accessForward.
-  const fwd = await networkEngine.accessForward(vm.id, vm.os_family)
-
-  // Un forward cerrado a mano no esta en nftables. Servir el 3389 igual seria
-  // darle al usuario un archivo que no conecta y un error de red sin causa
-  // visible; el motivo real lo sabe el panel y hay que decirlo.
-  if (fwd && !fwd.enabled) {
-    throw ApiError.badRequest('El puerto de acceso RDP de esta VM esta cerrado: volve a abrirlo desde Puertos')
-  }
-
-  // En laboratorio NO hay caida al 3389: sin forward no hay DNAT, y ese puerto
-  // en la direccion del servidor es del host, no de la VM. Servir el archivo
-  // igual apuntaria el cliente RDP a otra maquina.
-  if (perfil.laboratorio && !fwd) {
-    throw ApiError.badRequest('Esta maquina no tiene publicado su puerto de escritorio remoto: abrilo desde Puertos y volve a bajar el archivo')
-  }
-  const port = fwd ? fwd.public_port : 3389
-
-  let username = 'Administrator'
-  if (vm.template_id) {
-    const tmpl = await db('os_templates').where({ id: vm.template_id }).first()
-    if (tmpl && tmpl.default_user) username = tmpl.default_user
-  }
-
-  // `prompt for credentials:i:0` + `username:s:` deja el usuario precargado y
-  // solo pide la contrasena. Con NLA activado en la plantilla, mandar el
-  // usuario correcto es lo que evita el rechazo previo al handshake.
-  const rdpContent = [
-    `full address:s:${direccion}:${port}`,
-    `username:s:${username}`,
-    'prompt for credentials:i:0',
-    'authentication level:i:2',
-    'enablecredsspsupport:i:1',
-    'administrative session:i:0',
-    'screen mode id:i:2',
-    'desktopwidth:i:1280',
-    'desktopheight:i:800',
-    'session bpp:i:32',
-    'redirectclipboard:i:1',
-    'audiomode:i:0',
-    'compression:i:1',
-    'bitmapcachepersistenable:i:1'
-  ].join('\r\n') + '\r\n'
-
-  await audit.record(req, { action: 'vm.console.rdp', targetType: 'vm', targetId: vm.id })
-
-  res.set('Content-Type', 'application/x-rdp')
-  res.set('Content-Disposition', `attachment; filename="${vm.name}.rdp"`)
-  res.send(rdpContent)
-}))
 
 module.exports = router

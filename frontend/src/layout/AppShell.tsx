@@ -9,9 +9,7 @@ import DashboardIcon from '@mui/icons-material/DashboardOutlined'
 import DnsIcon from '@mui/icons-material/DnsOutlined'
 import PeopleIcon from '@mui/icons-material/PeopleOutline'
 import LayersIcon from '@mui/icons-material/LayersOutlined'
-import PublicIcon from '@mui/icons-material/PublicOutlined'
 import HistoryIcon from '@mui/icons-material/HistoryOutlined'
-import HubIcon from '@mui/icons-material/HubOutlined'
 import AddCardIcon from '@mui/icons-material/AddCardOutlined'
 import PaymentsIcon from '@mui/icons-material/PaymentsOutlined'
 import SupportIcon from '@mui/icons-material/SupportAgentOutlined'
@@ -32,7 +30,6 @@ import { resetAppQueries } from '../app/queryClient'
 import { CreditsBadge } from '../features/billing/CreditsBadge'
 import { UserAvatar } from '../shared/UserAvatar'
 import { useT } from '../i18n/t'
-import { useOperationMode } from '../shared/useOperationMode'
 
 const DRAWER_WIDTH = 260
 const DRAWER_MINI = 72
@@ -59,7 +56,6 @@ interface NavItem {
    * públicas que administrar, y dejar el ítem en el menú prometería una pantalla
    * cuyo único contenido sería explicar por qué está vacía.
    */
-  soloProveedor?: boolean
 }
 
 interface NavSection {
@@ -101,8 +97,6 @@ const NAV_SECTIONS: NavSection[] = [
       // crear una VM. Gatear el menú con él dejaba el catálogo de administración
       // a la vista de cualquiera.
       { label: 'common.nav.templates', icon: <LayersIcon />, path: '/admin/templates', perm: 'templates.write' },
-      { label: 'common.nav.ipPool', icon: <PublicIcon />, path: '/admin/ip-pool', perm: 'ippool.read', soloProveedor: true },
-      { label: 'common.nav.bridges', icon: <HubIcon />, path: '/admin/network', perm: 'network.bridges.read' },
       { label: 'common.nav.audit', icon: <HistoryIcon />, path: '/admin/audit', perm: 'audit.read' },
       { label: 'common.nav.settings', icon: <SettingsIcon />, path: '/admin/settings', perm: 'settings.manage' }
     ]
@@ -129,8 +123,6 @@ export function AppShell () {
   const location = useLocation()
   const { user, hasPermission, refreshToken, clear } = useAuthStore()
   // El menú es de las pocas cosas que ve TODO el mundo, así que la consulta del
-  // modo se hace acá una vez y react-query la comparte con el resto del panel.
-  const { esLaboratorio } = useOperationMode()
 
   // Las credenciales del alta se muestran una sola vez: se descartan en cuanto
   // el usuario deja la página de esa VM.
@@ -156,7 +148,7 @@ export function AppShell () {
       <Box sx={{ flexGrow: 1, overflowY: 'auto', overflowX: 'hidden', pt: 1 }}>
         {NAV_SECTIONS.map((section) => {
           const items = section.items.filter((item) =>
-            (!item.perm || hasPermission(item.perm)) && !(item.soloProveedor && esLaboratorio))
+            (!item.perm || hasPermission(item.perm)))
           // Una sección sin nada visible no deja un título huérfano.
           if (!items.length) return null
           return (
