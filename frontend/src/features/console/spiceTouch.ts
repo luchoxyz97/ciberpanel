@@ -17,10 +17,23 @@
  * QUÉ SE ELIGIÓ, Y QUÉ SE DESCARTÓ
  * ---------------------------------------------------------------------------
  *
- * Un dedo mueve el PUNTERO y no la vista. Es lo contrario de lo que hace una
- * página web, y es lo correcto acá: adentro hay un escritorio, y lo que uno
- * quiere hacer con el dedo es apuntar. Desplazar la vista queda en dos dedos,
- * que es el gesto que ya se usa para eso en cualquier mapa.
+ * EL OBJETIVO ES QUE SE SIENTA COMO UNA PANTALLA TÁCTIL, no como un escritorio
+ * manejado desde lejos. Así que cada gesto hace lo que ese mismo gesto hace en
+ * cualquier aplicación del teléfono:
+ *
+ * | Gesto | Qué hace |
+ * |---|---|
+ * | Tocar | Clic ahí |
+ * | Mantener | Clic derecho |
+ * | Arrastrar un dedo | Scroll adentro del huésped, o correr la vista si el escritorio no entra |
+ * | Dos toques y arrastrar | Arrastrar con el botón apretado: iconos, selección, Paint |
+ * | Pellizcar | Acercar y alejar |
+ *
+ * La primera versión usaba un dedo para mover el PUNTERO, con el argumento de
+ * que adentro hay un escritorio y lo que uno quiere hacer es apuntar. Estaba
+ * mal: en un teléfono, arrastrar un dedo significa scroll en todos lados, y una
+ * consola que hace otra cosa se siente rota antes de que uno entienda por qué.
+ * El puntero se sigue llevando al dedo al tocar, que es cuando hace falta.
  *
  * El clic derecho es **mantener apretado** y no un botón en la barra: un botón
  * obliga a apuntar primero, ir a la barra, y volver — y para cuando volviste el
@@ -120,6 +133,8 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
   let segundoToque = false
   /** Un arrastre en curso: el botón izquierdo está apretado adentro del huésped. */
   let arrastrando = false
+  /** La última posición del dedo, para sacar el desplazamiento de cada movimiento. */
+  let ultimoUnDedo = { x: 0, y: 0 }
 
   /** Pantalla → coordenadas del lienzo, deshaciendo la transformación. */
   function aLienzo (clientX: number, clientY: number) {
@@ -128,6 +143,40 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
     return {
       x: (clientX - marco.left - v.x) / v.escala,
       y: (clientY - marco.top - v.y) / v.escala
+    }
+  }
+
+  /**
+   * Mover: correr la vista, o hacer scroll adentro del huésped.
+   *
+   * CADA EJE HACE LO QUE SIRVE EN ESE EJE, y lo que sirve depende de si el
+   * escritorio se sale del marco:
+   *
+   * - Si se sale, arrastrar corre la VISTA. Es lo que hace falta cuando el
+   *   escritorio no entra entero.
+   * - Si NO se sale, no hay nada que correr, y ahí arrastrar manda RUEDA al
+   *   huésped: es el gesto con el que uno hace scroll en cualquier lado.
+   */
+  function moverLaVistaOScrollear (dx: number, dy: number) {
+    const marco = o.viewport.getBoundingClientRect()
+    const caja = o.lienzo.getBoundingClientRect()
+    const desbordaX = caja.width > marco.width + 1
+    const desbordaY = caja.height > marco.height + 1
+
+    if (desbordaX || desbordaY) {
+      const v = o.getVista()
+      o.setVista({ escala: v.escala, x: v.x + (desbordaX ? dx : 0), y: v.y + (desbordaY ? dy : 0) })
+    }
+
+    if (!desbordaY && o.rueda) {
+      acumuladoDeRueda += dy
+      while (Math.abs(acumuladoDeRueda) >= PASO_DE_RUEDA_PX) {
+        const signo = Math.sign(acumuladoDeRueda)
+        // Los dedos bajan, el contenido sube: es el sentido natural, el mismo
+        // que tiene correr una hoja de papel con la mano.
+        o.rueda(-signo * MUESCA)
+        acumuladoDeRueda -= signo * PASO_DE_RUEDA_PX
+      }
     }
   }
 
@@ -160,6 +209,7 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
     if (e.touches.length !== 1) return
     const t = e.touches[0]
     inicio = { x: t.clientX, y: t.clientY, t: Date.now() }
+    ultimoUnDedo = { x: t.clientX, y: t.clientY }
     movido = false
     arrastrando = false
     segundoToque = Date.now() - ultimoToqueFin < DOBLE_TOQUE_MS
@@ -235,38 +285,7 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
         return
       }
 
-      /*
-        ARRASTRE: CADA EJE HACE LO QUE SIRVE EN ESE EJE.
-
-        Lo que hay para mover depende de si el escritorio se sale del marco:
-
-        - Si se sale, arrastrar corre la VISTA. Es lo que hace falta cuando el
-          escritorio no entra entero.
-        - Si NO se sale, no hay nada que correr, y ahi arrastrar manda RUEDA al
-          huesped: es el gesto con el que uno hace scroll en cualquier lado.
-
-        Antes el eje vertical siempre corria la vista, asi que en el unico caso
-        que importa -- una pagina larga adentro de la VM -- el gesto no hacia
-        nada visible y no habia forma de hacer scroll desde el telefono.
-      */
-      const caja = o.lienzo.getBoundingClientRect()
-      const desbordaX = caja.width > marco.width + 1
-      const desbordaY = caja.height > marco.height + 1
-
-      if (desbordaX || desbordaY) {
-        o.setVista({ escala: v.escala, x: v.x + (desbordaX ? dx : 0), y: v.y + (desbordaY ? dy : 0) })
-      }
-
-      if (!desbordaY && o.rueda) {
-        acumuladoDeRueda += dy
-        while (Math.abs(acumuladoDeRueda) >= PASO_DE_RUEDA_PX) {
-          const signo = Math.sign(acumuladoDeRueda)
-          // Los dedos bajan, el contenido sube: es el sentido natural, el mismo
-          // que tiene correr una hoja de papel con la mano.
-          o.rueda(-signo * MUESCA)
-          acumuladoDeRueda -= signo * PASO_DE_RUEDA_PX
-        }
-      }
+      moverLaVistaOScrollear(dx, dy)
 
       pellizco = { ...pellizco, distancia: d, centro: c }
       e.preventDefault()
@@ -298,17 +317,24 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
       }
     }
     if (movido) {
-      const p = aLienzo(t.clientX, t.clientY)
-      // El movimiento va igual con el boton apretado o sin el: el estado del
-      // boton lo lleva la biblioteca, que lo anota al recibir el `mousedown` y
-      // lo limpia con el `mouseup`.
-      o.emitir('mousemove', p.x, p.y, 0)
+      if (arrastrando) {
+        const p = aLienzo(t.clientX, t.clientY)
+        // El movimiento va igual con el boton apretado o sin el: el estado del
+        // boton lo lleva la biblioteca, que lo anota al recibir el `mousedown` y
+        // lo limpia con el `mouseup`.
+        o.emitir('mousemove', p.x, p.y, 0)
+      } else {
+        // UN DEDO ARRASTRANDO ES SCROLL, como en cualquier pantalla tactil.
+        moverLaVistaOScrollear(t.clientX - ultimoUnDedo.x, t.clientY - ultimoUnDedo.y)
+      }
+      ultimoUnDedo = { x: t.clientX, y: t.clientY }
     }
     e.preventDefault()
   }
 
   function onTouchEnd (e: TouchEvent) {
     cancelarSostenido()
+    acumuladoDeRueda = 0
 
     if (pellizco && e.touches.length < 2) {
       pellizco = null
