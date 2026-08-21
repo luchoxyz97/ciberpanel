@@ -253,6 +253,31 @@ export function instalarGestos (o: OpcionesTactiles): {
     if (o.modoMouse?.()) {
       o.emitir('mousedown', p.x, p.y, 0)
       arrastrando = true
+
+      /*
+        Y SOSTENER SIGUE SIENDO CLIC DERECHO, tambien aca.
+
+        La primera version del modo mouse se lo saltaba, con el argumento de que
+        el dedo ya estaba ocupado apretando el izquierdo. El resultado fue que al
+        pasar el modo mouse a ser el que viene puesto, la consola se quedo SIN
+        clic derecho, que en Windows es la mitad de las cosas que uno hace.
+
+        Como el izquierdo ya esta apretado, primero se lo cierra. Queda un clic
+        izquierdo y despues el derecho, que es exactamente lo que hace cualquiera
+        con un mouse: apunta, y abre el menu de lo que apunto.
+      */
+      temporizadorSostenido = window.setTimeout(() => {
+        if (movido || !inicio) return
+        soltarBoton()
+        const q = aLienzo(inicio.x, inicio.y)
+        o.emitir('mousedown', q.x, q.y, 2)
+        o.emitir('mouseup', q.x, q.y, 2)
+        inicio = null
+        // Una vibracion corta es la unica forma de avisar que salio: en una
+        // pantalla tactil no hay cursor que cambie de forma.
+        navigator.vibrate?.(15)
+      }, SOSTENIDO_MS)
+
       e.preventDefault()
       return
     }
@@ -337,7 +362,16 @@ export function instalarGestos (o: OpcionesTactiles): {
       // parte del dibujo.
       const p = aLienzo(t.clientX, t.clientY)
       o.emitir('mousemove', p.x, p.y, 0)
-      movido = true
+
+      // EL TRAZO SALE DESDE EL PRIMER PIXEL, pero el clic derecho no se cancela
+      // hasta pasada la tolerancia. Un dedo apoyado nunca esta del todo quieto:
+      // con cancelar al primer pixel de temblor, sostener no llegaba nunca a los
+      // medio segundos y el clic derecho era imposible de sacar.
+      if (Math.hypot(t.clientX - inicio.x, t.clientY - inicio.y) > TOLERANCIA_PX) {
+        movido = true
+        cancelarSostenido()
+      }
+
       // ANOTAR DONDE QUEDO EL DEDO, y no es contabilidad: el boton se suelta en
       // esta posicion. Sin esta linea el trazo entero se dibujaba y al levantar
       // el dedo el `mouseup` salia en el punto de PARTIDA, asi que el arrastre
