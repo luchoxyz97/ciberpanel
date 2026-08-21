@@ -131,7 +131,13 @@ export function ConsolePage () {
    */
   const [encuadre, setEncuadre] = useState<Encuadre>(() => {
     const guardado = localStorage.getItem('consola.encuadre')
-    return guardado === 'alto' || guardado === 'ancho' ? guardado : 'ajustar'
+    if (guardado === 'alto' || guardado === 'ancho' || guardado === 'ajustar') return guardado
+    // EN UN TELEFONO EL QUE VIENE POR DEFECTO ES «A LO ALTO», y no es una
+    // preferencia estetica: «ajustar» en una pantalla vertical deja el
+    // escritorio como una franja ilegible en el medio. Nadie quiere eso, asi que
+    // no puede ser lo primero que se ve. En una computadora sigue siendo
+    // «ajustar», donde si entra entero y ocupa la ventana.
+    return window.matchMedia('(max-width: 599.95px)').matches ? 'alto' : 'ajustar'
   })
   const encuadreRef = useRef<Encuadre>(encuadre)
   /** La revisión de por qué no se escucha, unos segundos después de encender. */
