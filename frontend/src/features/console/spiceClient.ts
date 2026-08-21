@@ -361,12 +361,24 @@ export class ConsolaRemota {
       cerrar()
       audio.muted = true
       audio.play().catch(() => { /* volver al silencio siempre se puede */ })
-      // Solo se avisa y se apaga el boton cuando el rechazo fue a un intento del
-      // usuario. Apagarlo por un intento oportunista era hacerle creer que su
-      // toque no sirvio, cuando lo que fallo es algo que el ni pidio.
-      if (!conGesto) return
+      /*
+        EL RECHAZO SE AVISA SIEMPRE, TAMBIEN EL DE UN INTENTO SIN GESTO.
+
+        Antes el intento oportunista -- el que ocurre cuando la VM empieza a
+        sonar minutos despues del ultimo toque -- fallaba en silencio y dejaba la
+        intencion en pie. La idea era no molestar por algo que el usuario no
+        pidio, y el resultado fue peor: el boton quedaba encendido, el audio
+        quedaba mudo, y nada iba a cambiar eso nunca. Un boton que dice que el
+        sonido esta encendido cuando no lo esta es una mentira, y ademas deja al
+        usuario sin el unico gesto que lo arregla, porque el proximo toque lo
+        APAGA en vez de reintentar.
+
+        Ahora los dos casos terminan igual: boton apagado y un cartel que dice
+        que hay que tocar de nuevo. Tocar de nuevo funciona, porque ahi si hay
+        gesto.
+      */
       this.sonidoDeseado = false
-      this.opciones.onSonidoBloqueado(motivo)
+      this.opciones.onSonidoBloqueado(conGesto ? motivo : `sin toque, ${motivo}`)
     }
 
     const alPausar = () => {
@@ -434,7 +446,7 @@ export class ConsolaRemota {
 
     const detalle = `red ${audio.networkState}, listo ${audio.readyState},`
       + ` buffers ${audio.buffered.length}${audio.error ? `, error ${audio.error.code}` : ''}`
-      + `${audio.muted ? ', en silencio' : ''}`
+      + `${audio.muted ? ', en silencio' : ''}, volumen ${Math.round(audio.volume * 100)}%`
 
     // EL ORDEN IMPORTA. Un elemento que no pudo decodificar tambien queda en
     // pausa, y llamar a eso «el navegador bloqueo el sonido» manda a revisar los

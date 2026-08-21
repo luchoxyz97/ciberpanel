@@ -14,7 +14,6 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopyOutlined'
 import VolumeUpIcon from '@mui/icons-material/VolumeUpOutlined'
 import VolumeOffIcon from '@mui/icons-material/VolumeOffOutlined'
 import FitScreenIcon from '@mui/icons-material/FitScreenOutlined'
-import HeightIcon from '@mui/icons-material/HeightOutlined'
 import CloseIcon from '@mui/icons-material/CloseOutlined'
 import HelpIcon from '@mui/icons-material/HelpOutlineOutlined'
 import TouchAppIcon from '@mui/icons-material/TouchAppOutlined'
@@ -289,10 +288,15 @@ export function ConsolePage () {
   }, [])
 
   const cambiarEncuadre = useCallback(() => {
-    const proximo = siguienteEncuadre(encuadreRef.current)
-    encuadreRef.current = proximo
-    setEncuadre(proximo)
-    localStorage.setItem('consola.encuadre', proximo)
+    // Con agente no se cicla: los tres encuadres dan el mismo resultado porque la
+    // pantalla del huésped ya tiene la forma del marco. Ahí el botón hace una
+    // sola cosa, que es la que se le pide: volver a encuadrar.
+    if (!hayAgenteRef.current) {
+      const proximo = siguienteEncuadre(encuadreRef.current)
+      encuadreRef.current = proximo
+      setEncuadre(proximo)
+      localStorage.setItem('consola.encuadre', proximo)
+    }
     ajustar()
   }, [ajustar])
 
@@ -777,19 +781,26 @@ export function ConsolePage () {
                 </IconButton>
               </span>
             </Tooltip>
+            {/* LOS DOS MODOS A LA VISTA, no un icono que hay que adivinar.
+
+                Con un solo botón que cambia de icono no hay forma de saber si lo
+                que se ve es el modo en el que estás o el modo al que vas a ir:
+                las dos lecturas son razonables y son opuestas. Con los dos
+                dibujados y uno marcado, no hay nada que interpretar. */}
             {esChica && (
-              <Tooltip title={modoMouse ? t('console.mouseMode') : t('console.touchMode')}>
-                <span>
-                  <IconButton
-                    size="small"
-                    color={modoMouse ? 'primary' : 'default'}
-                    onClick={alternarModoMouse}
-                    aria-label={modoMouse ? t('console.mouseMode') : t('console.touchMode')}
-                  >
-                    {modoMouse ? <MouseIcon /> : <TouchAppIcon />}
-                  </IconButton>
-                </span>
-              </Tooltip>
+              <ToggleButtonGroup
+                size="small"
+                exclusive
+                value={modoMouse ? 'mouse' : 'tactil'}
+                onChange={(_e, v) => { if (v && (v === 'mouse') !== modoMouse) alternarModoMouse() }}
+              >
+                <ToggleButton value="tactil" aria-label={t('console.touchMode')}>
+                  <TouchAppIcon fontSize="small" />
+                </ToggleButton>
+                <ToggleButton value="mouse" aria-label={t('console.mouseMode')}>
+                  <MouseIcon fontSize="small" />
+                </ToggleButton>
+              </ToggleButtonGroup>
             )}
             {esChica && (
               <Tooltip title={t('console.touchHelp')}>
@@ -805,25 +816,28 @@ export function ConsolePage () {
                 </span>
               </Tooltip>
             )}
-            {/* El icono muestra en cuál de los tres encuadres está, porque en una
-                pantalla táctil no hay tooltip que se pueda leer sin tocar.
+            {/*
+              SIEMPRE EL MISMO ICONO Y EL MISMO SIGNIFICADO: ajustar a la
+              pantalla. Recentra y deshace el zoom, que es la salida de cualquier
+              pellizco que dejó la consola en un lugar raro.
 
-                Y CADA TOQUE VUELVE A ENCUADRAR: recentra y deshace el zoom. Es
-                la salida de emergencia de cualquier pellizco que dejó la
-                pantalla en un lugar raro, y tiene que estar siempre a la vista
-                justamente por eso. El doble toque sobre la consola hace lo
-                mismo, pero eso hay que saberlo; esto se ve. */}
-            <Tooltip title={t(`console.frame.${encuadre}`)}>
+              Antes el icono cambiaba con el encuadre, y eso lo volvía imposible
+              de encontrar justo cuando hacía falta: el botón que uno busca
+              después de perderse no puede ser un botón distinto cada vez.
+
+              El encuadre solo se cicla cuando el huésped NO tiene agente. Con
+              agente la pantalla ya viene con la forma del marco, así que los tres
+              encuadres dan lo mismo y ciclarlos sería mover algo sin efecto.
+            */}
+            <Tooltip title={hayAgente ? t('console.fitScreen') : t(`console.frame.${encuadre}`)}>
               <span>
                 <IconButton
                   size="small"
                   disabled={status !== 'connected'}
                   onClick={cambiarEncuadre}
-                  aria-label={t(`console.frame.${encuadre}`)}
+                  aria-label={t('console.fitScreen')}
                 >
-                  {encuadre === 'ajustar' && <FitScreenIcon />}
-                  {encuadre === 'alto' && <HeightIcon />}
-                  {encuadre === 'ancho' && <HeightIcon sx={{ transform: 'rotate(90deg)' }} />}
+                  <FitScreenIcon />
                 </IconButton>
               </span>
             </Tooltip>
