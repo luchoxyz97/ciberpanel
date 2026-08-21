@@ -109,6 +109,8 @@ export function ConsolePage () {
   /** Lo último que el cliente tuvo para decir por su cuenta. */
   const [mensajeCliente, setMensajeCliente] = useState<string | null>(null)
   const [hayAgente, setHayAgente] = useState(false)
+  /** El mismo dato para los gestos, que se instalan una sola vez por sesión. */
+  const hayAgenteRef = useRef(false)
   /**
    * En pantalla completa la barra se esconde, como hacen los clientes de
    * escritorio remoto de escritorio. Lo que se busca es que la pantalla del
@@ -261,6 +263,7 @@ export function ConsolePage () {
     setSonando(false)
     setAvisoSilencio(false)
     setMensajeCliente(null)
+    hayAgenteRef.current = false
     setHayAgente(false)
   }, [])
 
@@ -288,7 +291,7 @@ export function ConsolePage () {
           onConnected: () => { setStatus('connected'); ajustar() },
           onDisconnected: (limpio) => { setStatus('idle'); if (!limpio) setError(t('console.dropped')) },
           onError: () => { setStatus('error'); setError(t('console.rejected')) },
-          onAgent: () => { setHayAgente(true); pedirResolucion() },
+          onAgent: () => { hayAgenteRef.current = true; setHayAgente(true); pedirResolucion() },
           onSonidoBloqueado: (motivo: string) => {
             setSonando(false)
             setAvisoSilencio(false)
@@ -315,6 +318,10 @@ export function ConsolePage () {
           getVista: () => vistaRef.current,
           alDobleToque: () => ajustar(),
           modoMouse: () => modoMouseRef.current,
+          // Con agente, la pantalla del huésped mide lo que mide el marco: no
+          // hay nada que correr, y poder correrla un poco es lo que hacía que
+          // arrastrar a veces moviera la consola en vez de hacer scroll.
+          vistaFija: () => hayAgenteRef.current,
           rueda: (deltaY: number) => {
             const canvas = mountRef.current?.querySelector('canvas')
             if (!canvas) return

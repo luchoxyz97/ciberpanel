@@ -71,6 +71,20 @@ export interface OpcionesTactiles {
    * el scroll de un dedo y el clic derecho, que vuelven al apagarlo.
    */
   modoMouse?: () => boolean
+  /**
+   * Si la vista está FIJA: ni se acerca ni se corre, se queda como la dejó el
+   * encuadre.
+   *
+   * Va puesta cuando el huésped tiene el agente de escritorio, porque ahí la
+   * pantalla del huésped ya mide exactamente lo que mide el marco: no sobra nada
+   * que valga la pena correr. Y si se puede correr aunque sea un poco, arrastrar
+   * un dedo a veces hace scroll y a veces mueve la pantalla, que es la clase de
+   * cosa que hace sentir que la consola no responde.
+   *
+   * Sin agente sí se puede: ahí el escritorio viene con la resolución que se le
+   * cante y hay que poder llegar a los bordes.
+   */
+  vistaFija?: () => boolean
 }
 
 /** Cuánto puede moverse un dedo y seguir contando como toque y no como arrastre. */
@@ -89,6 +103,9 @@ const UMBRAL_DE_ZOOM_PX = 24
 
 /** Cuánto se tienen que correr los dos dedos juntos para que sea un arrastre. */
 const UMBRAL_DE_ARRASTRE_PX = 16
+
+/** Cuánto puede sobrar sin que cuente como que el escritorio se sale del marco. */
+const TOLERANCIA_DE_DESBORDE_PX = 8
 
 /** Cuántos píxeles de dedo valen una muesca de rueda. */
 const PASO_DE_RUEDA_PX = 28
@@ -169,8 +186,13 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
   function moverLaVistaOScrollear (dx: number, dy: number) {
     const marco = o.viewport.getBoundingClientRect()
     const caja = o.lienzo.getBoundingClientRect()
-    const desbordaX = caja.width > marco.width + 1
-    const desbordaY = caja.height > marco.height + 1
+    const fija = o.vistaFija?.() ?? false
+    // La tolerancia no es de un pixel: el lienzo va escalado, y entre el
+    // redondeo de la escala y el del navegador la caja mide un par de pixeles de
+    // mas sin que sobre nada. Con un pixel de margen, ese ruido encendia el
+    // desplazamiento y el gesto de scroll movia la pantalla en su lugar.
+    const desbordaX = !fija && caja.width > marco.width + TOLERANCIA_DE_DESBORDE_PX
+    const desbordaY = !fija && caja.height > marco.height + TOLERANCIA_DE_DESBORDE_PX
 
     if (desbordaX || desbordaY) {
       const v = o.getVista()
@@ -268,7 +290,10 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
       const d = distancia(e.touches[0], e.touches[1])
       const c = centro(e.touches[0], e.touches[1])
 
-      // Quien de los dos es. Se decide una sola vez por gesto.
+      // Quien de los dos es. Se decide una sola vez por gesto. Con la vista
+      // fija no hay zoom que decidir: todo es arrastre.
+      if (o.vistaFija?.()) pellizco.modo = 'arrastre'
+
       if (pellizco.modo === 'indeciso') {
         const cambioDeDistancia = Math.abs(d - pellizco.distanciaInicial)
         const corrimiento = Math.hypot(c.x - pellizco.centroInicial.x, c.y - pellizco.centroInicial.y)
