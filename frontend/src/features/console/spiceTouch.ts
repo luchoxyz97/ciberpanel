@@ -111,6 +111,15 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
   } | null = null
   /** Píxeles de dedo todavía no convertidos en muescas de rueda. */
   let acumuladoDeRueda = 0
+  /**
+   * El segundo toque de un doble toque, que todavía no se levantó.
+   *
+   * Es la antesala del arrastre: si ese dedo se queda y se mueve, lo que empieza
+   * es un arrastre con el botón apretado.
+   */
+  let segundoToque = false
+  /** Un arrastre en curso: el botón izquierdo está apretado adentro del huésped. */
+  let arrastrando = false
 
   /** Pantalla → coordenadas del lienzo, deshaciendo la transformación. */
   function aLienzo (clientX: number, clientY: number) {
@@ -152,12 +161,24 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
     const t = e.touches[0]
     inicio = { x: t.clientX, y: t.clientY, t: Date.now() }
     movido = false
+    arrastrando = false
+    segundoToque = Date.now() - ultimoToqueFin < DOBLE_TOQUE_MS
 
     // El puntero se lleva al dedo ANTES de cualquier clic: si no, el clic cae
     // donde estaba el puntero de antes, que en un escritorio remoto es en
     // cualquier lado.
     const p = aLienzo(t.clientX, t.clientY)
     o.emitir('mousemove', p.x, p.y, 0)
+
+    /*
+      SOBRE EL SEGUNDO TOQUE NO CORRE EL CLIC DERECHO.
+
+      Sostener el primer toque es clic derecho; sostener el SEGUNDO es la
+      antesala del arrastre. Si el temporizador siguiera vivo, todo arrastre
+      empezaria con un clic derecho encima -- o sea con un menu contextual
+      abierto tapando justo lo que se queria arrastrar.
+    */
+    if (segundoToque) { e.preventDefault(); return }
 
     temporizadorSostenido = window.setTimeout(() => {
       if (movido || !inicio) return
@@ -257,9 +278,30 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
     if (!movido && Math.hypot(t.clientX - inicio.x, t.clientY - inicio.y) > TOLERANCIA_PX) {
       movido = true
       cancelarSostenido()
+
+      /*
+        DOS TOQUES Y ARRASTRAR: ARRASTRE CON EL BOTON APRETADO.
+
+        Un dedo solo mueve el puntero, y con eso no se puede seleccionar texto,
+        correr una ventana ni llevar un archivo a una carpeta: todo eso necesita
+        que el boton este APRETADO mientras se mueve, y un dedo no tiene boton.
+
+        El gesto es el mismo que usan las aplicaciones de escritorio remoto del
+        telefono: se toca dos veces y en la segunda no se levanta el dedo, se
+        arrastra. El boton se suelta al levantarlo.
+      */
+      if (segundoToque) {
+        const q = aLienzo(inicio.x, inicio.y)
+        o.emitir('mousedown', q.x, q.y, 0)
+        arrastrando = true
+        navigator.vibrate?.(10)
+      }
     }
     if (movido) {
       const p = aLienzo(t.clientX, t.clientY)
+      // El movimiento va igual con el boton apretado o sin el: el estado del
+      // boton lo lleva la biblioteca, que lo anota al recibir el `mousedown` y
+      // lo limpia con el `mouseup`.
       o.emitir('mousemove', p.x, p.y, 0)
     }
     e.preventDefault()
@@ -276,6 +318,19 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
 
     if (!inicio) return
     const ahora = Date.now()
+
+    if (arrastrando) {
+      const p = aLienzo(inicio.x, inicio.y)
+      o.emitir('mouseup', p.x, p.y, 0)
+      arrastrando = false
+      segundoToque = false
+      inicio = null
+      movido = false
+      // No se anota como fin de toque: encadenar otro doble toque justo despues
+      // de soltar un arrastre no es algo que nadie quiera.
+      ultimoToqueFin = 0
+      return
+    }
 
     if (!movido) {
       const p = aLienzo(inicio.x, inicio.y)
