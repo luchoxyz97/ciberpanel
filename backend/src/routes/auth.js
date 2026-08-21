@@ -15,6 +15,7 @@ const mailQueue = require('../services/mailQueue')
 const promoCodes = require('../services/promoCodes')
 const avatars = require('../services/avatars')
 const audit = require('../middleware/audit')
+const enlacesMagicos = require('../services/enlacesMagicos')
 const { authenticate } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
 const { requireCaptcha } = require('../middleware/captcha')
@@ -669,6 +670,65 @@ router.delete('/me/avatar', authenticate, asyncHandler(async (req, res) => {
   await avatars.borrar(req.user.id)
   await audit.record(req, { action: 'auth.me.avatar.delete', targetType: 'user', targetId: req.user.id })
   return ok(res, { avatar_key: null })
+}))
+
+/**
+ * Pedir un enlace para entrar. Es la puerta del ciber.
+ *
+ * Contesta SIEMPRE lo mismo, exista o no el correo: misma politica
+ * anti-enumeracion que `POST /register`, y por el mismo motivo. Y el trabajo
+ * pesado va despues de responder --- ver `enSegundoPlano` --- porque si no la
+ * diferencia de TIEMPO delata lo que el mensaje callaba.
+ */
+router.post('/enlace', requireCaptcha('magic_link'), validate(z.object({
+  email: z.string().email('errors.auth.invalidEmail').max(190),
+  captcha_token: captchaToken
+})), asyncHandler(async (req, res) => {
+  const email = req.body.email
+
+  // La respuesta va PRIMERO. Ver arriba.
+  res.status(202).json({
+    data: { enviado: true },
+    message: 'Si esa dirección existe, te mandamos el enlace.'
+  })
+
+  enSegundoPlano('el envio del enlace magico', async () => {
+    const token = await enlacesMagicos.pedir(email, { ip: req.ip })
+    // En desarrollo el servicio devuelve el token para poder probar sin correo.
+    // En produccion devuelve `null` -- ahi el enlace solo existe en la casilla.
+    if (token) console.log(`[enlace] (dev) token para ${email}: ${token}`)
+  })
+}))
+
+/**
+ * Canjear el enlace: devuelve los tokens, igual que un login.
+ *
+ * Es `POST` y no `GET` a proposito. Un `GET` lo dispara cualquier cosa que
+ * precargue la URL --- el antivirus del correo, el preview de un mensajero --- y
+ * como el enlace es de UN SOLO USO, el usuario abriria un enlace ya gastado sin
+ * haber hecho nada. La pantalla recibe el token de la URL y lo canjea con este
+ * POST.
+ */
+router.post('/enlace/canjear', validate(z.object({
+  token: z.string().min(16).max(200)
+})), asyncHandler(async (req, res) => {
+  const user = await enlacesMagicos.canjear(req.body.token)
+
+  const accessToken = tokens.signAccessToken(user)
+  const refresh = await tokens.issueRefreshToken(user.id, {
+    userAgent: req.get('user-agent'),
+    sourceIp: req.ip
+  })
+
+  await db('users').where({ id: user.id }).update({ last_login_at: db.fn.now() })
+  await audit.record(req, { action: 'auth.login.magic', targetType: 'user', targetId: user.id })
+
+  return ok(res, {
+    access_token: accessToken,
+    refresh_token: refresh.token,
+    refresh_expires_at: refresh.expiresAt,
+    user: await publicUser(user)
+  })
 }))
 
 module.exports = router
