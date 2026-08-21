@@ -105,7 +105,7 @@ export function TopUpPage () {
   ))
 
   const comprar = useMutation({
-    mutationFn: () => paymentsApi.create(cantidad),
+    mutationFn: () => paymentsApi.create({ credits: cantidad }),
     onSuccess: (pago) => {
       // Se navega en la MISMA pestaña. Abrir Mercado Pago en una nueva es lo
       // que hace que el bloqueador de ventanas emergentes se coma el pago sin

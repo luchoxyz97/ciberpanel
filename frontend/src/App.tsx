@@ -46,6 +46,7 @@ const PromoCodesPage = lazy(() => import('./features/admin/promos/PromoCodesPage
 const VmListPage = lazy(() => import('./features/vms/VmListPage').then((m) => ({ default: m.VmListPage })))
 const VmDetailPage = lazy(() => import('./features/vms/VmDetailPage').then((m) => ({ default: m.VmDetailPage })))
 const VmWizardPage = lazy(() => import('./features/vms/VmWizardPage').then((m) => ({ default: m.VmWizardPage })))
+const CiberPage = lazy(() => import('./features/ciber/CiberPage').then((m) => ({ default: m.CiberPage })))
 const ConsolePage = lazy(() => import('./features/console/ConsolePage').then((m) => ({ default: m.ConsolePage })))
 const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((m) => ({ default: m.ProfilePage })))
 const TopUpPage = lazy(() => import('./features/billing/TopUpPage').then((m) => ({ default: m.TopUpPage })))
@@ -86,6 +87,12 @@ export function App () {
               (window.open desde el detalle de la VM) y necesita toda la pantalla,
               sin barra lateral ni encabezado del panel. */}
           <Route path="/console/:id" element={<AuthGuard><ConsolePage /></AuthGuard>} />
+          {/* La cara del cliente del ciber, TAMBIÉN fuera del AppShell y por el
+              mismo motivo que la consola: no tiene barra lateral, ni buscador,
+              ni menú de administración. Es una pantalla y un botón. Meterla
+              adentro del panel la rodearía de todo lo que el cliente no tiene
+              por qué ver — y de vocabulario que no entiende. */}
+          <Route path="/ciber" element={<AuthGuard><CiberPage /></AuthGuard>} />
           <Route element={<AuthGuard><AppShell /></AuthGuard>}>
             <Route index element={<DashboardPage />} />
             <Route path="vms" element={<VmListPage />} />

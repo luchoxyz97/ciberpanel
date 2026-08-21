@@ -1145,9 +1145,17 @@ export interface Payment {
 
 export const paymentsApi = {
   methods: () => apiRequest<PaymentMethods>('/payments/methods'),
-  /** Devuelve `init_point`: la URL de Mercado Pago a la que hay que mandar al usuario. */
-  create: (credits: number) =>
-    apiRequest<Payment & { init_point: string }>('/payments', { method: 'POST', body: { credits } }),
+  /**
+   * Devuelve `init_point`: la URL de Mercado Pago a la que hay que mandar al
+   * usuario.
+   *
+   * Acepta UNO de los dos: `bloque_id` --- lo que compra el cliente del ciber ---
+   * o `credits` --- lo que carga un administrador a mano. El importe lo pone
+   * siempre el servidor; mandar el precio desde acá sería dejar que el comprador
+   * elija cuánto paga.
+   */
+  create: (body: { bloque_id?: number, credits?: number }) =>
+    apiRequest<Payment & { init_point: string }>('/payments', { method: 'POST', body }),
   list: (params?: { page?: number, limit?: number }) =>
     apiRequestWithMeta<Payment[]>('/payments', { query: params }),
   /**

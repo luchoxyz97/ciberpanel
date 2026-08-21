@@ -53,6 +53,10 @@ function forma (sesion, extra = {}) {
     id: sesion.id,
     estado: sesion.estado,
     familia: sesion.familia,
+    // El id de la MAQUINA, que es lo que necesita la consola: `/console/:id`
+    // habla de VMs, no de sesiones. Mandar el de la sesion abriria la consola de
+    // otra maquina, o de ninguna.
+    vm_id: sesion.vm_id,
     vm_nombre: sesion.vm_nombre,
     usuario: sesion.usuario,
     password: sesion.password,

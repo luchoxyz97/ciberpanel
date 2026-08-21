@@ -65,7 +65,11 @@ const router = express.Router()
 const VER = ['payments.read.own', 'payments.read.all']
 
 const crearSchema = z.object({
-  credits: z.number().positive('errors.payments.creditsPositive')
+  // Uno de los dos, y no los dos: o compras un bloque de tiempo --- el camino
+  // del ciber --- o cargas creditos sueltos --- el camino que quedo del panel y
+  // que usa un administrador para acreditar a mano.
+  credits: z.number().positive('errors.payments.creditsPositive').optional(),
+  bloque_id: z.coerce.number().int().min(1).optional()
 })
 
 function shape (row, { conDetalle = false } = {}) {
@@ -225,17 +229,32 @@ async function conciliarPago ({ externalId = null, filaId: refId = null }) {
       .where({ user_id: fila.user_id }).orderBy('id', 'desc').first()
     await trx('payments').where({ id: filaId }).update({ credit_transaction_id: mov ? mov.id : null })
 
-    // Este es EL pago que saca a la cuenta del trial y le habilita las IP
-    // publicas dedicadas. Va en la misma transaccion por el mismo motivo que la
-    // acreditacion: separarlo dejaria el instante "el pago entro pero la cuenta
-    // sigue sin poder pedir la IP", que es justo el momento en que el usuario
-    // vuelve del checkout a probar si se habilito.
+    // LOS MINUTOS, que es lo que el cliente compro de verdad.
+    //
+    // Salen de `payments.minutos` --congelado al crear la preferencia-- y no del
+    // bloque en vivo: si alguien cambia el precio o los minutos de un bloque
+    // mientras un checkout esta abierto, lo comprado no cambia. Es la misma
+    // razon por la que `vms.hourly_rate` se congela al crear la VM.
+    //
+    // Va en LA MISMA transaccion que el cambio de estado, por el mismo motivo
+    // que la acreditacion de saldo: separarlo dejaria el instante en que el pago
+    // figura aprobado y el tiempo no entro -- justo el momento en que el usuario
+    // vuelve del checkout a ver si puede entrar.
+    if (fila.minutos > 0) {
+      await trx('users').where({ id: fila.user_id }).increment('minutos', Number(fila.minutos))
+      // Y le habilita Windows. Es la puerta que describe el producto: Windows lo
+      // tiene quien pago, o quien el superadmin habilite a mano. Una vez
+      // habilitado no se saca solo -- que se le acabe el tiempo no lo devuelve a
+      // no poder elegirlo.
+      await trx('users').where({ id: fila.user_id }).update({ windows_habilitado: true })
+    }
+
+    // Este es EL pago que saca a la cuenta del trial. Va en la misma transaccion
+    // por el mismo motivo: separarlo dejaria el instante "el pago entro pero la
+    // cuenta sigue siendo de prueba".
     //
     // Solo lo hace un pago de la pasarela y no cualquier movimiento de saldo: una
-    // recarga que carga un administrador a mano no es un pago verificado. Para
-    // esos casos --cobro por transferencia, un acuerdo-- esta la casilla "sacar
-    // del trial" del dialogo de creditos, que es una decision con una persona
-    // atras (ver `debeSalirDeTrial` en routes/billing.js).
+    // recarga que carga un administrador a mano no es un pago verificado.
     await trialAccounts.salirDeTrial(fila.user_id, trx)
 
     acreditado = Number(fila.credits)
@@ -417,17 +436,37 @@ router.post('/', authorize('payments.create'), validate(crearSchema), asyncHandl
 
   mercadoPago.assertConfigured()
 
+  // El precio del credito solo hace falta en el camino de creditos sueltos. Un
+  // ciber que vende bloques de tiempo no tiene por que tener ese numero puesto,
+  // y exigirlo aca haria fallar la compra por una configuracion que no
+  // interviene.
   const precio = Number(s.credit_price)
-  if (!(precio > 0)) throw ApiError.badRequestKey('errors.payments.priceNotSet')
 
-  const creditos = Number(req.body.credits)
-  const min = Number(s.min_topup_credits)
-  const max = Number(s.max_topup_credits)
-  if (min > 0 && creditos < min) throw ApiError.badRequestKey('errors.payments.belowMin', { min: String(min) })
-  if (max > 0 && creditos > max) throw ApiError.badRequestKey('errors.payments.aboveMax', { max: String(max) })
+  // --- El camino del ciber: un bloque de tiempo ------------------------------
+  //
+  // El importe y los minutos los pone el SERVIDOR leyendo la fila, nunca el
+  // cliente: mandar el precio desde el navegador seria dejar que el comprador
+  // elija cuanto paga. Es el mismo motivo por el que el importe de una recarga
+  // se calcula aca y no se acepta del body.
+  let bloque = null
+  if (req.body.bloque_id) {
+    bloque = await db('bloques_de_tiempo').where({ id: req.body.bloque_id, enabled: true }).first()
+    if (!bloque) throw ApiError.badRequest('Ese bloque de tiempo no está disponible')
+  }
+  if (!bloque && !req.body.credits) {
+    throw ApiError.badRequest('Indicá qué comprás: un bloque de tiempo o una cantidad de créditos')
+  }
 
-  // El importe lo calcula el SERVIDOR. Ver el encabezado.
-  const importe = Number((creditos * precio).toFixed(2))
+  const creditos = bloque ? 0 : Number(req.body.credits)
+  if (!bloque) {
+    if (!(precio > 0)) throw ApiError.badRequestKey('errors.payments.priceNotSet')
+    const min = Number(s.min_topup_credits)
+    const max = Number(s.max_topup_credits)
+    if (min > 0 && creditos < min) throw ApiError.badRequestKey('errors.payments.belowMin', { min: String(min) })
+    if (max > 0 && creditos > max) throw ApiError.badRequestKey('errors.payments.aboveMax', { max: String(max) })
+  }
+
+  const importe = bloque ? Number(bloque.precio) : Number((creditos * precio).toFixed(2))
   if (!(importe > 0)) throw ApiError.badRequestKey('errors.payments.amountTooSmall')
 
   const [id] = await db('payments').insert({
@@ -437,8 +476,10 @@ router.post('/', authorize('payments.create'), validate(crearSchema), asyncHandl
     credits: creditos,
     amount: importe,
     currency: s.payment_currency,
-    // Congelado: si el precio cambia mientras esta en el checkout, recibe lo
-    // que le prometio la pantalla.
+    bloque_id: bloque ? bloque.id : null,
+    // Congelados los dos: si el bloque cambia de precio o de duracion mientras
+    // el checkout esta abierto, el cliente recibe lo que le prometio la pantalla.
+    minutos: bloque ? bloque.minutos : null,
     credit_price: precio
   })
 
