@@ -57,5 +57,7 @@
   "console.frame.ajustar": "Encuadre: entra toda la pantalla",
   "console.frame.alto": "Encuadre: ocupa todo el alto",
   "console.frame.ancho": "Encuadre: ocupa todo el ancho",
-  "console.touchHelp": "Ayuda de gestos"
+  "console.touchHelp": "Ayuda de gestos",
+  "console.touchMode": "Modo táctil: arrastrar hace scroll. Tocá acá para dibujar.",
+  "console.mouseMode": "Modo mouse: el dedo aprieta el botón, para dibujar y seleccionar. Sin scroll de un dedo ni clic derecho."
 }

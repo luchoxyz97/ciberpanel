@@ -17,6 +17,8 @@ import FitScreenIcon from '@mui/icons-material/FitScreenOutlined'
 import HeightIcon from '@mui/icons-material/HeightOutlined'
 import CloseIcon from '@mui/icons-material/CloseOutlined'
 import HelpIcon from '@mui/icons-material/HelpOutlineOutlined'
+import TouchAppIcon from '@mui/icons-material/TouchAppOutlined'
+import MouseIcon from '@mui/icons-material/MouseOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import ExpandLessIcon from '@mui/icons-material/ExpandLess'
 import { useQuery } from '@tanstack/react-query'
@@ -115,6 +117,29 @@ export function ConsolePage () {
    * de afuera, que es justo la sensación que se busca.
    */
   const [barraVisible, setBarraVisible] = useState(true)
+  /**
+   * El alto REAL de la barra, medido.
+   *
+   * Antes acá había un `2.9rem` a ojo, y funcionaba en una computadora y en
+   * ningún teléfono: la barra tiene `flexWrap`, así que en una pantalla angosta
+   * se parte en dos o tres renglones y mide el doble o el triple. La lengüeta
+   * quedaba en el MEDIO de la barra, tapando justo los botones.
+   */
+  const [altoDeLaBarra, setAltoDeLaBarra] = useState(0)
+  /**
+   * Modo mouse: el dedo aprieta el botón izquierdo.
+   *
+   * Es para dibujar. En modo táctil cada trazo en Paint son dos toques y un
+   * arrastre, y así no se dibuja. Acá el dedo ES el botón: apoyar es apretar,
+   * mover es trazar, levantar es soltar.
+   *
+   * No se recuerda entre sesiones a propósito: es un modo para una tarea, no una
+   * preferencia. Quedarse en modo mouse sin darse cuenta deja la consola sin
+   * scroll de un dedo y sin clic derecho, y eso se siente como que se rompió.
+   */
+  const [modoMouse, setModoMouse] = useState(false)
+  const modoMouseRef = useRef(false)
+  const barraRef = useRef<HTMLDivElement>(null)
 
   // Refs y no estado: cambiarlos no debe disparar un re-render que remonte el
   // contenedor y mate la sesión.
@@ -182,6 +207,23 @@ export function ConsolePage () {
       { ancho: lienzo.width, alto: lienzo.height }
     ))
   }, [setVista])
+
+  /**
+   * Mide la barra para que la lengüeta se le pegue justo debajo.
+   *
+   * Un `ResizeObserver` y no una medición al montar: la barra cambia de alto
+   * sola -- al girar el teléfono, al aparecer un botón, al cambiar de pestaña --
+   * y una medición vieja deja la lengüeta flotando en el aire o encima.
+   */
+  useEffect(() => {
+    const barra = barraRef.current
+    if (!barra) return
+    const medir = () => setAltoDeLaBarra(barra.getBoundingClientRect().height)
+    medir()
+    const observador = new ResizeObserver(medir)
+    observador.observe(barra)
+    return () => observador.disconnect()
+  }, [isFullscreen, mode, status])
 
   const ocultarAyuda = useCallback(() => {
     localStorage.setItem('consola.ayudaGestos', 'oculta')
@@ -272,6 +314,7 @@ export function ConsolePage () {
           lienzo: container,
           getVista: () => vistaRef.current,
           alDobleToque: () => ajustar(),
+          modoMouse: () => modoMouseRef.current,
           rueda: (deltaY: number) => {
             const canvas = mountRef.current?.querySelector('canvas')
             if (!canvas) return
@@ -631,6 +674,7 @@ export function ConsolePage () {
         monitor de afuera. Con la barra empujando, nunca coinciden.
       */}
       <Stack
+        ref={barraRef}
         direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap
         sx={{
           px: { xs: 1, sm: 2 }, py: 1, bgcolor: 'background.paper',
@@ -680,6 +724,20 @@ export function ConsolePage () {
                 </IconButton>
               </span>
             </Tooltip>
+            {esChica && (
+              <Tooltip title={modoMouse ? t('console.mouseMode') : t('console.touchMode')}>
+                <span>
+                  <IconButton
+                    size="small"
+                    color={modoMouse ? 'primary' : 'default'}
+                    onClick={() => { modoMouseRef.current = !modoMouse; setModoMouse(!modoMouse) }}
+                    aria-label={modoMouse ? t('console.mouseMode') : t('console.touchMode')}
+                  >
+                    {modoMouse ? <MouseIcon /> : <TouchAppIcon />}
+                  </IconButton>
+                </span>
+              </Tooltip>
+            )}
             {esChica && (
               <Tooltip title={t('console.touchHelp')}>
                 <span>
@@ -756,9 +814,12 @@ export function ConsolePage () {
             aria-label={barraVisible ? t('console.hideBar') : t('console.showBar')}
             sx={{
               position: 'absolute', zIndex: 11,
-              top: barraVisible ? 'auto' : 0,
-              // Cuando la barra está arriba, la lengüeta se pega DEBAJO de ella.
-              ...(barraVisible && { top: 0, mt: '2.9rem' }),
+              // Pegada DEBAJO de la barra, a la altura que la barra mida ahora
+              // mismo. Medida y no calculada: con `flexWrap`, en un teléfono la
+              // barra se parte en varios renglones y cualquier número fijo la
+              // deja tapando los botones.
+              top: barraVisible ? altoDeLaBarra : 0,
+              transition: 'top 160ms ease',
               left: '50%', transform: 'translateX(-50%)',
               width: 56, height: 22, borderRadius: '0 0 10px 10px',
               bgcolor: 'rgba(0,0,0,0.55)', color: 'common.white',

@@ -57,5 +57,7 @@
   "console.frame.ajustar": "Framing: whole screen fits",
   "console.frame.alto": "Framing: fills the height",
   "console.frame.ancho": "Framing: fills the width",
-  "console.touchHelp": "Gesture help"
+  "console.touchHelp": "Gesture help",
+  "console.touchMode": "Touch mode: dragging scrolls. Tap here to draw.",
+  "console.mouseMode": "Mouse mode: the finger holds the button, for drawing and selecting. No one-finger scroll or right click."
 }

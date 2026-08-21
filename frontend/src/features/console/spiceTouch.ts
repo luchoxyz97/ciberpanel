@@ -62,6 +62,15 @@ export interface OpcionesTactiles {
   alDobleToque?: () => void
   /** Manda una muesca de rueda al huésped. Positivo baja, negativo sube. */
   rueda?: (deltaY: number) => void
+  /**
+   * Si está puesto el modo mouse: el dedo APRIETA el botón izquierdo.
+   *
+   * Es para dibujar. Con el modo táctil, cada trazo en Paint son dos toques y un
+   * arrastre, y dibujar así es imposible. En modo mouse el dedo es el botón:
+   * apoyar es apretar, mover es trazar, levantar es soltar. A cambio se pierden
+   * el scroll de un dedo y el clic derecho, que vuelven al apagarlo.
+   */
+  modoMouse?: () => boolean
 }
 
 /** Cuánto puede moverse un dedo y seguir contando como toque y no como arrastre. */
@@ -220,6 +229,14 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
     const p = aLienzo(t.clientX, t.clientY)
     o.emitir('mousemove', p.x, p.y, 0)
 
+    // EN MODO MOUSE EL DEDO ES EL BOTON: apoyar ya es apretar.
+    if (o.modoMouse?.()) {
+      o.emitir('mousedown', p.x, p.y, 0)
+      arrastrando = true
+      e.preventDefault()
+      return
+    }
+
     /*
       SOBRE EL SEGUNDO TOQUE NO CORRE EL CLIC DERECHO.
 
@@ -294,6 +311,17 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
 
     if (!inicio || e.touches.length !== 1) return
     const t = e.touches[0]
+
+    if (arrastrando && o.modoMouse?.()) {
+      // Sin tolerancia: en un trazo a mano alzada, los primeros diez pixeles son
+      // parte del dibujo.
+      const p = aLienzo(t.clientX, t.clientY)
+      o.emitir('mousemove', p.x, p.y, 0)
+      movido = true
+      e.preventDefault()
+      return
+    }
+
     if (!movido && Math.hypot(t.clientX - inicio.x, t.clientY - inicio.y) > TOLERANCIA_PX) {
       movido = true
       cancelarSostenido()
@@ -346,7 +374,10 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
     const ahora = Date.now()
 
     if (arrastrando) {
-      const p = aLienzo(inicio.x, inicio.y)
+      // Se suelta DONDE QUEDO EL DEDO, no donde empezo. Soltar en el punto de
+      // partida devolveria el icono a su lugar y borraria el trazo: el arrastre
+      // se define por donde termina.
+      const p = aLienzo(ultimoUnDedo.x, ultimoUnDedo.y)
       o.emitir('mouseup', p.x, p.y, 0)
       arrastrando = false
       segundoToque = false
