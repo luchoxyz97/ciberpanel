@@ -1,4 +1,5 @@
 import { Stack, TextField, Typography } from '@mui/material'
+import { useT } from '../i18n/t'
 
 /**
  * Cuatro ruedas: días, horas, minutos y segundos.
@@ -47,10 +48,16 @@ export function segundosDeReloj (r: Reloj): number {
   return n(r.dias) * 86400 + n(r.horas) * 3600 + n(r.minutos) * 60 + n(r.segundos)
 }
 
-/** «2 d 3 h 15 m», para leer un total de un vistazo. Los ceros no se escriben. */
-export function tiempoLegible (totalSegundos: number): string {
+/**
+ * «2 d 3 h 15 m», para leer un total de un vistazo. Los ceros no se escriben.
+ *
+ * Las unidades van abreviadas y en una sola letra a propósito: son las mismas en
+ * castellano y en inglés (d/h/m/s), así que no hay nada que traducir salvo el
+ * «nada» del cero — que sí se pasa por parámetro, porque es una palabra.
+ */
+export function tiempoLegible (totalSegundos: number, cero = 'nada'): string {
   const t = Math.max(0, Math.round(totalSegundos))
-  if (t === 0) return 'nada'
+  if (t === 0) return cero
   const partes: string[] = []
   const d = Math.floor(t / 86400)
   const h = Math.floor((t % 86400) / 3600)
@@ -64,10 +71,10 @@ export function tiempoLegible (totalSegundos: number): string {
 }
 
 const RUEDAS: Array<{ clave: keyof Reloj, etiqueta: string, max: number }> = [
-  { clave: 'dias', etiqueta: 'Días', max: 365 },
-  { clave: 'horas', etiqueta: 'Horas', max: 23 },
-  { clave: 'minutos', etiqueta: 'Minutos', max: 59 },
-  { clave: 'segundos', etiqueta: 'Segundos', max: 59 }
+  { clave: 'dias', etiqueta: 'time.days', max: 365 },
+  { clave: 'horas', etiqueta: 'time.hours', max: 23 },
+  { clave: 'minutos', etiqueta: 'time.minutes', max: 59 },
+  { clave: 'segundos', etiqueta: 'time.seconds', max: 59 }
 ]
 
 export function RuedasDeTiempo ({ valor, onChange, disabled }: {
@@ -75,6 +82,7 @@ export function RuedasDeTiempo ({ valor, onChange, disabled }: {
   onChange: (r: Reloj) => void
   disabled?: boolean
 }) {
+  const t = useT()
   return (
     <Stack spacing={1}>
       {/* En fila y con `flex: 1`: en un teléfono de 360 px entran las cuatro
@@ -82,7 +90,7 @@ export function RuedasDeTiempo ({ valor, onChange, disabled }: {
       <Stack direction="row" spacing={1}>
         {RUEDAS.map(({ clave, etiqueta, max }) => (
           <TextField
-            key={clave} label={etiqueta} disabled={disabled}
+            key={clave} label={t(etiqueta)} disabled={disabled}
             value={valor[clave]} size="small" sx={{ flex: 1 }}
             slotProps={{
               htmlInput: { inputMode: 'numeric', pattern: '[0-9]*', min: 0, max, style: { textAlign: 'center' } }
@@ -100,7 +108,7 @@ export function RuedasDeTiempo ({ valor, onChange, disabled }: {
         ))}
       </Stack>
       <Typography variant="caption" color="text.secondary">
-        Total: {tiempoLegible(segundosDeReloj(valor))}
+        {t('time.total', { value: tiempoLegible(segundosDeReloj(valor), t('time.nothing')) })}
       </Typography>
     </Stack>
   )

@@ -396,9 +396,11 @@ export function VmDetailPage () {
   const canUpdate = hasPermission('vms.update.own') || hasPermission('vms.update.all')
   const canTransfer = hasPermission('vms.transfer')
   const canMedia = hasPermission('vms.media.manage.own') || hasPermission('vms.media.manage.all')
-  // El XML tiene que ser del panel: en una VM adoptada del host, regenerarlo le
-  // borraría lo que se configuró a mano. `managed` no sirve para distinguirlas.
-  const puedeCambiarMedio = canMedia && vm.xml_gestionado_por_panel
+  // Ya NO se pide que el XML sea del panel: cambiar el contenido de la bandeja
+  // es `change-media --live` y no lo toca. Lo que no se puede en una VM adoptada
+  // es fijarle el orden de arranque, y eso lo dice el diálogo. Antes esta línea
+  // hacía desaparecer el botón entero en esas máquinas.
+  const puedeCambiarMedio = canMedia
   const dedicated = vm.network.mode === 'dedicated_ip'
   /**
    * Publicar un puerto es, y es solo, exponerlo a internet: por eso la solapa
@@ -489,11 +491,22 @@ export function VmDetailPage () {
 
           `info` y no `warning`: no está mal, es una decisión que alguien tomó.
           Lo que hace falta es que se vea. */}
-      {vm.sesion?.sin_cargo && (
+      {vm.vencimiento.sin_cargo && (
         <Alert severity="info" sx={{ mb: 2 }}>
           Esta máquina está <b>sin cargo</b>: no vence hasta que se saque la marca.
-          {vm.sesion.vence_at && <> Debajo, la fecha real sigue guardada: <b>{fechaLegible(vm.sesion.vence_at)}</b>.</>}
-          {vm.sesion.sin_cargo_motivo && <> Motivo: {vm.sesion.sin_cargo_motivo}.</>}
+          {vm.vencimiento.expira_at && <> Debajo, la fecha real sigue guardada: <b>{fechaLegible(vm.vencimiento.expira_at)}</b>.</>}
+          {vm.vencimiento.sin_cargo_motivo && <> Motivo: {vm.vencimiento.sin_cargo_motivo}.</>}
+        </Alert>
+      )}
+
+      {/* Y la fecha, cuando hay una y no está congelada. Un vencimiento que sólo
+          se ve abriendo un formulario es un vencimiento que sorprende el día que
+          llega. */}
+      {!vm.vencimiento.sin_cargo && vm.vencimiento.expira_at && (
+        <Alert severity={vm.vencimiento.ya_vencida ? 'warning' : 'info'} sx={{ mb: 2 }}>
+          {vm.vencimiento.ya_vencida
+            ? <>Esta máquina <b>venció</b> el {fechaLegible(vm.vencimiento.expira_at)} y está apagada.</>
+            : <>Esta máquina se apaga el <b>{fechaLegible(vm.vencimiento.expira_at)}</b>.</>}
         </Alert>
       )}
 

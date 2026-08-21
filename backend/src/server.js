@@ -10,7 +10,6 @@ const consoleTickets = require('./services/consoleTickets')
 const userContext = require('./services/userContext')
 const tokens = require('./services/tokens')
 const spiceProxy = require('./services/spiceProxy')
-const serialConsole = require('./services/serialConsole')
 const libvirtDomain = require('./services/libvirtDomain')
 const networkEngine = require('./services/networkEngine')
 const mailer = require('./services/mailer')
@@ -20,6 +19,7 @@ const vmProvisioning = require('./services/vmProvisioning')
 const vmAutostart = require('./services/vmAutostart')
 const privateIpAllocator = require('./services/privateIpAllocator')
 const sesiones = require('./services/sesiones')
+const vencimientoDeVms = require('./services/vencimientoDeVms')
 const templateBuild = require('./services/templateBuild')
 const audit = require('./middleware/audit')
 const payments = require('./routes/payments')
@@ -180,7 +180,7 @@ if (config.network.reconcileIntervalMs > 0) {
 }
 
 /**
- * Consolas de VM (`/ws/console/:id`, `/ws/serial/:id`): fuera de Express a proposito,
+ * Consola de VM (`/ws/console/:id`): fuera de Express a proposito,
  * el upgrade de WebSocket no pasa por el pipeline HTTP normal. La
  * autenticacion es el ticket de un solo uso (no el JWT, que no viaja bien en
  * una URL de WS) emitido por `POST /vms/:id/console/ticket`.
@@ -214,7 +214,7 @@ server.on('upgrade', (req, socket, head) => {
     return
   }
 
-  const match = url.pathname.match(/^\/ws\/(console|serial)\/(\d+)$/)
+  const match = url.pathname.match(/^\/ws\/(console)\/(\d+)$/)
   if (!match) {
     socket.write('HTTP/1.1 404 Not Found\r\n\r\n')
     socket.destroy()
@@ -255,8 +255,12 @@ wss.on('connection', (ws, claim) => {
   ws.vpscpAlive = true
   ws.on('pong', () => { ws.vpscpAlive = true })
 
-  const handler = claim.kind === 'console' ? spiceProxy : serialConsole
-  handler.attach(ws, claim.vmId).catch(() => ws.close(1011, 'Error interno de la consola'))
+  // Una sola clase de consola: la grafica. Habia una segunda --- la terminal
+  // serie sobre el pty del dominio --- y se fue con el ciber: para un cliente
+  // que viene a usar un escritorio, una terminal en negro no es un rescate, es
+  // una pantalla que no entiende. Y para administrar estan `virsh console` y
+  // virt-manager, que no dependen de que el panel este vivo.
+  spiceProxy.attach(ws, claim.vmId).catch(() => ws.close(1011, 'Error interno de la consola'))
 })
 
 /**
@@ -371,9 +375,20 @@ async function runSesionesSweep () {
     }
   } catch (err) {
     console.error(`[sesion] el barrido fallo: ${err.message}`)
-  } finally {
-    sesionesTimer = setTimeout(runSesionesSweep, SESIONES_BARRIDO_MS)
   }
+
+  // Colgado del mismo ciclo y no de un temporizador propio: es una consulta, no
+  // urge al segundo, y un `setInterval` mas es un lugar mas donde algo puede
+  // quedar corriendo despues de un reload. Va en su propio `try` para que un
+  // fallo del barrido de sesiones no se lo lleve puesto.
+  try {
+    const v = await vencimientoDeVms.barrer()
+    if (v.apagadas) console.log(`[vencimiento] ${v.apagadas} maquina(s) apagada(s) por vencimiento`)
+  } catch (err) {
+    console.error(`[vencimiento] el barrido fallo: ${err.message}`)
+  }
+
+  sesionesTimer = setTimeout(runSesionesSweep, SESIONES_BARRIDO_MS)
 }
 sesionesTimer = setTimeout(runSesionesSweep, 15_000)
 
@@ -520,7 +535,7 @@ process.on('SIGINT', () => shutdown('SIGINT'))
 // alcanza con que exista para tapar la accion por defecto de Node, que es terminar.
 // Para un demonio la señal no significa nada --no hay configuracion que recargar--
 // pero fue exactamente lo que mato al proceso el 10/08/2026, cuando la consola serie
-// adoptaba el pty de una VM como terminal de control (ver services/serialConsole.js).
+// adoptaba el pty de una VM como terminal de control.
 //
 // Aquel `O_NOCTTY` es el arreglo de la causa; esto es la red por si alguna vez otro
 // camino vuelve a adoptar una terminal: que quede escrito en el log en lugar de tirar

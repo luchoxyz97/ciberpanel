@@ -6,6 +6,7 @@ import admin from './admin.json'
 import vms from './vms.json'
 import dashboard from './dashboard.json'
 import consola from './console.json'
+import ciber from './ciber.json'
 
 /**
  * El catálogo inglés.
@@ -27,4 +28,5 @@ export default {
   ...vms,
   ...dashboard,
   ...consola,
+  ...ciber,
 } as Record<string, string>

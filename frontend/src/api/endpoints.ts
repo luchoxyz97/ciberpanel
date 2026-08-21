@@ -114,6 +114,8 @@ export interface Vm {
   managed: boolean
   /** Nombre del ISO montado en la bandeja de arranque, o `null` si está vacía. */
   mounted_iso: string | null
+  /** El CD virtio-win («guest additions») está en el XML del dominio. */
+  additions_montadas: boolean
   /**
    * Si el XML de libvirt lo escribió el panel. En `false` (VMs adoptadas del
    * host) no se puede montar ni expulsar: regenerar ese XML borraría lo que se
@@ -156,6 +158,23 @@ export interface Vm {
     sin_cargo: boolean
     sin_cargo_motivo: string | null
   } | null
+  /**
+   * El reloj de ESTA máquina, la tenga o no.
+   *
+   * `expira_at` en `null` es lo normal en una máquina de trabajo: no vence. Con
+   * fecha, el barrido la **apaga** al llegar — no la borra: tiene el trabajo de
+   * alguien adentro, y borrar sola en una fecha es irreversible.
+   *
+   * `sin_cargo` congela ese vencimiento **sin tocar la fecha**. Van los dos
+   * campos y no uno porque son dos preguntas distintas: cuándo vence, y si ese
+   * vencimiento se aplica hoy.
+   */
+  vencimiento: {
+    expira_at: string | null
+    sin_cargo: boolean
+    sin_cargo_motivo: string | null
+    ya_vencida: boolean
+  }
   /**
    * Nació en una cuenta de prueba, así que se borra sola si esa cuenta se queda
    * sin saldo. La marca la apaga el primer pago aprobado, en todas las VMs del
@@ -281,6 +300,16 @@ export const vmsApi = {
    * `ya_vencida` en la respuesta dice si, al descongelar, la fecha guardada ya
    * quedó en el pasado —o sea, si la máquina se apaga en el próximo barrido—.
    */
+  /**
+   * El reloj de una máquina: la fecha y si se aplica. Se puede mandar una, la
+   * otra, o las dos —el caso común es «vence el viernes, pero por ahora sin
+   * cargo», y separarlo en dos llamadas deja un estado intermedio en el que la
+   * máquina se apaga entre una y otra.
+   *
+   * Se aplica **en caliente**: son dos columnas, no tocan el XML ni el disco.
+   */
+  vencimiento: (id: number, body: { expira_at?: string | null, sin_cargo?: boolean, motivo?: string }) =>
+    apiRequest<Vm & { ya_vencida: boolean, apagada: boolean }>(`/vms/${id}/vencimiento`, { method: 'POST', body }),
   sinCargo: (sesionId: number, body: { activo: boolean, motivo?: string }) =>
     apiRequest<{ id: number, sin_cargo: boolean, vence_at: string | null, ya_vencida: boolean }>(
       `/sesiones/${sesionId}/sin-cargo`, { method: 'POST', body }
@@ -338,6 +367,15 @@ export const vmsApi = {
    * alcanza: es un reset dentro del mismo proceso QEMU y no relee la
    * configuración, así que el cambio no se aplicaría.
    */
+  /**
+   * Monta o saca el CD de complementos (virtio-win). Va en su propia bandeja,
+   * así que convive con el ISO de arranque.
+   *
+   * `requiere_reinicio` porque agregar una unidad NO entra en caliente: el
+   * huésped la ve recién al apagar y encender.
+   */
+  setAdditions: (id: number, activo: boolean) =>
+    apiRequest<Vm & { requiere_reinicio: boolean }>(`/vms/${id}/additions`, { method: 'POST', body: { activo } }),
   mountIso: (id: number, isoFilename: string, restartNow: boolean) =>
     apiRequest<Vm & { restarted: boolean }>(`/vms/${id}/iso`, {
       method: 'POST', body: { iso_filename: isoFilename, restart_now: restartNow }

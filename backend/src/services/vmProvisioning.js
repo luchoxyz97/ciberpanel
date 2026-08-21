@@ -982,11 +982,29 @@ async function redefinirConIso (vm, isoPath) {
  * el huesped lo vea sin reiniciar (util para instalar drivers desde adentro de
  * un Windows ya andando). Arrancar DE el si exige el ciclo de encendido: un
  * sistema ya arrancado no puede cambiar de donde arranco.
+ *
+ * ------------------------------------------------------------------------
+ * DOS OPERACIONES, Y SOLO UNA TOCA EL XML
+ * ------------------------------------------------------------------------
+ *
+ * Estaban pegadas y eso dejaba la funcion entera vedada para las VMs importadas
+ * del host:
+ *
+ *   `redefinirConIso`  REESCRIBE el XML del dominio. Es lo que fija el orden de
+ *                      arranque, y es lo que no se puede hacer sobre un XML que
+ *                      escribio otro --- le borraria todo lo que este generador
+ *                      no conoce.
+ *   `insertMedia`      es `virsh change-media --live`: cambia el CONTENIDO de una
+ *                      bandeja que ya existe y NO toca el XML.
+ *
+ * La segunda se puede hacer siempre. Asi que una VM importada tambien acepta un
+ * ISO en caliente: lo que no acepta es que se le cambie el orden de arranque, y
+ * eso se dice en vez de negar la operacion entera.
  */
 async function mountIso (vm, isoFilename, { restartNow = false } = {}) {
   const isoPath = await isoLibrary.resolve(isoFilename)
 
-  await redefinirConIso(vm, isoPath)
+  if (vm.xml_gestionado_por_panel) await redefinirConIso(vm, isoPath)
   await db('vms').where({ id: vm.id }).update({ mounted_iso: isoFilename, updated_at: db.fn.now() })
 
   // `hot_applied` se DEVUELVE en vez de solo loguearse: si el cambio no entro en
@@ -1005,9 +1023,14 @@ async function mountIso (vm, isoFilename, { restartNow = false } = {}) {
   return { mounted_iso: isoFilename, restarted: Boolean(restartNow), hot_applied: hotApplied }
 }
 
-/** Expulsa el ISO y devuelve la prioridad de arranque al disco interno. */
+/**
+ * Expulsa el ISO y devuelve la prioridad de arranque al disco interno.
+ *
+ * Con el XML afuera --- una VM importada --- solo se expulsa la bandeja: no hay
+ * orden de arranque que devolver porque el panel nunca lo fijo.
+ */
 async function ejectIso (vm, { restartNow = false } = {}) {
-  await redefinirConIso(vm, null)
+  if (vm.xml_gestionado_por_panel) await redefinirConIso(vm, null)
   await db('vms').where({ id: vm.id }).update({ mounted_iso: null, updated_at: db.fn.now() })
 
   let hotApplied = null
@@ -1024,6 +1047,82 @@ async function ejectIso (vm, { restartNow = false } = {}) {
 
   if (restartNow) await hardCycle(vm.id, vm.name)
   return { mounted_iso: null, restarted: Boolean(restartNow), hot_applied: hotApplied }
+}
+
+/**
+ * Monta o saca el CD de complementos del huesped --- las «guest additions» de KVM.
+ *
+ * ------------------------------------------------------------------------
+ * QUE SON, ACA
+ * ------------------------------------------------------------------------
+ *
+ * En KVM no hay un paquete unico como en VirtualBox: lo que cumple ese rol es el
+ * ISO **virtio-win**, que trae los drivers de disco y de red, el
+ * `qemu-guest-agent` y el `spice-vdagent`. Sin ellos un Windows anda con drivers
+ * genericos, el panel no puede mirar adentro del huesped y la consola no
+ * reencuadra ni comparte el portapapeles --- que en el ciber es lo que hace que
+ * la maquina se pueda usar desde un telefono.
+ *
+ * ------------------------------------------------------------------------
+ * VA EN SU PROPIA BANDEJA
+ * ------------------------------------------------------------------------
+ *
+ * No compite con el ISO de instalacion: son dos unidades distintas en el XML, y
+ * ese es justamente el caso normal al instalar Windows --- se arranca del
+ * instalador y se le cargan los drivers desde el otro CD, sin el cual el
+ * instalador no ve el disco.
+ *
+ * Por eso esto SI necesita el XML del panel: agregar una unidad es cambiar el
+ * XML, no cambiar el contenido de una que ya esta. En una VM importada se
+ * rechaza, y ahi el camino es montarlo como ISO comun --- que si anda en
+ * caliente, en la bandeja que la maquina ya tiene.
+ */
+async function setAdditions (vm, activo) {
+  const driversPath = activo ? await isoLibrary.driversIso() : null
+  if (activo && !driversPath) {
+    throw ApiError.badRequest(
+      'No hay ningún ISO virtio-win en la biblioteca. Dejá uno en la carpeta de ISOs (empieza con «virtio-win») y volvé a intentar.'
+    )
+  }
+
+  const net = await cargarRedDeVm(vm.id)
+  const diskPath = diskImage.vmDiskPath(vm.name)
+  // El mismo criterio que `redefinirConIso`: el seed se conserva solo si el
+  // archivo sigue estando, porque referenciar uno borrado impide que QEMU
+  // arranque.
+  let seedIsoPath
+  if (vm.template_id) {
+    const candidato = cloudInit.seedIsoPathFor(vm.name)
+    seedIsoPath = await fs.access(candidato).then(() => candidato).catch(() => undefined)
+  }
+  // El ISO que ya estuviera puesto no se pierde: son dos bandejas distintas y
+  // regenerar el XML sin este dejaria a la VM sin el instalador en la mitad de
+  // una instalacion.
+  const isoPath = vm.mounted_iso ? await isoLibrary.resolve(vm.mounted_iso) : null
+
+  const xml = libvirtXml.buildDomainXml({
+    name: vm.name,
+    uuid: vm.libvirt_uuid,
+    vcpus: vm.vcpus,
+    memoryMb: vm.memory_mb,
+    diskPath,
+    mac: vm.mac_address,
+    bridge: net.bridge_name,
+    isolated: net.bridge_mode === 'nat_shared',
+    osFamily: vm.os_family === 'windows' ? 'windows' : 'linux',
+    seedIsoPath,
+    installIsoPath: isoPath,
+    driversIsoPath: driversPath,
+    kitIsoPath: vm.kit_iso_path || null
+  })
+  await libvirtDomain.defineDomain(xml)
+  await db('vms').where({ id: vm.id }).update({ additions_montadas: activo, updated_at: db.fn.now() })
+
+  // Agregar una unidad NO entra en caliente: `defineDomain` escribe el XML
+  // persistente y el huesped lo ve al arrancar de nuevo. Se dice en vez de
+  // dejar al usuario buscando un CD que todavia no esta.
+  const corriendo = (await libvirtDomain.domainState(vm.name)) === 'running'
+  return { additions: activo, requiere_reinicio: corriendo }
 }
 
 /* --- Migracion del modelo viejo (dedicated_ip) a NAT compartida ------------
@@ -1119,6 +1218,6 @@ async function clearTemplateKit (vm) {
 module.exports = {
   createVm, reinstallVm, deleteVm, editVm, transferVm,
   beginOp, windowsHostname,
-  mountIso, ejectIso, hardCycle, formatBlankVm,
+  mountIso, ejectIso, setAdditions, hardCycle, formatBlankVm,
   prepareForTemplate, clearTemplateKit, redefinirDominio
 }

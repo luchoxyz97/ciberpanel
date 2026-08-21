@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useParams, useSearchParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import {
   Box, Stack, Typography, Chip, Button, ToggleButtonGroup, ToggleButton, Alert,
   IconButton, Tooltip,
@@ -21,9 +21,7 @@ import MouseIcon from '@mui/icons-material/MouseOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import ExpandLessIcon from '@mui/icons-material/ExpandLess'
 import { useMutation, useQuery } from '@tanstack/react-query'
-// Sin esta hoja de estilos xterm renderiza las filas superpuestas y la consola
 // de texto queda ilegible.
-import '@xterm/xterm/css/xterm.css'
 import { vmsApi } from '../../api/endpoints'
 import { ciberApi } from '../../api/ciber'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
@@ -38,7 +36,6 @@ import { errorMessage } from '../../shared/errorMessage'
 import { qk } from '../../shared/queryKeys'
 import { useT } from '../../i18n/t'
 
-type Mode = 'console' | 'serial'
 
 const VISTA_INICIAL: Vista = { escala: 1, x: 0, y: 0 }
 
@@ -96,9 +93,7 @@ export function ConsolePage () {
   const esTactil = useMediaQuery('(pointer: coarse)')
   const { id } = useParams()
   const vmId = Number(id)
-  const [params] = useSearchParams()
 
-  const [mode, setMode] = useState<Mode>((params.get('kind') as Mode) || 'console')
   const [status, setStatus] = useState<'idle' | 'connecting' | 'connected' | 'error'>('idle')
   const [error, setError] = useState<string | null>(null)
   const [showKeyboard, setShowKeyboard] = useState(false)
@@ -191,7 +186,6 @@ export function ConsolePage () {
 
   const mountId = useMemo(() => `consola-${vmId}`, [vmId])
   const mensajesId = useMemo(() => `consola-msg-${vmId}`, [vmId])
-  const enConsola = mode === 'console'
 
   const vmQuery = useQuery({ queryKey: qk.vm(vmId), queryFn: () => vmsApi.get(vmId) })
 
@@ -288,7 +282,7 @@ export function ConsolePage () {
     const observador = new ResizeObserver(medir)
     observador.observe(barra)
     return () => observador.disconnect()
-  }, [isFullscreen, mode, status])
+  }, [isFullscreen, status])
 
   /**
    * La pantalla del teléfono no se apaga mientras la consola está abierta.
@@ -302,7 +296,7 @@ export function ConsolePage () {
    * está, se comporta como antes.
    */
   useEffect(() => {
-    if (!enConsola || status !== 'connected') return
+    if (status !== 'connected') return
     let candado: { release: () => Promise<void> } | null = null
     let vivo = true
 
@@ -321,7 +315,7 @@ export function ConsolePage () {
       document.removeEventListener('visibilitychange', pedir)
       candado?.release().catch(() => { /* ya soltado */ })
     }
-  }, [enConsola, status])
+  }, [status])
 
   /**
    * Cambia entre modo táctil y modo mouse, soltando lo que haya apretado.
@@ -397,12 +391,12 @@ export function ConsolePage () {
     setStatus('connecting')
 
     try {
-      const { ws_url: wsUrl } = await vmsApi.consoleTicket(vmId, mode)
+      const { ws_url: wsUrl } = await vmsApi.consoleTicket(vmId, 'console')
       const container = mountRef.current
       const viewport = viewportRef.current
       if (!container || !viewport) return
 
-      if (mode === 'console') {
+      {
         const consola = new ConsolaRemota({
           uri: wsUrl,
           mountId,
@@ -462,52 +456,13 @@ export function ConsolePage () {
         // teclado en pantalla, por ejemplo.
         gestosRef.current = gestos
         cleanupRef.current = gestos.desinstalar
-      } else {
-        const [{ Terminal }, { FitAddon }] = await Promise.all([
-          import('@xterm/xterm'),
-          import('@xterm/addon-fit')
-        ])
-        const term = new Terminal({
-          convertEol: true,
-          cursorBlink: true,
-          fontSize: 14,
-          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-          theme: { background: theme.palette.console.terminal }
-        })
-        const fit = new FitAddon()
-        term.loadAddon(fit)
-        term.open(container)
-        fit.fit()
-
-        const socket = new WebSocket(wsUrl)
-        socket.onopen = () => {
-          setStatus('connected')
-          term.focus()
-          // Un Enter inicial fuerza al getty a redibujar el prompt: si no, la
-          // consola serie queda en blanco hasta que el usuario toque una tecla
-          // y parece que no conectó.
-          socket.send('\r')
-        }
-        socket.onmessage = (ev) => term.write(typeof ev.data === 'string' ? ev.data : '')
-        socket.onerror = () => { setStatus('error'); setError(t('console.textFailed')) }
-        socket.onclose = () => setStatus('idle')
-        term.onData((data) => { if (socket.readyState === WebSocket.OPEN) socket.send(data) })
-
-        const onResize = () => { try { fit.fit() } catch { /* contenedor oculto */ } }
-        window.addEventListener('resize', onResize)
-
-        cleanupRef.current = () => {
-          window.removeEventListener('resize', onResize)
-          try { socket.close() } catch { /* ya cerrado */ }
-          term.dispose()
-        }
       }
     } catch (e) {
       setStatus('error')
       setError(errorMessage(e, t('console.openFailed')))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, vmId, mountId, teardown, ajustar, setVista])
+  }, [vmId, mountId, teardown, ajustar, setVista])
 
   /**
    * Le pide al huésped que se ponga con la forma de la pantalla.
@@ -545,7 +500,7 @@ export function ConsolePage () {
     // volver a la pestaña de consola quedarian dos sesiones vivas.
     return teardown
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, vmId])
+  }, [vmId])
 
   // La consola grafica y la serie existen SIEMPRE: las dos las sirve el panel
   // por su propio WebSocket y no dependen de la red del huesped. El modo RDP se
@@ -573,7 +528,6 @@ export function ConsolePage () {
    * transformaciones no cambian la caja de contenido que el observador mira.
    */
   useEffect(() => {
-    if (!enConsola) return
     const marco = viewportRef.current
     const contenedor = mountRef.current
     if (!marco || !contenedor) return
@@ -597,7 +551,7 @@ export function ConsolePage () {
       observadorDelMarco.disconnect()
       observadorDelLienzo.disconnect()
     }
-  }, [enConsola, ajustar, status])
+  }, [ajustar, status])
 
   /**
    * Y en una pantalla ancha, además de encuadrar, se le pide al huésped la
@@ -614,7 +568,7 @@ export function ConsolePage () {
    * decenas de eventos y cada uno es un pedido al agente del huésped.
    */
   useEffect(() => {
-    if (!enConsola || status !== 'connected') return
+    if (status !== 'connected') return
 
     let temporizador = 0
     const alCambiarLaVentana = () => {
@@ -628,7 +582,7 @@ export function ConsolePage () {
       window.removeEventListener('resize', alCambiarLaVentana)
       document.removeEventListener('fullscreenchange', alCambiarLaVentana)
     }
-  }, [enConsola, status, pedirResolucion])
+  }, [status, pedirResolucion])
 
   // El estado de pantalla completa sale del EVENTO del navegador y nunca del
   // clic. Se entra y se sale también por fuera del botón —ESC y F11 son del
@@ -673,7 +627,6 @@ export function ConsolePage () {
    * así deja de ser necesario.
    */
   useEffect(() => {
-    if (!enConsola) return
     const div = document.getElementById(mensajesId)
     if (!div) return
     const obs = new MutationObserver(() => {
@@ -700,7 +653,7 @@ export function ConsolePage () {
     window.addEventListener('error', alError)
 
     return () => { obs.disconnect(); window.removeEventListener('error', alError) }
-  }, [enConsola, mensajesId, status])
+  }, [mensajesId, status])
 
   const alternarSonido = useCallback(() => {
     const consola = consolaRef.current
@@ -859,17 +812,6 @@ export function ConsolePage () {
           </Tooltip>
         )}
 
-        <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_e, v) => v && setMode(v)}>
-          <ToggleButton value="console">{t('console.local')}</ToggleButton>
-          {/* La etiqueta la manda el backend: el modo `serial` del panel es la
-              consola SERIE de libvirt, y cuando la VM no tiene una vía de entrada
-              externa se llama «Terminal del panel». Decirle SSH ahí hace creer
-              que el SSH está roto, cuando lo que no hay es por dónde. */}
-          <ToggleButton value="serial">{t('console.serial')}</ToggleButton>
-        </ToggleButtonGroup>
-
-        {enConsola && (
-          <>
             <Tooltip title={sonando ? t('console.soundOff') : t('console.soundOn')}>
               <span>
                 <IconButton
@@ -953,8 +895,7 @@ export function ConsolePage () {
                 <KeyboardIcon />
               </IconButton>
             </Tooltip>
-          </>
-        )}
+
           <Tooltip title={t('console.reconnect')}>
             <IconButton size="small" onClick={connect} aria-label={t('console.reconnect')}><RefreshIcon /></IconButton>
           </Tooltip>
@@ -1097,7 +1038,7 @@ export function ConsolePage () {
         {avisoSilencio && (
           <Alert severity="info" onClose={() => setAvisoSilencio(false)}>{t('console.soundArmed')}</Alert>
         )}
-        {enConsola && status === 'connected' && !hayAgente && (
+        {status === 'connected' && !hayAgente && (
           <Alert severity="info">{t('console.agentMissing')}</Alert>
         )}
         {mensajeCliente && (
@@ -1129,7 +1070,7 @@ export function ConsolePage () {
         onContextMenu={(e) => e.preventDefault()}
         sx={{
           flexGrow: 1, position: 'relative', minHeight: 0, overflow: 'hidden',
-          ...(enConsola && {
+          ...({
             touchAction: 'none',
             overscrollBehavior: 'none',
             userSelect: 'none',
@@ -1139,42 +1080,56 @@ export function ConsolePage () {
           })
         }}
       >
-        <>
-            {/* Contenedor de montaje: SIEMPRE sin hijos JSX (ver comentario del
-                encabezado). El cliente y xterm escriben acá directamente.
-                `touchAction: none` es lo que evita que el navegador se quede con
-                el gesto para hacer scroll de la página antes de que llegue acá. */}
-            <Box
-              ref={mountRef}
-              id={mountId}
-              sx={{
-                position: 'absolute', top: 0, left: 0,
-                width: enConsola ? 'max-content' : '100%',
-                height: enConsola ? 'auto' : '100%',
-                touchAction: 'none',
-                bgcolor: enConsola ? theme.palette.console.canvas : theme.palette.console.terminal,
-                '& canvas': { display: 'block', outline: 'none' },
-                // El <audio> que crea el cliente no tiene por qué verse.
-                '& audio': { display: 'none' }
-              }}
-            />
-            {status !== 'connected' && (
-              <Box sx={{
-                position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column',
-                alignItems: 'center', justifyContent: 'center', gap: 2, pointerEvents: 'none', color: 'console.muted'
-              }}>
-                {status === 'connecting' && <CircularProgress size={28} />}
-                <Typography variant="body2">
-                  {status === 'connecting' ? t('console.connecting') : t('console.noConnection')}
-                </Typography>
-                {status !== 'connecting' && (
-                  <Button variant="contained" size="small" sx={{ pointerEvents: 'auto' }} onClick={connect}>
-                    {t('console.connect')}
-                  </Button>
-                )}
-              </Box>
+        {/* Contenedor de montaje: SIEMPRE sin hijos JSX (ver comentario del
+            encabezado). El cliente escribe acá directamente.
+            `touchAction: none` es lo que evita que el navegador se quede con
+            el gesto para hacer scroll de la página antes de que llegue acá. */}
+        <Box
+          ref={mountRef}
+          id={mountId}
+          sx={{
+            position: 'absolute', top: 0, left: 0,
+            width: 'max-content',
+            height: 'auto',
+            touchAction: 'none',
+            bgcolor: theme.palette.console.canvas,
+            '& canvas': { display: 'block', outline: 'none' },
+            // El <audio> que crea el cliente no tiene por qué verse.
+            '& audio': { display: 'none' }
+          }}
+        />
+
+        {/* Mientras conecta: OPACO y de lado a lado, no un spinner chico sobre
+            el lienzo.
+
+            Conectar tarda —hay que pedir el ticket, abrir los canales de SPICE y
+            esperar el primer cuadro—, y en ese rato el marco está vacío. Un
+            spinner chico en el medio de un rectángulo negro se lee como una
+            pantalla rota; una capa que dice «conectando» se lee como una espera.
+            Es la misma distinción que la pantalla de «se te acabó el tiempo»,
+            que también tapa en vez de convivir.
+
+            El fondo es el del lienzo y no transparente: así no se ve el cuadro a
+            medio dibujar apareciendo abajo. */}
+        {status !== 'connected' && (
+          <Box sx={{
+            position: 'absolute', inset: 0, zIndex: 5,
+            bgcolor: theme.palette.console.canvas,
+            display: 'flex', flexDirection: 'column',
+            alignItems: 'center', justifyContent: 'center', gap: 2,
+            color: 'console.muted', textAlign: 'center', p: 3
+          }}>
+            {status === 'connecting' && <CircularProgress size={40} />}
+            <Typography variant="body1">
+              {status === 'connecting' ? t('console.connecting') : t('console.noConnection')}
+            </Typography>
+            {status !== 'connecting' && (
+              <Button variant="contained" onClick={connect}>
+                {t('console.connect')}
+              </Button>
             )}
-          </>
+          </Box>
+        )}
       </Box>
 
 
@@ -1185,7 +1140,7 @@ export function ConsolePage () {
           que le come alto a la consola en el aparato donde el alto es lo que
           falta. Cerrarla se recuerda para siempre; para volver a verla está el
           botón de la barra. */}
-      {enConsola && esTactil && status === 'connected' && !showKeyboard && mostrarAyuda && (
+      {esTactil && status === 'connected' && !showKeyboard && mostrarAyuda && (
         <Box sx={{
           px: 1.5, py: 0.5, bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider',
           display: 'flex', alignItems: 'center', gap: 1
@@ -1199,7 +1154,7 @@ export function ConsolePage () {
         </Box>
       )}
 
-      {enConsola && showKeyboard && (
+      {showKeyboard && (
         <OnScreenKeyboard target={targetRef.current} disabled={status !== 'connected'} />
       )}
 

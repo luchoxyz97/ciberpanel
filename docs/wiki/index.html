@@ -1,5 +1,5 @@
 <meta charset="utf-8">
-<title>Manual de LuchoVMs</title>
+<title>Manual del ciber</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 /* ── Tokens ────────────────────────────────────────────────────────────────
@@ -323,7 +323,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
 
 <div class="wrap">
 <aside class="side open" id="side">
-  <div class="brand"><b>Manual de LuchoVMs</b><span>panel de VPS · v2026.08</span></div>
+  <div class="brand"><b>Manual de El ciber</b><span>panel de VPS · v2026.08</span></div>
   <button class="toggle" id="toggle" type="button" aria-expanded="true" aria-controls="side"><span class="lineas" aria-hidden="true"></span><span class="txt">Contenido, índice y buscar</span><span class="flecha" aria-hidden="true"></span></button>
 
   <div class="tabs" role="tablist">
@@ -343,24 +343,14 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
       <a href="#vms">Máquinas virtuales</a>
       <a href="#vacias">Máquina vacía e ISOs</a>
       <a href="#consola">Consola y acceso</a>
-      <a href="#puertos">Puertos publicados</a>
-      <a href="#redes-internas">Redes internas</a>
-      <a href="#vpn">VPN de acceso</a>
       <a href="#soporte">Soporte y presupuestos</a>
     </details>
-    <details class="book" open><summary>Créditos</summary>
-      <a href="#creditos">Créditos y planes</a>
-      <a href="#recarga">Cargar saldo</a>
-      <a href="#trial">Cuentas de prueba</a>
-    </details>
     <details class="book" open><summary>Red del host</summary>
-      <a href="#modo">Modo de operación</a>
       <a href="#modelo">Modelo de red</a>
       <a href="#salida">Salida a internet</a>
       <a href="#ruteo">Lo que no administra</a>
       <a href="#exposicion">Los dos firewalls</a>
       <a href="#ssh">Acceso SSH al servidor</a>
-      <a href="#ips">Pool de IPs</a>
     </details>
     <details class="book" open><summary>Operación</summary>
       <a href="#capacidad">Capacidad y plantillas</a>
@@ -394,49 +384,48 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
 
 <section id="que-es">
   <span class="eyebrow">Empezar</span>
-  <h1>Manual de LuchoVMs</h1>
-  <p class="lede">Todo lo que hace el panel, cómo se opera y qué hacer cuando algo se rompe. Escrito para quien lo administra, no para quien lo programó.</p>
+  <h1>Manual del ciber</h1>
+  <p class="lede">Todo lo que hace el sistema, cómo se opera y qué hacer cuando algo se rompe. Escrito para quien lo administra, no para quien lo programó.</p>
 
   <h2>Qué es y cómo está armado</h2>
-  <p>LuchoVMs es un panel de VPS autohospedado: crea y administra máquinas virtuales sobre <strong>libvirt/KVM</strong>, les cobra por hora, y les da red — con IP pública dedicada o detrás de NAT compartida.</p>
+  <p>Un <strong>ciber virtual</strong>: alguien compra tiempo y recibe una computadora de escritorio que usa <strong>desde el navegador del teléfono</strong>. Cada sesión es una máquina virtual de verdad —<strong>libvirt/KVM</strong> sobre este host—, creada en el momento y destruida cuando el tiempo se acaba.</p>
 
-  <figure>
-    <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-chip">$ 1.284,50</span><span class="s-avatar">L</span></div>
-      <div class="s-body">
-        <div class="s-nav">
-          <div class="grp">RECURSOS</div>
-          <i class="on">Panel</i><i>Máquinas</i><i>VPN</i><i>Cargar saldo</i><i>Presupuestos</i><i>Soporte</i>
-          <div class="grp">ADMINISTRACIÓN</div>
-          <i>Usuarios</i><i>Planes</i><i>Bridges de red</i>
-          <div class="grp">AYUDA</div><i>Manual</i>
-        </div>
-        <div class="s-main">
-          <div class="s-h">Panel</div>
-          <div class="s-row">
-            <div class="s-card"><div class="t">Máquinas</div><div style="font-size:20px">3</div><div class="s-mini">2 encendidas</div></div>
-            <div class="s-card"><div class="t">Saldo</div><div style="font-size:20px">1.284,50</div><div class="s-mini">≈ 41 días</div></div>
-            <div class="s-card"><div class="t">Redes VPN</div><div style="font-size:20px">1</div><div class="s-mini">2 integrantes</div></div>
-          </div>
-          <div class="s-card"><div class="t">Consumo del día</div><div class="s-mini">vCPU · memoria · disco · IP pública</div></div>
-        </div>
-      </div>
-    </div>
-    <figcaption>La pantalla de inicio. El menú de la izquierda cambia según los permisos: un usuario común no ve la sección Administración.</figcaption>
-  </figure>
+  <div class="note info"><span class="t">Son dos productos, y no se mezclan</span>
+    <p><strong><code>/ciber</code> — el cliente.</strong> No sabe lo que es una VM ni tiene por qué saberlo. Ve un botón grande, un reloj y sus credenciales. Móvil y vertical primero.</p>
+    <p><strong><code>/</code> — la administración.</strong> Máquinas, plantillas, usuarios, topes, paquetes de tiempo. Acá el usuario sos vos.</p>
+    <p>Alguien con permisos de administración ve las dos, y <em>dónde entró</em> decide qué ve: el mismo soporte muestra sus tickets en <code>/ciber</code> y la bandeja completa en el panel.</p>
+  </div>
+
+  <h3>El saldo es tiempo, no plata</h3>
+  <p>Nadie tiene «320 créditos»: tiene <strong>47 minutos</strong>. Se vende en paquetes —30 minutos, una hora, tres— y se descuenta por segundo. Los paquetes se editan en <a href="#ajustes">Ajustes</a>, no son constantes del código.</p>
+  <p>Los minutos llevan <strong>origen</strong>, y esa es la regla que sostiene el negocio:</p>
+  <div class="tw"><table>
+    <tr><th>Origen</th><th>Qué pasa al terminar la sesión antes de tiempo</th></tr>
+    <tr><td><strong>Pago</strong></td><td>Lo que sobra vuelve al banco y se canjea en la próxima máquina.</td></tr>
+    <tr><td><strong>Gratis</strong></td><td>No vuelve nunca. Nada se acredita.</td></tr>
+  </table></div>
+  <p>Sin esa asimetría hay un agujero grande: pedir una sesión gratis, cortarla al minuto dos, guardarse trece, repetir, y en una tarde acumular horas sin pagar. El banco tiene que ser <em>incapaz</em> de recibir un minuto gratis — no por una comprobación que alguien puede olvidarse de escribir, sino porque al terminar una sesión gratis <strong>no se acredita nada, y punto</strong>.</p>
+
+  <h3>Gratis y pago se separan por hierro, no por specs</h3>
+  <p>La máquina es la misma para todos. Lo que cambia es <strong>cuántas entran a la vez y cuánto duran</strong>. Cada clase tiene su propio presupuesto de vCPU y memoria, y <strong>las clases no se prestan hierro</strong>: lo que sobra en la paga no lo toma la gratis. Suena a desperdicio y es lo que hace que la promesa paga sea una promesa — el que paga no espera a que se desocupe alguien que no pagó.</p>
+  <p><strong>La cola no se configura: se deduce.</strong> Su largo es el resultado del presupuesto y de la demanda. Si la fila paga se alarga, la respuesta no es tocar la cola: es correr la línea del presupuesto, o comprar hierro.</p>
+  <p>Lo gratis se puede pedir todas las veces que se quiera, pero <strong>no se extiende</strong>. A los quince minutos hay dos caminos: pagar y seguir en la misma máquina con todo abierto, o volver a la fila y empezar de cero. Ese es el momento de venta, y es honesto — el que está en la mitad de un trámite paga, el que estaba mirando se va sin haber gastado nada.</p>
 
   <h3>La topología de este host</h3>
   <div class="tw"><table>
     <tr><th>Pieza</th><th>Qué es</th></tr>
     <tr><td><code>enp1s0f0</code></td><td>Red interna, <code>192.168.15.2/24</code>. El host no tiene IP pública propia.</td></tr>
-    <tr><td><code>wg0</code></td><td>Túnel al proveedor. Por acá bajan las 17 IPs públicas.</td></tr>
-    <tr><td><code>wanip</code></td><td>Sostiene las IPs públicas y sus rutas <code>/32</code>.</td></tr>
-    <tr><td><code>vmlan</code></td><td>Bridge de las VMs con IP privada (NAT compartida).</td></tr>
-    <tr><td><code>wg2</code></td><td>VPN de acceso, <code>10.9.0.1/16</code>, UDP 29000.</td></tr>
+    <tr><td><code>wg0</code></td><td>Túnel al proveedor. Por acá sale todo a internet.</td></tr>
+    <tr><td><code>wanip</code></td><td>Sostiene la única dirección pública, que es <strong>del host</strong>.</td></tr>
+    <tr><td><code>ciberlan</code></td><td>Bridge de las sesiones, <code>172.21.0.0/24</code>. NAT compartida y nada más.</td></tr>
   </table></div>
 
-  <div class="note info"><span class="t">Importante</span>
-    <p>Ninguno de esos nombres está escrito en el código: los bridges se declaran en el panel y el resto sale de la configuración, así que el mismo panel se instala en otro servidor sin tocar una línea — ver <a href="#modelo">Modelo de red</a>. Esta topología es la del modo <strong>proveedor</strong>; en <a href="#modo">laboratorio</a> sobran el túnel y las direcciones públicas, y queda sólo el bridge de las máquinas.</p>
+  <div class="note info"><span class="t">Una sola regla de red</span>
+    <p>Una PC del ciber tiene exactamente dos permisos: <strong>salir a internet</strong> y <strong>hablar con nadie más</strong>. No hay puertos publicados, ni IP pública dedicada, ni redes privadas, ni VPN — todo eso se fue con el fork. Ver <a href="#modelo">Modelo de red</a>.</p>
+  </div>
+
+  <div class="note warn"><span class="t">Dos máquinas que no son del ciber</span>
+    <p>En este host viven dos VMs de trabajo, anteriores al panel. Están importadas —se ven, se prenden y se apagan— pero con el <strong>XML afuera</strong>: el panel nunca lo reconstruye ni les reescribe la red, porque su conexión viene de <code>wg0.conf</code> y de adentro del huésped. En la ficha aparece dicho. El hierro que ocupan sí se cuenta contra el presupuesto.</p>
   </div>
 </section>
 
@@ -447,11 +436,10 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
     <tr><th>Desde</th><th>Dirección</th><th>Cuándo sirve</th></tr>
     <tr><td>Internet</td><td><code>https://vms.luchoxyz97.com</code></td><td>Siempre, mientras la IP pública exista</td></tr>
     <tr><td>Red interna</td><td><code>https://192.168.15.2</code></td><td>Camino de recuperación</td></tr>
-    <tr><td>VPN</td><td><code>https://vms-vpn.luchoxyz97.com</code></td><td>Camino de recuperación, estando en la VPN</td></tr>
   </table></div>
   <p>La API vive aparte, en <code>https://api-vms.luchoxyz97.com</code>. El panel es un build estático: consume esa URL por dirección absoluta.</p>
-  <div class="note warn"><span class="t">Advertencia esperada</span>
-    <p><code>vms-vpn</code> apunta a <code>10.9.0.1</code>, una IP privada. Let's Encrypt no puede llegar ahí, así que <strong>ese nombre no tiene certificado</strong> y el navegador avisa. Es normal y está asumido: es un camino que se usa cuando lo demás se rompió.</p>
+  <div class="note info"><span class="t">Los nombres son los del panel anterior</span>
+    <p>Se heredaron con el fork y siguen andando. Cuando el ciber tenga nombre propio se cambian el <code>server_name</code> del vhost y los certificados, y nada más: el backend no los conoce salvo para armar los enlaces de los correos.</p>
   </div>
 </section>
 
@@ -461,11 +449,11 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   <p>Tres roles. No se acumulan por herencia automática: cada uno tiene una lista explícita.</p>
   <div class="tw"><table>
     <tr><th>Rol</th><th>Puede</th></tr>
-    <tr><td><code>user</code></td><td>Sus VMs, sus redes VPN, sus tickets, cargar saldo, canjear códigos.</td></tr>
-    <tr><td><code>admin</code></td><td>Todo lo anterior sobre <em>cualquier</em> usuario: alta de VMs, créditos, planes, plantillas, auditoría. <strong>Diagnostica la red, no la cambia.</strong></td></tr>
-    <tr><td><code>superadmin</code></td><td>Infraestructura: el modo de operación, los bridges, el pool de direcciones, los precios base y la identidad del panel.</td></tr>
+    <tr><td><code>user</code></td><td>Su sesión del ciber, sus tickets, comprar tiempo. No ve el panel: si entra a <code>/</code>, lo mandan a <code>/ciber</code>.</td></tr>
+    <tr><td><code>admin</code></td><td>Todo lo anterior sobre <em>cualquier</em> usuario: máquinas, tiempo, plantillas, auditoría. <strong>Diagnostica la red, no la cambia.</strong></td></tr>
+    <tr><td><code>superadmin</code></td><td>Infraestructura y negocio: los topes de cada clase, los paquetes de tiempo, cómo se cobra y la identidad del panel.</td></tr>
   </table></div>
-  <p>La regla de fondo: un administrador administra planes y acredita saldo, pero <strong>no fija cuánto vale una vCPU, no cambia el modo de operación ni decide por dónde sale el tráfico</strong>. Eso es de superadmin porque cada una puede dejar al host sin servicio.</p>
+  <p>La regla de fondo: un administrador ajusta el tiempo de una cuenta, pero <strong>no fija cuánto sale una hora ni cuánto hierro le toca a cada clase</strong>. Eso es de superadmin porque cada una decide el negocio o puede dejar al host sin servicio.</p>
   <div class="note warn"><span class="t">Al agregar un permiso</span>
     <p>Los seeds <strong>no corren solos</strong> en un host ya instalado. Un permiso declarado en el código pero no sembrado hace que el panel devuelva <strong>403 mudo</strong> a todos, superadmin incluido.</p>
     <pre><code>npx knex seed:run --specific=01_roles_permissions.js</code></pre>
@@ -478,7 +466,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
 
   <figure>
     <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-chip">$ 1.284,50</span><span class="s-avatar">L</span></div>
+      <div class="s-bar"><span class="burger"></span><b>El ciber</b><span class="grow"></span><span class="s-chip">$ 1.284,50</span><span class="s-avatar">L</span></div>
       <div class="s-body">
         <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i class="on">Máquinas</i><i>VPN</i><i>Cargar saldo</i><i>Soporte</i></div>
         <div class="s-main">
@@ -508,7 +496,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
 
   <figure>
     <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
+      <div class="s-bar"><span class="burger"></span><b>El ciber</b><span class="grow"></span><span class="s-avatar">L</span></div>
       <div class="s-body">
         <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i class="on">Máquinas</i><i>VPN</i></div>
         <div class="s-main">
@@ -635,140 +623,6 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   </div>
 </section>
 
-<section id="puertos">
-  <span class="eyebrow">Uso diario</span>
-  <h2>Puertos publicados</h2>
-  <p>Publicar un puerto es exponerlo <strong>fuera de la red de confianza de la máquina</strong>. Hacia adentro no hay lista de puertos: quien está autorizado llega a la máquina entera.</p>
-  <p>Lo que significa «afuera» depende del <a href="#modo">modo de operación</a> del panel, y es la diferencia que más se nota en esta pantalla:</p>
-  <div class="tw"><table>
-    <tr><th></th><th>Proveedor</th><th>Laboratorio</th></tr>
-    <tr><td>Afuera es</td><td>internet</td><td>tu red — e internet sólo si reenviás el puerto en tu router</td></tr>
-    <tr><td>Se publica sobre</td><td>la IP pública de esa máquina</td><td>la dirección del servidor, la misma para todas</td></tr>
-    <tr><td>Máquina sin IP pública</td><td><strong>no tiene ni puede tener</strong> puertos</td><td>los tiene: es la forma normal de llegar</td></tr>
-    <tr><td>Dos máquinas con el mismo puerto</td><td>se puede: cada una tiene su dirección</td><td><strong>no</strong>: el puerto es de una sola</td></tr>
-    <tr><td>Rango publicable</td><td class="num">1 – 35565</td><td class="num">1 – 65535</td></tr>
-  </table></div>
-  <div class="tw"><table>
-    <tr><th>Concepto</th><th>Valor</th></tr>
-    <tr><td>Puertos ofuscados (SSH/RDP)</td><td class="num">30000 – 35565</td></tr>
-    <tr><td>Máximo por VM</td><td class="num">20</td></tr>
-  </table></div>
-  <figure>
-    <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
-      <div class="s-body">
-        <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i class="on">Máquinas</i><i>VPN</i><i>Cargar saldo</i></div>
-        <div class="s-main"><div class="s-h">web-1 · Puertos publicados</div>
-          <div class="s-mini" style="margin-bottom:9px">Se publican sobre 38.180.185.99. Quedan 17 de 20.</div>
-          <table class="s-tbl">
-            <tr><th>Puerto público</th><th>Va al puerto</th><th>Protocolo</th><th>Nota</th><th></th></tr>
-            <tr><td>443</td><td>443</td><td>tcp</td><td>sitio</td><td><span class="s-btn gh">Quitar</span></td></tr>
-            <tr><td>80</td><td>80</td><td>tcp</td><td>redirección</td><td><span class="s-btn gh">Quitar</span></td></tr>
-            <tr><td>34122</td><td>22</td><td>tcp</td><td><span class="s-pill nu">SSH, sorteado</span></td><td></td></tr>
-          </table>
-          <div style="margin-top:9px"><span class="s-btn">Publicar un puerto</span></div></div>
-      </div>
-    </div>
-    <figcaption>Puertos de una VM con IP pública. El de SSH lo sorteó el panel al crearla, en el rango alto, y no se puede quitar desde acá.</figcaption>
-  </figure>
-
-  <div class="note warn"><span class="t">Por qué el techo es 35565</span>
-    <p>Es un límite <strong>de la red</strong>, no una preferencia. Nada por encima llegaba al host, así que un forward más alto se publicaba y nunca recibía conexiones. Verificá el techo real antes de subirlo.</p>
-  </div>
-  <p>Sacarle la IP pública a una VM <strong>borra sus forwards</strong>, no los guarda: conservarlos dejaría filas apuntando a una IP que ya es de otro cliente.</p>
-</section>
-
-<section id="redes-internas">
-  <span class="eyebrow">Uso diario</span>
-  <h2>Redes internas</h2>
-  <p><strong>Dos máquinas tuyas no se ven entre sí.</strong> Aunque sean de la misma cuenta, estén en el mismo servidor y tengan direcciones vecinas. Es el comportamiento buscado, no una falla: haber nacido en la misma cuenta no es un motivo para que una base de datos acepte conexiones de un servidor web.</p>
-  <p>Para que dos máquinas se hablen hay que ponerlas en la misma <strong>red interna</strong>. Es gratis: no reparte direcciones ni reserva nada, sólo dice quién puede iniciar una conexión contra quién.</p>
-
-  <figure>
-    <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
-      <div class="s-body">
-        <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i>Máquinas</i><i>VPN</i><i class="on">Redes internas</i><i>Cargar saldo</i></div>
-        <div class="s-main">
-          <div class="s-h">Producción</div>
-          <div class="s-card"><div class="t">Máquinas de esta red</div>
-            <div class="s-mini">☑ web-1 &nbsp; ☑ base-datos &nbsp; ☐ respaldo</div></div>
-          <table class="s-tbl">
-            <tr><th>Máquina</th><th>Dirección privada</th></tr>
-            <tr><td>web-1</td><td>172.20.0.5</td></tr>
-            <tr><td>base-datos</td><td>172.20.0.6</td></tr>
-          </table>
-        </div>
-      </div>
-    </div>
-    <figcaption>«respaldo» está sin marcar: no ve a las otras dos ni ellas a ella, aunque sea de la misma cuenta.</figcaption>
-  </figure>
-
-  <ol class="steps">
-    <li><strong>Redes internas → Crear una red interna.</strong> Un nombre y nada más.</li>
-    <li><strong>Marcá las máquinas</strong> que necesiten hablarse. Hacen falta al menos dos.</li>
-    <li>Listo. Se alcanzan <strong>en todos los puertos</strong>, sin publicar nada a internet.</li>
-  </ol>
-
-  <div class="note info"><span class="t">Qué es y qué no es</span>
-    <ul>
-      <li><strong>No es una VPN.</strong> La VPN deja entrar a una <em>persona</em> desde afuera; una red interna deja que dos <em>máquinas</em> del panel se hablen entre ellas. Podés necesitar las dos, o una sola.</li>
-      <li><strong>No es una subred nueva.</strong> Las máquinas no cambian de dirección ni les aparece una placa: siguen exactamente donde estaban.</li>
-      <li><strong>No hay lista de puertos.</strong> Quien está en la red llega a la máquina entera. Una segunda lista para el mismo permiso es una lista que se desactualiza.</li>
-      <li><strong>No cruza cuentas.</strong> Sólo podés poner máquinas tuyas, y el firewall lo vuelve a comprobar por su cuenta.</li>
-    </ul>
-  </div>
-
-  <div class="note warn"><span class="t">Una red con menos de dos máquinas no hace nada</span>
-    <p>Existe, se ve en la lista y no habilita ni un paquete. Es el estado en el que es fácil creer que el problema está resuelto y seguir sin conectividad, así que el panel lo marca en amarillo.</p>
-  </div>
-
-  <p>Apagar la red, o sacarle una máquina, <strong>corta el acceso en el acto</strong> — incluidas las conexiones que estén abiertas en ese momento. Si la máquina sigue en otra red interna tuya junto a la misma vecina, esa sesión no se toca.</p>
-  <p>El detalle de cada máquina, en la solapa <strong>Red</strong>, dice a qué redes internas pertenece; y cuando no pertenece a ninguna, lo dice también.</p>
-  <p>Transferirle una máquina a otra cuenta la saca de todas tus redes internas: las redes son tuyas, la máquina ya no.</p>
-</section>
-
-<section id="vpn">
-  <span class="eyebrow">Uso diario</span>
-  <h2>VPN de acceso</h2>
-  <p>Una <strong>red VPN</strong> es un grupo cerrado de integrantes que alcanza un conjunto elegido de máquinas. Se cobra por red, no por integrante.</p>
-
-  <figure>
-    <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
-      <div class="s-body">
-        <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i>Máquinas</i><i class="on">VPN</i><i>Cargar saldo</i></div>
-        <div class="s-main">
-          <div class="s-h">Oficina — 10.9.2.0/24</div>
-          <div class="s-card"><div class="t">Máquinas que alcanza</div>
-            <div class="s-mini">☑ web-1 &nbsp; ☑ respaldo &nbsp; ☐ correo</div></div>
-          <table class="s-tbl">
-            <tr><th>Integrante</th><th>Dirección</th><th>Último enlace</th><th></th></tr>
-            <tr><td>notebook</td><td>10.9.2.1</td><td>hace 40 s</td><td><span class="s-btn gh">Configuración</span></td></tr>
-            <tr><td>celular</td><td>10.9.2.2</td><td><span class="s-mini">nunca</span></td><td><span class="s-btn gh">Código QR</span></td></tr>
-          </table>
-        </div>
-      </div>
-    </div>
-    <figcaption>Una red VPN con dos integrantes. Una red sin máquinas elegidas no abre nada.</figcaption>
-  </figure>
-
-  <ol class="steps">
-    <li><strong>VPN → Nueva red.</strong> El panel le asigna una subred del pool.</li>
-    <li><strong>Elegí las máquinas</strong> que la red alcanza.</li>
-    <li><strong>Agregá integrantes.</strong> Cada uno baja su <code>.conf</code> o escanea el QR.</li>
-  </ol>
-  <div class="note info"><span class="t">Tres garantías</span>
-    <ul>
-      <li>Los integrantes <strong>no se ven entre sí</strong>, ni dentro de la misma red.</li>
-      <li>La VPN <strong>no da salida a internet</strong>: es un túnel partido, sólo para llegar a las VMs.</li>
-      <li>Una red sólo alcanza las VMs que tiene autorizadas, y sólo de su dueño.</li>
-    </ul>
-  </div>
-  <p>Los archivos de configuración <strong>se regeneran a pedido y nunca se guardan</strong>. Cambiar el alcance de una red obliga a volver a bajarlos — y por eso mismo se pueden volver a bajar.</p>
-  <p>Suspender una cuenta, o quedarse sin saldo, corta el túnel en el próximo reconcile.</p>
-</section>
-
 <section id="soporte">
   <span class="eyebrow">Uso diario</span>
   <h2>Soporte y presupuestos</h2>
@@ -776,7 +630,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   <p>Cuando entra un ticket, el panel avisa por correo a la dirección de <strong>Ajustes → correo de soporte</strong>. Si esa dirección está vacía, no manda nada — no adivina destinatario.</p>
   <figure>
     <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">A</span></div>
+      <div class="s-bar"><span class="burger"></span><b>El ciber</b><span class="grow"></span><span class="s-avatar">A</span></div>
       <div class="s-body">
         <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i>Máquinas</i><i class="on">Soporte</i></div>
         <div class="s-main">
@@ -798,7 +652,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
 
   <figure>
     <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-chip">$ 1.284,50</span><span class="s-avatar">L</span></div>
+      <div class="s-bar"><span class="burger"></span><b>El ciber</b><span class="grow"></span><span class="s-chip">$ 1.284,50</span><span class="s-avatar">L</span></div>
       <div class="s-body">
         <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i>Máquinas</i><i>VPN</i><i class="on">Presupuestos</i></div>
         <div class="s-main">
@@ -844,221 +698,6 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   </div>
 </section>
 
-<section id="creditos">
-  <span class="eyebrow">Créditos</span>
-  <h2>Créditos y planes</h2>
-  <p>Todo se cobra en <strong>créditos</strong>, prorrateados por segundo. El ciclo corre cada minuto: cambiar esa cadencia no cambia el total, sólo cada cuánto se entera el usuario.</p>
-
-  <h3>La unidad de precio</h3>
-  <p>La tarifa se guarda siempre <strong>por hora</strong> y se cobra al segundo, pero <strong>en qué unidad se escribe y se muestra lo elegís vos</strong>: por minuto, por hora, por día, por mes o por año. Se configura en <strong>Planes → Precios por unidad → Unidad de precio</strong> y rige para todo el panel — el catálogo, el asistente de alta, el detalle de una máquina, el redimensionado y el tablero.</p>
-  <div class="note"><span class="t">Cambiar la unidad no cambia ningún precio</span>
-    <p>Un plan que valía 10 por mes pasa a leerse 0,0137 por hora y sigue costando exactamente lo mismo por segundo. Nadie paga ni cobra un peso de más: lo único que cambia es cómo está escrito el número.</p>
-    <p>Debajo de cada precio va la equivalencia en otra cadencia, así que vender por minuto no esconde cuánto sale el mes.</p>
-  </div>
-  <p>Si lo que ofrecés son <strong>servicios de prueba</strong> —máquinas que se usan un rato y se apagan—, la unidad natural es la hora o el minuto: el motor ya cobraba así, sólo faltaba poder decirlo. El saldo mínimo para crear una máquina es, de hecho, <strong>un minuto</strong> de tarifa.</p>
-
-  <p>La tabla de abajo está en la unidad de fábrica, el mes:</p>
-  <div class="tw"><table>
-    <tr><th>Plan</th><th>vCPU</th><th>Memoria</th><th>Disco</th><th>Por mes</th></tr>
-    <tr><td>Básico</td><td class="num">1</td><td class="num">2 GB</td><td class="num">20 GB</td><td class="num">5</td></tr>
-    <tr><td>Estándar</td><td class="num">2</td><td class="num">4 GB</td><td class="num">40 GB</td><td class="num">10</td></tr>
-    <tr><td>Avanzado</td><td class="num">4</td><td class="num">8 GB</td><td class="num">80 GB</td><td class="num">20</td></tr>
-    <tr><td>Alto rendimiento</td><td class="num">8</td><td class="num">16 GB</td><td class="num">160 GB</td><td class="num">40</td></tr>
-    <tr><td>IP pública dedicada</td><td colspan="3">agregado opcional</td><td class="num">8</td></tr>
-    <tr><td>Red VPN</td><td colspan="3">por red</td><td class="num">3</td></tr>
-  </table></div>
-  <p>Un plan puede <strong>pisar</strong> el precio de la IP pública: vacío significa «seguí el precio global» y <code>0</code> significa «en este plan va incluida». No son lo mismo.</p>
-  <h3>Quedarse sin saldo</h3>
-  <p>Cuando el saldo cae por debajo del umbral, el panel <strong>suspende</strong> los recursos y avisa por correo. No borra nada — salvo VMs de prueba, ver <a href="#trial">Cuentas de prueba</a>. Recargar los reanuda solos, pero <strong>no los enciende</strong>: el panel no decide por el usuario qué estaba prendido.</p>
-</section>
-
-<section id="recarga">
-  <span class="eyebrow">Créditos</span>
-  <h2>Cargar saldo</h2>
-  <p>Tres caminos, y sólo uno se ofrece a la vez.</p>
-  <div class="tw"><table>
-    <tr><th>Camino</th><th>Cuándo aparece</th></tr>
-    <tr><td>Pasarela (Mercado Pago)</td><td>Con el cobro por pasarela activo, token cargado y precio del crédito &gt; 0</td></tr>
-    <tr><td>Pedido manual (ticket o correo)</td><td><strong>Sólo si la pasarela no está disponible</strong>, por el motivo que sea</td></tr>
-    <tr><td>Código promocional</td><td>Siempre</td></tr>
-  </table></div>
-
-  <figure>
-    <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-chip">$ 12,40</span><span class="s-avatar">M</span></div>
-      <div class="s-body">
-        <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i>Máquinas</i><i class="on">Cargar saldo</i><i>Soporte</i></div>
-        <div class="s-main">
-          <div class="s-h">Cargar saldo</div>
-          <div class="s-card"><div class="t">Cómo cargar saldo</div>
-            <div class="s-mini" style="margin-bottom:8px">Las recargas de este panel se hacen a mano. Pedila por ticket o escribinos y te pasamos los datos para pagar.</div>
-            <div class="s-row" style="margin-bottom:8px"><div class="s-field">Créditos: 50</div><div class="s-field">≈ 82.500,00 ARS</div></div>
-            <span class="s-btn">Pedir la recarga por ticket</span> &nbsp; <span class="s-btn gh">Escribirnos por correo</span></div>
-          <div class="s-card"><div class="t">Código promocional</div>
-            <div class="s-row"><div class="s-field">CÓDIGO</div><div style="flex:0 0 auto"><span class="s-btn gh">Canjear</span></div></div></div>
-        </div>
-      </div>
-    </div>
-    <figcaption>La pantalla de recarga con la pasarela apagada. Con la pasarela andando esta tarjeta no aparece: el pedido manual es un respaldo, no una opción paralela.</figcaption>
-  </figure>
-
-  <p>El pedido manual es un <strong>respaldo, no una opción paralela</strong>. Con la pasarela andando, ofrecer además «pedila por ticket» le daría al usuario una vía más lenta para lo mismo, y a quien atiende, tickets que no hacían falta.</p>
-  <p>Se configura en <strong>Planes → Compra de créditos</strong>, junto con el precio del crédito y el texto que ve el usuario cuando la recarga es manual.</p>
-
-  <div class="note danger"><span class="t">Nunca apagues la pasarela vaciando el token</span>
-    <p>Sin <code>MP_ACCESS_TOKEN</code> se apaga también la <strong>conciliación</strong>: el barrido de pendientes y la reconsulta dejan de correr. Un pago hecho un minuto antes del apagado <strong>no se acredita nunca</strong>, el aviso llega a un panel que ya no lo mira, y nadie se entera.</p>
-    <p>Apagala con el modo de recarga. El token queda puesto y todo lo ya cobrado se sigue acreditando.</p>
-  </div>
-  <p class="lede" style="font-size:16px">La regla que ordena todo esto: <strong>la bandera gobierna si <em>ofrecemos</em> cobrar, nunca si <em>honramos</em> un cobro.</strong></p>
-
-  <h3>Acreditar a mano</h3>
-  <p><strong>Usuarios → Créditos.</strong> Un monto negativo obliga a nombrarlo «ajuste», para que quitar saldo sea deliberado y no un signo mal tipeado. Todo movimiento queda en el libro mayor y en la auditoría.</p>
-</section>
-
-<section id="trial">
-  <span class="eyebrow">Créditos</span>
-  <h2>Cuentas de prueba</h2>
-  <p>Una cuenta nueva nace en modo prueba. El saldo acota el gasto; estos cuatro límites acotan el resto:</p>
-  <div class="tw"><table>
-    <tr><th>Límite</th><th>Valor</th></tr>
-    <tr><td>Máquinas al mismo tiempo</td><td class="num">1</td></tr>
-    <tr><td>IP pública dedicada</td><td>No disponible</td></tr>
-    <tr><td>Planes</td><td>Sólo los marcados como disponibles para prueba</td></tr>
-    <tr><td>Borrado tras suspensión</td><td class="num">8 h</td></tr>
-  </table></div>
-
-  <figure>
-    <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">A</span></div>
-      <div class="s-body">
-        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i class="on">Usuarios</i><i>Planes</i><i>Bridges de red</i></div>
-        <div class="s-main">
-          <div class="s-h">Créditos de cliente@ejemplo.com</div>
-          <div class="s-card">
-            <div style="font-size:18px;margin-bottom:3px">12,40 <span class="s-mini">créditos</span></div>
-            <div class="s-mini" style="margin-bottom:9px">consumo diario 0,33 · quedan ~37 días</div>
-            <div class="s-row" style="margin-bottom:8px"><div class="s-field">Monto: 100</div><div class="s-field">Motivo: transferencia recibida</div></div>
-            <div class="s-mini" style="margin-bottom:9px">☑ <b>Sacar la cuenta del trial con esta recarga</b><br>
-              <span style="padding-left:15px">Este panel no cobra por pasarela, así que ésta es la recarga que saca a la cuenta del trial.</span></div>
-            <span class="s-btn">Registrar movimiento</span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <figcaption>Diálogo de créditos. La casilla viene tildada sola cuando no hay pasarela, porque ahí no hay salida automática del trial.</figcaption>
-  </figure>
-
-  <p>Se sale del trial de dos formas: <strong>automáticamente</strong>, con el primer pago aprobado por la pasarela; o <strong>a mano</strong>, con esa casilla.</p>
-  <div class="note warn"><span class="t">Sin pasarela</span>
-    <p>No hay salida automática: el webhook nunca corre. Sólo la honra una recarga <em>positiva y deliberada</em> — un reembolso positivo o un ajuste negativo no habilitan una IP pública. El canje de un código promocional tampoco: es saldo gratis.</p>
-  </div>
-</section>
-
-<section id="modo">
-  <span class="eyebrow">Red del host</span>
-  <h2>Modo de operación</h2>
-  <p>Lo primero que hay que saber de un panel, porque decide qué existe en él. <strong>Administración → Ajustes → Modo de operación.</strong> Sólo un superadministrador puede cambiarlo.</p>
-
-  <div class="tw"><table>
-    <tr><th></th><th>Proveedor</th><th>Laboratorio</th></tr>
-    <tr><td>Para qué</td><td>Vender máquinas con dirección propia en internet</td><td>Un hipervisor en casa o en la oficina, sobre tu red privada</td></tr>
-    <tr><td>Direcciones propias</td><td>Un pool de IPs públicas, una por máquina</td><td>Un pool de direcciones de <strong>tu propia red</strong>, si querés</td></tr>
-    <tr><td>Salida a internet</td><td>Por el túnel, con la dirección de cada máquina</td><td>Por la placa de red del servidor, compartiendo la de tu casa</td></tr>
-    <tr><td>Un puerto publicado sale en</td><td>La IP pública de <em>esa</em> máquina</td><td>La dirección del servidor —compartida— o la propia de la máquina, si tiene</td></tr>
-    <tr><td>Llegar desde internet</td><td>Lo decide el panel</td><td>Lo decidís vos, reenviando el puerto en tu router</td></tr>
-  </table></div>
-
-  <p>Todo lo demás —planes, créditos, plantillas, consolas, VPN, soporte, presupuestos, cuentas de prueba— funciona <strong>igual en los dos</strong>. No es un panel recortado: es el mismo panel sobre otra red.</p>
-
-  <figure>
-    <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
-      <div class="s-body">
-        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i class="on">Redes</i><i>Auditoría</i></div>
-        <div class="s-main">
-          <div class="s-card"><div class="t">Modo de operación <span class="s-pill nu">Laboratorio (red privada)</span></div>
-            <table class="s-tbl">
-              <tr><th>Campo</th><th>Valor</th></tr>
-              <tr><td>Interfaz por la que sale el servidor</td><td>eno1 — 192.168.1.50</td></tr>
-              <tr><td>Dirección del servidor en tu red</td><td>192.168.1.50</td></tr>
-              <tr><td>Dirección desde internet</td><td>casa.duckdns.org</td></tr>
-              <tr><td>Redes de confianza</td><td>192.168.1.0/24</td></tr>
-              <tr><td>Puertos del servidor a no entregar</td><td>22, 80, 443, 8080, 29000</td></tr>
-              <tr><td>Dirección para los clientes VPN</td><td>casa.duckdns.org</td></tr>
-            </table>
-            <div style="margin-top:8px"><span class="s-btn">Guardar</span></div></div>
-        </div>
-      </div>
-    </div>
-    <figcaption>El formulario ofrece las placas de red del servidor con sus direcciones: un nombre de interfaz mal tipeado no falla al guardar, falla después —con las máquinas sin internet y nada que lo relacione con esta pantalla.</figcaption>
-  </figure>
-
-  <h3>Los dos campos que no se pueden dejar vacíos</h3>
-  <p>Para pasar a laboratorio hacen falta <strong>la interfaz de salida</strong> y <strong>la dirección del servidor en tu red</strong>. Sin la primera las máquinas se quedan sin internet; sin la segunda no hay dónde publicarles un puerto. El panel no acepta el cambio sin las dos, porque un panel a medio configurar se ve exactamente igual que uno que funciona.</p>
-
-  <div class="note warn"><span class="t">La dirección del servidor tiene que ser fija</span>
-    <p>Ahí se publican los puertos de todas las máquinas que no tengan una propia. Si el router se la cambia, las reglas quedan apuntando a una dirección que el servidor ya no tiene y los puertos dejan de responder — sin ningún aviso del lado del panel. Reservala por DHCP en el router, o configurala estática.</p>
-  </div>
-
-  <h3>Las dos direcciones, y cuál sirve desde dónde</h3>
-  <p>Hay <strong>dos</strong> campos de dirección y contestan preguntas distintas. Cargar sólo la primera es lo que hace que un cliente que no está en tu casa vea <code>192.168.1.50</code>, que no le sirve para nada.</p>
-  <div class="tw"><table>
-    <tr><th>Campo</th><th>Qué es</th><th>Puede ser un dominio</th></tr>
-    <tr><td><strong>Dirección del servidor en tu red</strong></td><td>Donde el firewall recibe de verdad. Obligatoria.</td><td><strong>No.</strong> Tiene que ser una IP: va literal adentro de una regla del firewall, que no sabe resolver nombres.</td></tr>
-    <tr><td><strong>Dirección desde internet</strong></td><td>Lo que el panel le muestra a quien no está en tu red. Opcional.</td><td><strong>Sí.</strong> Un dominio o un DDNS, por ejemplo <code>casa.duckdns.org</code>.</td></tr>
-  </table></div>
-  <p>Con las dos cargadas, el panel muestra las dos etiquetadas —«desde internet» y «desde tu red»— junto a cada puerto y en la pantalla de conexión. Hacen falta las dos porque el router hogareño típico no hace <em>NAT loopback</em>: desde tu propia casa el nombre puede no funcionar, y desde afuera la de la red no funciona nunca.</p>
-
-  <div class="note warn"><span class="t">El panel no mantiene tu DDNS</span>
-    <p>Acepta el nombre y lo muestra, pero <strong>no</strong> actualiza el registro: eso lo sigue haciendo lo que ya uses —tu router, o el cliente de DuckDNS o Cloudflare que tengas corriendo. Al guardar, el panel te dice a qué dirección resuelve hoy, para que un nombre mal tipeado se vea en el acto y no dentro de un mes. Y cargarlo no publica nada por su cuenta: los puertos igual hay que reenviarlos en tu router.</p>
-  </div>
-
-  <h3>Una dirección de tu red para una máquina sola</h3>
-  <p>Si cargás direcciones de tu propia red al pool, una máquina puede tener <strong>la suya</strong> en vez de compartir la del servidor. Se pide igual que una IP dedicada en modo proveedor y se cobra con el mismo precio.</p>
-  <p>La ganancia es que los puertos dejan de tener que ser únicos en todo el panel: dos máquinas pueden tener las dos el 443, y se llega a cada una por <code>192.168.1.60</code> y <code>192.168.1.61</code>. Tener dirección propia <strong>no abre la máquina</strong>: siguen alcanzándose sólo los puertos que le publiques, igual que con una IP dedicada.</p>
-
-  <div class="note danger"><span class="t">Reservá ese rango en tu router</span>
-    <p>Antes de aceptar cada dirección, el panel <strong>pregunta en tu red si ya hay alguien usándola</strong> y se niega si contesta alguien, diciéndote qué equipo respondió. Pero eso es una foto del momento: si el rango sigue dentro del que reparte tu router por DHCP, algún día se lo va a dar a un teléfono y los dos van a dejar de andar. Sacá del DHCP de tu router el rango que le des al panel.</p>
-  </div>
-
-  <h3>Cómo se entra a una máquina en modo laboratorio</h3>
-  <div class="tw"><table>
-    <tr><th>Camino</th><th>Cómo</th></tr>
-    <tr><td><strong>La consola del panel</strong></td><td>Siempre funciona, aunque la máquina no tenga red. Es la que nunca falla.</td></tr>
-    <tr><td><strong>Un puerto publicado</strong></td><td><code>&lt;dirección del servidor&gt;:&lt;puerto&gt;</code>. El de acceso (SSH o escritorio remoto) se crea solo al dar de alta la máquina.</td></tr>
-    <tr><td><strong>Su propia dirección de tu red</strong></td><td>Si le diste una del pool. Ahí publica sobre la suya y el puerto puede ser el de siempre.</td></tr>
-    <tr><td><strong>VPN o red de confianza</strong></td><td>Llegan a la máquina entera, en todos sus puertos.</td></tr>
-  </table></div>
-
-  <div class="note info"><span class="t">Por qué el puerto de acceso es un número raro</span>
-    <p>Porque todas las máquinas publican sobre la <strong>misma</strong> dirección, así que el 22 le puede tocar a una sola. El número alto que sortea el panel es lo que le da a cada máquina el suyo. Por lo mismo, si intentás publicar un puerto que ya usa otra máquina, el panel te lo rechaza y te dice cuál lo tiene.</p>
-  </div>
-
-  <div class="note info"><span class="t">Para llegar desde internet, el paso es tuyo</span>
-    <p>Reenviá ese mismo puerto en tu router hacia la dirección del servidor. El panel deliberadamente no administra el router de nadie: lo que hace es dejarte el servicio publicado dentro de tu red.</p>
-  </div>
-
-  <div class="note warn"><span class="t">Las redes de confianza necesitan una ruta en tu router</span>
-    <p>Cargar <code>192.168.1.0/24</code> abre el permiso, pero los equipos de tu casa siguen sin saber cómo llegar a la subred de las máquinas. Hay que agregarle al router una ruta estática: destino <code>172.20.0.0/24</code>, gateway la dirección del servidor. Si tu router no permite rutas estáticas, entrá por puertos publicados y por VPN, que no la necesitan.</p>
-  </div>
-
-  <div class="note info"><span class="t">Entre máquinas, la dirección privada</span>
-    <p>Desde adentro de una máquina no se llega a otra escribiendo <code>&lt;dirección del servidor&gt;:&lt;puerto&gt;</code> — es el mismo comportamiento de cualquier router hogareño. Entre máquinas propias se usa la dirección privada directamente, que ya está permitida.</p>
-  </div>
-
-  <h3>Alternar no borra nada</h3>
-  <p>Pasar a laboratorio <strong>no le saca la dirección a nadie</strong>: las cargadas y las que ya tenía cada máquina quedan guardadas, y volver a proveedor las devuelve tal cual.</p>
-  <p>Lo que sí cambia es cuáles se <em>usan</em>: una dirección sólo se usa si <strong>este servidor la tiene puesta</strong> en alguna de sus placas. Las públicas del modo proveedor llegaban por el túnel, así que en laboratorio no las tiene y esas máquinas pasan a publicar en la dirección del servidor, como las demás. Es a propósito: emitir sus reglas igual haría que salieran a internet con un origen que no existe —se van y no vuelve nada, con un síntoma que no apunta a ningún lado.</p>
-
-  <div class="note warn"><span class="t">Las máquinas alcanzan al servidor</span>
-    <p>En modo laboratorio no hay ninguna regla que impida que una máquina le hable al servidor que la aloja —el panel, el SSH, lo que tengas corriendo ahí. Para un laboratorio propio suele estar bien, y por eso el panel no lo decide por vos. Si vas a darle máquinas a otra gente, cerralo con una regla del host: está en la guía de instalación, paso 3L.4c.</p>
-  </div>
-
-  <div class="note danger"><span class="t">Al guardar se reescribe el firewall entero</span>
-    <p>Es la operación que más cambia de una sola vez. Si algo no quedó bien, el panel lo dice en la misma pantalla: la placa que no existe, la dirección que el servidor no tiene, las máquinas que quedaron con IP pública de antes. Son avisos, no errores: describen cosas que se arreglan fuera del panel.</p>
-  </div>
-</section>
-
 <section id="modelo">
   <span class="eyebrow">Red del host</span>
   <h2>Modelo de red</h2>
@@ -1076,7 +715,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
 
   <figure>
     <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
+      <div class="s-bar"><span class="burger"></span><b>El ciber</b><span class="grow"></span><span class="s-avatar">L</span></div>
       <div class="s-body">
         <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i>Pool de IPs</i><i class="on">Bridges de red</i><i>Auditoría</i></div>
         <div class="s-main">
@@ -1242,77 +881,6 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
     <p>En <a href="#modo">modo laboratorio</a> no hay nada que abrir: el SSH entra por la red de tu casa. Que llegue desde internet lo decide el reenvío de puertos de tu router, igual que con los puertos de las máquinas.</p>
   </div>
 </section>
-<section id="ips">
-  <span class="eyebrow">Red del host</span>
-  <h2>Pool de IPs públicas</h2>
-  <div class="note info"><span class="t">En modo laboratorio se llama «Direcciones de tu red»</span>
-    <p>La pantalla es la misma y funciona igual, pero ahí las direcciones salen de <a href="#modo">tu propia red</a> y no de internet: llamarlas públicas en una casa sería mentira. Antes de aceptar una, el panel comprueba que no la esté usando ningún equipo tuyo. Ver <a href="#modo">Modo de operación</a>.</p>
-  </div>
-  <p><strong>Administración → Pool de IPs.</strong> La lista de direcciones que el panel puede repartir. Cada una está <span class="pill">libre</span>, <span class="pill on">asignada</span> a una máquina, o <span class="pill off">reservada</span> — apartada a propósito.</p>
-
-  <div class="tw"><table>
-    <tr><th>Estado</th><th>Qué significa</th><th>Se puede borrar del pool</th></tr>
-    <tr><td>libre</td><td>Se le entrega a la próxima máquina que pida una</td><td>Sí</td></tr>
-    <tr><td>asignada</td><td>La está usando una máquina</td><td><strong>No.</strong> Se libera sola al borrar esa máquina, o al sacarle la IP</td></tr>
-    <tr><td>reservada</td><td>Apartada a mano para que el panel no la entregue</td><td>Sí — con cuidado: ver abajo</td></tr>
-  </table></div>
-
-  <figure>
-    <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
-      <div class="s-body">
-        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i class="on">Pool de IPs</i><i>Bridges de red</i><i>Ajustes</i></div>
-        <div class="s-main"><div class="s-h">Pool de IPs públicas</div>
-          <div class="s-row" style="margin-bottom:9px">
-            <div class="s-card"><div style="font-size:20px">14</div><div class="s-mini">libres</div></div>
-            <div class="s-card"><div style="font-size:20px">1</div><div class="s-mini">asignadas</div></div>
-            <div class="s-card"><div style="font-size:20px">2</div><div class="s-mini">reservadas</div></div>
-          </div>
-          <div class="s-card" style="margin-bottom:9px"><div class="t">Entrega de IPs públicas a las VMs <span class="s-pill ok">encendido</span></div>
-            <div class="s-mini">Apagarlo corta la entrega de direcciones nuevas. No le saca la IP a nadie.</div></div>
-          <table class="s-tbl">
-            <tr><th>Dirección</th><th>Estado</th><th>Máquina</th><th></th></tr>
-            <tr><td>38.180.185.97</td><td><span class="s-pill nu">reservada</span></td><td>—</td><td><span class="s-btn gh">Editar</span></td></tr>
-            <tr><td>38.180.185.99</td><td><span class="s-pill ok">asignada</span></td><td>web-1</td><td><span class="s-btn gh">Editar</span></td></tr>
-            <tr><td>38.180.186.12</td><td><span class="s-pill nu">libre</span></td><td>—</td><td><span class="s-btn gh">Editar</span></td></tr>
-          </table>
-          <div style="margin-top:9px"><span class="s-btn">Agregar IP</span></div></div>
-      </div>
-    </div>
-    <figcaption>El pool, con el interruptor de la oferta arriba. Las direcciones reservadas siguen en la lista pero el panel no las entrega nunca.</figcaption>
-  </figure>
-
-  <h3>Elegir con qué dirección salen las máquinas</h3>
-  <p>Las máquinas sin IP propia salen a internet <strong>todas con la misma dirección</strong>. Cuál es, se elige acá: al editar cualquier IP hay un check <strong>«Usar esta IP para la salida a internet de la NAT compartida»</strong>.</p>
-  <p>Marcarla hace tres cosas de una: el bridge pasa a salir por esa dirección, la IP queda <span class="pill off">reservada</span> —si siguiera libre, el panel se la daría a la próxima máquina que pidiera una pública— y la anterior vuelve a estar <span class="pill">libre</span>. El firewall se regenera en el acto.</p>
-  <div class="note warn"><span class="t">Es la dirección que ve internet</span>
-    <p>Cambiarla cambia el origen de todo el tráfico saliente de todas las máquinas en NAT a la vez: cualquier lista de permitidos, registro SPF o reputación construida sobre la anterior deja de coincidir, y las conexiones abiertas se cortan. Por eso pide confirmación.</p>
-    <p><strong>No se puede desmarcar</strong>, sólo cambiar por otra: un bridge NAT sin dirección de salida no emite regla de SNAT, y eso deja a todas las máquinas sin internet.</p>
-  </div>
-  <p>Una IP <span class="pill on">asignada</span> a una máquina no puede serlo: serían dos cosas reclamando la misma dirección, y la que pierde es la máquina del cliente. En la lista, la que está en uso lleva la etiqueta <strong>salida NAT</strong> al lado del estado.</p>
-
-  <h3>Las dos direcciones que no hay que tocar</h3>
-  <p>Las dos <strong>están en la lista</strong>, en estado reservada y con una nota que dice para qué. Que estén cargadas es lo que impide que alguien las dé de alta más tarde como libres y el panel se las entregue a una máquina.</p>
-  <div class="tw"><table>
-    <tr><th>Dirección</th><th>Para qué</th><th>Si se la entrega a una máquina</th></tr>
-    <tr><td>La del panel</td><td>Sirven ahí el panel, la API y el punto de conexión de la VPN</td><td>Se pierden panel y VPN a la vez, y sin panel no se puede deshacer</td></tr>
-    <tr><td>La de salida NAT</td><td>Es con la que salen a internet todas las máquinas sin IP propia</td><td>Se quedan sin internet todas juntas</td></tr>
-  </table></div>
-  <div class="note danger"><span class="t">Reservada no es lo mismo que protegida</span>
-    <p>El panel impide borrar una dirección <strong>asignada</strong>, pero una <strong>reservada</strong> se puede quitar del pool: reservar dice «no se la des a nadie», no «no la toques». Las dos de arriba están reservadas justamente porque ya las usa algo, así que antes de borrar una reservada leé para qué está — la columna de notas lo dice.</p>
-  </div>
-
-  <h3>El interruptor de la oferta</h3>
-  <p>Arriba de la lista hay un interruptor para <strong>dejar de entregar</strong> direcciones públicas. Es instantáneo y reversible, y no le saca la IP a nadie: sólo corta la entrega de direcciones nuevas. Existe para el día en que el bloque se pierda —se cae el proveedor, se vence el alquiler— sin tener que apagar el panel.</p>
-  <p>Al lado está <strong>«Quitarle la IP pública a las VMs que ya tienen una»</strong>, que es otra cosa y no se deshace: les saca la dirección a las máquinas que la tienen y la devuelve al pool, desde donde puede tomarla otra cuenta. Por eso pide confirmación y muestra antes cuántas máquinas y cuántos clientes se enteran del cambio.</p>
-  <div class="note warn"><span class="t">Ese botón no cambia el modo del panel</span>
-    <p>Es una operación sobre las máquinas que ya tienen dirección, no un interruptor de <a href="#modo">modo de operación</a>. El modo se elige en <strong>Administración → Ajustes → Modo de operación</strong>.</p>
-  </div>
-
-  <div class="note warn"><span class="t">Dar de alta una IP no la rutea para siempre</span>
-    <p>El panel agrega su ruta en caliente para que sirva enseguida, y te muestra las dos líneas que hay que copiar a la configuración del túnel para que sobreviva a un reinicio. Sin ese paso, la dirección anda hasta el próximo reboot y después desaparece sin que nada avise — ver <a href="#ruteo">Lo que el panel no administra</a>.</p>
-  </div>
-</section>
 <section id="capacidad">
   <span class="eyebrow">Operación</span>
   <h2>Capacidad y plantillas</h2>
@@ -1326,7 +894,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   </table></div>
   <figure>
     <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
+      <div class="s-bar"><span class="burger"></span><b>El ciber</b><span class="grow"></span><span class="s-avatar">L</span></div>
       <div class="s-body">
         <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i>Bridges de red</i><i class="on">Ajustes</i></div>
         <div class="s-main"><div class="s-h">Capacidad del servidor</div>
@@ -1425,7 +993,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   <p>La <strong>auditoría</strong> registra toda acción administrativa con actor, objetivo y detalle, filtrable por acción y por objetivo. Las contraseñas y tokens se enmascaran antes de guardarse.</p>
   <figure>
     <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>LuchoVMs</b><span class="grow"></span><span class="s-avatar">L</span></div>
+      <div class="s-bar"><span class="burger"></span><b>El ciber</b><span class="grow"></span><span class="s-avatar">L</span></div>
       <div class="s-body">
         <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i>Bridges de red</i><i class="on">Auditoría</i></div>
         <div class="s-main"><div class="s-h">Auditoría</div>

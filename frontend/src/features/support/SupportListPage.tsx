@@ -192,7 +192,12 @@ export function SupportListPage ({ soloMios = false }: { soloMios?: boolean }) {
         title={esStaff ? t('support.inbox.title') : t('support.title')}
         subtitle={esStaff ? t('support.inbox.subtitle') : t('support.subtitle')}
       >
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+        {/* `alignItems="center"`: sin eso el Stack en fila estira los hijos a lo
+            alto (`stretch` es el default), y el botón salía tan alto como la
+            fila entera. Y `flexShrink: 0` + `nowrap` en el botón, porque al
+            angostarse la etiqueta se partía en dos renglones y lo dejaba más
+            alto que ancho. */}
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', sm: 'center' }}>
           <TextField
             size="small"
             placeholder={t('support.list.search')}
@@ -207,7 +212,10 @@ export function SupportListPage ({ soloMios = false }: { soloMios?: boolean }) {
             <MenuItem value="">{t('admin.texts.filterAll')}</MenuItem>
             {ESTADOS.map((s) => <MenuItem key={s} value={s}>{t(`support.status.${s}`)}</MenuItem>)}
           </TextField>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAbierto(true)}>
+          <Button
+            variant="contained" startIcon={<AddIcon />} onClick={() => setAbierto(true)}
+            sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+          >
             {t('support.list.new')}
           </Button>
         </Stack>
@@ -221,7 +229,8 @@ export function SupportListPage ({ soloMios = false }: { soloMios?: boolean }) {
             icon={<SupportIcon color="disabled" sx={{ fontSize: 48 }} />}
             title={esStaff ? t('support.list.emptyAdmin') : t('support.list.empty')}
             action={!esStaff
-              ? <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAbierto(true)}>{t('support.list.new')}</Button>
+              ? <Button variant="contained" startIcon={<AddIcon />} sx={{ whiteSpace: 'nowrap' }}
+                  onClick={() => setAbierto(true)}>{t('support.list.new')}</Button>
               : undefined}
           >
             {!esStaff && t('support.list.emptyHint')}

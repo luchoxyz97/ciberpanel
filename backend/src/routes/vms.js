@@ -223,14 +223,16 @@ const openPortSchema = z.object({
   label: z.string().max(64).optional()
 })
 
-const egressSchema = z.object({ enabled: z.boolean() })
 /**
- * `console` es la consola grafica y `serial` la de texto. Los nombres internos
- * dejan de nombrar protocolos a proposito: el valor anterior era `ssh` para algo
- * que NO es SSH -- es la consola serie de libvirt -- y esa mentira sobrevivio
- * meses porque estaba escrita en el contrato.
+ * Un solo valor, y el campo se queda igual.
+ *
+ * Habia dos consolas --- la grafica y la terminal serie --- y quedo la grafica.
+ * El `kind` sobrevive porque viaja adentro del ticket y el `upgrade` lo compara
+ * contra la ruta del WebSocket: es lo que impide canjear en un canal un ticket
+ * emitido para otro. Con un solo valor la comparacion es trivial, pero el dia
+ * que haya un segundo canal ya esta puesta.
  */
-const consoleTicketSchema = z.object({ kind: z.enum(['console', 'serial']) })
+const consoleTicketSchema = z.object({ kind: z.enum(['console']) })
 
 const VM_COLUMNS = [
   'vms.id', 'vms.libvirt_uuid', 'vms.name', 'vms.owner_user_id', 'vms.template_id',
@@ -241,13 +243,14 @@ const VM_COLUMNS = [
   'vms.windows_credentials_status', 'vms.windows_credentials_detail', 'vms.windows_credentials_at',
   'vms.vcpus', 'vms.memory_mb', 'vms.disk_gb', 'vms.mac_address',
   'vms.bridge', 'vms.network_bridge_id', 'vms.private_ip',
-  'vms.spice_port',
+  'vms.spice_port', 'vms.expira_at',
+  'vms.sin_cargo', 'vms.sin_cargo_motivo',
   'sesiones.id as sesion_id', 'sesiones.vence_at as sesion_vence_at',
   'sesiones.sin_cargo as sesion_sin_cargo', 'sesiones.sin_cargo_motivo as sesion_sin_cargo_motivo',
   // El ISO montado y quien manda sobre el XML. Los dos los necesita la ficha:
   // el primero decide si el boton dice «Montar» o «Expulsar», y el segundo si
   // ese boton se muestra -- una VM adoptada del host no se puede tocar por aca.
-  'vms.mounted_iso', 'vms.kit_iso_path', 'vms.xml_gestionado_por_panel',
+  'vms.mounted_iso', 'vms.additions_montadas', 'vms.kit_iso_path', 'vms.xml_gestionado_por_panel',
   'vms.managed', 'vms.last_known_state', 'vms.state_synced_at', 'vms.created_at', 'vms.updated_at',
   'vms.billing_exempt',
   'users.email as owner_email',
@@ -275,6 +278,7 @@ function shape (row) {
     windows_credentials_at: credAt,
     sesion_id: sesionId, sesion_vence_at: sesionVenceAt,
     sesion_sin_cargo: sesionSinCargo, sesion_sin_cargo_motivo: sesionSinCargoMotivo,
+    expira_at: expiraAt, sin_cargo: sinCargo, sin_cargo_motivo: sinCargoMotivo,
     ...rest
   } = row
 
@@ -303,12 +307,34 @@ function shape (row) {
     // MySQL devuelve 0/1: sin esto, un `=== true` del lado del panel daria falso
     // y el boton de ISO no aparecería nunca.
     xml_gestionado_por_panel: Boolean(rest.xml_gestionado_por_panel),
+    // MySQL devuelve 0/1, igual que el de arriba: sin esto el interruptor de
+    // complementos aparecería siempre apagado.
+    additions_montadas: Boolean(rest.additions_montadas),
     owner: { id: ownerId, email: ownerEmail },
     // Solo cuando hay algo que decir: en Linux, y en las VMs anteriores a la
     // columna, va null y la UI no muestra nada.
     credentials: credStatus ? { status: credStatus, detail: credDetail || null, at: credAt || null } : null,
     template: templateId ? { id: templateId, name: templateName, os_family: templateOsFamily, default_user: templateDefaultUser || null } : null,
     billing_exempt: Boolean(billingExempt),
+    /**
+     * El reloj de ESTA maquina, la tenga o no.
+     *
+     * `expira_at` en null es lo normal en una maquina de trabajo: no vence. Con
+     * fecha, el barrido la APAGA al llegar --- no la borra: tiene el trabajo de
+     * alguien adentro, y borrar sola en una fecha es irreversible.
+     *
+     * `sin_cargo` congela ese vencimiento sin tocar la fecha. Van los dos
+     * campos y no uno porque son dos preguntas distintas: cuando vence, y si ese
+     * vencimiento se aplica hoy.
+     */
+    vencimiento: {
+      expira_at: expiraAt || null,
+      sin_cargo: Boolean(sinCargo),
+      sin_cargo_motivo: sinCargoMotivo || null,
+      // Ya pasada, con el beneficio puesto: es lo que hace que la pantalla pueda
+      // avisar «si le sacás esto, se apaga en menos de un minuto».
+      ya_vencida: Boolean(expiraAt && new Date(expiraAt).getTime() <= Date.now())
+    },
     /**
      * La sesion del ciber a la que pertenece esta maquina, si pertenece a una.
      *
@@ -618,6 +644,94 @@ router.delete('/:id', authorizeAny('vms.delete.own', 'vms.delete.all'), asyncHan
 }))
 
 /**
+ * El reloj de una maquina: cuando vence, y si ese vencimiento se aplica.
+ *
+ * ------------------------------------------------------------------------
+ * DOS COSAS EN UNA RUTA, Y SE PUEDEN MANDAR JUNTAS
+ * ------------------------------------------------------------------------
+ *
+ *   `expira_at`   la fecha, o `null` para que no venza nunca.
+ *   `sin_cargo`   si el vencimiento se aplica.
+ *
+ * Juntas porque el caso comun es hacer las dos de una: "vence el viernes, pero
+ * por ahora se la dejo sin cargo". Separarlas obligaria a dos llamadas y a un
+ * estado intermedio en el que la maquina se apaga entre una y otra.
+ *
+ * ------------------------------------------------------------------------
+ * SE APLICA EN CALIENTE
+ * ------------------------------------------------------------------------
+ *
+ * A diferencia de `PATCH /vms/:id`, esto NO exige la VM apagada. Son dos
+ * columnas: no tocan el XML, ni el disco, ni la red. Y el momento en que uno
+ * quiere regalar tiempo es justamente mientras la persona esta usando la
+ * maquina.
+ *
+ * ------------------------------------------------------------------------
+ * UNA FECHA YA PASADA APAGA EN EL ACTO
+ * ------------------------------------------------------------------------
+ *
+ * Sin `sin_cargo`, claro. No se espera al barrido: ese minuto es una maquina
+ * corriendo que ya se decidio que no corre mas. La respuesta lo dice en
+ * `apagada`, para que la pantalla pueda explicarlo en vez de que la VM se caiga
+ * sin motivo aparente.
+ */
+const vencimientoSchema = nonEmptyPatch(z.object({
+  // ISO 8601 con huso. La pantalla manda UTC ya resuelto: interpretar una fecha
+  // "local" del lado del servidor es depender de que las dos zonas coincidan.
+  expira_at: z.string().datetime({ offset: true }).nullable().optional(),
+  sin_cargo: z.boolean().optional(),
+  motivo: z.string().max(255).optional()
+}))
+
+router.post('/:id/vencimiento', authorize('billing.manage'), validate(vencimientoSchema), asyncHandler(async (req, res) => {
+  const vm = await loadVm(Number(req.params.id))
+
+  const patch = { updated_at: db.fn.now() }
+  if (req.body.expira_at !== undefined) {
+    patch.expira_at = req.body.expira_at ? new Date(req.body.expira_at) : null
+  }
+  if (req.body.sin_cargo !== undefined) {
+    patch.sin_cargo = req.body.sin_cargo
+    // El juego entero se limpia al quitarlo: dejar el motivo de un beneficio que
+    // ya no esta es dejar una ficha que dice que sigue.
+    patch.sin_cargo_por = req.body.sin_cargo ? req.user.id : null
+    patch.sin_cargo_desde = req.body.sin_cargo ? db.fn.now() : null
+    patch.sin_cargo_motivo = req.body.sin_cargo ? (req.body.motivo || null) : null
+  }
+  await db('vms').where({ id: vm.id }).update(patch)
+
+  const fresca = await loadVm(vm.id)
+  const yaVencida = Boolean(fresca.expira_at && new Date(fresca.expira_at).getTime() <= Date.now())
+
+  let apagada = false
+  if (yaVencida && !fresca.sin_cargo && fresca.xml_gestionado_por_panel) {
+    if ((await vmState.estadoReal(fresca)) !== 'shut off') {
+      await libvirtDomain.shutdownDomain(fresca.name)
+      await db('vms').where({ id: vm.id }).update({
+        last_known_state: 'shut off', state_synced_at: db.fn.now(), updated_at: db.fn.now()
+      })
+      apagada = true
+    }
+  }
+
+  await audit.record(req, {
+    action: 'vm.vencimiento',
+    targetType: 'vm',
+    targetId: vm.id,
+    details: {
+      expira_at_antes: vm.expira_at,
+      expira_at_despues: fresca.expira_at,
+      sin_cargo_antes: Boolean(vm.sin_cargo),
+      sin_cargo_despues: Boolean(fresca.sin_cargo),
+      motivo: req.body.motivo || null,
+      apagada_en_el_acto: apagada
+    }
+  })
+
+  return ok(res, { ...shape(await loadVm(vm.id)), ya_vencida: yaVencida, apagada })
+}))
+
+/**
  * Reinstala el sistema operativo de la VM, con la MISMA plantilla.
  *
  * Destruye el contenido del disco igual que borrar la VM, pero conserva el
@@ -694,29 +808,30 @@ const ejectIsoSchema = z.object({
 })
 
 /**
- * Las dos guardas que comparten montar y expulsar.
+ * Montar un ISO ya NO exige que el XML sea del panel.
  *
- * `xml_gestionado_por_panel` es la importante: las dos operaciones reconstruyen
- * el XML del dominio entero, y hacerlo sobre uno que escribio otro le borraria
- * todo lo que este generador no conoce. NO alcanza con mirar `managed`: una VM
- * adoptada del host pasa a `managed = true` cuando el panel empieza a
- * administrarla, y su XML sigue siendo ajeno.
+ * Lo exigia, y por eso en una maquina importada del host el boton no aparecia y
+ * la operacion daba 409. El razonamiento era correcto pero de mas: son dos cosas
+ * distintas pegadas en una.
+ *
+ *   Cambiar el CONTENIDO de la bandeja   `virsh change-media --live`. No toca el
+ *                                        XML. Se puede hacer siempre, y en
+ *                                        caliente.
+ *   Cambiar el ORDEN DE ARRANQUE         reescribe el XML entero. Eso si le
+ *                                        borraria a una VM ajena todo lo que
+ *                                        este generador no conoce.
+ *
+ * Asi que ahora `mountIso` hace la segunda solo cuando el XML es suyo, y la
+ * primera siempre. Lo que se pierde en una VM importada es poder arrancar DEL
+ * ISO --- que igual se resuelve entrando al menu de arranque del huesped ---, y
+ * eso se dice en la respuesta en vez de negar la operacion entera.
  */
-function assertPuedeCambiarMedio (vm) {
-  if (!vm.xml_gestionado_por_panel) {
-    throw ApiError.conflict(
-      'El XML de esta VM no lo escribió el panel (es una máquina adoptada del host): ' +
-      'cambiarle el medio de arranque desde acá le borraría la configuración hecha a mano.'
-    )
-  }
-}
 
 router.post('/:id/iso', authorizeAny('vms.media.manage.own', 'vms.media.manage.all'),
   validate(mountIsoSchema), asyncHandler(async (req, res) => {
     const vm = await loadVm(Number(req.params.id))
     assertVmAccess(req.user, vm, 'vms.media.manage.own', 'vms.media.manage.all')
     assertSinOperacionEnCurso(vm)
-    assertPuedeCambiarMedio(vm)
 
     const r = await vmProvisioning.mountIso(vm, req.body.iso_filename, { restartNow: req.body.restart_now })
 
@@ -726,7 +841,50 @@ router.post('/:id/iso', authorizeAny('vms.media.manage.own', 'vms.media.manage.a
       targetId: vm.id,
       details: { name: vm.name, iso: req.body.iso_filename, restarted: r.restarted }
     })
-    return ok(res, { ...shape(await loadVm(vm.id)), restarted: r.restarted, hot_applied: r.hot_applied })
+    return ok(res, {
+      ...shape(await loadVm(vm.id)),
+      restarted: r.restarted,
+      hot_applied: r.hot_applied,
+      // En una VM importada el panel no le fija el orden de arranque: el ISO
+      // esta puesto, pero para arrancar DE el hay que entrar al menu de arranque
+      // del huesped. Decirlo es la diferencia entre "no anda" y "falta un paso".
+      arranque_fijado: Boolean(vm.xml_gestionado_por_panel)
+    })
+  }))
+
+/**
+ * El CD de complementos del huesped: virtio-win, las «guest additions» de KVM.
+ *
+ * Va aparte de `/iso` y en su propia bandeja: son dos unidades distintas, y ese
+ * es el caso normal al instalar Windows --- se arranca del instalador y se le
+ * cargan los drivers desde el otro CD, sin el cual el instalador no ve el disco.
+ * Tambien se puede montar solo, sin ningun ISO de instalacion, que es lo que uno
+ * quiere en una maquina ya andando a la que le faltan el guest agent y el
+ * `spice-vdagent`.
+ */
+router.post('/:id/additions', authorizeAny('vms.media.manage.own', 'vms.media.manage.all'),
+  validate(z.object({ activo: z.boolean() })), asyncHandler(async (req, res) => {
+    const vm = await loadVm(Number(req.params.id))
+    assertVmAccess(req.user, vm, 'vms.media.manage.own', 'vms.media.manage.all')
+    assertSinOperacionEnCurso(vm)
+
+    // Esto SI reescribe el XML --- agregar una unidad no es cambiar el contenido
+    // de una que ya esta ---, asi que acá la guarda sigue valiendo.
+    if (!vm.xml_gestionado_por_panel) {
+      throw ApiError.conflict(
+        'El XML de esta VM no lo escribió el panel: agregarle una unidad de CD le borraría la configuración hecha a mano. ' +
+        'Montá el virtio-win como ISO común, que sí entra en caliente en la bandeja que ya tiene.'
+      )
+    }
+
+    const r = await vmProvisioning.setAdditions(vm, req.body.activo)
+    await audit.record(req, {
+      action: req.body.activo ? 'vm.additions.mount' : 'vm.additions.eject',
+      targetType: 'vm',
+      targetId: vm.id,
+      details: { name: vm.name }
+    })
+    return ok(res, { ...shape(await loadVm(vm.id)), requiere_reinicio: r.requiere_reinicio })
   }))
 
 router.delete('/:id/iso', authorizeAny('vms.media.manage.own', 'vms.media.manage.all'),
@@ -734,7 +892,6 @@ router.delete('/:id/iso', authorizeAny('vms.media.manage.own', 'vms.media.manage
     const vm = await loadVm(Number(req.params.id))
     assertVmAccess(req.user, vm, 'vms.media.manage.own', 'vms.media.manage.all')
     assertSinOperacionEnCurso(vm)
-    assertPuedeCambiarMedio(vm)
 
     if (!vm.mounted_iso) throw ApiError.conflict('Esta VM no tiene ningún ISO montado')
 

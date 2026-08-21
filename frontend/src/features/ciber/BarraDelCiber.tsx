@@ -17,6 +17,7 @@ import { useAuthStore } from '../../auth/store'
 import { authApi } from '../../api/endpoints'
 import { ciberApi } from '../../api/ciber'
 import { resetAppQueries } from '../../app/queryClient'
+import { useT } from '../../i18n/t'
 
 /**
  * La barra de la cara del cliente.
@@ -51,12 +52,15 @@ import { resetAppQueries } from '../../app/queryClient'
  * que nadie se pierda.
  */
 
+// La clave y no el texto: la barra se traduce como todo lo demás. Con el texto
+// escrito acá, el panel entero cambiaba de idioma menos estos dos botones.
 const DESTINOS = [
-  { a: '/ciber', texto: 'Mi compu', icono: <ComputerIcon fontSize="small" />, exacto: true },
-  { a: '/ciber/soporte', texto: 'Soporte', icono: <SupportIcon fontSize="small" />, exacto: false }
+  { a: '/ciber', clave: 'ciber.nav.myPc', icono: <ComputerIcon fontSize="small" />, exacto: true },
+  { a: '/ciber/soporte', clave: 'ciber.nav.support', icono: <SupportIcon fontSize="small" />, exacto: false }
 ]
 
 export function BarraDelCiber () {
+  const t = useT()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const user = useAuthStore((s) => s.user)
@@ -108,7 +112,7 @@ export function BarraDelCiber () {
             fontWeight: activo(d) ? 600 : 400
           }}
         >
-          {d.texto}
+          {t(d.clave)}
         </Button>
       ))}
     </>
@@ -134,7 +138,7 @@ export function BarraDelCiber () {
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
             <ScheduleIcon sx={{ fontSize: 18, opacity: 0.9 }} />
             <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-              {saldo.data ? `${saldo.data.minutos} min` : '—'}
+              {saldo.data ? t('ciber.nav.minutes', { n: saldo.data.minutos }) : '—'}
             </Typography>
           </Box>
 
@@ -145,7 +149,7 @@ export function BarraDelCiber () {
               nada visible—. El respaldo a la inicial lo trae solo, y también
               cubre la foto que ya no está. */}
           <IconButton onClick={(e) => setMenu(e.currentTarget)} size="small" sx={{ ml: 0.5, flexShrink: 0 }}
-            aria-label="Mi cuenta">
+            aria-label={t('ciber.nav.account')}>
             <UserAvatar
               name={user?.full_name} email={user?.email} avatarKey={user?.avatar_key} size={32}
               sx={{ bgcolor: (t) => alpha(t.palette.appBar.contrastText, 0.25), color: 'appBar.contrastText' }}
@@ -184,21 +188,21 @@ export function BarraDelCiber () {
             vive adentro del panel y a un cliente lo rebota `SoloAdministracion`. */}
         <MenuItem onClick={() => { setMenu(null); navigate('/ciber/perfil') }}>
           <ListItemIcon><PersonIcon fontSize="small" /></ListItemIcon>
-          Mi cuenta
+          {t('ciber.nav.account')}
         </MenuItem>
 
         {/* Sólo para quien administra: para un cliente el panel no existe. */}
         {hasPermission('vms.read.all') && (
           <MenuItem onClick={() => { setMenu(null); navigate('/') }}>
             <ListItemIcon><DashboardIcon fontSize="small" /></ListItemIcon>
-            Ir al panel
+            {t('ciber.nav.toPanel')}
           </MenuItem>
         )}
 
         <Divider />
         <MenuItem onClick={() => { setMenu(null); cerrarSesion() }}>
           <ListItemIcon><LogoutIcon fontSize="small" /></ListItemIcon>
-          Cerrar sesión
+          {t('ciber.nav.logout')}
         </MenuItem>
       </Menu>
 

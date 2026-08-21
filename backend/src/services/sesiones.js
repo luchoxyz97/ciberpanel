@@ -364,9 +364,11 @@ async function extender (sesionId, minutos) {
  * la fecha que siempre estuvo ahi y el barrido hace lo que hubiera hecho --- si
  * ya paso, la termina en la pasada siguiente.
  *
- * Devuelve tambien si la fecha guardada ya quedo en el pasado, porque quien
- * apaga el interruptor tiene derecho a saber que eso significa "se apaga en
- * menos de un minuto" y no "vuelve a tener su hora".
+ * Y si al quitarlo la fecha guardada ya paso, la sesion se termina EN EL ACTO,
+ * no en el barrido. Esperar hasta un minuto seria dejar corriendo una maquina
+ * que el administrador acaba de decidir que no corre mas --- y ese minuto, con
+ * alguien adentro, alcanza para guardar lo que estaba haciendo o para no
+ * entender por que la pantalla se apago sola despues. Se corta y se dice.
  */
 async function ponerSinCargo (sesionId, { activo, actorId, motivo = null }) {
   const sesion = await db('sesiones').where({ id: sesionId }).first()
@@ -382,10 +384,21 @@ async function ponerSinCargo (sesionId, { activo, actorId, motivo = null }) {
     : { sin_cargo: false, sin_cargo_por: null, sin_cargo_desde: null, sin_cargo_motivo: null, updated_at: db.fn.now() })
 
   const fresca = await db('sesiones').where({ id: sesionId }).first()
+  const yaVencida = Boolean(fresca.vence_at && new Date(fresca.vence_at).getTime() <= Date.now())
+
+  // El corte inmediato. `devolver: false` porque el tiempo que se estaba usando
+  // era regalado: no hay minutos pagos que acreditar --- devolverlos seria
+  // fabricar tiempo canjeable a partir de un beneficio que se acaba de quitar.
+  let terminada = false
+  if (!activo && yaVencida) {
+    await terminar(sesionId, { motivo: 'sin_tiempo', devolver: false })
+    terminada = true
+  }
+
   return {
-    sesion: fresca,
-    // Sin `sin_cargo`, ¿ya estaria vencida?
-    yaVencida: Boolean(fresca.vence_at && new Date(fresca.vence_at).getTime() <= Date.now())
+    sesion: terminada ? await db('sesiones').where({ id: sesionId }).first() : fresca,
+    yaVencida,
+    terminada
   }
 }
 

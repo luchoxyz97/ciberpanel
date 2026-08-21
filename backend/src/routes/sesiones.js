@@ -172,29 +172,100 @@ router.post('/:id/extender', validate(extenderSchema), asyncHandler(async (req, 
 /**
  * Correr la caducidad de una sesion ajena. Exclusivo de administracion.
  *
+ * ------------------------------------------------------------------------
+ * DOS FORMAS, Y SON DISTINTAS
+ * ------------------------------------------------------------------------
+ *
+ *   `minutos`    suma o resta al vencimiento actual (con signo).
+ *   `vence_at`   pone la fecha exacta.
+ *
+ * Va una o la otra, nunca las dos. Sumar es lo de todos los dias --- "dale media
+ * hora mas" --- y por eso queda; poner la fecha existe para el caso en que uno
+ * sabe A QUE HORA tiene que terminar y no cuanto falta: "hasta las 18", "hasta
+ * el viernes". Calcular la resta a mano para expresarlo en minutos es donde se
+ * pone un cero de mas.
+ *
  * Va auditado y con el motivo obligatorio: regalar tiempo es una operacion con
  * consecuencia economica, y en dos meses "¿por que esta sesion duro cuatro
  * horas?" tiene que tener respuesta.
+ *
+ * ------------------------------------------------------------------------
+ * PONER UNA FECHA PASADA CORTA LA MAQUINA EN EL ACTO
+ * ------------------------------------------------------------------------
+ *
+ * Es la misma regla que quitar el «sin cargo» vencido, y por el mismo motivo:
+ * esperar al barrido deja hasta un minuto una maquina corriendo que ya se
+ * decidio que no corre mas. Se corta y la respuesta lo dice (`terminada`).
  */
-router.post('/:id/ajustar', authorize('billing.manage'), validate(z.object({
-  minutos: z.coerce.number().int().min(-24 * 60).max(24 * 60),
+const ajustarSchema = z.object({
+  minutos: z.coerce.number().int().min(-100000).max(100000).optional(),
+  // ISO 8601. La pantalla manda la fecha en UTC ya resuelta: interpretar una
+  // fecha "local" del lado del servidor es depender de que las dos zonas
+  // coincidan, y no coinciden.
+  vence_at: z.string().datetime({ offset: true }).optional(),
   motivo: z.string().min(3).max(255)
-})), asyncHandler(async (req, res) => {
-  const sesion = await db('sesiones').where({ id: Number(req.params.id) }).first()
-  if (!sesion || sesion.estado !== 'activa') throw ApiError.conflict('La sesión no está activa')
+}).refine(
+  (b) => (b.minutos === undefined) !== (b.vence_at === undefined),
+  { message: 'Mandá `minutos` (sumar o restar) o `vence_at` (la fecha exacta), no las dos ni ninguna' }
+)
 
-  await db('sesiones').where({ id: sesion.id }).update({
-    vence_at: db.raw('DATE_ADD(vence_at, INTERVAL ? SECOND)', [Math.round(req.body.minutos * 60)]),
-    minutos_asignados: Number(sesion.minutos_asignados) + req.body.minutos,
-    updated_at: db.fn.now()
-  })
+router.post('/:id/ajustar', authorize('billing.manage'), validate(ajustarSchema), asyncHandler(async (req, res) => {
+  const id = Number(req.params.id)
+  const sesion = await db('sesiones').where({ id }).first()
+  if (!sesion || !['activa', 'preparando'].includes(sesion.estado)) {
+    throw ApiError.conflict('La sesión no está activa')
+  }
+
+  const porMinutos = req.body.minutos !== undefined
+  await db('sesiones').where({ id }).update(porMinutos
+    ? {
+        vence_at: db.raw('DATE_ADD(vence_at, INTERVAL ? SECOND)', [Math.round(req.body.minutos * 60)]),
+        minutos_asignados: Number(sesion.minutos_asignados) + req.body.minutos,
+        updated_at: db.fn.now()
+      }
+    : {
+        vence_at: new Date(req.body.vence_at),
+        // `minutos_asignados` sigue a la fecha: es lo que se entrego, y dejarlo
+        // viejo haria que el proximo ajuste por minutos partiera de un numero
+        // que no describe nada. Se recalcula contra la entrega, no contra ahora:
+        // "cuanto dura esta sesion en total" no cambia porque uno mire tarde.
+        minutos_asignados: Math.max(0, Math.round(
+          (new Date(req.body.vence_at).getTime() - new Date(sesion.entregada_at || sesion.created_at).getTime()) / 60000
+        )),
+        updated_at: db.fn.now()
+      })
+
+  const fresca = await db('sesiones').where({ id }).first()
+  const yaVencida = Boolean(fresca.vence_at && new Date(fresca.vence_at).getTime() <= Date.now())
+
+  // Una fecha en el pasado sobre una sesion que NO esta sin cargo es un apagado
+  // pedido. Con `sin_cargo` puesto no se corta: el beneficio es justamente que
+  // el vencimiento no se aplica, y correr la fecha por abajo no lo levanta.
+  let terminada = false
+  if (yaVencida && !fresca.sin_cargo) {
+    await sesiones.terminar(id, { motivo: 'sin_tiempo', devolver: false })
+    terminada = true
+  }
+
   await audit.record(req, {
     action: 'sesion.ajustar',
     targetType: 'sesion',
-    targetId: sesion.id,
-    details: { minutos: req.body.minutos, motivo: req.body.motivo, usuario: sesion.user_id }
+    targetId: id,
+    details: {
+      modo: porMinutos ? 'minutos' : 'fecha',
+      minutos: req.body.minutos ?? null,
+      vence_at_antes: sesion.vence_at,
+      vence_at_despues: fresca.vence_at,
+      motivo: req.body.motivo,
+      usuario: sesion.user_id,
+      terminada_en_el_acto: terminada
+    }
   })
-  return ok(res, forma(await db('sesiones').where({ id: sesion.id }).first()))
+  return ok(res, {
+    ...forma(await db('sesiones').where({ id }).first()),
+    ya_vencida: yaVencida,
+    terminada
+  })
 }))
 
 /**
@@ -205,10 +276,11 @@ router.post('/:id/ajustar', authorize('billing.manage'), validate(z.object({
  * siempre estuvo guardada y el barrido hace lo que hubiera hecho sin el regalo
  * --- si esa fecha ya paso, la termina en la pasada siguiente, que es un minuto.
  *
- * Por eso la respuesta trae `ya_vencida`: quien apaga el interruptor tiene que
- * saber si acaba de programar un apagado inmediato o si a la persona todavia le
- * queda su hora. Que se apague una maquina que se creia viva es la sorpresa que
- * este campo evita.
+ * Y si al quitarlo la fecha guardada ya paso, la maquina se corta EN EL ACTO ---
+ * `terminada` en la respuesta lo dice. No se espera al barrido: ese minuto, con
+ * alguien adentro, es una maquina corriendo que el administrador ya decidio que
+ * no corre mas. `ya_vencida` viaja igual porque es el motivo, y la pantalla
+ * tiene que poder explicar por que se apago.
  *
  * Motivo obligatorio al PRENDERLO y no al apagarlo: conceder es lo que hay que
  * poder explicar despues; sacar un beneficio es volver al estado normal.
@@ -235,10 +307,11 @@ router.post('/:id/sin-cargo', authorize('billing.manage'), validate(z.object({
       // La fecha que quedo guardada abajo del regalo. Es el dato que hace
       // auditable la operacion: sin el, no se puede saber cuanto se regalo.
       vence_at: r.sesion.vence_at,
-      ya_vencida: r.yaVencida
+      ya_vencida: r.yaVencida,
+      terminada_en_el_acto: r.terminada
     }
   })
-  return ok(res, { ...forma(r.sesion), ya_vencida: r.yaVencida })
+  return ok(res, { ...forma(r.sesion), ya_vencida: r.yaVencida, terminada: r.terminada })
 }))
 
 /** El estado de las dos colas. Lo mira la pantalla de espera y la de administración. */

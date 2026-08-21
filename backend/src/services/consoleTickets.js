@@ -47,7 +47,9 @@ const TTL_MS = 60_000
 const tickets = new Map()
 
 /**
- * @param {'console'|'serial'} kind
+ * @param {'console'} kind Queda el parametro aunque hoy haya un solo valor: el
+ *   ticket lo lleva adentro y el `upgrade` lo compara contra la ruta, que es lo
+ *   que impide canjear en un canal un ticket emitido para otro.
  */
 function issue (vmId, kind, userId) {
   const ticket = crypto.randomBytes(24).toString('base64url')
