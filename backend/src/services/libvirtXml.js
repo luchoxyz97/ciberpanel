@@ -205,15 +205,22 @@ function buildDomainXml (opts) {
            jpeg/zlib auto  el servidor decide por region segun lo que le convenga.
            playback on     el audio viaja en OPUS y no en PCM crudo. Son ~64 kbit/s
                            contra ~1,4 Mbit/s: la diferencia mas grande de la lista.
-           streaming filter  detecta las zonas que se comportan como video y las
-                           manda como video en vez de como mapa de bits. -->
+           streaming all   trata como VIDEO toda zona que cambia seguido, no solo
+                           las que un heuristico da por video. Con filter, las
+                           animaciones de escritorio — una ventana que se
+                           minimiza, un menu que se desvanece — no entran en el
+                           heuristico y viajan como mapas de bits, uno por cuadro:
+                           mucho mas ancho de banda y se sienten a los tirones.
+                           El precio es que un texto que se desplaza puede verse
+                           un instante borroso; sobre un enlace de 30 ms es un
+                           cambio que conviene. -->
     <graphics type='spice' port='-1' autoport='yes' listen='${escapeXmlAttr(consoleListenAddr)}'>
       <listen type='address' address='${escapeXmlAttr(consoleListenAddr)}'/>
       <image compression='auto_glz'/>
       <jpeg compression='auto'/>
       <zlib compression='auto'/>
       <playback compression='on'/>
-      <streaming mode='filter'/>
+      <streaming mode='all'/>
     </graphics>
     <!-- ram y vram explicitos y no por defecto: con los 16 MB que qemu asume
          para vgamem, una pantalla de 2560x1440 a 32 bits no entra y el huesped

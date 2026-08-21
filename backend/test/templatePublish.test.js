@@ -29,7 +29,7 @@ function hechosSanos (extra = {}) {
     memoryMb: 4096,
     vmName: 'plantilla-mint',
     inspeccion: { family: 'linux', name: 'Linux Mint 22.3', variant: 'linuxmint', windowsBranch: null },
-    marcas: { provisionador: true, guestAgent: true, virtio: true, spiceAgent: true },
+    marcas: { provisionador: true, guestAgent: true, virtio: true, spiceAgent: true, tieneEscritorio: true },
     sysprepHecho: null,
     tieneBackingFile: false,
     seInspecciono: true,
@@ -101,7 +101,7 @@ test('un disco sin sistema operativo no es una plantilla, y ahi no hay nada que 
 test('sin cloud-init el provisionador es "none" y se avisa que el clon no recibe IP ni contraseña', () => {
   const r = templatePublish.decidirPreflight(hechosSanos({
     inspeccion: { family: 'linux', name: 'Debian 13', variant: 'debian', windowsBranch: null },
-    marcas: { provisionador: false, guestAgent: true, virtio: true, spiceAgent: true }
+    marcas: { provisionador: false, guestAgent: true, virtio: true, spiceAgent: true, tieneEscritorio: true }
   }))
   assert.deepEqual(r.problemas, [])
   assert.equal(r.sugerido.provisioner, 'none')
@@ -113,7 +113,7 @@ test('sin cloud-init el provisionador es "none" y se avisa que el clon no recibe
 test('en Windows la marca que se busca es cloudbase-init, no cloud-init', () => {
   const conCloudbase = templatePublish.decidirPreflight(hechosSanos({
     inspeccion: { family: 'windows', name: 'Windows 10 Enterprise LTSC', variant: null, windowsBranch: 'client' },
-    marcas: { provisionador: true, guestAgent: true, virtio: true, spiceAgent: true },
+    marcas: { provisionador: true, guestAgent: true, virtio: true, spiceAgent: true, tieneEscritorio: true },
     sysprepHecho: true
   }))
   assert.equal(conCloudbase.sugerido.provisioner, 'cloudbase-init')
@@ -124,7 +124,7 @@ test('en Windows la marca que se busca es cloudbase-init, no cloud-init', () => 
 
 test('sin agente de invitado se avisa: el panel se queda sin poder mirar adentro del clon', () => {
   const r = templatePublish.decidirPreflight(hechosSanos({
-    marcas: { provisionador: true, guestAgent: false, virtio: true, spiceAgent: true }
+    marcas: { provisionador: true, guestAgent: false, virtio: true, spiceAgent: true, tieneEscritorio: true }
   }))
   assert.ok(r.avisos.some((a) => /agente de invitado/.test(a)))
 })
@@ -132,7 +132,7 @@ test('sin agente de invitado se avisa: el panel se queda sin poder mirar adentro
 test('un Windows sin rastro de sysprep se avisa por el SID compartido, pero no bloquea', () => {
   const r = templatePublish.decidirPreflight(hechosSanos({
     inspeccion: { family: 'windows', name: 'Windows 7', variant: null, windowsBranch: 'client' },
-    marcas: { provisionador: true, guestAgent: true, virtio: true, spiceAgent: true },
+    marcas: { provisionador: true, guestAgent: true, virtio: true, spiceAgent: true, tieneEscritorio: true },
     sysprepHecho: false
   }))
   assert.deepEqual(r.problemas, [])
@@ -147,7 +147,7 @@ test('un Windows sin rastro de sysprep se avisa por el SID compartido, pero no b
 test('no haber podido comprobar sysprep no es lo mismo que no haberlo corrido', () => {
   const r = templatePublish.decidirPreflight(hechosSanos({
     inspeccion: { family: 'windows', name: 'Windows 7', variant: null, windowsBranch: 'client' },
-    marcas: { provisionador: true, guestAgent: true, virtio: true, spiceAgent: true },
+    marcas: { provisionador: true, guestAgent: true, virtio: true, spiceAgent: true, tieneEscritorio: true },
     sysprepHecho: null
   }))
   assert.ok(!r.avisos.some((a) => /SID/.test(a)))
@@ -247,16 +247,51 @@ test('un caracter que no se puede tipear aborta la traduccion, no se omite', () 
 // Sellado
 // --------------------------------------------------------------------------
 
-/**
- * `cloud-init` es la operacion mas importante de la lista: sin borrar
- * `/var/lib/cloud`, cloud-init cree que ya corrio y los clones arrancan sin
- * contraseña y sin red. Es exactamente el sintoma de "la plantilla no anda".
- */
-test('el sellado borra el estado de cloud-init, la identidad y las claves de host', () => {
+test('el sellado borra la identidad y las claves de host', () => {
   const ops = templatePublish.OPERACIONES_SELLADO.split(',')
-  for (const obligatoria of ['cloud-init', 'machine-id', 'ssh-hostkeys']) {
+  for (const obligatoria of ['machine-id', 'ssh-hostkeys']) {
     assert.ok(ops.includes(obligatoria), `falta la operacion de sellado "${obligatoria}"`)
   }
+})
+
+/**
+ * Borrar `/var/lib/cloud` es LO MAS IMPORTANTE del sellado: si queda, cloud-init
+ * cree que ya corrio y los clones arrancan sin contraseña y sin red -- el
+ * sintoma que hace pensar que "la plantilla no anda".
+ *
+ * Va por `--delete` y no como operacion porque `virt-sysprep` no trae una para
+ * esto, que es justo lo que se descubrio tarde (ver el test de abajo).
+ */
+test('el sellado borra el estado de cloud-init', () => {
+  assert.ok(templatePublish.RUTAS_A_BORRAR.includes('/var/lib/cloud'))
+})
+
+/**
+ * EL TEST QUE FALTABA, y que habria ahorrado una republicacion fallida de las
+ * tres plantillas Linux del catalogo.
+ *
+ * La lista llevaba `cloud-init`, que suena a operacion de sellado y **no es una
+ * operacion de virt-sysprep**. Una sola invalida hace fallar el comando ENTERO,
+ * asi que el sellado -- y con el la publicacion de cualquier plantilla Linux --
+ * fallaba siempre, y solo se veia al final de una conversion de varios minutos.
+ *
+ * Se saltea donde no este la herramienta: es lo unico de esta suite que depende
+ * del host, y vale la excepcion porque es exactamente el desacuerdo entre lo que
+ * el codigo cree y lo que el host tiene.
+ */
+test('todas las operaciones de sellado existen de verdad en virt-sysprep', (t) => {
+  const { execFileSync } = require('node:child_process')
+  let salida
+  try {
+    salida = execFileSync('virt-sysprep', ['--list-operations'], { encoding: 'utf8' })
+  } catch {
+    return t.skip('virt-sysprep no esta instalado en este host')
+  }
+  const disponibles = new Set(
+    salida.split('\n').map((l) => l.trim().split(/\s+/)[0]).filter(Boolean)
+  )
+  const inventadas = templatePublish.OPERACIONES_SELLADO.split(',').filter((o) => !disponibles.has(o))
+  assert.deepEqual(inventadas, [], `virt-sysprep no conoce: ${inventadas.join(', ')}`)
 })
 
 test('la lista de sellado es explicita y no delega en los defaults de libguestfs', () => {
@@ -278,11 +313,11 @@ test('la lista de sellado es explicita y no delega en los defaults de libguestfs
 test('en Linux, cloud-guest-utils y qemu-utils no cuentan como cloud-init ni como agente', () => {
   assert.deepEqual(
     templatePublish.marcasDeLinux(['cloud-guest-utils', 'qemu-utils', 'grub-cloud-amd64']),
-    { provisionador: false, guestAgent: false, spiceAgent: false, virtio: true }
+    { provisionador: false, guestAgent: false, spiceAgent: false, tieneEscritorio: false, virtio: true }
   )
   assert.deepEqual(
     templatePublish.marcasDeLinux(['cloud-init', 'qemu-guest-agent', 'spice-vdagent']),
-    { provisionador: true, guestAgent: true, spiceAgent: true, virtio: true }
+    { provisionador: true, guestAgent: true, spiceAgent: true, tieneEscritorio: false, virtio: true }
   )
 })
 
@@ -309,7 +344,7 @@ test('en Windows el listado de aplicaciones son GUIDs: la deteccion va por direc
   // Por directorios, que es lo que realmente dejan los tres instaladores.
   assert.deepEqual(
     templatePublish.marcasSegunDirectorios(['Cloudbase Solutions', 'Qemu-ga', 'Virtio-Win', 'SPICE Guest Tools', 'Windows NT']),
-    { provisionador: true, guestAgent: true, virtio: true, spiceAgent: true }
+    { provisionador: true, guestAgent: true, virtio: true, spiceAgent: true, tieneEscritorio: true }
   )
 })
 
@@ -321,7 +356,7 @@ test('en Windows el listado de aplicaciones son GUIDs: la deteccion va por direc
 test('un Windows sin drivers virtio se avisa: sus clones no van a poder arrancar', () => {
   const r = templatePublish.decidirPreflight(hechosSanos({
     inspeccion: { family: 'windows', name: 'Windows 8.1', variant: null, windowsBranch: 'client' },
-    marcas: { provisionador: true, guestAgent: true, virtio: false, spiceAgent: true },
+    marcas: { provisionador: true, guestAgent: true, virtio: false, spiceAgent: true, tieneEscritorio: true },
     sysprepHecho: true
   }))
   assert.deepEqual(r.problemas, [])
@@ -362,9 +397,29 @@ test('lo terminado deja de ocupar el turno', () => {
  */
 test('sin el agente de escritorio se avisa: la pantalla no va a seguir a la ventana', () => {
   const r = templatePublish.decidirPreflight(hechosSanos({
-    marcas: { provisionador: true, guestAgent: true, virtio: true, spiceAgent: false }
+    marcas: { provisionador: true, guestAgent: true, virtio: true, spiceAgent: false, tieneEscritorio: true }
   }))
   assert.deepEqual(r.problemas, [])
   const aviso = r.avisos.find((a) => /tamaño de la ventana/.test(a))
   assert.ok(aviso)
+})
+
+/**
+ * Un aviso que aparece SIEMPRE es un aviso que se aprende a ignorar. El agente
+ * de escritorio aplica la resolucion a traves del servidor grafico: en una
+ * imagen cloud sin escritorio no hay a quien pedirle nada, y avisar sobre una
+ * consola de TEXTO no significa nada.
+ */
+test('no se avisa por el agente de escritorio en una imagen sin escritorio', () => {
+  const r = templatePublish.decidirPreflight(hechosSanos({
+    marcas: { provisionador: true, guestAgent: true, virtio: true, spiceAgent: false, tieneEscritorio: false }
+  }))
+  assert.ok(!r.avisos.some((a) => /agente de escritorio/.test(a)))
+})
+
+test('las señales de escritorio se leen de los paquetes instalados', () => {
+  assert.equal(templatePublish.marcasDeLinux(['cloud-init', 'qemu-guest-agent']).tieneEscritorio, false)
+  assert.equal(templatePublish.marcasDeLinux(['xfce4-session', 'xserver-xorg-core']).tieneEscritorio, true)
+  // Windows siempre: incluso Server Core tiene una sesion grafica minima.
+  assert.equal(templatePublish.marcasSegunDirectorios(['Windows NT']).tieneEscritorio, true)
 })

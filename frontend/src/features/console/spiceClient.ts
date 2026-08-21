@@ -155,17 +155,61 @@ export class ConsolaRemota {
     window.setTimeout(() => observador.disconnect(), 30_000)
   }
 
-  /** Devuelve si quedó sonando. `false` también cuando todavía no hay canal de audio. */
-  async setSonido (encendido: boolean): Promise<boolean> {
+  /**
+   * Enciende o apaga el sonido, y dice QUE PASO.
+   *
+   * Devolver un simple `false` era un error: la pantalla no podia distinguir
+   * "este navegador no sabe reproducirlo" de "esta VM todavia no negoció el
+   * canal de sonido", y terminaba culpando al navegador en los dos casos. Son
+   * problemas distintos y se arreglan distinto.
+   *
+   * Sobre pedir permiso: **para REPRODUCIR audio no hay ningun permiso que
+   * pedirle al navegador**. El permiso existe para el microfono y la camara, no
+   * para la salida. Lo que hay es la politica de autoplay, que exige que la
+   * reproduccion empiece dentro de un gesto del usuario — y eso es exactamente
+   * lo que este metodo aprovecha al llamarse desde el clic del boton.
+   */
+  async setSonido (encendido: boolean): Promise<'ok' | 'apagado' | 'sin-soporte' | 'sin-canal' | 'bloqueado'> {
+    if (!encendido) {
+      const a = this.elementoDeAudio
+      if (a) a.muted = true
+      return 'apagado'
+    }
+
+    // El cliente solo ofrece Opus si el navegador puede reproducirlo; si no,
+    // ni siquiera anuncia la capacidad y el servidor nunca abre el canal. Asi
+    // que la ausencia de soporte se comprueba ACA, donde todavia se puede decir
+    // por que, y no se deduce de que falte el elemento.
+    if (!ConsolaRemota.soportaAudio()) return 'sin-soporte'
+
     const audio = this.elementoDeAudio
-    if (!audio) return false
-    audio.muted = !encendido
-    if (encendido) {
+    if (!audio) return 'sin-canal'
+
+    audio.muted = false
+    try {
       // `play()` acá adentro es lo que aprovecha el gesto del usuario: la
       // política de autoplay mira quién originó la llamada.
-      try { await audio.play() } catch { return false }
+      await audio.play()
+    } catch {
+      audio.muted = true
+      return 'bloqueado'
     }
-    return encendido
+    return 'ok'
+  }
+
+  /**
+   * Si el navegador puede reproducir el audio de la consola.
+   *
+   * Es la misma comprobación que hace el cliente antes de anunciar la capacidad
+   * de Opus, y la que decide si el servidor abre el canal.
+   *
+   * El caso real que esto separa: **Safari en iPhone no expone `MediaSource`**
+   * (usa `ManagedMediaSource`), así que ahí no hay audio y no es culpa de la VM
+   * ni del panel.
+   */
+  static soportaAudio (): boolean {
+    if (typeof window === 'undefined' || !('MediaSource' in window)) return false
+    return MediaSource.isTypeSupported('audio/webm; codecs="opus"')
   }
 
   get hayAudio () { return Boolean(this.elementoDeAudio) }

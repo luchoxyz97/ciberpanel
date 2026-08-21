@@ -80,7 +80,7 @@ test('respecto del XML original: el arranque por dispositivo y la consola nueva'
     "<jpeg compression='auto'/>",
     "<zlib compression='auto'/>",
     "<playback compression='on'/>",
-    "<streaming mode='filter'/>",
+    "<streaming mode='all'/>",
     "<model type='qxl' ram='65536' vram='65536' vgamem='16384' heads='1'/>",
     // Audio de verdad.
     "<sound model='ich9'/>",

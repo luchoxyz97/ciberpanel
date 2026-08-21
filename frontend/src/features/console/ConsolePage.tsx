@@ -14,6 +14,8 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopyOutlined'
 import VolumeUpIcon from '@mui/icons-material/VolumeUpOutlined'
 import VolumeOffIcon from '@mui/icons-material/VolumeOffOutlined'
 import FitScreenIcon from '@mui/icons-material/FitScreenOutlined'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import ExpandLessIcon from '@mui/icons-material/ExpandLess'
 import { useQuery } from '@tanstack/react-query'
 // Sin esta hoja de estilos xterm renderiza las filas superpuestas y la consola
 // de texto queda ilegible.
@@ -75,6 +77,14 @@ export function ConsolePage () {
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [sonando, setSonando] = useState(false)
   const [hayAgente, setHayAgente] = useState(false)
+  /**
+   * En pantalla completa la barra se esconde, como hacen los clientes de
+   * escritorio remoto de escritorio. Lo que se busca es que la pantalla del
+   * huesped ocupe TODO: si la barra se queda, en un monitor de 1080p le come
+   * cincuenta píxeles de alto y el escritorio de adentro nunca coincide con el
+   * de afuera, que es justo la sensación que se busca.
+   */
+  const [barraVisible, setBarraVisible] = useState(true)
 
   // Refs y no estado: cambiarlos no debe disparar un re-render que remonte el
   // contenedor y mate la sesión.
@@ -86,6 +96,7 @@ export function ConsolePage () {
   const vistaRef = useRef<Vista>({ ...VISTA_INICIAL })
 
   const mountId = useMemo(() => `consola-${vmId}`, [vmId])
+  const enConsola = mode === 'console'
 
   const vmQuery = useQuery({ queryKey: qk.vm(vmId), queryFn: () => vmsApi.get(vmId) })
   const connQuery = useQuery({ queryKey: [...qk.vm(vmId), 'connection'], queryFn: () => vmsApi.connection(vmId) })
@@ -136,8 +147,12 @@ export function ConsolePage () {
   }, [])
 
   const connect = useCallback(async () => {
-    if (mode === 'rdp') return
+    // El desmontaje va PRIMERO y para cualquier modo, incluido RDP. Antes esta
+    // funcion salia por la puerta de atras al ver `rdp` y la sesion de consola
+    // quedaba viva: sus canales abiertos, su audio sonando y su lienzo colgado
+    // del contenedor. Cambiar de pestaña tiene que cerrar lo anterior, siempre.
     teardown()
+    if (mode === 'rdp') return
     setError(null)
     setStatus('connecting')
 
@@ -186,13 +201,10 @@ export function ConsolePage () {
           }
         })
 
-        const onResize = () => pedirResolucion()
-        window.addEventListener('resize', onResize)
-
-        cleanupRef.current = () => {
-          window.removeEventListener('resize', onResize)
-          desinstalar()
-        }
+        // El cambio de tamaño NO se escucha acá: lo cubren los `ResizeObserver`
+        // de más abajo, que además ven lo que `window.resize` no ve -- abrir el
+        // teclado en pantalla, por ejemplo.
+        cleanupRef.current = desinstalar
       } else {
         const [{ Terminal }, { FitAddon }] = await Promise.all([
           import('@xterm/xterm'),
@@ -253,20 +265,21 @@ export function ConsolePage () {
     const consola = consolaRef.current
     const marco = viewportRef.current
     if (!consola || !marco) return
-    if (esChica) {
-      consola.resize(RESOLUCION_MOVIL.ancho, RESOLUCION_MOVIL.alto)
-      window.setTimeout(ajustar, 400)
-    } else {
-      consola.resize(marco.clientWidth, marco.clientHeight)
-      window.setTimeout(() => setVista({ ...VISTA_INICIAL }), 400)
-    }
-  }, [esChica, ajustar, setVista])
+    if (esChica) consola.resize(RESOLUCION_MOVIL.ancho, RESOLUCION_MOVIL.alto)
+    else consola.resize(marco.clientWidth, marco.clientHeight)
+    // No hace falta encuadrar acá: cuando el huésped acepte la resolución, el
+    // lienzo cambia de tamaño y el observador de abajo lo encuadra solo. Antes
+    // esto era un `setTimeout` de 400 ms adivinando cuánto tarda el huésped.
+  }, [esChica])
 
   // Conecta al entrar y cada vez que se cambia de pestaña. El cleanup del
   // efecto es lo que garantiza que no queden dos sesiones vivas a la vez.
   useEffect(() => {
-    if (mode !== 'rdp') connect()
-    return () => { cleanupRef.current?.(); cleanupRef.current = null; consolaRef.current?.stop() }
+    connect()
+    // `teardown` y no solo el cleanup: hay que soltar TODO -- la conexion, el
+    // adaptador del teclado, los gestos y el contenido del contenedor --, o al
+    // volver a la pestaña de consola quedarian dos sesiones vivas.
+    return teardown
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, vmId])
 
@@ -291,12 +304,96 @@ export function ConsolePage () {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn])
 
+  /**
+   * Reencuadre automático.
+   *
+   * Encuadrar a mano es lo que hacía incómodo abrir el teclado en pantalla: la
+   * consola quedaba cortada y había que apretar «Ajustar». Y no es solo el
+   * teclado — pasa igual al rotar el teléfono, al entrar a pantalla completa, y
+   * cuando el huésped cambia de resolución.
+   *
+   * Los cuatro casos son lo mismo mirado de cerca: **algo cambió de tamaño**. Un
+   * `ResizeObserver` sobre el marco los cubre a todos, incluidos los que ni
+   * siquiera disparan un `resize` de ventana, que es justamente el del teclado.
+   *
+   * El segundo observador mira el LIENZO: cuando el huésped acepta un cambio de
+   * resolución, el tamaño lo cambia el cliente por su cuenta y no hay evento del
+   * navegador que lo anuncie.
+   *
+   * No hay bucle: `ajustar` aplica una transformación CSS, y las
+   * transformaciones no cambian la caja de contenido que el observador mira.
+   */
+  useEffect(() => {
+    if (!enConsola) return
+    const marco = viewportRef.current
+    const contenedor = mountRef.current
+    if (!marco || !contenedor) return
+
+    let pendiente = 0
+    const reencuadrar = () => {
+      // Un cuadro de gracia: el observador puede dispararse en mitad del
+      // relayout, y medir ahí da el tamaño de antes.
+      window.cancelAnimationFrame(pendiente)
+      pendiente = window.requestAnimationFrame(ajustar)
+    }
+
+    const observadorDelMarco = new ResizeObserver(reencuadrar)
+    observadorDelMarco.observe(marco)
+
+    const observadorDelLienzo = new ResizeObserver(reencuadrar)
+    observadorDelLienzo.observe(contenedor)
+
+    return () => {
+      window.cancelAnimationFrame(pendiente)
+      observadorDelMarco.disconnect()
+      observadorDelLienzo.disconnect()
+    }
+  }, [enConsola, ajustar, status])
+
+  /**
+   * Y en una pantalla ancha, además de encuadrar, se le pide al huésped la
+   * resolución nueva: ahí el objetivo no es que la pantalla entre sino que ocupe
+   * la ventana exacta, sin bordes ni escalado.
+   *
+   * Esto escucha la VENTANA y no el marco, y la diferencia importa: abrir el
+   * teclado en pantalla también achica el marco, y pedirle al huésped que se
+   * achique por eso le reordenaría los iconos del escritorio cada vez que se
+   * abre y se cierra el teclado. Ahí lo que corresponde es **encuadrar** —que ya
+   * lo hace el observador de arriba—, no cambiarle la resolución.
+   *
+   * Con rebote de 250 ms porque arrastrar el borde de una ventana dispara
+   * decenas de eventos y cada uno es un pedido al agente del huésped.
+   */
+  useEffect(() => {
+    if (!enConsola || esChica || status !== 'connected') return
+
+    let temporizador = 0
+    const alCambiarLaVentana = () => {
+      window.clearTimeout(temporizador)
+      temporizador = window.setTimeout(pedirResolucion, 250)
+    }
+    window.addEventListener('resize', alCambiarLaVentana)
+    document.addEventListener('fullscreenchange', alCambiarLaVentana)
+    return () => {
+      window.clearTimeout(temporizador)
+      window.removeEventListener('resize', alCambiarLaVentana)
+      document.removeEventListener('fullscreenchange', alCambiarLaVentana)
+    }
+  }, [enConsola, esChica, status, pedirResolucion])
+
   // El estado de pantalla completa sale del EVENTO del navegador y nunca del
   // clic. Se entra y se sale también por fuera del botón —ESC y F11 son del
   // navegador y no se pueden interceptar—, así que si el icono se actualizara en
   // el handler quedaría mintiendo apenas el usuario use el teclado.
   useEffect(() => {
-    const sync = () => setIsFullscreen(Boolean(document.fullscreenElement))
+    const sync = () => {
+      const completa = Boolean(document.fullscreenElement)
+      setIsFullscreen(completa)
+      // Entrar la esconde y salir la devuelve. Fuera de pantalla completa la
+      // barra siempre se ve: ahí no molesta y esconderla obligaría a descubrir
+      // un gesto para algo que no hacía falta.
+      setBarraVisible(!completa)
+    }
     document.addEventListener('fullscreenchange', sync)
     sync()
     return () => document.removeEventListener('fullscreenchange', sync)
@@ -317,8 +414,16 @@ export function ConsolePage () {
   const alternarSonido = useCallback(async () => {
     const consola = consolaRef.current
     if (!consola) return
-    if (!consola.hayAudio) { setError(t('console.soundUnsupported')); return }
-    setSonando(await consola.setSonido(!sonando))
+
+    const r = await consola.setSonido(!sonando)
+    setSonando(r === 'ok')
+    // Cada motivo tiene su propio texto: antes los tres decían «este navegador
+    // no puede», que en dos de los tres casos era falso y mandaba a mirar donde
+    // no era.
+    if (r === 'sin-soporte') setError(t('console.soundUnsupported'))
+    else if (r === 'sin-canal') setError(t('console.soundNoChannel'))
+    else if (r === 'bloqueado') setError(t('console.soundBlocked'))
+    else setError(null)
   }, [sonando, t])
 
   const statusChip = {
@@ -332,16 +437,33 @@ export function ConsolePage () {
     navigator.clipboard.writeText(value).then(() => setCopied(true)).catch(() => {})
   }
 
-  const enConsola = mode === 'console'
-
   return (
     <Box sx={{ height: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: 'console.surface' }}>
-      {/* Barra superior. `flexWrap` con `useFlexGap` es lo que hace que en un
-          teléfono los controles bajen a una segunda fila en vez de comprimirse
-          hasta ser intocables. */}
+      {/*
+        Barra superior. `flexWrap` con `useFlexGap` es lo que hace que en un
+        teléfono los controles bajen a una segunda fila en vez de comprimirse
+        hasta ser intocables.
+
+        En pantalla completa deja de ocupar lugar y pasa a FLOTAR sobre la
+        pantalla del huésped: `position: absolute` y no `sticky`, porque lo que
+        se busca es que el escritorio de adentro mida exactamente lo mismo que el
+        monitor de afuera. Con la barra empujando, nunca coinciden.
+      */}
       <Stack
         direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap
-        sx={{ px: { xs: 1, sm: 2 }, py: 1, bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider' }}
+        sx={{
+          px: { xs: 1, sm: 2 }, py: 1, bgcolor: 'background.paper',
+          borderBottom: 1, borderColor: 'divider',
+          ...(isFullscreen && {
+            position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10,
+            // Un poco translúcida: deja ver que abajo sigue estando la pantalla
+            // y que la barra está por encima, no en lugar de ella.
+            bgcolor: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(6px)',
+            transform: barraVisible ? 'translateY(0)' : 'translateY(-110%)',
+            transition: 'transform 160ms ease',
+            boxShadow: 3
+          })
+        }}
       >
         <Typography variant="subtitle1" fontWeight={600} noWrap sx={{ maxWidth: { xs: 140, sm: 'none' } }}>
           {vm?.name || `VM ${vmId}`}
@@ -414,6 +536,40 @@ export function ConsolePage () {
         </Tooltip>
       </Stack>
 
+      {/*
+        La lengüeta que trae la barra de vuelta. Es lo único que queda a la vista
+        en pantalla completa, y es chica y semitransparente a propósito: tiene
+        que estar cuando se la busca y desaparecer cuando no.
+
+        Va centrada arriba porque es donde la mano va a buscarla —es de donde se
+        fue la barra— y porque en un escritorio el borde superior central casi
+        nunca tiene nada con lo que competir.
+      */}
+      {isFullscreen && (
+        <Tooltip title={barraVisible ? t('console.hideBar') : t('console.showBar')} placement="bottom">
+          <IconButton
+            size="small"
+            onClick={() => setBarraVisible((v) => !v)}
+            aria-label={barraVisible ? t('console.hideBar') : t('console.showBar')}
+            sx={{
+              position: 'absolute', zIndex: 11,
+              top: barraVisible ? 'auto' : 0,
+              // Cuando la barra está arriba, la lengüeta se pega DEBAJO de ella.
+              ...(barraVisible && { top: 0, mt: '2.9rem' }),
+              left: '50%', transform: 'translateX(-50%)',
+              width: 56, height: 22, borderRadius: '0 0 10px 10px',
+              bgcolor: 'rgba(0,0,0,0.55)', color: 'common.white',
+              '&:hover': { bgcolor: 'rgba(0,0,0,0.8)' },
+              // Sin esto, en un teléfono el área táctil de 22 px de alto es casi
+              // imposible de acertar.
+              py: 1.4
+            }}
+          >
+            {barraVisible ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+          </IconButton>
+        </Tooltip>
+      )}
+
       {error && <Alert severity="warning" onClose={() => setError(null)} sx={{ borderRadius: 0 }}>{error}</Alert>}
       {enConsola && status === 'connected' && !hayAgente && (
         <Alert severity="info" sx={{ borderRadius: 0, py: 0 }}>{t('console.agentMissing')}</Alert>
@@ -422,8 +578,13 @@ export function ConsolePage () {
       {/* Cuerpo */}
       <Box ref={viewportRef} sx={{ flexGrow: 1, position: 'relative', minHeight: 0, overflow: 'hidden' }}>
         {mode === 'rdp' ? (
-          <Box sx={{ p: { xs: 2, sm: 3 }, overflow: 'auto', height: '100%' }}>
-            <Card variant="outlined" sx={{ maxWidth: 640 }}>
+          <Box sx={{
+            p: { xs: 2, sm: 3 }, overflow: 'auto', height: '100%',
+            // Centrada: es una tarjeta suelta en una ventana vacía, y pegada a
+            // la esquina parece que algo quedó a medio cargar.
+            display: 'flex', alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'center'
+          }}>
+            <Card variant="outlined" sx={{ maxWidth: 640, width: '100%' }}>
               <CardContent>
                 <Typography variant="h6" gutterBottom>{t('console.rdp')}</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>

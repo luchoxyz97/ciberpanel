@@ -76,13 +76,18 @@ test('hay placa de sonido y el audio sale por la consola', () => {
  * `playback`: sin ella el audio viaja en PCM crudo, que son ~1,4 Mbit/s
  * constantes contra los ~64 kbit/s de Opus.
  */
+/**
+ * `streaming all` y no `filter`: con el heuristico de `filter`, las animaciones
+ * de escritorio no cuentan como video y viajan como mapas de bits, uno por
+ * cuadro. Es lo que hace que Windows se sienta a los tirones.
+ */
 test('la compresion viene declarada y no librada al default del servidor', () => {
   const xml = libvirtXml.buildDomainXml({ ...BASE })
   assert.match(xml, /<image compression='auto_glz'\/>/)
   assert.match(xml, /<jpeg compression='auto'\/>/)
   assert.match(xml, /<zlib compression='auto'\/>/)
   assert.match(xml, /<playback compression='on'\/>/)
-  assert.match(xml, /<streaming mode='filter'\/>/)
+  assert.match(xml, /<streaming mode='all'\/>/)
 })
 
 /**
@@ -229,4 +234,58 @@ test('volcar dos veces no repite lo que ya se escribio', () => {
   volcar((d) => escrito.push(d))
   volcar((d) => escrito.push(d))
   assert.deepEqual(escrito, ['hola'])
+})
+
+// --------------------------------------------------------------------------
+// El XML tiene que ser XML
+// --------------------------------------------------------------------------
+
+/**
+ * LA TRAMPA QUE YA ESTABA DOCUMENTADA EN ESTE REPO, y en la que se volvio a
+ * caer igual.
+ *
+ * `--` adentro de un comentario XML es ILEGAL, y es el estilo normal de escribir
+ * de todo este codigo: se usa como raya. libvirt rechaza el dominio entero con
+ * «Double hyphen within comment», asi que un comentario explicando por que un
+ * bloque es como es alcanza para que NINGUNA VM se pueda definir.
+ *
+ * `make-unattend.sh` lo advierte desde hace meses, sobre su propio heredoc. Este
+ * test es la version que no depende de que alguien lea la advertencia.
+ */
+test('los comentarios del XML no llevan doble guion', () => {
+  for (const osFamily of ['linux', 'windows']) {
+    const xml = libvirtXml.buildDomainXml({ ...BASE, osFamily })
+    const comentarios = xml.match(/<!--[\s\S]*?-->/g) || []
+    for (const c of comentarios) {
+      const adentro = c.slice(4, -3)
+      assert.ok(!adentro.includes('--'), `comentario ilegal: ${c.slice(0, 80)}`)
+    }
+  }
+})
+
+/**
+ * Y la comprobacion de fondo: que el XML PARSEE. Se saltea donde no este
+ * `xmllint`, que es lo unico de este archivo que depende del host.
+ */
+test('el XML generado esta bien formado', (t) => {
+  const { execFileSync } = require('node:child_process')
+  const fs = require('node:fs')
+  const os = require('node:os')
+  const path = require('node:path')
+
+  for (const osFamily of ['linux', 'windows']) {
+    const xml = libvirtXml.buildDomainXml({
+      ...BASE, osFamily, installIsoPath: '/i.iso', driversIsoPath: '/v.iso', kitIsoPath: '/k.iso'
+    })
+    const tmp = path.join(os.tmpdir(), `vpscp-dom-${osFamily}.xml`)
+    fs.writeFileSync(tmp, xml)
+    try {
+      execFileSync('xmllint', ['--noout', tmp], { stdio: 'pipe' })
+    } catch (err) {
+      if (err.code === 'ENOENT') { fs.unlinkSync(tmp); return t.skip('xmllint no esta instalado') }
+      fs.unlinkSync(tmp)
+      throw new Error(`el XML de ${osFamily} no parsea: ${String(err.stderr || err.message).trim()}`)
+    }
+    fs.unlinkSync(tmp)
+  }
 })

@@ -149,11 +149,24 @@ const DIRECTORIOS_WINDOWS = {
 
 const tiene = (apps, marca) => (apps || []).some((a) => a.includes(marca))
 
+/**
+ * Señales de que la imagen tiene un ENTORNO GRAFICO.
+ *
+ * Hace falta para no dar un aviso que no significa nada. El agente de escritorio
+ * aplica los cambios de resolucion a traves del servidor grafico: en una imagen
+ * cloud sin escritorio no hay a quien pedirle nada, y avisar que "la pantalla no
+ * va a seguir la ventana" sobre una consola de TEXTO es ruido. Un aviso que
+ * siempre aparece es un aviso que se aprende a ignorar, y despues no se lee el
+ * que si importa.
+ */
+const SENALES_DE_ESCRITORIO = ['xserver-xorg', 'xorg-x11-server', 'wayland', 'gdm', 'lightdm', 'sddm', 'xfce', 'gnome-shell', 'plasma-desktop', 'cinnamon']
+
 function marcasDeLinux (apps) {
   return {
     provisionador: tiene(apps, PAQUETES_LINUX.provisionador),
     guestAgent: tiene(apps, PAQUETES_LINUX.guestAgent),
     spiceAgent: tiene(apps, PAQUETES_LINUX.spiceAgent),
+    tieneEscritorio: SENALES_DE_ESCRITORIO.some((s) => tiene(apps, s)),
     virtio: true // en Linux los drivers virtio van en el kernel: no hay nada que instalar
   }
 }
@@ -166,7 +179,10 @@ function marcasSegunDirectorios (nombres) {
     provisionador: hay(DIRECTORIOS_WINDOWS.provisionador),
     guestAgent: hay(DIRECTORIOS_WINDOWS.guestAgent),
     virtio: hay(DIRECTORIOS_WINDOWS.virtio),
-    spiceAgent: hay(DIRECTORIOS_WINDOWS.spiceAgent)
+    spiceAgent: hay(DIRECTORIOS_WINDOWS.spiceAgent),
+    // Windows siempre trae escritorio, incluso Server Core tiene una sesion
+    // grafica minima: el aviso del agente siempre aplica.
+    tieneEscritorio: true
   }
 }
 
@@ -243,7 +259,7 @@ function decidirPreflight (h) {
   if (!h.inspeccion) return { problemas, avisos, sugerido: null }
 
   const family = h.inspeccion.family
-  const marcas = h.marcas || { provisionador: false, guestAgent: false, virtio: true, spiceAgent: false }
+  const marcas = h.marcas || { provisionador: false, guestAgent: false, virtio: true, spiceAgent: false, tieneEscritorio: false }
   const provisioner = provisionadorSegun(family, marcas)
 
   // --- Lo que se avisa -----------------------------------------------------
@@ -261,7 +277,8 @@ function decidirPreflight (h) {
   // queda del tamano con el que arranco: el cambio de resolucion se le pide al
   // agente de adentro. Es un aviso y no un problema porque la plantilla sirve
   // igual -- solo que la pantalla no acompana a la ventana.
-  if (!marcas.spiceAgent) {
+  // Solo si hay un escritorio al que redimensionar: ver `SENALES_DE_ESCRITORIO`.
+  if (marcas.tieneEscritorio && !marcas.spiceAgent) {
     avisos.push('Esta imagen no trae el agente de escritorio: la pantalla de las VMs que salgan de acá no va a seguir el tamaño de la ventana de la consola, se va a quedar con la resolución con la que arranquen. Prepará la VM antes de publicarla.')
   }
   // Un Windows sin viostor no ve un disco virtio, y el panel le da virtio a
@@ -462,18 +479,23 @@ async function preflight (vm) {
  * se le borra a una plantilla dependeria de cuando se publico. Con la lista
  * escrita, esta escrito tambien el porque de cada una:
  *
- *   - `cloud-init` es LA MAS IMPORTANTE. Sin borrar `/var/lib/cloud`, cloud-init
- *     cree que ya corrio y los clones arrancan sin contraseña y sin red. Es
- *     exactamente el sintoma que hace pensar que "la plantilla no anda".
  *   - `machine-id`: si no, todos los clones comparten identidad y systemd y el
  *     cliente de DHCP se confunden entre si.
  *   - `ssh-hostkeys`: clones con la misma clave de host es un MITM regalado
  *     entre inquilinos distintos.
+ *   - `package-manager-cache`: no es higiene, es tamaño. Son cientos de MB que
+ *     se copian a cada backing file y no le sirven a nadie.
  *   - el resto borra el rastro de quien armo la imagen, que no tiene por que
  *     viajar a los clientes.
+ *
+ * TODAS TIENEN QUE EXISTIR EN `virt-sysprep --list-operations`. No es una
+ * advertencia teorica: la lista llevaba `cloud-init`, que **no es una operacion
+ * de virt-sysprep** en esta version, y eso hacia fallar el sellado ENTERO -- o
+ * sea, la publicacion de cualquier plantilla Linux. Se descubrio el 2026-08-21
+ * al republicar las tres imagenes cloud del catalogo, y por eso ahora hay un
+ * test que compara esta lista contra la herramienta de verdad.
  */
 const OPERACIONES_SELLADO = [
-  'cloud-init',
   'machine-id',
   'ssh-hostkeys',
   'ssh-userdir',
@@ -484,8 +506,22 @@ const OPERACIONES_SELLADO = [
   'net-hostname',
   'udev-persistent-net',
   'dhcp-client-state',
-  'crash-data'
+  'crash-data',
+  'package-manager-cache'
 ].join(',')
+
+/**
+ * Lo que hay que BORRAR ademas, y que ninguna operacion cubre.
+ *
+ * `/var/lib/cloud` es el estado de cloud-init, y borrarlo es LO MAS IMPORTANTE
+ * de todo el sellado: si queda, cloud-init cree que ya corrio y los clones
+ * arrancan sin contraseña y sin red. Es exactamente el sintoma que hace pensar
+ * que "la plantilla no anda".
+ *
+ * Va por `--delete` y no como operacion porque `virt-sysprep` no trae una para
+ * esto -- ver arriba.
+ */
+const RUTAS_A_BORRAR = ['/var/lib/cloud']
 
 async function marcar (buildId, campos) {
   await db('template_builds').where({ id: buildId }).update(campos)
@@ -545,8 +581,11 @@ async function publish (vm, opciones, buildId) {
     // gastar minutos en operaciones que no aplican a ese sistema de archivos.
     if (opciones.os_family !== 'windows') {
       await marcar(buildId, { state: 'sellando', percent: 99, detail: 'Borrando identidad, claves y rastros' })
-      await exec('virt-sysprep', ['-a', temporal, '--operations', OPERACIONES_SELLADO],
-        { timeout: 30 * 60_000, maxBuffer: 8 * 1024 * 1024 })
+      await exec('virt-sysprep', [
+        '-a', temporal,
+        '--operations', OPERACIONES_SELLADO,
+        ...RUTAS_A_BORRAR.flatMap((ruta) => ['--delete', ruta])
+      ], { timeout: 30 * 60_000, maxBuffer: 8 * 1024 * 1024 })
     }
 
     await marcar(buildId, { state: 'publicando', percent: 99, detail: 'Poniendo la imagen en su lugar' })
@@ -621,5 +660,6 @@ module.exports = {
   slugify,
   parsearProgreso,
   assertDentroDePlantillas,
-  OPERACIONES_SELLADO
+  OPERACIONES_SELLADO,
+  RUTAS_A_BORRAR
 }
