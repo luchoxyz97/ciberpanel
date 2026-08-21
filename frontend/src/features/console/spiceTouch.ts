@@ -338,6 +338,12 @@ export function instalarGestos (o: OpcionesTactiles): {
       const p = aLienzo(t.clientX, t.clientY)
       o.emitir('mousemove', p.x, p.y, 0)
       movido = true
+      // ANOTAR DONDE QUEDO EL DEDO, y no es contabilidad: el boton se suelta en
+      // esta posicion. Sin esta linea el trazo entero se dibujaba y al levantar
+      // el dedo el `mouseup` salia en el punto de PARTIDA, asi que el arrastre
+      // terminaba donde habia empezado: el icono volvia a su lugar y la seleccion
+      // se deshacia.
+      ultimoUnDedo = { x: t.clientX, y: t.clientY }
       e.preventDefault()
       return
     }
