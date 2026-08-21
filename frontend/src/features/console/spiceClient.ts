@@ -364,17 +364,31 @@ export class ConsolaRemota {
       window.clearTimeout(temporizador)
     }
     const temporizador = window.setTimeout(cerrar, 800)
-
     audio.addEventListener('pause', alPausar)
+
+    /*
+      `play()` SIEMPRE, aunque el elemento ya este reproduciendo.
+
+      Parece redundante y es justo lo contrario: **el permiso se otorga adentro
+      de `play()`, no al quitar el silencio**. Firefox marca el elemento como
+      «este puede sonar» cuando alguien llama a `play()` mientras hay un toque
+      del usuario en curso, y esa marca se queda pegada al elemento.
+
+      Como ahora el elemento arranca solo y reproduce callado, al apretar el
+      boton NO estaba en pausa, asi que la version anterior se salteaba el
+      `play()` y se limitaba a desmutear. Sin esa llamada no habia marca, y
+      Firefox contestaba al desmute pausando el elemento -- y de paso volvia a
+      anotar «bloquear audio» para el sitio, que es por que el permiso se
+      revertia solo despues de tocar el altavoz.
+
+      El orden tambien importa: primero la marca, despues el sonido.
+    */
+    audio.play().catch((err: unknown) => {
+      // `AbortError` es "te interrumpi otra reproduccion", no "no te dejo".
+      const nombre = err && typeof err === 'object' && 'name' in err ? String((err as Error).name) : ''
+      if (nombre !== 'AbortError') alPausar()
+    })
     audio.muted = false
-    if (audio.paused) {
-      audio.play().catch((err: unknown) => {
-        // `AbortError` es "te interrumpi otra reproduccion", no "no te dejo".
-        // Confundirlos era apagar el sonido por una carrera interna.
-        const nombre = err && typeof err === 'object' && 'name' in err ? String((err as Error).name) : ''
-        if (nombre !== 'AbortError') alPausar()
-      })
-    }
   }
 
   private vigilarAudio () {
