@@ -45,6 +45,8 @@ export interface OpcionesTactiles {
   setVista: (v: Vista) => void
   /** Manda un evento de mouse sintético al lienzo, en coordenadas del lienzo. */
   emitir: (tipo: 'mousemove' | 'mousedown' | 'mouseup' | 'contextmenu', x: number, y: number, boton: number) => void
+  /** Doble toque: rehacer el encuadre elegido. Sin esto el doble toque no sabría cuál es. */
+  alDobleToque?: () => void
 }
 
 /** Cuánto puede moverse un dedo y seguir contando como toque y no como arrastre. */
@@ -190,9 +192,10 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
     if (!movido) {
       const p = aLienzo(inicio.x, inicio.y)
       if (ahora - ultimoToqueFin < DOBLE_TOQUE_MS) {
-        // Doble toque: ajustar a la pantalla. No se manda clic, porque el
-        // primero de los dos ya salió y un tercero sería un doble clic no pedido.
-        o.setVista({ escala: 1, x: 0, y: 0 })
+        // Doble toque: rehacer el encuadre. No se manda clic, porque el primero
+        // de los dos ya salió y un tercero sería un doble clic no pedido.
+        if (o.alDobleToque) o.alDobleToque()
+        else o.setVista({ escala: 1, x: 0, y: 0 })
       } else {
         o.emitir('mousedown', p.x, p.y, 0)
         o.emitir('mouseup', p.x, p.y, 0)
@@ -237,4 +240,70 @@ export function escalaParaEntrar (
 ): number {
   if (!contenido.ancho || !contenido.alto) return 1
   return Math.min(1, marco.ancho / contenido.ancho, marco.alto / contenido.alto)
+}
+
+/**
+ * Cómo se encuadra el escritorio dentro del marco.
+ *
+ * En una computadora alcanza con `ajustar`: la ventana es grande y al huésped se
+ * le pide la resolución de la ventana, así que entra entero y ocupa todo.
+ *
+ * En un teléfono no. Un escritorio de 16:9 dentro de una pantalla vertical entra
+ * entero ocupando una FRANJA en el medio, con dos zonas negras enormes arriba y
+ * abajo: se ve todo y no se lee nada. Por eso hay dos encuadres más, que es lo
+ * que hacen las aplicaciones de escritorio remoto del teléfono:
+ *
+ * - `alto`: el escritorio ocupa todo el alto y se sale por los costados. Se
+ *   arrastra con dos dedos para ver el resto. Es el modo cómodo en vertical.
+ * - `ancho`: ocupa todo el ancho, alineado arriba. En horizontal suele ser el
+ *   que deja el escritorio a tamaño casi natural.
+ *
+ * Los tres se recalculan solos cuando cambia algo de tamaño -- el teclado en
+ * pantalla, el giro del teléfono, la resolución del huésped -- así que elegir uno
+ * es una preferencia, no un ajuste que haya que rehacer a cada rato.
+ */
+export type Encuadre = 'ajustar' | 'alto' | 'ancho'
+
+/** El orden en el que los cicla el botón. */
+export const ENCUADRES: Encuadre[] = ['ajustar', 'alto', 'ancho']
+
+export function siguienteEncuadre (actual: Encuadre): Encuadre {
+  const i = ENCUADRES.indexOf(actual)
+  return ENCUADRES[(i + 1) % ENCUADRES.length]
+}
+
+/**
+ * La vista que corresponde a un encuadre.
+ *
+ * `ajustar` nunca agranda -- pasar de 1 no muestra más información, solo deja el
+ * escritorio borroso --, pero `alto` y `ancho` SÍ: ahí el objetivo es justamente
+ * llenar la pantalla del teléfono, y sin agrandar no la llenarían nunca.
+ *
+ * El sobrante se reparte distinto en cada eje y no es un capricho: de costado se
+ * centra, porque lo que importa del escritorio está en el medio; a lo alto se
+ * alinea arriba, porque bajar la vista es un gesto y volver a encontrar la barra
+ * de título es un problema.
+ */
+export function vistaPara (
+  encuadre: Encuadre,
+  marco: { ancho: number, alto: number },
+  contenido: { ancho: number, alto: number }
+): Vista {
+  if (!contenido.ancho || !contenido.alto) return { escala: 1, x: 0, y: 0 }
+
+  const escala = encuadre === 'ajustar'
+    ? escalaParaEntrar(marco, contenido)
+    : Math.min(
+      LIMITE_ESCALA.max,
+      encuadre === 'alto' ? marco.alto / contenido.alto : marco.ancho / contenido.ancho
+    )
+
+  const sobraX = marco.ancho - contenido.ancho * escala
+  const sobraY = marco.alto - contenido.alto * escala
+
+  return {
+    escala,
+    x: sobraX / 2,
+    y: sobraY > 0 ? sobraY / 2 : 0
+  }
 }

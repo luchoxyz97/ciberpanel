@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 
 import { scancodeDe, codeDe } from '../src/features/console/spiceTarget.ts'
 import { KEYSYM, F_KEYSYM, KP_DIGIT, MAIN_ROWS, NAV_GRID, NUMPAD_CELLS } from '../src/features/console/keyboardLayout.ts'
-import { escalaParaEntrar } from '../src/features/console/spiceTouch.ts'
+import { escalaParaEntrar, vistaPara, siguienteEncuadre } from '../src/features/console/spiceTouch.ts'
 
 /**
  * La traducción del teclado en pantalla a la consola.
@@ -126,4 +126,53 @@ test('un lienzo sin medidas no rompe el cálculo', () => {
   // Pasa de verdad: entre que la consola conecta y el primer cuadro llega, el
   // canvas existe con 0x0.
   assert.equal(escalaParaEntrar({ ancho: 800, alto: 600 }, { ancho: 0, alto: 0 }), 1)
+})
+
+/**
+ * Los encuadres.
+ *
+ * En una computadora sobra con «ajustar». En un teléfono no: un escritorio de
+ * 16:9 dentro de una pantalla vertical entra entero ocupando una franja en el
+ * medio, con dos zonas negras enormes. Se ve todo y no se lee nada.
+ */
+
+test('ajustar hace entrar todo y nunca agranda', () => {
+  const v = vistaPara('ajustar', { ancho: 400, alto: 800 }, { ancho: 1280, alto: 720 })
+  assert.equal(v.escala, 400 / 1280)
+  assert.ok(v.y > 0, 'sobra alto, asi que queda centrado en vertical')
+
+  const chico = vistaPara('ajustar', { ancho: 4000, alto: 4000 }, { ancho: 1280, alto: 720 })
+  assert.equal(chico.escala, 1, 'agrandar no muestra mas informacion, solo emborrona')
+})
+
+test('a lo alto llena la pantalla del teléfono aunque tenga que agrandar', () => {
+  const v = vistaPara('alto', { ancho: 400, alto: 800 }, { ancho: 1280, alto: 720 })
+  assert.ok(v.escala > 1, 'sin agrandar no llenaria nunca, que es todo el punto del modo')
+  assert.equal(v.escala, 800 / 720)
+  assert.equal(v.y, 0)
+  assert.ok(v.x < 0, 'se sale por los costados y se centra: lo que importa esta en el medio')
+})
+
+test('a lo ancho llena el ancho, y si se pasa de alto se alinea arriba', () => {
+  const v = vistaPara('ancho', { ancho: 400, alto: 200 }, { ancho: 1280, alto: 720 })
+  assert.equal(v.escala, 400 / 1280)
+  assert.equal(v.x, 0)
+  // Arriba y no centrado: bajar la vista es un gesto, volver a encontrar la
+  // barra de titulo es un problema.
+  assert.equal(v.y, 0)
+
+  // Cuando SI entra a lo alto, se centra: dejarlo pegado arriba con una franja
+  // negra abajo se ve como un error de encuadre y no como una decision.
+  const entra = vistaPara('ancho', { ancho: 400, alto: 300 }, { ancho: 1280, alto: 720 })
+  assert.ok(entra.y > 0)
+})
+
+test('el botón cicla los tres y vuelve al principio', () => {
+  assert.equal(siguienteEncuadre('ajustar'), 'alto')
+  assert.equal(siguienteEncuadre('alto'), 'ancho')
+  assert.equal(siguienteEncuadre('ancho'), 'ajustar')
+})
+
+test('sin lienzo no se divide por cero', () => {
+  assert.deepEqual(vistaPara('alto', { ancho: 400, alto: 800 }, { ancho: 0, alto: 0 }), { escala: 1, x: 0, y: 0 })
 })

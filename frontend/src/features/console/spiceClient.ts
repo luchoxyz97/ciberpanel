@@ -337,7 +337,12 @@ export class ConsolaRemota {
     if (!debeSonar) { audio.muted = true; return }
     if (!audio.muted) return
 
-    this.quitarElSilencio(audio)
+    // SIN GESTO. Este camino corre cuando el huesped empieza a sonar con el
+    // boton ya encendido, o sea minutos despues del ultimo toque. Es un intento
+    // OPORTUNISTA: en la computadora suele aceptarse y en el telefono casi
+    // nunca. Que se rechace no es una falla que haya que anunciar ni motivo para
+    // apagar el boton -- la intencion sigue en pie y el proximo toque la aplica.
+    this.quitarElSilencio(audio, false)
   }
 
   /**
@@ -351,11 +356,15 @@ export class ConsolaRemota {
    * parado: parado se atrasa, y el atraso se escucha despues, cuando por fin
    * suene.
    */
-  private quitarElSilencio (audio: HTMLAudioElement) {
+  private quitarElSilencio (audio: HTMLAudioElement, conGesto: boolean) {
     const rendirse = (motivo: string) => {
       cerrar()
       audio.muted = true
       audio.play().catch(() => { /* volver al silencio siempre se puede */ })
+      // Solo se avisa y se apaga el boton cuando el rechazo fue a un intento del
+      // usuario. Apagarlo por un intento oportunista era hacerle creer que su
+      // toque no sirvio, cuando lo que fallo es algo que el ni pidio.
+      if (!conGesto) return
       this.sonidoDeseado = false
       this.opciones.onSonidoBloqueado(motivo)
     }
@@ -474,7 +483,7 @@ export class ConsolaRemota {
       datos queda pendiente para siempre, ni resuelve ni rechaza. Esperandola,
       este metodo no volvia nunca y el boton parecia muerto.
     */
-    this.quitarElSilencio(audio)
+    this.quitarElSilencio(audio, true)
     return 'ok'
   }
 

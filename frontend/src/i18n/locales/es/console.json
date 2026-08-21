@@ -46,7 +46,6 @@
   "console.soundOff": "Silenciar",
   "console.soundHint": "El navegador no deja que el audio arranque solo: apretá una vez para habilitarlo.",
   "console.soundUnsupported": "Este navegador no puede reproducir el audio de la consola. Safari en iPhone es el caso conocido; desde una computadora o desde Chrome en Android funciona.",
-  "console.fitScreen": "Ajustar a la pantalla",
   "console.touchHint": "Tocá para hacer clic · mantené para clic derecho · dos dedos para desplazar · pellizcá para acercar",
   "console.agentMissing": "La pantalla no sigue el tamaño de la ventana: falta el agente de escritorio dentro de la VM.",
   "console.hideBar": "Ocultar la barra",
@@ -54,5 +53,8 @@
   "console.soundBlocked": "El navegador bloqueó el sonido ({motivo}). Volvé a apretar el botón; tiene que arrancar desde un toque tuyo. Si insiste, en Firefox de Android entrá a los permisos del sitio → Reproducción automática y poné «Permitir audio y video».",
   "console.soundArmed": "Sonido activado. Todavía no vas a oír nada porque la VM no está reproduciendo: en cuanto emita algo, se escucha.",
   "console.soundNoData": "El sonido está encendido y el canal llega, pero el navegador no está reproduciendo nada ({detalle}). Suele ser que no puede decodificar el audio de la consola.",
-  "console.soundStillSilent": "El sonido está encendido. La VM no emitió nada todavía: en cuanto suene algo, se escucha."
+  "console.soundStillSilent": "El sonido está encendido. La VM no emitió nada todavía: en cuanto suene algo, se escucha.",
+  "console.frame.ajustar": "Encuadre: entra toda la pantalla",
+  "console.frame.alto": "Encuadre: ocupa todo el alto",
+  "console.frame.ancho": "Encuadre: ocupa todo el ancho"
 }

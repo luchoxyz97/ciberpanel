@@ -14,6 +14,7 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopyOutlined'
 import VolumeUpIcon from '@mui/icons-material/VolumeUpOutlined'
 import VolumeOffIcon from '@mui/icons-material/VolumeOffOutlined'
 import FitScreenIcon from '@mui/icons-material/FitScreenOutlined'
+import HeightIcon from '@mui/icons-material/HeightOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import ExpandLessIcon from '@mui/icons-material/ExpandLess'
 import { useQuery } from '@tanstack/react-query'
@@ -24,7 +25,7 @@ import { vmsApi, type ConnectionInfo } from '../../api/endpoints'
 import { OnScreenKeyboard, type KeyboardTarget } from './OnScreenKeyboard'
 import { ConsolaRemota } from './spiceClient'
 import { crearTargetDeTeclado } from './spiceTarget'
-import { instalarGestos, aplicarVista, escalaParaEntrar, type Vista } from './spiceTouch'
+import { instalarGestos, aplicarVista, vistaPara, siguienteEncuadre, type Vista, type Encuadre } from './spiceTouch'
 import { errorMessage } from '../../shared/errorMessage'
 import { qk } from '../../shared/queryKeys'
 import { useT } from '../../i18n/t'
@@ -120,6 +121,19 @@ export function ConsolePage () {
   const targetRef = useRef<KeyboardTarget | null>(null)
   const cleanupRef = useRef<(() => void) | null>(null)
   const vistaRef = useRef<Vista>({ ...VISTA_INICIAL })
+  /**
+   * El encuadre elegido, recordado entre sesiones.
+   *
+   * Se guarda porque es una preferencia del aparato y no de la VM: el que
+   * administra desde el teléfono quiere el mismo encuadre siempre, y volver a
+   * elegirlo cada vez que abre una consola es exactamente el tipo de fricción
+   * que hace que no se use desde el teléfono.
+   */
+  const [encuadre, setEncuadre] = useState<Encuadre>(() => {
+    const guardado = localStorage.getItem('consola.encuadre')
+    return guardado === 'alto' || guardado === 'ancho' ? guardado : 'ajustar'
+  })
+  const encuadreRef = useRef<Encuadre>(encuadre)
   /** La revisión de por qué no se escucha, unos segundos después de encender. */
   const revisionSonidoRef = useRef<number | null>(null)
 
@@ -142,21 +156,31 @@ export function ConsolePage () {
     if (mountRef.current) aplicarVista(mountRef.current, v)
   }, [])
 
-  /** Encaja el lienzo en el marco. Es lo que hace el doble toque y el botón. */
+  /**
+   * Encuadra el lienzo en el marco según el modo elegido.
+   *
+   * Lee el encuadre de una ref y no del estado a propósito: esta función la
+   * llaman el `ResizeObserver` y el doble toque, y si dependiera del estado se
+   * volvería a crear con cada cambio y reinstalaría los dos observadores.
+   */
   const ajustar = useCallback(() => {
     const marco = viewportRef.current
     const lienzo = mountRef.current?.querySelector('canvas')
     if (!marco || !lienzo) return setVista({ ...VISTA_INICIAL })
-    const escala = escalaParaEntrar(
+    setVista(vistaPara(
+      encuadreRef.current,
       { ancho: marco.clientWidth, alto: marco.clientHeight },
       { ancho: lienzo.width, alto: lienzo.height }
-    )
-    setVista({
-      escala,
-      x: Math.max(0, (marco.clientWidth - lienzo.width * escala) / 2),
-      y: Math.max(0, (marco.clientHeight - lienzo.height * escala) / 2)
-    })
+    ))
   }, [setVista])
+
+  const cambiarEncuadre = useCallback(() => {
+    const proximo = siguienteEncuadre(encuadreRef.current)
+    encuadreRef.current = proximo
+    setEncuadre(proximo)
+    localStorage.setItem('consola.encuadre', proximo)
+    ajustar()
+  }, [ajustar])
 
   /** Corta la sesión actual y deja el contenedor limpio para la siguiente. */
   const teardown = useCallback(() => {
@@ -226,6 +250,7 @@ export function ConsolePage () {
           viewport,
           lienzo: container,
           getVista: () => vistaRef.current,
+          alDobleToque: () => ajustar(),
           setVista,
           emitir: (tipo, x, y, boton) => {
             const canvas = container.querySelector('canvas')
@@ -622,10 +647,19 @@ export function ConsolePage () {
                 </IconButton>
               </span>
             </Tooltip>
-            <Tooltip title={t('console.fitScreen')}>
+            {/* El icono muestra en cuál de los tres encuadres está, porque en una
+                pantalla táctil no hay tooltip que se pueda leer sin tocar. */}
+            <Tooltip title={t(`console.frame.${encuadre}`)}>
               <span>
-                <IconButton size="small" disabled={status !== 'connected'} onClick={ajustar} aria-label={t('console.fitScreen')}>
-                  <FitScreenIcon />
+                <IconButton
+                  size="small"
+                  disabled={status !== 'connected'}
+                  onClick={cambiarEncuadre}
+                  aria-label={t(`console.frame.${encuadre}`)}
+                >
+                  {encuadre === 'ajustar' && <FitScreenIcon />}
+                  {encuadre === 'alto' && <HeightIcon />}
+                  {encuadre === 'ancho' && <HeightIcon sx={{ transform: 'rotate(90deg)' }} />}
                 </IconButton>
               </span>
             </Tooltip>
