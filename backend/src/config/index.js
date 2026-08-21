@@ -13,7 +13,7 @@ module.exports = {
   env: process.env.NODE_ENV || 'development',
   server: {
     bindAddr: process.env.BIND_ADDR || '127.0.0.1',
-    port: Number(process.env.PORT || 8080)
+    port: Number(process.env.PORT || 8081)
   },
   db: {
     host: process.env.DB_HOST || '127.0.0.1',
@@ -115,14 +115,14 @@ module.exports = {
   // bridge `wanip` y el MTU 1400 viene impuesto por el tunel WireGuard wg0.
   infra: {
     libvirtUri: process.env.LIBVIRT_URI || 'qemu:///system',
-    bridge: process.env.VM_BRIDGE || 'wanip',
+    bridge: process.env.VM_BRIDGE || 'ciberlan',
     gateway: process.env.VM_GATEWAY || '10.0.0.3',
     mtu: Number(process.env.VM_MTU || 1400),
-    templatesPath: process.env.TEMPLATES_PATH || '/var/lib/libvirt/templates',
-    imagesPath: process.env.IMAGES_PATH || '/var/lib/libvirt/images',
+    templatesPath: process.env.TEMPLATES_PATH || '/var/lib/cibercp/templates',
+    imagesPath: process.env.IMAGES_PATH || '/var/lib/cibercp/images',
     // Seeds NoCloud (cloud-init) generados al aprovisionar; conviven con los
     // qcow2 pero en su propia carpeta para no ensuciar el listado de discos.
-    seedIsoPath: process.env.SEED_ISO_PATH || '/var/lib/libvirt/images/seeds',
+    seedIsoPath: process.env.SEED_ISO_PATH || '/var/lib/cibercp/images/seeds',
     // Biblioteca de ISOs de instalacion y rescate. El panel SOLO LEE de aca: los
     // archivos se dejan por scp y aparecen en el selector. No hay alta por HTTP
     // -- son varios GB por request-- ni catalogo en base que mantener en sincro
@@ -136,8 +136,8 @@ module.exports = {
     // Tabla propia de nftables: separada de `ip filter`/`ip mangle`
     // (gestionadas por iptables-nft), para poder regenerarla completa sin
     // tocar reglas ajenas al panel.
-    nftTableName: process.env.NFT_TABLE_NAME || 'vpscp',
-    nftRulesPath: process.env.NFT_RULES_PATH || '/etc/vpscp/rules.nft',
+    nftTableName: process.env.NFT_TABLE_NAME || 'cibercp',
+    nftRulesPath: process.env.NFT_RULES_PATH || '/etc/cibercp/rules.nft',
     // Techo duro de puerto publico enrutable en esta infraestructura: nada por
     // encima de 35565 llega al host, asi que un forward mas alto se publica
     // pero nunca recibe trafico. Aplica tanto a los puertos que abre el usuario
