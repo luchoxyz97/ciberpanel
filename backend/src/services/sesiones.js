@@ -81,7 +81,7 @@ async function sesionViva (userId, trx = db) {
  * dos pestañas abiertas al mismo tiempo consigan dos sesiones. Sin el, las dos
  * leen "no tiene ninguna viva" y las dos crean una.
  */
-async function pedir (userId, { clase = 'gratis', familia = 'linux' } = {}) {
+async function pedir (userId, { clase = 'gratis', templateId = null } = {}) {
   return db.transaction(async (trx) => {
     const usuario = await trx('users').where({ id: userId }).forUpdate().first()
     if (!usuario) throw ApiError.notFound(`No existe el usuario ${userId}`)
@@ -91,39 +91,34 @@ async function pedir (userId, { clase = 'gratis', familia = 'linux' } = {}) {
 
     const filaClase = await presupuesto.clasePorClave(clase, trx)
 
-    if (familia === 'windows' && !filaClase.permite_windows) {
-      throw ApiError.badRequest('Windows no está disponible en esta clase de sesión')
-    }
-    if (familia === 'windows' && !usuario.windows_habilitado) {
-      // La comprobacion va en el BACKEND y no en si el boton aparece: una
-      // pantalla se puede saltear con un `curl`.
-      throw ApiError.forbidden('Windows se habilita con la primera compra, o a pedido')
-    }
-
     const minutos = minutosParaLaSesion(filaClase, usuario)
     if (minutos <= 0) {
       throw ApiError.badRequest('No te quedan minutos. Cargá tiempo para seguir.')
     }
 
-    // Que HAYA una imagen para esa familia se comprueba ACA y no al entregar.
+    // La imagen se resuelve ACA y no al entregar.
     //
     // Si se dejara para `entregar`, la sesion entraria a la cola, el alta
     // fallaria, la sesion volveria a la cola, y el cliente se quedaria esperando
     // un turno que nunca llega -- sin ningun mensaje, porque el error vive en el
-    // log del servidor. Fallar de frente es peor experiencia por un segundo y
-    // mucho mejor por los quince minutos siguientes.
-    const hayImagen = await trx('os_templates')
-      .where({ enabled: true, os_family: familia }).first()
-    if (!hayImagen) {
-      throw ApiError.conflict(familia === 'windows'
-        ? 'Todavía no hay ninguna máquina con Windows disponible'
+    // log del servidor. Fallar de frente es peor por un segundo y mucho mejor
+    // por los quince minutos siguientes.
+    //
+    // Quien decide que imagenes se ofrecen es la PLANTILLA, con sus marcas
+    // `en_gratis` / `en_paga`. Es la unica compuerta: antes eran tres --- la
+    // clase, el usuario y la familia --- para la misma pregunta.
+    const imagen = await imagenParaLaClase(filaClase.clave, templateId, trx)
+    if (!imagen) {
+      throw ApiError.conflict(templateId
+        ? 'Esa máquina no está disponible en tu tipo de sesión'
         : 'Todavía no hay ninguna máquina disponible. Probá en un rato.')
     }
 
     const [id] = await trx('sesiones').insert({
       user_id: userId,
       clase_id: filaClase.id,
-      familia,
+      template_id: imagen.id,
+      familia: imagen.os_family,
       estado: 'en_cola',
       minutos_asignados: minutos,
       solicitada_at: trx.fn.now()
@@ -191,15 +186,19 @@ async function entregar (sesion) {
   })
   if (!reservada) return null
 
+  const tamanio = presupuesto.tamanioDe(clase)
+
   try {
     const { row, initial_password: password, initial_user: usuario } = await vmProvisioning.createVm({
       ownerId: sesion.user_id,
       body: {
         name: nombreDeVm(sesion),
-        template_id: await plantillaPara(sesion.familia),
-        vcpus: presupuesto.TAMANIO_NOMINAL.vcpus,
-        memory_mb: presupuesto.TAMANIO_NOMINAL.memoria_mb,
-        disk_gb: sesion.familia === 'windows' ? 40 : 20
+        template_id: sesion.template_id,
+        // El tamaño lo dice la CLASE, no una constante: es lo que define
+        // cuantas sesiones entran en el host y se edita desde "Topes".
+        vcpus: tamanio.vcpus,
+        memory_mb: tamanio.memoria_mb,
+        disk_gb: tamanio.disco_gb
       }
     })
 
@@ -238,13 +237,30 @@ function nombreDeVm (sesion) {
   return `cb-${sesion.id}`
 }
 
-async function plantillaPara (familia) {
-  const t = await db('os_templates')
-    .where({ enabled: true, os_family: familia })
+/**
+ * Las imagenes que una clase puede ofrecer.
+ *
+ * La columna se elige por la clave de la clase: `gratis` mira `en_gratis` y
+ * cualquier otra mira `en_paga`. No es un `switch` con dos casos porque el
+ * default correcto para una clase nueva es el mas restrictivo --- ofrecerle lo
+ * pago --- y no el mas abierto.
+ */
+function columnaDe (clave) {
+  return clave === 'gratis' ? 'en_gratis' : 'en_paga'
+}
+
+async function imagenesDeLaClase (clave, trx = db) {
+  return trx('os_templates')
+    .where({ enabled: true })
+    .where(columnaDe(clave), true)
     .orderBy('id')
-    .first()
-  if (!t) throw ApiError.conflict(`No hay ninguna plantilla habilitada para ${familia}`)
-  return t.id
+}
+
+/** Una imagen concreta si se pidio, o la primera disponible si no. */
+async function imagenParaLaClase (clave, templateId, trx = db) {
+  const q = trx('os_templates').where({ enabled: true }).where(columnaDe(clave), true)
+  if (templateId) q.where('os_templates.id', templateId)
+  return q.orderBy('id').first()
 }
 
 /**
@@ -399,6 +415,8 @@ module.exports = {
   minutosSobrantes,
   minutosParaLaSesion,
   nombreDeVm,
+  imagenesDeLaClase,
+  imagenParaLaClase,
   VIVAS,
   GRACIA_GRATIS_MS
 }

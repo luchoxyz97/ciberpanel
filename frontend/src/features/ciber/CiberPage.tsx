@@ -48,8 +48,11 @@ export function CiberPage () {
   })
 
   const pedir = useMutation({
-    mutationFn: (familia: 'linux' | 'windows') =>
-      ciberApi.pedir({ clase: (estado.data?.minutos || 0) > 0 ? 'paga' : 'gratis', familia }),
+    mutationFn: (templateId?: number) =>
+      ciberApi.pedir({
+        clase: (estado.data?.minutos || 0) > 0 ? 'paga' : 'gratis',
+        template_id: templateId
+      }),
     onSuccess: () => { setError(null); qc.invalidateQueries({ queryKey: ['ciber'] }) },
     onError: (e) => setError(errorMessage(e, 'No se pudo pedir la máquina'))
   })
@@ -79,9 +82,11 @@ export function CiberPage () {
       {!sesion && (
         <SinSesion
           minutos={estado.data?.minutos || 0}
-          windows={Boolean(estado.data?.windows_habilitado)}
+          minutosGratis={estado.data?.minutos_gratis ?? 0}
+          gratisHabilitada={estado.data?.gratis_habilitada !== false}
+          imagenes={estado.data?.imagenes || []}
           pidiendo={pedir.isPending}
-          onPedir={(f) => pedir.mutate(f)}
+          onPedir={(id) => pedir.mutate(id)}
         />
       )}
 
@@ -111,8 +116,10 @@ function Centrado ({ children }: { children: React.ReactNode }) {
  * elegir sistema, leer condiciones— es una oportunidad más de que alguien se
  * vaya antes de haber visto el producto.
  */
-function SinSesion ({ minutos, windows, pidiendo, onPedir }: {
-  minutos: number, windows: boolean, pidiendo: boolean, onPedir: (f: 'linux' | 'windows') => void
+function SinSesion ({ minutos, minutosGratis, gratisHabilitada, imagenes, pidiendo, onPedir }: {
+  minutos: number, minutosGratis: number, gratisHabilitada: boolean,
+  imagenes: Array<{ id: number, nombre: string, familia: string }>,
+  pidiendo: boolean, onPedir: (id?: number) => void
 }) {
   return (
     <Stack spacing={3} sx={{ mt: { xs: 4, sm: 8 }, textAlign: 'center' }}>
@@ -120,27 +127,46 @@ function SinSesion ({ minutos, windows, pidiendo, onPedir }: {
         <ComputerIcon sx={{ fontSize: 64, color: 'primary.main' }} />
         <Typography variant="h5" sx={{ mt: 1, fontWeight: 600 }}>Una compu, ahora</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+          {/* El número sale del servidor, que lo lee de la clase. Estaba escrito
+              acá y mentía en cuanto alguien cambiaba el tope en «Topes». */}
           {minutos > 0
             ? `Tenés ${minutos} minutos.`
-            : 'Los primeros 15 minutos son gratis.'}
+            : gratisHabilitada && minutosGratis > 0
+              ? `Los primeros ${minutosGratis} minutos son gratis.`
+              : 'Cargá tiempo para empezar.'}
         </Typography>
       </Box>
 
+      {/* Con UNA imagen disponible no hay nada que elegir: un botón y listo, que
+          es el camino del 99% de la gente. Con varias, se listan — pero la
+          primera sigue siendo un botón grande, porque elegir es opcional y
+          quedarse mirando una lista no lo es.
+
+          Cuáles aparecen no lo decide esta pantalla: el servidor manda las que
+          la clase de este usuario tiene habilitadas, según las marcas de cada
+          imagen. Ofrecer una que después va a dar 403 es un botón que sólo
+          sirve para frustrar. */}
       <Button
-        size="large" variant="contained" disabled={pidiendo}
-        onClick={() => onPedir('linux')}
+        size="large" variant="contained"
+        disabled={pidiendo || imagenes.length === 0 ||
+          (minutos <= 0 && !(gratisHabilitada && minutosGratis > 0))}
+        onClick={() => onPedir(imagenes[0]?.id)}
         sx={{ py: 2, fontSize: 18, borderRadius: 3 }}
       >
         {pidiendo ? 'Preparando…' : 'Prendela'}
       </Button>
 
-      {/* Windows va como segunda opción y sólo a quien lo tiene habilitado: es
-          la opción cara, y ofrecérsela a alguien que no puede tomarla es un
-          botón que sólo sirve para dar un error. */}
-      {windows && (
-        <Button variant="outlined" disabled={pidiendo} onClick={() => onPedir('windows')} sx={{ borderRadius: 3 }}>
-          Prender una con Windows
+      {imagenes.slice(1).map((img) => (
+        <Button key={img.id} variant="outlined" disabled={pidiendo}
+          onClick={() => onPedir(img.id)} sx={{ borderRadius: 3 }}>
+          Prender una con {img.nombre}
         </Button>
+      ))}
+
+      {imagenes.length === 0 && (
+        <Alert severity="info">
+          Todavía no hay ninguna compu disponible. Probá en un rato.
+        </Alert>
       )}
 
       <ComprarTiempo minutos={minutos} />

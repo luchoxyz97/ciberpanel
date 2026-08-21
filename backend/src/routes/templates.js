@@ -34,7 +34,16 @@ const baseSchema = z.object({
   // `specialize`, y los Skip*OOBE rompen los FirstLogonCommands del build. Ver
   // la migracion 20260809000003_rama_windows_plantillas.
   windows_branch: z.enum(['client', 'server']).nullable().optional(),
-  enabled: z.boolean().default(true)
+  enabled: z.boolean().default(true),
+  // Donde se ofrece esta imagen. Es la UNICA compuerta: reemplaza al
+  // `permite_windows` de la clase y al `windows_habilitado` del usuario, que
+  // eran tres lugares para la misma pregunta.
+  //
+  // Arrancan en `false`: una imagen recien publicada no se ofrece hasta que
+  // alguien lo decida. Lo contrario pondria en produccion una imagen a medio
+  // armar sin que nadie lo pida.
+  en_gratis: z.boolean().default(false),
+  en_paga: z.boolean().default(false)
 })
 
 /**

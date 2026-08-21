@@ -32,7 +32,9 @@ router.use(authenticate)
 
 const pedirSchema = z.object({
   clase: z.enum(['gratis', 'paga']).optional(),
-  familia: z.enum(['linux', 'windows']).optional()
+  // La imagen concreta. Opcional: sin ella se entrega la primera disponible
+  // para esa clase, que es el caso del cliente que solo aprieta "prendela".
+  template_id: z.coerce.number().int().min(1).optional()
 })
 
 const extenderSchema = z.object({
@@ -76,10 +78,21 @@ router.get('/mia', asyncHandler(async (req, res) => {
   const sesion = await sesiones.sesionViva(req.user.id)
   if (!sesion) {
     const usuario = await db('users').where({ id: req.user.id }).first()
+    // `minutos_gratis` sale de la clase y no de una constante en la pantalla.
+    // Estaba escrito a mano en el frontend, asi que cambiar el tope en "Topes"
+    // dejaba el cartel mintiendo -- decia 15 y la sesion duraba otra cosa. Un
+    // numero que se muestra tiene que salir del mismo lugar del que sale la
+    // decision.
+    const gratis = await presupuesto.clasePorClave('gratis').catch(() => null)
     return ok(res, {
       sesion: null,
       minutos: Number(usuario.minutos),
-      windows_habilitado: Boolean(usuario.windows_habilitado),
+      minutos_gratis: gratis ? gratis.minutos_por_sesion : 0,
+      gratis_habilitada: Boolean(gratis && gratis.enabled),
+      // Las imagenes que ESTE usuario puede pedir, ya filtradas por su clase.
+      // La pantalla no decide nada: dibuja lo que el servidor le da.
+      imagenes: (await sesiones.imagenesDeLaClase(Number(usuario.minutos) > 0 ? 'paga' : 'gratis'))
+        .map((t) => ({ id: t.id, nombre: t.name, familia: t.os_family, logo: t.logo_url })),
       clases: await presupuesto.estado()
     })
   }
@@ -91,13 +104,13 @@ router.get('/mia', asyncHandler(async (req, res) => {
 router.post('/', validate(pedirSchema), asyncHandler(async (req, res) => {
   const sesion = await sesiones.pedir(req.user.id, {
     clase: req.body.clase || 'gratis',
-    familia: req.body.familia || 'linux'
+    templateId: req.body.template_id || null
   })
   await audit.record(req, {
     action: 'sesion.pedir',
     targetType: 'sesion',
     targetId: sesion.id,
-    details: { clase: req.body.clase || 'gratis', familia: sesion.familia }
+    details: { clase: req.body.clase || 'gratis', familia: sesion.familia, template_id: sesion.template_id }
   })
 
   // Se intenta entregar EN EL ACTO y no se espera al barrido: si hay lugar, el

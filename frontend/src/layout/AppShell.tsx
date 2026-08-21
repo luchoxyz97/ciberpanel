@@ -12,7 +12,6 @@ import PeopleIcon from '@mui/icons-material/PeopleOutline'
 import LayersIcon from '@mui/icons-material/LayersOutlined'
 import HistoryIcon from '@mui/icons-material/HistoryOutlined'
 import AddCardIcon from '@mui/icons-material/AddCardOutlined'
-import PaymentsIcon from '@mui/icons-material/PaymentsOutlined'
 import SupportIcon from '@mui/icons-material/SupportAgentOutlined'
 import RedeemIcon from '@mui/icons-material/RedeemOutlined'
 import SettingsIcon from '@mui/icons-material/SettingsOutlined'
@@ -95,7 +94,6 @@ const NAV_SECTIONS: NavSection[] = [
     title: 'common.nav.sectionAdmin',
     items: [
       { label: 'common.nav.users', icon: <PeopleIcon />, path: '/admin/users', perm: 'users.read' },
-      { label: 'common.nav.plans', icon: <PaymentsIcon />, path: '/admin/plans', perm: 'plans.manage' },
       { label: 'common.nav.promos', icon: <RedeemIcon />, path: '/admin/promos', perm: 'billing.manage' },
       // `templates.write` y no `templates.read`: el permiso de lectura lo tiene
       // TODO usuario porque lo necesita para elegir el sistema operativo al

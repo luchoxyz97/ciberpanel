@@ -114,7 +114,6 @@ const createSchema = z.object({
   // `template_id`: un campo olvidado en el request crearia una VM vacia sin que
   // nadie lo pidiera, y el usuario se enteraria al ver una maquina que no arranca.
   blank: z.boolean().optional().default(false),
-  plan_id: z.number().int().min(1).optional(),
   vcpus: z.number().int().min(1).max(64).optional(),
   memory_mb: z.number().int().min(256).optional(),
   disk_gb: z.number().int().min(1).optional(),
@@ -155,8 +154,8 @@ const createSchema = z.object({
   (v) => !(v.blank && v.ssh_public_key),
   { message: 'ssh_public_key no aplica a una VM vacía: no hay cloud-init que la consuma', path: ['ssh_public_key'] }
 ).refine(
-  (v) => v.plan_id || (v.vcpus && v.memory_mb && v.disk_gb),
-  { message: 'Indicá un plan (plan_id) o los tres recursos (vcpus, memory_mb, disk_gb)' }
+  (v) => v.blank || (v.vcpus && v.memory_mb && v.disk_gb),
+  { message: 'Indicá los tres recursos: vcpus, memory_mb y disk_gb' }
 )
 
 /**
@@ -196,7 +195,6 @@ const typeSchema = z.object({
 // saca la IP publica y se renombra. Todo con la VM apagada -- ver
 // `vmProvisioning.editVm`.
 const editSchema = nonEmptyPatch(z.object({
-  plan_id: z.number().int().min(1).optional(),
   vcpus: z.number().int().min(1).max(64).optional(),
   memory_mb: z.number().int().min(256).optional(),
   disk_gb: z.number().int().min(1).optional(),
@@ -204,13 +202,7 @@ const editSchema = nonEmptyPatch(z.object({
   // Ver el mismo par de campos en `createSchema`.
 }))
 
-  .refine(
-    // Un plan trae sus propios recursos; mandar ademas los sueltos deja dos
-    // fuentes para el mismo dato, que es como se termina cobrando un tamaño y
-    // entregando otro.
-    (v) => !(v.plan_id && (v.vcpus !== undefined || v.memory_mb !== undefined || v.disk_gb !== undefined)),
-    { message: 'Elegí un plan o poné los recursos a mano, no las dos cosas', path: ['plan_id'] }
-  )
+
 
 // `confirm` tiene que ser el nombre exacto de la VM. Va en el body y lo valida
 // el servidor porque reinstalar destruye el disco entero: la confirmacion del
@@ -264,7 +256,7 @@ const VM_COLUMNS = [
   // ese boton se muestra -- una VM adoptada del host no se puede tocar por aca.
   'vms.mounted_iso', 'vms.kit_iso_path', 'vms.xml_gestionado_por_panel',
   'vms.managed', 'vms.last_known_state', 'vms.state_synced_at', 'vms.created_at', 'vms.updated_at',
-  'vms.plan_id', 'vms.billing_exempt',
+  'vms.billing_exempt',
   // La marca de procedencia y su fecha de vencimiento. Las dos las necesita el
   // panel para avisar: la marca desde el dia uno --"esta maquina se borra si te
   // quedas sin saldo"-- y la fecha recien cuando ya esta puesta, que es cuando el
@@ -276,7 +268,6 @@ const VM_COLUMNS = [
   // `almalinux`, `Administrator`), no de una constante: lo necesita el reseteo de
   // contrasena para saber a quien cambiarsela.
   'os_templates.default_user as template_default_user',
-  'plans.name as plan_name',
   'network_bridges.name as bridge_name', 'network_bridges.mode as bridge_mode',
   'network_bridges.mtu as bridge_mtu', 'network_bridges.gateway_ip as bridge_gateway'
 ]
@@ -290,7 +281,7 @@ function shape (row) {
     network_bridge_id: bridgeId, bridge_name: bridgeName, bridge_mode: bridgeMode,
     bridge_mtu: bridgeMtu, bridge_gateway: bridgeGateway,
     private_ip: privateIp,
-    plan_id: planId, plan_name: planName, billing_exempt: billingExempt,
+    billing_exempt: billingExempt,
     windows_credentials_status: credStatus,
     windows_credentials_detail: credDetail,
     windows_credentials_at: credAt,
@@ -340,7 +331,6 @@ function shape (row) {
     // Sin plan, la VM es "a medida". La tarifa se manda igual: es lo que
     // realmente paga, y no tiene por que coincidir con el precio actual del
     // plan del que salio.
-    plan: planId ? { id: planId, name: planName } : null,
     billing_exempt: Boolean(billingExempt),
     network: {
       bridge_id: bridgeId,
@@ -364,7 +354,6 @@ function baseQuery () {
     .join('users', 'users.id', 'vms.owner_user_id')
     .leftJoin('os_templates', 'os_templates.id', 'vms.template_id')
     .leftJoin('network_bridges', 'network_bridges.id', 'vms.network_bridge_id')
-    .leftJoin('plans', 'plans.id', 'vms.plan_id')
 }
 
 /** Un usuario sin `vms.read.all` solo ve las suyas. */
@@ -490,12 +479,7 @@ router.post('/', authorize('vms.create'), validate(createSchema), asyncHandler(a
     ownerId = body.owner_user_id
   }
 
-  // Salirse del catalogo es atribucion de quien lo administra: el precio de una
-  // VM a medida no sale de un plan sino de los precios por unidad, y dejar que
-  // cualquiera arme su propio tamano equivale a dejarlo fijar su propia factura.
-  if (!body.plan_id && !hasPermission(req.user, 'plans.manage')) {
-    throw ApiError.forbidden('Tenés que elegir un plan del catálogo')
-  }
+
 
   // Crear una VM sin cargo es la misma atribucion que fijar los precios del
   // catalogo: decidir cuanto vale algo, y decidir que no vale nada, son la
@@ -586,34 +570,21 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
   assertVmAccess(req.user, vm, 'vms.update.own', 'vms.update.all')
 
   const patch = req.body
-
-  let plan = null
   let sizing = { vcpus: vm.vcpus, memory_mb: vm.memory_mb, disk_gb: vm.disk_gb }
   const problemas = []
   // Declarados juntos porque el mismo motivo puede caer en una lista o en la
   // otra segun quien mire: ver la excepcion de cuentas de prueba mas abajo.
   const avisos = []
 
-  if (patch.plan_id) {
-    plan = await db('plans').where({ id: patch.plan_id, enabled: true }).first()
-    if (!plan) throw ApiError.notFound(`No existe el plan ${patch.plan_id} (o esta deshabilitado)`)
-    if (plan.disk_gb < vm.disk_gb) {
-      problemas.push(`El plan "${plan.name}" da ${plan.disk_gb} GB y la VM ya tiene ${vm.disk_gb} GB: el disco no se puede achicar.`)
-    }
-    // Va como PROBLEMA y no como excepcion, a diferencia del plan inexistente de
-    // arriba: el diálogo tiene que poder explicarlo en su lista junto al resto, y
-    // un 404 lo dejaria sin nada que mostrar. La que decide igual es
-    // `resolveEditSizing`, y pregunta por el dueño como acá.
-    sizing = { vcpus: plan.vcpus, memory_mb: plan.memory_mb, disk_gb: plan.disk_gb }
-  } else if (patch.vcpus !== undefined || patch.memory_mb !== undefined || patch.disk_gb !== undefined) {
+  if (patch.vcpus !== undefined || patch.memory_mb !== undefined || patch.disk_gb !== undefined) {
     sizing = {
       vcpus: patch.vcpus ?? vm.vcpus,
       memory_mb: patch.memory_mb ?? vm.memory_mb,
       disk_gb: patch.disk_gb ?? vm.disk_gb
     }
+    // El disco de un qcow2 crece pero no se achica: `qemu-img resize` a la baja
+    // corrompe el sistema de archivos de adentro.
     if (sizing.disk_gb < vm.disk_gb) problemas.push('El disco no se puede achicar.')
-  } else {
-    plan = vm.plan_id ? await db('plans').where({ id: vm.plan_id }).first() : null
   }
 
   // A libvirt y no a la base: `last_known_state` es un cache que solo escribian

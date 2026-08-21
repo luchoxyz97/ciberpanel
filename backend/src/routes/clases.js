@@ -31,7 +31,6 @@ const claseSchema = z.object({
   max_vcpus: z.coerce.number().int().min(0).max(4096),
   max_memoria_mb: z.coerce.number().int().min(0).max(4096 * 1024),
   minutos_por_sesion: z.coerce.number().int().min(0).max(24 * 60),
-  permite_windows: z.boolean().optional(),
   permite_extender: z.boolean().optional(),
   enabled: z.boolean().optional()
 })
@@ -50,7 +49,6 @@ router.get('/', authorize('settings.manage'), asyncHandler(async (_req, res) => 
       max_vcpus: c.max_vcpus,
       max_memoria_mb: c.max_memoria_mb,
       minutos_por_sesion: c.minutos_por_sesion,
-      permite_windows: Boolean(c.permite_windows),
       permite_extender: Boolean(c.permite_extender),
       // No se expone `acredita_sobrante` para editar: es lo que impide que
       // alguien acumule tiempo gratis terminando sesiones al minuto dos. Un

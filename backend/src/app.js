@@ -134,7 +134,6 @@ app.use('/api/auth', require('./routes/auth'))
 app.use('/api', require('./routes/roles'))
 app.use('/api/users', require('./routes/users'))
 app.use('/api/templates', require('./routes/templates'))
-app.use('/api/plans', require('./routes/plans'))
 // Compra de tiempo con pasarela de pago: bloques de minutos y su webhook.
 app.use('/api/payments', require('./routes/payments'))
 // Capacidad del host. Aparte de `/api/settings` aunque los topes sean un ajuste:

@@ -36,7 +36,6 @@ router.get('/saldo', asyncHandler(async (req, res) => {
   return ok(res, {
     minutos: Math.floor(Number(u.minutos)),
     minutos_exactos: Number(u.minutos),
-    windows_habilitado: Boolean(u.windows_habilitado)
   })
 }))
 

@@ -109,7 +109,7 @@ async function loadUserForAuth (where) {
     .where(where)
     .select(
       'users.id', 'users.email', 'users.password_hash', 'users.full_name', 'users.status',
-      'users.minutos', 'users.windows_habilitado', 'users.locale', 'users.theme', 'users.avatar_key',
+      'users.minutos', 'users.locale', 'users.theme', 'users.avatar_key',
       'users.role_id', 'roles.slug as role_slug',
       'roles.name as role_name', 'roles.level as role_level'
     )
@@ -146,7 +146,6 @@ async function publicUser (user) {
     full_name: user.full_name,
     status: user.status,
     minutos: Math.floor(Number(user.minutos || 0)),
-    windows_habilitado: Boolean(user.windows_habilitado),
     locale: user.locale || 'es',
     theme: user.theme || 'gcp-light',
     avatar_key: user.avatar_key || null,

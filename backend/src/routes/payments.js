@@ -224,11 +224,6 @@ async function conciliarPago ({ externalId = null, filaId: refId = null }) {
     // vuelve del checkout a ver si puede entrar.
     if (fila.minutos > 0) {
       await trx('users').where({ id: fila.user_id }).increment('minutos', Number(fila.minutos))
-      // Y le habilita Windows. Es la puerta que describe el producto: Windows lo
-      // tiene quien pago, o quien el superadmin habilite a mano. Una vez
-      // habilitado no se saca solo -- que se le acabe el tiempo no lo devuelve a
-      // no poder elegirlo.
-      await trx('users').where({ id: fila.user_id }).update({ windows_habilitado: true })
     }
 
     // Este es EL pago que saca a la cuenta del trial. Va en la misma transaccion

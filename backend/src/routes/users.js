@@ -42,7 +42,7 @@ async function avisarPorCorreo (userId, templateKey, armarVariables) {
 router.use(authenticate)
 
 const USER_COLUMNS = [
-  'users.id', 'users.email', 'users.full_name', 'users.status', 'users.minutos', 'users.windows_habilitado',
+  'users.id', 'users.email', 'users.full_name', 'users.status', 'users.minutos',
   'users.last_login_at', 'users.created_at', 'users.updated_at', 'users.email_verified_at',
   // Para dibujar la foto en la grilla de administracion. `theme` y `locale` NO
   // van: son preferencias personales, no datos que un administrador necesite
@@ -57,11 +57,10 @@ const USER_COLUMNS = [
 
 function shape (row) {
   if (!row) return null
-  const { role_id: roleId, role_slug: roleSlug, role_name: roleName, role_level: roleLevel, minutos, windows_habilitado: windowsHabilitado, is_trial: isTrial, ...rest } = row
+  const { role_id: roleId, role_slug: roleSlug, role_name: roleName, role_level: roleLevel, minutos, is_trial: isTrial, ...rest } = row
   return {
     ...rest,
     minutos: Math.floor(Number(minutos || 0)),
-    windows_habilitado: Boolean(windowsHabilitado),
     // MySQL devuelve 0/1 y el panel pinta un interruptor: sin esto, `0` llega
     // como numero y cualquier `!value` del lado del cliente funciona por
     // accidente hasta que alguien compare con `false`.
@@ -336,7 +335,6 @@ router.get('/:id/usage', asyncHandler(async (req, res) => {
   const sesiones = await db('sesiones').where({ user_id: id }).count({ n: 'id' }).first()
   return ok(res, {
     minutos: Math.floor(Number(u.minutos || 0)),
-    windows_habilitado: Boolean(u.windows_habilitado),
     sesiones_totales: Number(sesiones.n)
   })
 }))

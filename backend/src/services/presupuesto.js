@@ -78,14 +78,26 @@ async function ocupado (claseId, trx = db) {
 }
 
 /**
- * Lo que reserva una sesion mientras no tiene VM.
+ * El tamaño con el que atiende una clase.
  *
- * Es el tamaño de un escritorio Linux, que es el caso comun. Windows pide mas y
- * la cuenta se corrige apenas la VM existe; mientras tanto reservar de menos es
- * mejor que reservar de mas, porque el error se ve enseguida (una VM que no
- * entra) en vez de quedar escondido como capacidad que nadie usa.
+ * Sale de la fila de la clase y ya no de una constante: el tamaño de la maquina
+ * que recibe un cliente define cuantas sesiones entran en el host, y esa
+ * decision no puede exigir un despliegue. Se editaba en "Topes".
+ *
+ * El default de respaldo existe para el caso en que la fila venga incompleta:
+ * reservar de menos es mejor que reservar de mas --- el error se ve enseguida,
+ * como una VM que no entra, en vez de quedar escondido como capacidad ociosa.
  */
-const TAMANIO_NOMINAL = { vcpus: 2, memoria_mb: 2048 }
+function tamanioDe (clase) {
+  return {
+    vcpus: Number(clase?.vcpus) || 2,
+    memoria_mb: Number(clase?.memoria_mb) || 2048,
+    disco_gb: Number(clase?.disco_gb) || 20
+  }
+}
+
+/** Respaldo para cuando todavia no hay clase a mano. */
+const TAMANIO_NOMINAL = { vcpus: 2, memoria_mb: 2048, disco_gb: 20 }
 
 /**
  * Aritmetica pura: ¿entra una sesion mas en esta clase?
@@ -141,6 +153,7 @@ async function estado (trx = db) {
 
 module.exports = {
   clases,
+  tamanioDe,
   clasePorClave,
   ocupado,
   evaluar,

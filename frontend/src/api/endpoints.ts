@@ -438,6 +438,9 @@ export const vmsApi = {
 // --- Templates --------------------------------------------------------------
 
 export interface OsTemplate {
+  /** Dónde se ofrece esta imagen. Es la única compuerta del ciber. */
+  en_gratis?: boolean
+  en_paga?: boolean
   id: number
   name: string
   os_family: 'linux' | 'windows'
@@ -546,7 +549,6 @@ export const templatesApi = {
 export interface UserRow {
   /** Minutos disponibles. Reemplaza al saldo en créditos. */
   minutos?: number
-  windows_habilitado?: boolean
   id: number
   email: string
   full_name: string

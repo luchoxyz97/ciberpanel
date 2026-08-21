@@ -3,12 +3,12 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
   Box, Typography, Card, CardContent, CardActionArea, Button, Grid2 as Grid, TextField,
-  MenuItem, Stack, Alert, FormControlLabel, Chip, Divider, Collapse, Switch
+  MenuItem, Stack, Alert, FormControlLabel, Divider, Collapse, Switch
 } from '@mui/material'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import ExpandLessIcon from '@mui/icons-material/ExpandLess'
 import {
-  templatesApi, hostApi, vmsApi, usersApi, plansApi, billingApi, MAX_PAGE_LIMIT,
+  templatesApi, hostApi, vmsApi, usersApi, MAX_PAGE_LIMIT,
   type OsTemplate
 } from '../../api/endpoints'
 import { useAuthStore } from '../../auth/store'
@@ -18,40 +18,16 @@ import { qk } from '../../shared/queryKeys'
 import { errorMessage } from '../../shared/errorMessage'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { gb } from '../../shared/format'
-import { useUnidadDePrecio } from '../../shared/useUnidadDePrecio'
-import { useFormato } from '../../i18n/format'
 import { useT } from '../../i18n/t'
 import { Trans } from '../../i18n/Trans'
 
 /** Presets de recursos: la mayoría de los usuarios no quiere pensar números. */
-const PRESETS = [
-  { key: 'vms.wizard.presetBasic', vcpus: 1, memory_mb: 2048, disk_gb: 20 },
-  { key: 'vms.wizard.presetStandard', vcpus: 2, memory_mb: 4096, disk_gb: 40 },
-  { key: 'vms.wizard.presetAdvanced', vcpus: 4, memory_mb: 8192, disk_gb: 80 },
-  { key: 'vms.wizard.presetHigh', vcpus: 8, memory_mb: 16384, disk_gb: 160 }
-]
 
 const OS_ICON: Record<string, string> = {
   ubuntu: '🟠', debian: '🔴', almalinux: '🔵', win2k22: '🪟', win10: '🪟'
 }
 
 
-/**
- * La referencia en otra cadencia, debajo del precio grande.
- *
- * Era un «por minuto» fijo. Ahora la escala grande la elige quien vende
- * (`billing_settings.price_unit`) y ésta muestra las otras dos que sirven para
- * saber si algo es caro: nadie compra por minuto sin querer saber cuánto sale
- * el mes.
- */
-function Equivalencia ({ hourly }: { hourly: number }) {
-  const { equivalencia } = useUnidadDePrecio()
-  return (
-    <Typography variant="caption" color="text.secondary" display="block">
-      {equivalencia(hourly)}
-    </Typography>
-  )
-}
 
 /** Título de sección del formulario, al estilo de la consola de Google Cloud. */
 function Section ({ title, children }: { title: string, children: React.ReactNode }) {
@@ -65,13 +41,10 @@ function Section ({ title, children }: { title: string, children: React.ReactNod
 
 export function VmWizardPage () {
   const t = useT()
-  const { precio, precioConMoneda, etiqueta, equivalencia } = useUnidadDePrecio()
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const user = useAuthStore((s) => s.user)
   const hasPermission = useAuthStore((s) => s.hasPermission)
   const provisioning = useProvisioningStore()
-  const { conMoneda, credito } = useFormato()
 
   // Elegir una IP puntual del pool es atribución de administrador; el usuario
   // común recibe la primera libre automáticamente (lo resuelve el backend).
@@ -94,7 +67,7 @@ export function VmWizardPage () {
   // `form` porque no describe la VM que se pide, sino lo que confirma quien la
   // crea.
   const [form, setForm] = useState({
-    name: '', template_id: '', blank: false, plan_id: '', custom: false, billing_exempt: false,
+    name: '', template_id: '', blank: false, custom: true, billing_exempt: false,
     vcpus: 2, memory_mb: 4096, disk_gb: 40,
     // Sin tildar = IP privada con NAT compartida, el modo por defecto.
     ssh_public_key: '', owner_user_id: ''
@@ -104,7 +77,6 @@ export function VmWizardPage () {
   // para ESA persona: cambiar de dueño, o soltar la IP pública, lo destildan.
 
   const templates = useQuery({ queryKey: qk.templates, queryFn: templatesApi.list, staleTime: CATALOGO_STALE_MS })
-  const plans = useQuery({ queryKey: qk.plans, queryFn: plansApi.list, staleTime: CATALOGO_STALE_MS })
   // `/network/options` y no `/network/bridges`: aquel exige
   // `network.bridges.read`, un permiso de infraestructura que el rol Usuario no
   // tiene, así que la query devolvía 403, `bridges.data` quedaba undefined y la
@@ -113,10 +85,6 @@ export function VmWizardPage () {
   // como los planes: esto cambia cada vez que alguien crea o borra una VM, y un
   // dato viejo acá ofrece un plan que el backend ya no puede dar.
   const capacity = useQuery({ queryKey: qk.hostCapacity, queryFn: hostApi.capacity })
-  // El mismo saldo que muestra la barra superior y el panel de inicio, bajo la
-  // misma clave: son el mismo `BillingSummary` del mismo usuario.
-  const summary = useQuery({ queryKey: qk.billingMe, queryFn: billingApi.me, enabled: Boolean(user) })
-  const settings = useQuery({ queryKey: qk.billingSettings, queryFn: billingApi.settings, staleTime: CATALOGO_STALE_MS })
   const users = useQuery({ queryKey: qk.users, queryFn: () => usersApi.list({ limit: MAX_PAGE_LIMIT }), enabled: canAssignOwner })
 
   const createMutation = useMutation({
@@ -130,9 +98,10 @@ export function VmWizardPage () {
       // Con plan, los recursos NO se mandan: los pone el servidor desde el plan.
       // Mandarlos igual abriría la puerta a pedir un plan barato con recursos
       // de uno caro.
-      ...(form.custom
-        ? { vcpus: form.vcpus, memory_mb: form.memory_mb, disk_gb: form.disk_gb }
-        : { plan_id: Number(form.plan_id) }),
+      // Siempre a medida: el ciber ya no tiene catálogo de planes. Quien crea
+      // una VM desde el panel es un administrador armando una imagen, y sabe
+      // qué tamaño quiere.
+      vcpus: form.vcpus, memory_mb: form.memory_mb, disk_gb: form.disk_gb,
       billing_exempt: form.billing_exempt || undefined,
       // Un booleano y no un id de bridge: el backend resuelve el bridge a partir
       // del modo pedido. El usuario no conoce -ni tiene por qué- la topología.
@@ -209,35 +178,16 @@ export function VmWizardPage () {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.template_id])
 
-  const selectedPlan = plans.data?.find((p) => String(p.id) === form.plan_id)
-
   // La IP pública dedicada se cobra aparte del plan: es un recurso escaso e
   // independiente, y una VM en NAT compartida no la usa. Se replica acá la
   // misma fórmula del backend (`billing.rateFor`) para poder mostrar el costo
   // antes de confirmar; la cifra que vale es la que calcula el servidor.
   //
   // El precio sale del PLAN elegido (`effective_*` ya trae resuelta la herencia
-  // del global) y no del global a secas, porque un plan puede fijar el suyo. Las
-  // VMs a medida no tienen plan del cual heredar y usan siempre el global.
-  // El del rótulo del check, que se muestra antes de haber elegido plan.
-
-  const computeRate = form.custom
-    ? (settings.data
-        ? settings.data.price_per_vcpu_hour * form.vcpus +
-          settings.data.price_per_gb_ram_hour * (form.memory_mb / 1024) +
-          settings.data.price_per_gb_disk_hour * form.disk_gb
-        : 0)
-    : (selectedPlan?.price_per_hour ?? 0)
-
-  const hourlyRate = form.billing_exempt ? 0 : computeRate
-
-  // El mismo cálculo que `billing.assertCanAfford` hace en el servidor: hace
-  // falta saldo para UN CICLO de cobro, no para una hora. `min_hours_to_create`
-  // viene del resumen porque sale de la cadencia del ciclo, que vive en una
-  // variable de entorno del backend; hardcodear el 1/60 acá dejaría al asistente
-  // diciendo que no alcanza justo cuando el alta sí funciona.
-  const afford = !summary.data || hourlyRate === 0 ||
-    (summary.data.balance - summary.data.suspend_below) >= hourlyRate * summary.data.min_hours_to_create
+  // Sin saldo que comprobar: crear una VM desde el panel no cuesta nada. Lo que
+  // se cobra en el ciber es el tiempo de SESION, y esta pantalla no crea
+  // sesiones -- crea la maquina con la que despues se arma una imagen.
+  const afford = true
 
   // Qué hay realmente adentro de «opciones avanzadas» para ESTE usuario y ESTE
   // formulario. Cuatro de los cinco campos son de administrador y el quinto solo
@@ -268,9 +218,7 @@ export function VmWizardPage () {
   // La validación de los cuatro pasos viejos, ahora junta: el formulario es uno
   // solo, así que la condición para crear también.
   const canCreate = nameValid && (Boolean(form.template_id) || form.blank) && afford && hayLugar && customEntra &&
-    (form.custom
-      ? form.vcpus > 0 && form.memory_mb > 0 && form.disk_gb > 0
-      : Boolean(form.plan_id)) &&
+    form.vcpus > 0 && form.memory_mb > 0 && form.disk_gb > 0 &&
     // Si el dueño es de prueba, o se confirma la excepción o no se puede crear.
     // Sin esto el formulario se completa entero para comerse un 400 al final,
     // que es lo que pasaba hasta ahora.
@@ -357,119 +305,33 @@ export function VmWizardPage () {
                 )}
               </Section>
 
-              <Section title={t('vms.wizard.plan')}>
-                {plans.data?.length === 0 && (
-                  <Alert severity="warning">
-                    {t('vms.wizard.noPlans')}
-                  </Alert>
-                )}
-                {/* El servidor lleno se avisa una sola vez y arriba de todo: si
-                    no entra ningún plan, deshabilitar las seis tarjetas con el
-                    mismo cartelito repetido no informa más y se lee peor. */}
-                {!hayLugar && (
-                  <Alert severity="error" sx={{ mb: 2 }}>{t('vms.wizard.hostFull')}</Alert>
-                )}
-                {/* Que la máquina se borra si la cuenta se queda sin saldo se
-                    avisa ACÁ, antes de elegir nada, y no cuando ya pasó. Es la
-                    misma promesa que hacen las tarjetas grisadas: el formulario
-                    dice las condiciones antes de confirmar. */}
-                {summary.data?.is_trial && (
-                  <Alert severity="info" sx={{ mb: 2 }}>{t('vms.wizard.trialDeletes')}</Alert>
-                )}
-                <Grid container spacing={1.5}>
-                  {(plans.data || []).map((p) => {
-                    const selected = String(p.id) === form.plan_id
-                    // Un plan que no llega a los mínimos de la plantilla elegida
-                    // se muestra deshabilitado y con el motivo: es mejor que
-                    // dejarlo elegir y fallar al confirmar.
-                    const tooSmall = Boolean(selectedTemplate) &&
-                      (p.disk_gb < selectedTemplate!.min_disk_gb || p.memory_mb < selectedTemplate!.min_memory_mb)
-                    // Y el mismo trato para el que no entra en lo que le queda
-                    // al host. Es la misma promesa que el de arriba: el
-                    // formulario dice que no ANTES de confirmar, no después.
-                    const noEntra = !entra(p.vcpus, p.memory_mb, p.disk_gb)
-                    // Tercer motivo, y el único que no depende del servidor sino
-                    // de quién está mirando: el plan que no admite cuentas de
-                    // prueba. Viene resuelto del backend en `selectable` —la
-                    // pantalla no sabe si el usuario es trial, y no debería
-                    // tener que deducirlo.
-                    const noParaTrial = !p.selectable
-                    const bloqueado = tooSmall || noEntra || noParaTrial
-                    return (
-                      <Grid size={{ xs: 12, sm: 6 }} key={p.id}>
-                        <Card sx={{
-                          borderColor: selected ? 'primary.main' : undefined,
-                          borderWidth: selected ? 2 : 1,
-                          opacity: bloqueado ? 0.5 : 1
-                        }}>
-                          <CardActionArea
-                            disabled={bloqueado}
-                            onClick={() => setForm({ ...form, plan_id: String(p.id), custom: false })}
-                          >
-                            <CardContent>
-                              <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
-                                <Box sx={{ minWidth: 0 }}>
-                                  <Typography variant="body2" fontWeight={500}>{p.name}</Typography>
-                                  <Typography variant="caption" color="text.secondary" display="block">
-                                    {p.vcpus} vCPU · {gb(p.memory_mb)} GB RAM · {p.disk_gb} GB
-                                  </Typography>
-                                  {tooSmall && (
-                                    <Typography variant="caption" color="error">
-                                      {t('vms.wizard.tooSmall', { template: selectedTemplate!.name })}
-                                    </Typography>
-                                  )}
-                                  {!tooSmall && noEntra && (
-                                    <Typography variant="caption" color="error">
-                                      {t('vms.wizard.noCapacity')}
-                                    </Typography>
-                                  )}
-                                  {/* Último en la cadena de motivos, y a
-                                      propósito: los otros dos son impedimentos
-                                      reales —no entra, no alcanza— y este es una
-                                      condición de la cuenta que se resuelve
-                                      pagando. Si coinciden, conviene leer primero
-                                      el que no tiene salida. */}
-                                  {!tooSmall && !noEntra && noParaTrial && (
-                                    <Typography variant="caption" color="warning.main">
-                                      {t('vms.wizard.trialPlan')}
-                                    </Typography>
-                                  )}
-                                </Box>
-                                <Box sx={{ textAlign: 'right', flexShrink: 0, pl: 1 }}>
-                                  <Typography variant="body2" fontWeight={500}>
-                                    {precio(p.price_per_hour)}
-                                  </Typography>
-                                  <Typography variant="caption" color="text.secondary" display="block">{etiqueta}</Typography>
-                                  {/* La unidad de venta va grande; las otras
-                                      cadencias, debajo. En ese orden. */}
-                                  <Equivalencia hourly={p.price_per_hour} />
-                                </Box>
-                              </Stack>
-                            </CardContent>
-                          </CardActionArea>
-                        </Card>
-                      </Grid>
-                    )
-                  })}
+              {/* Tamaño de la máquina, a secas.
+                  Acá había un catálogo de planes con precios: eso era del panel
+                  de hosting, donde el cliente elegía qué contratar. Quien abre
+                  esta pantalla en el ciber es un administrador armando una
+                  imagen, y sabe qué tamaño quiere — pedirle que elija de una
+                  lista es un paso de más. El tamaño de las máquinas que reciben
+                  los CLIENTES no se decide acá sino en «Topes», por clase. */}
+              <Section title="Tamaño">
+                <Grid container spacing={2}>
+                  <Grid size={{ xs: 12, sm: 4 }}>
+                    <TextField fullWidth type="number" label="vCPU" value={form.vcpus}
+                      onChange={(e) => setForm({ ...form, vcpus: Number(e.target.value) })} />
+                  </Grid>
+                  <Grid size={{ xs: 12, sm: 4 }}>
+                    <TextField fullWidth type="number" label="Memoria (MB)" value={form.memory_mb}
+                      onChange={(e) => setForm({ ...form, memory_mb: Number(e.target.value) })} />
+                  </Grid>
+                  <Grid size={{ xs: 12, sm: 4 }}>
+                    <TextField fullWidth type="number" label="Disco (GB)" value={form.disk_gb}
+                      onChange={(e) => setForm({ ...form, disk_gb: Number(e.target.value) })} />
+                  </Grid>
                 </Grid>
-
-                {form.billing_exempt ? (
-                  <Alert severity="success" sx={{ mt: 2 }}>
-                    <Trans k="vms.wizard.exemptNotice" c={{ b: <b /> }} v={{ free: t('vms.list.noCharge') }} />
-                  </Alert>
-                ) : summary.data && (
-                  <Alert severity={afford ? 'info' : 'warning'} sx={{ mt: 2 }}>
-                    {t('vms.wizard.balance')} <b>{conMoneda(summary.data.balance, summary.data.currency, summary.data.currency_position)}</b>
-                    {hourlyRate > 0 && (
-                      <Trans k="vms.wizard.costs" c={{ b: <b /> }}
-                        v={{ price: precio(hourlyRate), unit: etiqueta, equivalence: equivalencia(hourlyRate) }} />
-                    )}
-                    {!afford && <>{t('vms.wizard.notEnoughBalance')}</>}
+                {!hayLugar && (
+                  <Alert severity="warning" sx={{ mt: 1.5 }}>
+                    No entra en lo que queda libre del host.
                   </Alert>
                 )}
-
-                {/* Justo después del saldo, que es donde aparece la pregunta:
-                    el usuario acaba de leer «tenés X y esto cuesta Y por mes». */}
               </Section>
 
               <Section title={t('vms.wizard.network')}>
@@ -520,69 +382,6 @@ export function VmWizardPage () {
                     </Box>
                   )}
 
-                  {canCustom && (
-                    <Box>
-                      <FormControlLabel
-                        control={
-                          <Switch
-                            checked={form.custom}
-                            onChange={(e) => setForm({ ...form, custom: e.target.checked, plan_id: '' })}
-                          />
-                        }
-                        label={t('vms.wizard.custom')}
-                      />
-                      <Collapse in={form.custom}>
-                        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ my: 2 }}>
-                          {PRESETS.map((p) => {
-                            const ok = !selectedTemplate ||
-                              (p.disk_gb >= selectedTemplate.min_disk_gb && p.memory_mb >= selectedTemplate.min_memory_mb)
-                            const active = form.vcpus === p.vcpus && form.memory_mb === p.memory_mb && form.disk_gb === p.disk_gb
-                            return (
-                              <Chip
-                                key={p.key} label={`${t(p.key)} · ${p.vcpus} vCPU / ${p.memory_mb / 1024} GB / ${p.disk_gb} GB`}
-                                color={active ? 'primary' : 'default'} variant={active ? 'filled' : 'outlined'}
-                                disabled={!ok}
-                                onClick={() => setForm({ ...form, vcpus: p.vcpus, memory_mb: p.memory_mb, disk_gb: p.disk_gb })}
-                              />
-                            )
-                          })}
-                        </Stack>
-                        {/* El tope del host se marca en el campo que se pasó y
-                            no en un cartel general: acá el usuario escribe tres
-                            números y necesita saber CUÁL sobra. El mínimo de la
-                            plantilla cede el `helperText` cuando hay exceso,
-                            porque el que bloquea es el techo. */}
-                        <Grid container spacing={2}>
-                          <Grid size={{ xs: 12, sm: 4 }}>
-                            <TextField fullWidth type="number" label={t('vms.detail.vcpus')} value={form.vcpus}
-                              error={libre !== null && form.vcpus > libre.vcpus}
-                              helperText={libre && form.vcpus > libre.vcpus ? t('vms.wizard.max', { value: libre.vcpus }) : ' '}
-                              onChange={(e) => setForm({ ...form, vcpus: Number(e.target.value) })} />
-                          </Grid>
-                          <Grid size={{ xs: 12, sm: 4 }}>
-                            <TextField fullWidth type="number" label={t('vms.wizard.memoryMb')} value={form.memory_mb}
-                              error={libre !== null && form.memory_mb > libre.memory_mb}
-                              helperText={libre && form.memory_mb > libre.memory_mb
-                                ? t('vms.wizard.max', { value: libre.memory_mb })
-                                : (selectedTemplate ? t('vms.wizard.min', { value: selectedTemplate.min_memory_mb }) : ' ')}
-                              onChange={(e) => setForm({ ...form, memory_mb: Number(e.target.value) })} />
-                          </Grid>
-                          <Grid size={{ xs: 12, sm: 4 }}>
-                            <TextField fullWidth type="number" label={t('vms.wizard.diskGb')} value={form.disk_gb}
-                              error={libre !== null && form.disk_gb > libre.disk_gb}
-                              helperText={libre && form.disk_gb > libre.disk_gb
-                                ? t('vms.wizard.max', { value: libre.disk_gb })
-                                : (selectedTemplate ? t('vms.wizard.min', { value: selectedTemplate.min_disk_gb }) : ' ')}
-                              onChange={(e) => setForm({ ...form, disk_gb: Number(e.target.value) })} />
-                          </Grid>
-                        </Grid>
-                        <Alert severity="info" sx={{ mt: 2 }}>
-                          <Trans k="vms.wizard.unitPricing" c={{ b: <b /> }}
-                            v={{ price: precio(hourlyRate), unit: etiqueta, hour: credito(hourlyRate) }} />
-                        </Alert>
-                      </Collapse>
-                    </Box>
-                  )}
 
 
                   {selectedTemplate?.os_family === 'linux' && (
@@ -633,37 +432,10 @@ export function VmWizardPage () {
                   <Typography variant="body2">{selectedTemplate?.name || '—'}</Typography>
                 </Box>
                 <Box>
-                  <Typography variant="caption" color="text.secondary">{t('vms.wizard.plan')}</Typography>
-                  <Typography variant="body2">
-                    {form.custom ? 'A medida' : (selectedPlan?.name || '—')}
-                  </Typography>
-                </Box>
-                <Box>
                   <Typography variant="caption" color="text.secondary">{t('common.resources')}</Typography>
                   <Typography variant="body2">
-                    {form.custom
-                      ? `${form.vcpus} vCPU · ${form.memory_mb} MB RAM · ${form.disk_gb} GB disco`
-                      : (selectedPlan
-                          ? `${selectedPlan.vcpus} vCPU · ${selectedPlan.memory_mb} MB RAM · ${selectedPlan.disk_gb} GB disco`
-                          : '—')}
+                    {`${form.vcpus} vCPU · ${form.memory_mb} MB RAM · ${form.disk_gb} GB disco`}
                   </Typography>
-                </Box>
-                <Box>
-                  <Typography variant="caption" color="text.secondary">{t('common.cost')}</Typography>
-                  {form.billing_exempt ? (
-                    <Typography variant="body2" color="success.main" fontWeight={500}>{t('common.noCharge')}</Typography>
-                  ) : (
-                    <>
-                      <Typography variant="body2">
-                        {hourlyRate > 0
-                          ? t('vms.wizard.priceWithCurrency', {
-                            price: precioConMoneda(hourlyRate), unit: etiqueta
-                          })
-                          : '—'}
-                      </Typography>
-                      {hourlyRate > 0 && <Equivalencia hourly={hourlyRate} />}
-                    </>
-                  )}
                 </Box>
                 <Box>
                   <Typography variant="caption" color="text.secondary">{t('vms.wizard.network')}</Typography>

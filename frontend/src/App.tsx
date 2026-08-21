@@ -53,7 +53,6 @@ const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((m)
 const UsersPage = lazy(() => import('./features/admin/users/UsersPage').then((m) => ({ default: m.UsersPage })))
 const TemplatesPage = lazy(() => import('./features/admin/templates/TemplatesPage').then((m) => ({ default: m.TemplatesPage })))
 const AuditPage = lazy(() => import('./features/admin/audit/AuditPage').then((m) => ({ default: m.AuditPage })))
-const PlansPage = lazy(() => import('./features/admin/plans/PlansPage').then((m) => ({ default: m.PlansPage })))
 
 /** Mientras baja el trozo de la pantalla. Es el mismo spinner del `AuthGuard`. */
 function Cargando () {
@@ -119,7 +118,6 @@ export function App () {
                 hacer ahí. El canje de códigos vive en la misma pantalla porque
                 es el otro camino por el que entra saldo. */}
             <Route path="admin/users" element={<PermissionGuard perm="users.read"><UsersPage /></PermissionGuard>} />
-            <Route path="admin/plans" element={<PermissionGuard perm="plans.manage"><PlansPage /></PermissionGuard>} />
             {/* `templates.write`, no `.read`: el permiso de lectura lo tiene todo
                 usuario para poder elegir el SO al crear una VM. Con `.read` acá, la
                 ruta quedaba abierta escribiéndola a mano en la URL. */}

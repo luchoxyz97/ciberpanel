@@ -163,16 +163,6 @@ async function buildSeed ({ template, vmName, uuid, sshPublicKey, network, force
  * a partir de ahi es suya y no cambia aunque cambie el catalogo.
  */
 async function resolveSizingAndRate (body, bridgeMode, ownerId) {
-  let plan = null
-  if (body.plan_id) {
-    plan = await db('plans').where({ id: body.plan_id, enabled: true }).first()
-    if (!plan) throw ApiError.notFound(`No existe el plan ${body.plan_id} (o esta deshabilitado)`)
-    // Acá y no en la ruta, por lo mismo que el resto de las reglas de trial:
-    // este es el unico punto por el que pasa la eleccion de plan en el alta.
-    // Se pregunta por el DUEÑO, que es quien lo va a pagar.
-    await trialAccounts.assertPuedeUsarPlan(ownerId, plan)
-  }
-
   const sizing = plan
     ? { vcpus: plan.vcpus, memory_mb: plan.memory_mb, disk_gb: plan.disk_gb }
     : { vcpus: body.vcpus, memory_mb: body.memory_mb, disk_gb: body.disk_gb }
@@ -792,7 +782,7 @@ async function deleteVm (vm) {
  */
 async function resolveEditSizing (vm, patch) {
   if (patch.plan_id) {
-    const plan = await db('plans').where({ id: patch.plan_id, enabled: true }).first()
+  const plan = null
     if (!plan) throw ApiError.notFound(`No existe el plan ${patch.plan_id} (o esta deshabilitado)`)
     // El mismo limite que en el alta, y sin esto el del alta no serviria de nada:
     // se crea la VM en el plan chico --que a un trial se le permite-- y se la
@@ -829,7 +819,7 @@ async function resolveEditSizing (vm, patch) {
 
   // Nada que cambiar de tamaño: se conserva el plan actual, que es el que fija
   // el precio de la IP publica si la VM la tiene o la va a tener.
-  const plan = vm.plan_id ? await db('plans').where({ id: vm.plan_id }).first() : null
+  const plan = null
   return { plan, vcpus: vm.vcpus, memory_mb: vm.memory_mb, disk_gb: vm.disk_gb }
 }
 

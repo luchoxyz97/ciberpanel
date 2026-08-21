@@ -100,6 +100,13 @@ export function TemplatesPage () {
     onSuccess: () => { invalidate(); setToDelete(null); setToast(tr('templates.toast.deleted')) },
     onError
   })
+  const ofrecerMutation = useMutation({
+    mutationFn: ({ id, campo, valor }: { id: number, campo: 'en_gratis' | 'en_paga', valor: boolean }) =>
+      templatesApi.update(id, { [campo]: valor }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.templates }),
+    onError: (e) => setError(errorMessage(e, 'No se pudo cambiar dónde se ofrece'))
+  })
+
   const toggleMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: number, enabled: boolean }) => templatesApi.update(id, { enabled }),
     onSuccess: () => { invalidate(); setToast(tr('templates.toast.updated')) },
@@ -192,6 +199,24 @@ export function TemplatesPage () {
                       <IconButton size="small" onClick={() => setToDelete(t)}><DeleteIcon fontSize="small" /></IconButton>
                     </Stack>
                   )}
+                </Stack>
+
+                {/* Dónde se ofrece esta imagen. Es LA compuerta del ciber: un
+                    Windows marcado sólo en «Paga» no se le ofrece a nadie que no
+                    haya cargado tiempo, y una imagen sin ninguna marca existe
+                    pero no la ve ningún cliente — que es lo que hace falta
+                    mientras se está armando. */}
+                <Stack direction="row" spacing={2} sx={{ mt: 1 }}>
+                  <FormControlLabel
+                    control={<Switch size="small" checked={Boolean(t.en_gratis)} disabled={!canWrite}
+                      onChange={(e) => ofrecerMutation.mutate({ id: t.id, campo: 'en_gratis', valor: e.target.checked })} />}
+                    label={<Typography variant="caption">Gratis</Typography>}
+                  />
+                  <FormControlLabel
+                    control={<Switch size="small" checked={Boolean(t.en_paga)} disabled={!canWrite}
+                      onChange={(e) => ofrecerMutation.mutate({ id: t.id, campo: 'en_paga', valor: e.target.checked })} />}
+                    label={<Typography variant="caption">Paga</Typography>}
+                  />
                 </Stack>
 
                 <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>

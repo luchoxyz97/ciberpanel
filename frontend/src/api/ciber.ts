@@ -47,7 +47,11 @@ export interface ClaseEstado {
 export interface MiEstado {
   sesion: Sesion | null
   minutos?: number
-  windows_habilitado?: boolean
+  /** Cuánto dura una sesión gratis. Sale de la clase, no de una constante acá. */
+  minutos_gratis?: number
+  gratis_habilitada?: boolean
+  /** Las imágenes que ESTE usuario puede pedir, ya filtradas por su clase. */
+  imagenes?: Array<{ id: number, nombre: string, familia: string, logo: string | null }>
   clases?: ClaseEstado[]
 }
 
@@ -61,7 +65,7 @@ export interface BloqueDeTiempo {
 
 export const ciberApi = {
   mia: () => apiRequest<MiEstado>('/sesiones/mia'),
-  pedir: (body: { clase?: 'gratis' | 'paga', familia?: 'linux' | 'windows' }) =>
+  pedir: (body: { clase?: 'gratis' | 'paga', template_id?: number }) =>
     apiRequest<Sesion>('/sesiones', { method: 'POST', body }),
   terminar: (id: number) =>
     apiRequest<{ minutos_devueltos: number, minutos: number }>(`/sesiones/${id}/terminar`, { method: 'POST' }),
