@@ -78,6 +78,8 @@ export function ConsolePage () {
   const [sonando, setSonando] = useState(false)
   /** Se encendió el sonido pero la VM no está emitiendo nada todavía. */
   const [avisoSilencio, setAvisoSilencio] = useState(false)
+  /** Lo último que el cliente tuvo para decir por su cuenta. */
+  const [mensajeCliente, setMensajeCliente] = useState<string | null>(null)
   const [hayAgente, setHayAgente] = useState(false)
   /**
    * En pantalla completa la barra se esconde, como hacen los clientes de
@@ -98,6 +100,7 @@ export function ConsolePage () {
   const vistaRef = useRef<Vista>({ ...VISTA_INICIAL })
 
   const mountId = useMemo(() => `consola-${vmId}`, [vmId])
+  const mensajesId = useMemo(() => `consola-msg-${vmId}`, [vmId])
   const enConsola = mode === 'console'
 
   const vmQuery = useQuery({ queryKey: qk.vm(vmId), queryFn: () => vmsApi.get(vmId) })
@@ -146,6 +149,7 @@ export function ConsolePage () {
     setStatus('idle')
     setSonando(false)
     setAvisoSilencio(false)
+    setMensajeCliente(null)
     setHayAgente(false)
   }, [])
 
@@ -169,10 +173,12 @@ export function ConsolePage () {
         const consola = new ConsolaRemota({
           uri: wsUrl,
           mountId,
+          mensajesId,
           onConnected: () => { setStatus('connected'); ajustar() },
           onDisconnected: (limpio) => { setStatus('idle'); if (!limpio) setError(t('console.dropped')) },
           onError: () => { setStatus('error'); setError(t('console.rejected')) },
-          onAgent: () => { setHayAgente(true); pedirResolucion() }
+          onAgent: () => { setHayAgente(true); pedirResolucion() },
+          onSonidoBloqueado: () => { setSonando(false); setAvisoSilencio(false); setError(t('console.soundBlocked')) }
         })
         consola.connect()
         consolaRef.current = consola
@@ -414,11 +420,48 @@ export function ConsolePage () {
    * arranca en silencio: no es una preferencia, es la única forma de que el
    * navegador deje sonar algo.
    */
-  const alternarSonido = useCallback(async () => {
+  /**
+   * Lo que el cliente escribe en su propio canal de errores.
+   *
+   * Sin esto sus diagnósticos —«no hay códec», «la fuente de audio se cerró
+   * sola»— iban solo a la consola del navegador, que en un teléfono no existe.
+   *
+   * Se le suma lo que ni siquiera pasa por ahí: una excepción que escape de uno
+   * de sus oyentes de evento no la registra nadie. Escucharla desde `window` es
+   * lo que evita tener que meterle un `try/catch` a la biblioteca — que fue
+   * exactamente lo que hubo que hacer para encontrar el bug del audio, y que
+   * así deja de ser necesario.
+   */
+  useEffect(() => {
+    if (!enConsola) return
+    const div = document.getElementById(mensajesId)
+    if (!div) return
+    const obs = new MutationObserver(() => {
+      // Solo los ERRORES. La biblioteca escribe tambien advertencias
+      // -- «Unimplemented function 106 (Multi Media Time)» y parecidas -- que son
+      // ruido normal de su implementacion parcial. Mostrarlas es entrenar a
+      // ignorar el cartel, y despues no se lee el que si importa.
+      const ultimo = div.querySelector('p.spice-message-error:last-of-type')?.textContent?.trim()
+      if (ultimo) setMensajeCliente(ultimo)
+    })
+    obs.observe(div, { childList: true })
+
+    const alError = (e: ErrorEvent) => {
+      // Solo lo que viene de la biblioteca: el resto de la página no es asunto
+      // de este cartel.
+      if (!e.filename || !e.filename.includes('consola-cliente')) return
+      setMensajeCliente(`${e.message}${e.lineno ? ` (línea ${e.lineno})` : ''}`)
+    }
+    window.addEventListener('error', alError)
+
+    return () => { obs.disconnect(); window.removeEventListener('error', alError) }
+  }, [enConsola, mensajesId, status])
+
+  const alternarSonido = useCallback(() => {
     const consola = consolaRef.current
     if (!consola) return
 
-    const r = await consola.setSonido(!sonando)
+    const r = consola.setSonido(!sonando)
     // `en-silencio` cuenta como encendido: la VM no está emitiendo nada en este
     // momento, la intención quedó anotada y se aplica en cuanto suene algo. Que
     // el botón volviera a apagarse ahí sería mentirle al usuario, que hizo bien
@@ -429,7 +472,6 @@ export function ConsolePage () {
     // no puede», que en dos de los tres casos era falso y mandaba a mirar donde
     // no era.
     if (r === 'sin-soporte') setError(t('console.soundUnsupported'))
-    else if (r === 'bloqueado') setError(t('console.soundBlocked'))
     else setError(null)
     setAvisoSilencio(r === 'en-silencio')
   }, [sonando, t])
@@ -446,7 +488,7 @@ export function ConsolePage () {
   }
 
   return (
-    <Box sx={{ height: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: 'console.surface' }}>
+    <Box sx={{ height: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: 'console.surface', position: 'relative', overflow: 'hidden' }}>
       {/*
         Barra superior. `flexWrap` con `useFlexGap` es lo que hace que en un
         teléfono los controles bajen a una segunda fila en vez de comprimirse
@@ -478,7 +520,6 @@ export function ConsolePage () {
         </Typography>
         {conn?.os_name && <Chip size="small" variant="outlined" label={conn.os_name} sx={{ display: { xs: 'none', md: 'inline-flex' } }} />}
         <Chip size="small" color={statusChip.color} label={statusChip.label} variant="outlined" />
-
         <Box sx={{ flexGrow: 1 }} />
 
         <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_e, v) => v && setMode(v)}>
@@ -578,15 +619,43 @@ export function ConsolePage () {
         </Tooltip>
       )}
 
-      {error && <Alert severity="warning" onClose={() => setError(null)} sx={{ borderRadius: 0 }}>{error}</Alert>}
-      {avisoSilencio && (
-        <Alert severity="info" onClose={() => setAvisoSilencio(false)} sx={{ borderRadius: 0, py: 0 }}>
-          {t('console.soundArmed')}
-        </Alert>
-      )}
-      {enConsola && status === 'connected' && !hayAgente && (
-        <Alert severity="info" sx={{ borderRadius: 0, py: 0 }}>{t('console.agentMissing')}</Alert>
-      )}
+      {/*
+        Los avisos FLOTAN sobre la consola, no la empujan.
+
+        Empujándola, cada aviso que aparece o desaparece cambia el alto del
+        marco: la pantalla del huésped se reencuadra y queda una franja, y si el
+        aviso se va, el huésped se quedó con la resolución de antes. Un cartel
+        informativo no tiene por qué mover el escritorio de nadie.
+
+        Van abajo y no arriba porque arriba está la barra —y en pantalla completa
+        la lengüeta—, y porque abajo tapan menos: en un escritorio la parte de
+        abajo suele ser la barra de tareas.
+      */}
+      <Stack
+        spacing={0.5}
+        sx={{
+          position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 9,
+          px: { xs: 1, sm: 2 }, pb: 1, pointerEvents: 'none',
+          '& .MuiAlert-root': { pointerEvents: 'auto', boxShadow: 3 }
+        }}
+      >
+        {error && <Alert severity="warning" onClose={() => setError(null)}>{error}</Alert>}
+        {avisoSilencio && (
+          <Alert severity="info" onClose={() => setAvisoSilencio(false)}>{t('console.soundArmed')}</Alert>
+        )}
+        {enConsola && status === 'connected' && !hayAgente && (
+          <Alert severity="info">{t('console.agentMissing')}</Alert>
+        )}
+        {mensajeCliente && (
+          <Alert severity="warning" onClose={() => setMensajeCliente(null)}>
+            <code style={{ fontSize: 12 }}>{mensajeCliente}</code>
+          </Alert>
+        )}
+      </Stack>
+
+      {/* Donde la biblioteca escribe sus errores. Oculto: lo que se muestra es
+          el último, arriba, con el resto de los avisos. */}
+      <Box id={mensajesId} sx={{ display: 'none' }} />
 
       {/* Cuerpo */}
       <Box ref={viewportRef} sx={{ flexGrow: 1, position: 'relative', minHeight: 0, overflow: 'hidden' }}>

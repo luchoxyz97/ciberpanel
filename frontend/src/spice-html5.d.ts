@@ -16,6 +16,8 @@ declare module '*/vendor/spice-html5/main.js' {
     constructor (options: {
       uri: string
       screen_id: string
+      /** Div donde la biblioteca escribe sus propios errores. */
+      message_id?: string
       password?: string
       onsuccess?: (m?: unknown) => void
       onerror?: (e: unknown) => void

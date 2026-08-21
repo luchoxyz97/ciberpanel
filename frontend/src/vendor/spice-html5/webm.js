@@ -153,7 +153,16 @@ function EBML_write_u64_data_len(len, dv, at) {
 }
 
 function EBML_write_array(arr, dv, at) {
-    dv.setUint8(at, ...arr);
+    /* VPSCP: byte por byte. Estaba como `dv.setUint8(at, ...arr)`, y
+       `setUint8` toma DOS argumentos: escribia solo el PRIMER byte del arreglo y
+       descartaba el resto. Como esta funcion escribe el identificador de TODOS
+       los elementos EBML, cada estructura que producia este muxer salia
+       malformada -- la cabecera daba `1a 00 00 00` en vez de `1a 45 df a3` --,
+       asi que el navegador no podia decodificar nada.
+       Ver vendor/spice-html5/README.md. */
+    for (let i = 0; i < arr.length; i++) {
+        dv.setUint8(at + i, arr[i]);
+    }
     return at + arr.length;
 }
 
@@ -217,7 +226,17 @@ EBMLHeader.prototype = {
         const headerLength = this.id.length;
         const fixedSize = 0x1f + 8;
         return fixedSize + headerLength;
-    }
+    },
+
+    /* VPSCP: los nombres que usa TODO el resto de este archivo.
+       Esta clase quedo con los suyos en camelCase mientras `webm_Header` la
+       llama como `to_buffer` / `buffer_size`, igual que a los demas nodos: el
+       resultado era «this.ebml.buffer_size is not a function» y la cabecera del
+       audio no se podia armar. Se agregan como alias en vez de renombrar para
+       no romper a nadie que use los nombres nuevos.
+       Ver vendor/spice-html5/README.md. */
+    to_buffer: function(buffer, offset = 0) { return this.toBuffer(buffer, offset); },
+    buffer_size: function() { return this.bufferSize(); }
 };
 
 function webm_Segment() {
@@ -653,12 +672,19 @@ webm_SimpleBlock.prototype = {
 };
 
 function webm_Header() {
-    const segmentBufferSize = this.segment.buffer_size();
-    const seekHeadBufferSize = this.seek_head.buffer_size();
-
+    /* VPSCP: las dos medidas se toman DESPUES de crear los objetos.
+       Estaban antes, leyendo `this.segment` y `this.seek_head` cuando todavia
+       valian `undefined`: el constructor tiraba
+       «Cannot read properties of undefined (reading 'buffer_size')» en su
+       primera linea, la excepcion salia sin capturar desde el handler de
+       PLAYBACK_DATA, y la cabecera del audio NUNCA se escribia.
+       Ver vendor/spice-html5/README.md. */
     this.ebml = new EBMLHeader();
     this.segment = new webm_Segment();
     this.seek_head = new webm_SeekHead(0, 0);
+
+    const segmentBufferSize = this.segment.buffer_size();
+    const seekHeadBufferSize = this.seek_head.buffer_size();
 
     this.seek_head.info.pos = segmentBufferSize + seekHeadBufferSize;
 

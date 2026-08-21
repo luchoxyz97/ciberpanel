@@ -7,7 +7,7 @@ Cliente SPICE del panel. **No editar los archivos de esta carpeta.**
 | Origen | https://github.com/screamo-boop/spice-html5 (fork mantenido del oficial `gitlab.freedesktop.org/spice/spice-html5`) |
 | Commit | `bd776ecc84d43a3c8e8b9364cd677c68778413b7` — 2025-08-19 |
 | Licencia | **LGPL-3.0** (`COPYING.LESSER`, con la GPL-3.0 de referencia en `COPYING`) |
-| Modificaciones | **Ninguna**, salvo el borrado indicado abajo |
+| Modificaciones | **Tres**, documentadas abajo, más el borrado indicado |
 
 ## Por qué está acá y no en `package.json`
 
@@ -22,6 +22,57 @@ módulos.
 
 El resto de `thirdparty/` **sí se usa**: `ticket.js` importa `rsa`, `jsbn` y `rng` para la
 autenticación por contraseña de SPICE, y `simulatecursor.js` importa `sha1`.
+
+## Qué se modificó
+
+Todo lo tocado está marcado con `VPSCP:` en el archivo. Se busca así.
+
+**Los tres son bugs del fork, no adaptaciones al panel.** El camino de audio de
+esta versión no funcionaba: son fallos que aparecen en la PRIMERA llamada, así
+que nadie lo ejecutó nunca. Conviene reportarlos aguas arriba.
+
+Están todos en `webm.js` y **ninguno se puede arreglar desde afuera**: son
+funciones privadas del módulo, y el objeto que devuelve `import * as` es de solo
+lectura, así que no hay forma de sustituirlas sin tocar el archivo.
+
+Lo que **sí** se resolvió desde afuera fue el diagnóstico. Para encontrar esto
+hubo que envolver `handle_source_open` en un `try/catch`, porque una excepción
+que escapa de un oyente de evento no la registra nadie. Ese parche **se revirtió**:
+`features/console/ConsolePage.tsx` escucha el evento `error` de `window` filtrando
+por el chunk de esta biblioteca, y consigue lo mismo sin modificarla.
+
+### 1. `webm.js` — `EBML_write_array` escribía un solo byte
+
+```js
+dv.setUint8(at, ...arr);   // setUint8 toma DOS argumentos
+```
+
+`setUint8(offset, value)` ignora todo lo que venga después del segundo, así que
+de cada arreglo solo se escribía el **primer** byte. Como esta función escribe el
+identificador de **todos** los elementos EBML, cada estructura que producía el
+muxer salía malformada: la cabecera daba `1a 00 00 00` en vez de `1a 45 df a3`.
+Ningún navegador puede decodificar eso.
+
+### 2. `webm.js` — `webm_Header()` leía sus campos antes de crearlos
+
+El constructor empezaba con `this.segment.buffer_size()` y asignaba
+`this.segment` **tres líneas más abajo**. Tiraba
+«Cannot read properties of undefined (reading 'buffer_size')» en su primera
+línea, y como se construye desde el handler de `PLAYBACK_DATA`, la excepción
+salía sin capturar y la cabecera del audio no se escribía nunca.
+
+### 3. `webm.js` — `EBMLHeader` con los nombres cambiados
+
+Sus métodos quedaron en camelCase (`toBuffer`, `bufferSize`) mientras
+`webm_Header` la llama como al resto de los nodos (`to_buffer`, `buffer_size`):
+«this.ebml.buffer_size is not a function». Se agregaron **alias** en vez de
+renombrar, para no romper a nadie que use los nombres nuevos.
+
+### Cómo se llegó a esto
+
+La consola conectaba, el servidor mandaba audio —medido: ~110 kbit/s sostenidos
+por el canal `playback`—, el elemento `<audio>` existía con `networkState = 2` y
+`readyState = 0`, y no sonaba nada. Ninguna pista, en ninguna parte.
 
 ## Qué obliga la LGPL, y cómo se cumple
 

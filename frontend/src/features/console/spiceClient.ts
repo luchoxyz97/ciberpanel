@@ -29,11 +29,30 @@ export interface OpcionesDeConexion {
   uri: string
   /** El `id` del div de montaje: la biblioteca cuelga ahí el canvas y el audio. */
   mountId: string
+  /**
+   * El `id` de un div donde la biblioteca escribe SUS errores.
+   *
+   * Es una opción que ya tiene y que el panel estaba tirando a la basura: sin
+   * ella, todo lo que el cliente tiene para decir —«no hay códec», «la fuente de
+   * audio se cerró sola»— iba solo a la consola del navegador, que en un
+   * teléfono no existe.
+   */
+  mensajesId: string
   onConnected: () => void
   onDisconnected: (limpio: boolean) => void
   onError: (mensaje: string) => void
   /** Se llama cuando el agente del huésped responde: recién ahí se puede redimensionar. */
   onAgent: () => void
+  /**
+   * El navegador rechazó reproducir el audio.
+   *
+   * Existe porque el caso pasa fuera de todo clic: el sonido se enciende con la
+   * VM en silencio, y el `play()` de verdad ocurre minutos después, cuando la
+   * máquina emite algo. Ahí ya no hay gesto del usuario y Firefox lo bloquea.
+   * Sin avisar, eso es silencio sin ninguna explicación — que es exactamente
+   * como se reportó el bug.
+   */
+  onSonidoBloqueado: () => void
 }
 
 /** El release se marca poniendo el bit alto del scancode. */
@@ -54,6 +73,7 @@ export class ConsolaRemota {
     this.sc = new SpiceMainConn({
       uri: this.opciones.uri,
       screen_id: this.mountId,
+      message_id: this.opciones.mensajesId,
       onsuccess: () => {
         this.vigilarAudio()
         this.opciones.onConnected()
@@ -73,6 +93,7 @@ export class ConsolaRemota {
     this.observador?.disconnect()
     this.observador = null
     this.sonidoDeseado = false
+    this.ultimoAudio = null
     try { this.sc?.stop() } catch { /* ya cerrada */ }
     this.sc = null
     this.agente = false
@@ -149,6 +170,15 @@ export class ConsolaRemota {
    */
   private sonidoDeseado = false
   private observador: MutationObserver | null = null
+  /**
+   * El ultimo elemento que se vio, para no repetir trabajo.
+   *
+   * El observador mira `childList` del contenedor, y con `streaming all` el
+   * cliente **crea y destruye elementos `<video>` ahi adentro todo el tiempo**
+   * para las zonas que manda como video. O sea que el observador se dispara
+   * decenas de veces por segundo, no solo cuando aparece el audio.
+   */
+  private ultimoAudio: HTMLAudioElement | null = null
 
   /** El `<audio>` que la biblioteca cuelga del contenedor, si en este momento hay uno. */
   private get elementoDeAudio (): HTMLAudioElement | null {
@@ -165,13 +195,35 @@ export class ConsolaRemota {
    */
   private aplicarSonido () {
     const audio = this.elementoDeAudio
+    const esNuevo = audio !== this.ultimoAudio
+    this.ultimoAudio = audio
     if (!audio) return
+
     audio.muted = !this.sonidoDeseado
-    if (this.sonidoDeseado) {
-      // Fuera del gesto que lo pidió, pero después de él: una vez que el usuario
-      // interactuó con la página, el navegador deja reproducir.
-      audio.play().catch(() => {})
-    }
+    if (!this.sonidoDeseado) return
+
+    // Si ya está sonando, no se vuelve a pedir. Llamar `play()` sobre algo que
+    // ya está reproduciendo hace que el navegador ABORTE la llamada anterior, y
+    // ese rechazo llegaba acá disfrazado de bloqueo: el sonido se apagaba solo a
+    // los pocos segundos de encenderlo, sin que nadie tocara nada.
+    if (!audio.paused && !esNuevo) return
+
+    // Fuera del gesto que lo pidió, pero después de él. Chrome suele aceptarlo
+    // porque la activación queda pegada al documento; Firefox la exige por
+    // elemento, y como el elemento se crea recién cuando la VM emite sonido,
+    // ahí no hay gesto que valga.
+    audio.play().catch((err: unknown) => {
+      // `AbortError` es "te interrumpi otra reproduccion", no "no te dejo".
+      // Confundirlos era apagar el sonido por una carrera interna.
+      const nombre = err && typeof err === 'object' && 'name' in err ? String((err as Error).name) : ''
+      if (nombre === 'AbortError') return
+
+      audio.muted = true
+      this.sonidoDeseado = false
+      // Se avisa en vez de tragárselo: apretar el botón otra vez AHORA sí
+      // funciona, porque el elemento ya existe y el clic es el gesto.
+      this.opciones.onSonidoBloqueado()
+    })
   }
 
   private vigilarAudio () {
@@ -193,7 +245,7 @@ export class ConsolaRemota {
    * reproducción empiece dentro de un gesto del usuario — y eso es exactamente
    * lo que este método aprovecha al llamarse desde el clic del botón.
    */
-  async setSonido (encendido: boolean): Promise<'ok' | 'apagado' | 'sin-soporte' | 'en-silencio' | 'bloqueado'> {
+  setSonido (encendido: boolean): 'ok' | 'apagado' | 'sin-soporte' | 'en-silencio' {
     if (encendido && !ConsolaRemota.soportaAudio()) return 'sin-soporte'
 
     this.sonidoDeseado = encendido
@@ -205,16 +257,39 @@ export class ConsolaRemota {
 
     audio.muted = !encendido
     if (!encendido) return 'apagado'
-    try {
-      await audio.play()
-    } catch {
+
+    /*
+      NO SE ESPERA EL `play()`, y esto no es descuido.
+
+      La promesa de `play()` resuelve cuando la reproducción EMPIEZA. Si el
+      elemento todavía no tiene datos —que es exactamente lo que pasa cuando el
+      audio no está llegando bien— queda **pendiente para siempre**: ni resuelve
+      ni rechaza. Esperándola, este método no volvía nunca, la pantalla nunca se
+      enteraba de nada y el botón se quedaba tachado como si estuviera muerto.
+
+      El rechazo real —que el navegador no deje reproducir— llega por el mismo
+      camino que cualquier otro: `onSonidoBloqueado`.
+    */
+    audio.play().catch((err: unknown) => {
+      const nombre = err && typeof err === 'object' && 'name' in err ? String((err as Error).name) : ''
+      if (nombre === 'AbortError') return
       audio.muted = true
       this.sonidoDeseado = false
-      return 'bloqueado'
-    }
+      this.opciones.onSonidoBloqueado()
+    })
     return 'ok'
   }
 
+  /**
+   * Si el navegador puede reproducir el audio de la consola.
+   *
+   * Es la misma comprobación que hace el cliente antes de anunciar la capacidad
+   * de Opus, y la que decide si el servidor abre el canal.
+   *
+   * El caso real que esto separa: **Safari en iPhone no expone `MediaSource`**
+   * (usa `ManagedMediaSource`), así que ahí no hay audio y no es culpa de la VM
+   * ni del panel.
+   */
   /**
    * Si el navegador puede reproducir el audio de la consola.
    *

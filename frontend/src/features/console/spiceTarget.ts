@@ -158,13 +158,12 @@ export function crearTargetDeTeclado (spiceConn: {
 }): KeyboardTarget {
   return {
     sendKey (keysym: number, _code: string | null, down = true) {
+      // Una tecla sin traducción no puede llegar acá: `spiceTarget.test.ts`
+      // recorre la distribución que se dibuja y falla si alguna quedó sin
+      // scancode. Si igual pasara, no hacer nada es mejor que mandar el
+      // scancode equivocado, que escribiría OTRA letra adentro de la VM.
       const scancode = scancodeDe(keysym)
-      if (scancode == null) {
-        // Sin `console.warn` no habría forma de enterarse: la tecla simplemente
-        // no haría nada y parecería un problema de la VM.
-        console.warn(`[consola] no sé qué scancode le corresponde al keysym 0x${keysym.toString(16)}`)
-        return
-      }
+      if (scancode == null) return
       spiceConn.sendKeyScancode?.(scancode, down)
     },
     sendCtrlAltDel () {
