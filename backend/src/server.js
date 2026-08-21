@@ -21,6 +21,7 @@ const trialAccounts = require('./services/trialAccounts')
 const vmProvisioning = require('./services/vmProvisioning')
 const vmAutostart = require('./services/vmAutostart')
 const privateIpAllocator = require('./services/privateIpAllocator')
+const sesiones = require('./services/sesiones')
 const templateBuild = require('./services/templateBuild')
 const audit = require('./middleware/audit')
 const payments = require('./routes/payments')
@@ -482,6 +483,34 @@ paymentSweepTimer.unref()
  * una sola consulta, no urge, y un `setInterval` mas es un lugar mas donde algo
  * puede quedar corriendo despues de un reload.
  */
+/**
+ * El barrido de sesiones: vence lo vencido y recoge lo abandonado.
+ *
+ * Cada minuto y no cada quince: el reloj de una sesion es lo que el cliente esta
+ * mirando, y una maquina que sigue viva cinco minutos despues de las 15:00 es
+ * hierro que le estamos negando al que espera en la cola.
+ *
+ * Encadenado con `setTimeout` y no `setInterval`, por el mismo motivo que los
+ * demas ciclos de este archivo: si un barrido tarda mas que el intervalo --- y
+ * destruir varias VMs tarda ---, `setInterval` largaria el siguiente encima.
+ */
+let sesionesTimer = null
+const SESIONES_BARRIDO_MS = 60_000
+
+async function runSesionesSweep () {
+  try {
+    const r = await sesiones.barrer()
+    if (r.vencidas || r.abandonadas) {
+      console.log(`[sesion] barrido: ${r.vencidas} vencida(s), ${r.abandonadas} recogida(s)`)
+    }
+  } catch (err) {
+    console.error(`[sesion] el barrido fallo: ${err.message}`)
+  } finally {
+    sesionesTimer = setTimeout(runSesionesSweep, SESIONES_BARRIDO_MS)
+  }
+}
+sesionesTimer = setTimeout(runSesionesSweep, 15_000)
+
 async function purgarEnfriamientoDeIps () {
   try {
     const borradas = await privateIpAllocator.purgarEnfriamiento()
@@ -637,6 +666,17 @@ const consoleSweep = setInterval(async () => {
 
   if (!porUsuario.size) return
 
+  // El LATIDO de la sesion. Se toma de aca y no de un endpoint que la pantalla
+  // llame cada tanto: lo que interesa saber es si la consola sigue conectada, y
+  // este barrido ya lo sabe -- acaba de mandarle un ping a cada WebSocket vivo.
+  // Un latido por HTTP mentiria en el caso que importa: una pestaña abierta con
+  // la consola caida seguiria diciendo "estoy acá".
+  db('sesiones')
+    .whereIn('user_id', [...porUsuario.keys()])
+    .where('estado', 'activa')
+    .update({ visto_at: db.fn.now() })
+    .catch((err) => console.error(`[sesion] no se pudo registrar el latido: ${err.message}`))
+
   try {
     const inactivos = await db('users')
       .whereIn('id', [...porUsuario.keys()])
@@ -667,6 +707,7 @@ async function shutdown (signal) {
   if (mailTimer) clearTimeout(mailTimer)
   if (trialSweepTimer) clearTimeout(trialSweepTimer)
   if (buildWatchTimer) clearTimeout(buildWatchTimer)
+  if (sesionesTimer) clearTimeout(sesionesTimer)
   clearInterval(consoleSweep)
   clearInterval(tokenPruneTimer)
   clearInterval(paymentSweepTimer)

@@ -1,0 +1,184 @@
+'use strict'
+
+const express = require('express')
+const { z } = require('zod')
+const db = require('../db/knex')
+const sesiones = require('../services/sesiones')
+const cola = require('../services/cola')
+const presupuesto = require('../services/presupuesto')
+const audit = require('../middleware/audit')
+const { authenticate, authorize } = require('../middleware/auth')
+const { validate } = require('../middleware/validate')
+const { ApiError } = require('../utils/errors')
+const { ok, created, asyncHandler } = require('../utils/http')
+
+/**
+ * La cara del cliente del ciber, en cinco endpoints.
+ *
+ * Es deliberadamente chica. El panel de hosting tiene rutas para editar,
+ * redimensionar, reinstalar, montar ISOs y publicar plantillas; el cliente del
+ * ciber hace exactamente cuatro cosas: pedir una maquina, mirar la cola, ver sus
+ * credenciales y terminar. Todo lo demas lo decide el sistema.
+ *
+ * `GET /mia` es el unico que la pantalla consulta seguido, y contesta las tres
+ * preguntas juntas --- ¿tengo sesion?, ¿que lugar tengo en la cola?, ¿cuanto me
+ * queda? --- porque son la misma pregunta desde el punto de vista de quien mira:
+ * "¿que esta pasando?". Partirlas obligaria a la pantalla a coordinar tres
+ * respuestas que pueden ser de momentos distintos.
+ */
+
+const router = express.Router()
+router.use(authenticate)
+
+const pedirSchema = z.object({
+  clase: z.enum(['gratis', 'paga']).optional(),
+  familia: z.enum(['linux', 'windows']).optional()
+})
+
+const extenderSchema = z.object({
+  minutos: z.coerce.number().int().min(1).max(24 * 60)
+})
+
+/**
+ * Lo que se le muestra al cliente sobre su propia sesion.
+ *
+ * La contraseña viaja SOLO aca y solo al dueño: es lo que necesita para entrar a
+ * su maquina, y tiene que poder volver a verla --- se le fue el cartel, cerro la
+ * pestaña, volvio de otra. Ver la cabecera de la migracion sobre por que se
+ * guarda en claro.
+ */
+function forma (sesion, extra = {}) {
+  if (!sesion) return null
+  return {
+    id: sesion.id,
+    estado: sesion.estado,
+    familia: sesion.familia,
+    vm_nombre: sesion.vm_nombre,
+    usuario: sesion.usuario,
+    password: sesion.password,
+    vence_at: sesion.vence_at,
+    // Lo que la pantalla necesita para el reloj, ya calculado: restar fechas en
+    // el navegador depende de que el reloj del telefono este bien puesto, y a
+    // menudo no lo esta.
+    segundos_restantes: sesion.vence_at
+      ? Math.max(0, Math.round((new Date(sesion.vence_at).getTime() - Date.now()) / 1000))
+      : null,
+    ...extra
+  }
+}
+
+/** ¿Que esta pasando conmigo? */
+router.get('/mia', asyncHandler(async (req, res) => {
+  const sesion = await sesiones.sesionViva(req.user.id)
+  if (!sesion) {
+    const usuario = await db('users').where({ id: req.user.id }).first()
+    return ok(res, {
+      sesion: null,
+      minutos: Number(usuario.minutos),
+      windows_habilitado: Boolean(usuario.windows_habilitado),
+      clases: await presupuesto.estado()
+    })
+  }
+  const enCola = sesion.estado === 'en_cola' ? await cola.posicionDe(sesion.id) : null
+  return ok(res, { sesion: forma(sesion, { cola: enCola }) })
+}))
+
+/** Dame una maquina. */
+router.post('/', validate(pedirSchema), asyncHandler(async (req, res) => {
+  const sesion = await sesiones.pedir(req.user.id, {
+    clase: req.body.clase || 'gratis',
+    familia: req.body.familia || 'linux'
+  })
+  await audit.record(req, {
+    action: 'sesion.pedir',
+    targetType: 'sesion',
+    targetId: sesion.id,
+    details: { clase: req.body.clase || 'gratis', familia: sesion.familia }
+  })
+
+  // Se intenta entregar EN EL ACTO y no se espera al barrido: si hay lugar, el
+  // cliente tiene que ver su maquina ahora, no dentro de un minuto.
+  const entregada = await sesiones.entregarSiguiente(req.body.clase || 'gratis').catch((err) => {
+    console.error(`[sesion ${sesion.id}] entrega inmediata fallo: ${err.message}`)
+    return null
+  })
+
+  const final = await db('sesiones').where({ id: sesion.id }).first()
+  const enCola = final.estado === 'en_cola' ? await cola.posicionDe(final.id) : null
+  return created(res, forma(final, { cola: enCola, entregada_ya: Boolean(entregada) }))
+}))
+
+/** Terminar: destruye la maquina y devuelve los minutos pagos que sobran. */
+router.post('/:id/terminar', asyncHandler(async (req, res) => {
+  const sesion = await db('sesiones').where({ id: Number(req.params.id) }).first()
+  if (!sesion) throw ApiError.notFound('No existe esa sesión')
+  if (sesion.user_id !== req.user.id) throw ApiError.forbidden('Esa sesión no es tuya')
+
+  const terminada = await sesiones.terminar(sesion.id, { motivo: 'terminada', devolver: true })
+  await audit.record(req, {
+    action: 'sesion.terminar',
+    targetType: 'sesion',
+    targetId: sesion.id,
+    details: { minutos_devueltos: Number(terminada?.minutos_devueltos || 0) }
+  })
+  const usuario = await db('users').where({ id: req.user.id }).first()
+  return ok(res, {
+    minutos_devueltos: Number(terminada?.minutos_devueltos || 0),
+    minutos: Number(usuario.minutos)
+  })
+}))
+
+/** Sumar minutos del banco al reloj de una sesión viva. */
+router.post('/:id/extender', validate(extenderSchema), asyncHandler(async (req, res) => {
+  const sesion = await db('sesiones').where({ id: Number(req.params.id) }).first()
+  if (!sesion) throw ApiError.notFound('No existe esa sesión')
+  if (sesion.user_id !== req.user.id) throw ApiError.forbidden('Esa sesión no es tuya')
+
+  const extendida = await sesiones.extender(sesion.id, req.body.minutos)
+  await audit.record(req, {
+    action: 'sesion.extender',
+    targetType: 'sesion',
+    targetId: sesion.id,
+    details: { minutos: req.body.minutos }
+  })
+  return ok(res, forma(extendida))
+}))
+
+/**
+ * Correr la caducidad de una sesion ajena. Exclusivo de administracion.
+ *
+ * Va auditado y con el motivo obligatorio: regalar tiempo es una operacion con
+ * consecuencia economica, y en dos meses "¿por que esta sesion duro cuatro
+ * horas?" tiene que tener respuesta.
+ */
+router.post('/:id/ajustar', authorize('billing.manage'), validate(z.object({
+  minutos: z.coerce.number().int().min(-24 * 60).max(24 * 60),
+  motivo: z.string().min(3).max(255)
+})), asyncHandler(async (req, res) => {
+  const sesion = await db('sesiones').where({ id: Number(req.params.id) }).first()
+  if (!sesion || sesion.estado !== 'activa') throw ApiError.conflict('La sesión no está activa')
+
+  await db('sesiones').where({ id: sesion.id }).update({
+    vence_at: db.raw('DATE_ADD(vence_at, INTERVAL ? SECOND)', [Math.round(req.body.minutos * 60)]),
+    minutos_asignados: Number(sesion.minutos_asignados) + req.body.minutos,
+    updated_at: db.fn.now()
+  })
+  await audit.record(req, {
+    action: 'sesion.ajustar',
+    targetType: 'sesion',
+    targetId: sesion.id,
+    details: { minutos: req.body.minutos, motivo: req.body.motivo, usuario: sesion.user_id }
+  })
+  return ok(res, forma(await db('sesiones').where({ id: sesion.id }).first()))
+}))
+
+/** El estado de las dos colas. Lo mira la pantalla de espera y la de administración. */
+router.get('/colas', asyncHandler(async (_req, res) => {
+  return ok(res, {
+    clases: await presupuesto.estado(),
+    gratis: await cola.foto('gratis'),
+    paga: await cola.foto('paga')
+  })
+}))
+
+module.exports = router
