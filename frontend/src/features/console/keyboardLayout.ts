@@ -11,7 +11,10 @@
  * ancho de la ventana manteniendo las proporciones reales.
  */
 
-/** Keysyms X11. noVNC los espera en crudo. */
+/**
+ * Keysyms X11. Es el alfabeto con el que trabaja este teclado; la traduccion a
+ * los scancodes que mueve la consola la hace `spiceTarget.ts`.
+ */
 export const KEYSYM = {
   Escape: 0xff1b,
   Tab: 0xff09,

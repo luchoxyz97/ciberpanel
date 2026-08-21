@@ -479,7 +479,7 @@ router.post('/reset', validate(resetSchema), asyncHandler(async (req, res) => {
   })
 
   // Los DOS, igual que la suspension de una cuenta: los refresh tokens y los
-  // vales de consola. Sin el segundo queda una ventana en la que una consola VNC
+  // vales de consola. Sin el segundo queda una ventana en la que una consola
   // ya abierta sigue viva con la contraseña vieja -- ese bug ya se pago una vez.
   await tokens.revokeAllForUser(userId)
   consoleTickets.revokeForUser(userId)

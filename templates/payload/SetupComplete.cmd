@@ -1,4 +1,4 @@
-@echo off
+﻿@echo off
 REM ===========================================================================
 REM  VPSCP - disparador de la post-instalacion de la PLANTILLA.
 REM
@@ -28,7 +28,7 @@ for %%d in (D E F G H I) do (
 
 echo [vpscp] PAYLOAD NO ENCONTRADO
 REM Sin payload no hay nada que hacer y la imagen queda a medio armar: se deja la
-REM VM encendida para poder diagnosticarla por VNC, igual que hace setup.ps1.
+REM VM encendida para poder diagnosticarla por la consola, igual que setup.ps1.
 timeout /t 86400 /nobreak
 
 :fin

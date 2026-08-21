@@ -9,7 +9,7 @@ const db = require('./db/knex')
 const consoleTickets = require('./services/consoleTickets')
 const userContext = require('./services/userContext')
 const tokens = require('./services/tokens')
-const vncProxy = require('./services/vncProxy')
+const spiceProxy = require('./services/spiceProxy')
 const serialConsole = require('./services/serialConsole')
 const billing = require('./services/billing')
 const libvirtDomain = require('./services/libvirtDomain')
@@ -370,7 +370,7 @@ wgEngine.syncAllPeers()
   .catch((err) => console.error(`[vpn] no se pudieron reponer los peers al arrancar: ${err.message}`))
 
 /**
- * Consolas de VM (`/ws/vnc/:id`, `/ws/ssh/:id`): fuera de Express a proposito,
+ * Consolas de VM (`/ws/console/:id`, `/ws/serial/:id`): fuera de Express a proposito,
  * el upgrade de WebSocket no pasa por el pipeline HTTP normal. La
  * autenticacion es el ticket de un solo uso (no el JWT, que no viaja bien en
  * una URL de WS) emitido por `POST /vms/:id/console/ticket`.
@@ -404,7 +404,7 @@ server.on('upgrade', (req, socket, head) => {
     return
   }
 
-  const match = url.pathname.match(/^\/ws\/(vnc|ssh)\/(\d+)$/)
+  const match = url.pathname.match(/^\/ws\/(console|serial)\/(\d+)$/)
   if (!match) {
     socket.write('HTTP/1.1 404 Not Found\r\n\r\n')
     socket.destroy()
@@ -419,8 +419,11 @@ server.on('upgrade', (req, socket, head) => {
     return
   }
 
-  // El ticket dura 30 s: en esa ventana la cuenta pudo quedar suspendida o la
-  // VM pudo cambiar de dueno. Se revalida contra la base antes de conectar.
+  // El ticket dura un minuto y la consola grafica lo canjea varias veces -- una
+  // por canal de SPICE --. En esa ventana la cuenta pudo quedar suspendida o la
+  // VM pudo cambiar de dueno, asi que se revalida contra la base EN CADA canje y
+  // no solo en el primero. Es lo que sostiene la seguridad ahora que el ticket
+  // dejo de ser de un solo uso.
   claimAllowed(claim).then((permitido) => {
     if (!permitido) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n')
@@ -442,7 +445,7 @@ wss.on('connection', (ws, claim) => {
   ws.vpscpAlive = true
   ws.on('pong', () => { ws.vpscpAlive = true })
 
-  const handler = claim.kind === 'vnc' ? vncProxy : serialConsole
+  const handler = claim.kind === 'console' ? spiceProxy : serialConsole
   handler.attach(ws, claim.vmId).catch(() => ws.close(1011, 'Error interno de la consola'))
 })
 
@@ -452,7 +455,7 @@ wss.on('connection', (ws, claim) => {
  * 1. **Latido.** Sin ping/pong, un cliente que desaparece sin cerrar (se corto
  *    el wifi, se cerro la laptop) dejaba el socket, el `virsh` y el pty colgados
  *    hasta que nginx cortara por su `proxy_read_timeout` de una hora -- y mirar
- *    una pantalla VNC sin tocar nada no genera trafico, asi que ese timeout
+ *    una consola grafica sin tocar nada no genera trafico, asi que ese timeout
  *    tampoco era confiable.
  *
  * 2. **Corte por suspension.** Una consola abierta no vuelve a pasar nunca por
@@ -792,7 +795,7 @@ async function shutdown (signal) {
   clearInterval(paymentSweepTimer)
 
   // Cerrar las consolas primero. `server.close()` solo deja de aceptar
-  // conexiones nuevas: NO corta las abiertas, y un WebSocket de consola VNC
+  // conexiones nuevas: NO corta las abiertas, y un WebSocket de consola
   // queda abierto indefinidamente. Sin esto el callback de close() no se
   // dispara nunca, systemd espera su TimeoutStopSec completo y recien ahi manda
   // SIGKILL -- se midieron 90s de caida en cada reinicio, durante los cuales

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 #
 # Descarga lo que hace falta para armar plantillas Windows y que NO puede ir al
-# repositorio: el instalador de cloudbase-init (62 MB) y la ISO de drivers
-# virtio (~700 MB). Son binarios de terceros, pesados y con su propia cadencia
-# de versiones; versionarlos haria el repo inmanejable y quedarian viejos igual.
+# repositorio: el instalador de cloudbase-init (62 MB), las herramientas de
+# escritorio de SPICE (10 MB) y la ISO de drivers virtio (~700 MB). Son binarios
+# de terceros, pesados y con su propia cadencia de versiones; versionarlos haria
+# el repo inmanejable y quedarian viejos igual.
 #
 #   sudo ./templates/fetch-payload.sh
 #
@@ -24,6 +25,11 @@ ISOS="${ISOS_DIR:-/var/lib/libvirt/isos}"
 VIRTIO_VER="${VIRTIO_VER:-0.1.285}"
 VIRTIO_URL="https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-${VIRTIO_VER}-1/virtio-win-${VIRTIO_VER}.iso"
 CBI_URL="${CBI_URL:-https://cloudbase.it/downloads/CloudbaseInitSetup_x64.msi}"
+# El agente de escritorio de SPICE para Windows. NO viene en el ISO de virtio
+# --que si trae los drivers `qxl` y `qxldod`-- y es lo que hace que la pantalla
+# del huesped siga el tamano de la ventana de la consola. Sin el, la consola
+# funciona y suena, pero el escritorio se queda con la resolucion de arranque.
+SPICE_TOOLS_URL="${SPICE_TOOLS_URL:-https://www.spice-space.org/download/windows/spice-guest-tools/spice-guest-tools-latest.exe}"
 
 log() { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
 
@@ -37,6 +43,14 @@ if [[ -s "$PAYLOAD/CloudbaseInitSetup_x64.msi" ]]; then
 else
   curl -fL --progress-bar -o "$PAYLOAD/CloudbaseInitSetup_x64.msi" "$CBI_URL"
   echo "    descargado: $(du -h "$PAYLOAD/CloudbaseInitSetup_x64.msi" | cut -f1)"
+fi
+
+log "herramientas de escritorio de SPICE"
+if [[ -s "$PAYLOAD/spice-guest-tools.exe" ]]; then
+  echo "    ya está: $(du -h "$PAYLOAD/spice-guest-tools.exe" | cut -f1)"
+else
+  curl -fL --progress-bar -o "$PAYLOAD/spice-guest-tools.exe" "$SPICE_TOOLS_URL"
+  echo "    descargado: $(du -h "$PAYLOAD/spice-guest-tools.exe" | cut -f1)"
 fi
 
 log "drivers virtio-win $VIRTIO_VER"

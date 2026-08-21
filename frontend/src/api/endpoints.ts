@@ -115,7 +115,7 @@ export interface Vm {
   internet_egress: boolean
   admin_suspended: boolean
   suspend_reason: string | null
-  vnc_port: number | null
+  spice_port: number | null
   managed: boolean
   /** Nombre del ISO montado en la bandeja de arranque, o `null` si está vacía. */
   mounted_iso: string | null
@@ -199,7 +199,7 @@ export interface VmNetworkInfo {
 }
 
 export interface ConnectionMethod {
-  type: 'vnc' | 'ssh' | 'rdp'
+  type: 'console' | 'serial' | 'rdp'
   label: string
   available: boolean
   host?: string
@@ -448,7 +448,7 @@ export const vmsApi = {
   openPort: (id: number, body: Record<string, unknown>) => apiRequest<PortForward>(`/vms/${id}/ports`, { method: 'POST', body }),
   closePort: (id: number, portId: number) => apiRequest<void>(`/vms/${id}/ports/${portId}`, { method: 'DELETE' }),
   setEgress: (id: number, enabled: boolean) => apiRequest<Vm>(`/vms/${id}/egress`, { method: 'PATCH', body: { enabled } }),
-  consoleTicket: (id: number, kind: 'vnc' | 'ssh') => apiRequest<{ ticket: string, ws_url: string }>(`/vms/${id}/console/ticket`, { method: 'POST', body: { kind } }),
+  consoleTicket: (id: number, kind: 'console' | 'serial') => apiRequest<{ ticket: string, ws_url: string }>(`/vms/${id}/console/ticket`, { method: 'POST', body: { kind } }),
   /**
    * El .rdp requiere el header Authorization, así que no puede bajarse con un
    * `<a href>` pelado (así estaba antes y devolvía 401): se baja por fetch y se

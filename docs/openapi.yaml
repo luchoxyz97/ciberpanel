@@ -755,7 +755,12 @@ paths:
     post:
       tags: [vms]
       summary: Ticket de un solo uso para la consola (Fase 4)
-      description: 'Habilita `WS /ws/vnc/{id}` (NoVNC) y `WS /ws/ssh/{id}` (xterm.js).'
+      description: |
+        Habilita `WS /ws/console/{id}` -- la consola grafica, que el navegador abre
+        con VARIOS WebSockets, uno por canal -- y `WS /ws/serial/{id}` (xterm.js).
+
+        `kind` es `console` o `serial`. El ticket de la grafica admite varios
+        canjes dentro de su ventana; el de la serie, uno solo.
       responses: { '501': { $ref: '#/components/responses/NotImplemented' } }
 
   /vms/{id}/rdp:
@@ -807,7 +812,7 @@ paths:
       summary: Teclear adentro de la VM por send-key
       description: |
         Requiere `console.own` o `console.all` -- es MENOS poder que abrir la
-        consola VNC, que ya permite teclear lo mismo a mano.
+        consola grafica, que ya permite teclear lo mismo a mano.
 
         Funciona sin red, sin puertos y sin agente, que es exactamente la
         situacion de una VM recien instalada. Asume teclado en-US.
@@ -1259,7 +1264,7 @@ components:
           type: boolean
           description: 'Suspension administrativa, independiente del estado de libvirt.'
         suspend_reason: { type: [string, 'null'] }
-        vnc_port: { type: [integer, 'null'] }
+        spice_port: { type: [integer, 'null'] }
         managed:
           type: boolean
           description: '`false` = VM adoptada del host: se muestra pero no se modifica.'

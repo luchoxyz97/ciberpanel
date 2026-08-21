@@ -1,65 +1,91 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import {
   Box, Stack, Typography, Chip, Button, ToggleButtonGroup, ToggleButton, Alert,
   IconButton, Tooltip, Card, CardContent, Table, TableBody, TableCell, TableRow,
-  CircularProgress, Snackbar
-, useTheme } from '@mui/material'
+  CircularProgress, Snackbar, useTheme, useMediaQuery
+} from '@mui/material'
 import KeyboardIcon from '@mui/icons-material/KeyboardOutlined'
 import RefreshIcon from '@mui/icons-material/RefreshOutlined'
 import FullscreenIcon from '@mui/icons-material/FullscreenOutlined'
 import FullscreenExitIcon from '@mui/icons-material/FullscreenExitOutlined'
 import DownloadIcon from '@mui/icons-material/DownloadOutlined'
 import ContentCopyIcon from '@mui/icons-material/ContentCopyOutlined'
+import VolumeUpIcon from '@mui/icons-material/VolumeUpOutlined'
+import VolumeOffIcon from '@mui/icons-material/VolumeOffOutlined'
+import FitScreenIcon from '@mui/icons-material/FitScreenOutlined'
 import { useQuery } from '@tanstack/react-query'
 // Sin esta hoja de estilos xterm renderiza las filas superpuestas y la consola
 // de texto queda ilegible.
 import '@xterm/xterm/css/xterm.css'
 import { vmsApi, type ConnectionInfo } from '../../api/endpoints'
 import { OnScreenKeyboard, type KeyboardTarget } from './OnScreenKeyboard'
+import { ConsolaRemota } from './spiceClient'
+import { crearTargetDeTeclado } from './spiceTarget'
+import { instalarGestos, aplicarVista, escalaParaEntrar, type Vista } from './spiceTouch'
 import { errorMessage } from '../../shared/errorMessage'
 import { qk } from '../../shared/queryKeys'
 import { useT } from '../../i18n/t'
 import { Trans } from '../../i18n/Trans'
 
-type Mode = 'vnc' | 'ssh' | 'rdp'
+type Mode = 'console' | 'serial' | 'rdp'
+
+const VISTA_INICIAL: Vista = { escala: 1, x: 0, y: 0 }
+
+/**
+ * En una pantalla chica el huésped NO se achica al tamaño del teléfono.
+ *
+ * Un escritorio de Windows a 390 píxeles de ancho no se adapta: los iconos, los
+ * menús y los diálogos siguen midiendo lo mismo, así que lo único que se
+ * consigue es que no entre nada. Se le pide una resolución cómoda y la pantalla
+ * se navega con pellizco y arrastre, que es lo que un teléfono sabe hacer bien.
+ */
+const RESOLUCION_MOVIL = { ancho: 1280, alto: 720 }
 
 /**
  * Consola de la VM. Se abre en una ventana aparte (`window.open` desde el
  * detalle de la VM) y no dentro del layout del panel: una consola remota
  * necesita toda la pantalla, se la quiere dejar abierta mientras se navega el
- * panel, y el teclado fisico tiene que ir a la VM y no a la aplicacion.
+ * panel, y el teclado físico tiene que ir a la VM y no a la aplicación.
  *
- * Detalle critico de implementacion: el contenedor donde monta noVNC/xterm NO
- * puede tener hijos manejados por React. Antes el mismo <Box> llevaba el canvas
- * de noVNC y un <Typography> de "sin conexion" como hijo JSX; al terminar de
- * conectar, el re-render de React reconciliaba ese subarbol y borraba el canvas
- * recien creado -> la consola quedaba en negro. Por eso el cartel de estado va
- * como hermano superpuesto y el div de montaje queda siempre vacio para React.
+ * Detalle crítico de implementación, y sigue valiendo: el contenedor donde monta
+ * el cliente NO puede tener hijos manejados por React. Antes el mismo <Box>
+ * llevaba el lienzo y un <Typography> de "sin conexión" como hijo JSX; al
+ * terminar de conectar, el re-render de React reconciliaba ese subárbol y
+ * borraba el lienzo recién creado → la consola quedaba en negro. Por eso el
+ * cartel de estado va como hermano superpuesto y el div de montaje queda
+ * siempre vacío para React.
  */
 export function ConsolePage () {
   const t = useT()
   // Los colores del visor viven en `palette.console` y valen lo mismo en los
   // siete temas: es una excepción de VALOR (el marco tiene que quedar oscuro
   // para que lo único brillante sea la pantalla del huésped), no de ubicación.
-  // noVNC y xterm reciben strings crudos y no saben nada de MUI.
   const theme = useTheme()
+  const esChica = useMediaQuery(theme.breakpoints.down('sm'))
   const { id } = useParams()
   const vmId = Number(id)
   const [params] = useSearchParams()
 
-  const [mode, setMode] = useState<Mode>((params.get('kind') as Mode) || 'vnc')
+  const [mode, setMode] = useState<Mode>((params.get('kind') as Mode) || 'console')
   const [status, setStatus] = useState<'idle' | 'connecting' | 'connected' | 'error'>('idle')
   const [error, setError] = useState<string | null>(null)
   const [showKeyboard, setShowKeyboard] = useState(false)
   const [copied, setCopied] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [sonando, setSonando] = useState(false)
+  const [hayAgente, setHayAgente] = useState(false)
 
   // Refs y no estado: cambiarlos no debe disparar un re-render que remonte el
-  // contenedor y mate la sesion.
+  // contenedor y mate la sesión.
+  const viewportRef = useRef<HTMLDivElement>(null)
   const mountRef = useRef<HTMLDivElement>(null)
-  const rfbRef = useRef<KeyboardTarget & { disconnect(): void, scaleViewport: boolean } | null>(null)
+  const consolaRef = useRef<ConsolaRemota | null>(null)
+  const targetRef = useRef<KeyboardTarget | null>(null)
   const cleanupRef = useRef<(() => void) | null>(null)
+  const vistaRef = useRef<Vista>({ ...VISTA_INICIAL })
+
+  const mountId = useMemo(() => `consola-${vmId}`, [vmId])
 
   const vmQuery = useQuery({ queryKey: qk.vm(vmId), queryFn: () => vmsApi.get(vmId) })
   const connQuery = useQuery({ queryKey: [...qk.vm(vmId), 'connection'], queryFn: () => vmsApi.connection(vmId) })
@@ -71,13 +97,42 @@ export function ConsolePage () {
     if (vm) document.title = `${vm.name} — consola`
   }, [vm])
 
-  /** Corta la sesion actual y deja el contenedor limpio para la siguiente. */
+  const setVista = useCallback((v: Vista) => {
+    vistaRef.current = v
+    if (mountRef.current) aplicarVista(mountRef.current, v)
+  }, [])
+
+  /** Encaja el lienzo en el marco. Es lo que hace el doble toque y el botón. */
+  const ajustar = useCallback(() => {
+    const marco = viewportRef.current
+    const lienzo = mountRef.current?.querySelector('canvas')
+    if (!marco || !lienzo) return setVista({ ...VISTA_INICIAL })
+    const escala = escalaParaEntrar(
+      { ancho: marco.clientWidth, alto: marco.clientHeight },
+      { ancho: lienzo.width, alto: lienzo.height }
+    )
+    setVista({
+      escala,
+      x: Math.max(0, (marco.clientWidth - lienzo.width * escala) / 2),
+      y: Math.max(0, (marco.clientHeight - lienzo.height * escala) / 2)
+    })
+  }, [setVista])
+
+  /** Corta la sesión actual y deja el contenedor limpio para la siguiente. */
   const teardown = useCallback(() => {
     cleanupRef.current?.()
     cleanupRef.current = null
-    rfbRef.current = null
-    if (mountRef.current) mountRef.current.innerHTML = ''
+    consolaRef.current?.stop()
+    consolaRef.current = null
+    targetRef.current = null
+    if (mountRef.current) {
+      mountRef.current.innerHTML = ''
+      mountRef.current.style.height = ''
+    }
+    vistaRef.current = { ...VISTA_INICIAL }
     setStatus('idle')
+    setSonando(false)
+    setHayAgente(false)
   }, [])
 
   const connect = useCallback(async () => {
@@ -89,28 +144,55 @@ export function ConsolePage () {
     try {
       const { ws_url: wsUrl } = await vmsApi.consoleTicket(vmId, mode)
       const container = mountRef.current
-      if (!container) return
+      const viewport = viewportRef.current
+      if (!container || !viewport) return
 
-      if (mode === 'vnc') {
-        const { default: RFB } = await import('@novnc/novnc')
-        const rfb = new RFB(container, wsUrl)
-        rfb.scaleViewport = true
-        rfb.focusOnClick = true
-        rfb.background = theme.palette.console.canvas
-
-        rfb.addEventListener('connect', () => { setStatus('connected'); rfb.focus() })
-        rfb.addEventListener('disconnect', (ev) => {
-          const detail = (ev as CustomEvent).detail
-          setStatus('idle')
-          if (detail && detail.clean === false) setError(t('console.vncDropped'))
+      if (mode === 'console') {
+        const consola = new ConsolaRemota({
+          uri: wsUrl,
+          mountId,
+          onConnected: () => { setStatus('connected'); ajustar() },
+          onDisconnected: (limpio) => { setStatus('idle'); if (!limpio) setError(t('console.dropped')) },
+          onError: () => { setStatus('error'); setError(t('console.rejected')) },
+          onAgent: () => { setHayAgente(true); pedirResolucion() }
         })
-        rfb.addEventListener('securityfailure', () => {
-          setStatus('error')
-          setError(t('console.vncRejected'))
+        consola.connect()
+        consolaRef.current = consola
+        targetRef.current = crearTargetDeTeclado({
+          get inputs () { return (consola as unknown as { listo: boolean }).listo ? { state: 'ready' } : undefined },
+          sendKeyScancode: (sc, down) => consola.sendKeyScancode(sc, down),
+          sendCtrlAltDel: () => consola.sendCtrlAltDel()
         })
 
-        rfbRef.current = rfb
-        cleanupRef.current = () => { try { rfb.disconnect() } catch { /* ya cerrada */ } }
+        // Los gestos van sobre el MARCO y no sobre el lienzo: el lienzo se mueve
+        // y se escala, y un oyente sobre algo que se transforma recibe
+        // coordenadas que hay que deshacer dos veces.
+        const desinstalar = instalarGestos({
+          viewport,
+          lienzo: container,
+          getVista: () => vistaRef.current,
+          setVista,
+          emitir: (tipo, x, y, boton) => {
+            const canvas = container.querySelector('canvas')
+            if (!canvas) return
+            const ev = new MouseEvent(tipo, { bubbles: true, cancelable: true, button: boton, buttons: tipo === 'mousedown' ? (boton === 2 ? 2 : 1) : 0 })
+            // `offsetX`/`offsetY` se definen a mano: son de solo lectura y es lo
+            // que el cliente lee para saber dónde está el puntero. Dejar que el
+            // navegador los derive de `clientX` obligaría a confiar en cómo cada
+            // uno invierte la transformación CSS del lienzo.
+            Object.defineProperty(ev, 'offsetX', { get: () => x })
+            Object.defineProperty(ev, 'offsetY', { get: () => y })
+            canvas.dispatchEvent(ev)
+          }
+        })
+
+        const onResize = () => pedirResolucion()
+        window.addEventListener('resize', onResize)
+
+        cleanupRef.current = () => {
+          window.removeEventListener('resize', onResize)
+          desinstalar()
+        }
       } else {
         const [{ Terminal }, { FitAddon }] = await Promise.all([
           import('@xterm/xterm'),
@@ -134,7 +216,7 @@ export function ConsolePage () {
           term.focus()
           // Un Enter inicial fuerza al getty a redibujar el prompt: si no, la
           // consola serie queda en blanco hasta que el usuario toque una tecla
-          // y parece que no conecto.
+          // y parece que no conectó.
           socket.send('\r')
         }
         socket.onmessage = (ev) => term.write(typeof ev.data === 'string' ? ev.data : '')
@@ -155,45 +237,64 @@ export function ConsolePage () {
       setStatus('error')
       setError(errorMessage(e, t('console.openFailed')))
     }
-  }, [mode, vmId, teardown])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, vmId, mountId, teardown, ajustar, setVista])
 
-  // Conecta al entrar y cada vez que se cambia de pestana. El cleanup del
+  /**
+   * Le pide al huésped la resolución que corresponde.
+   *
+   * En pantallas anchas es el tamaño del marco, así que el escritorio ocupa
+   * exactamente la ventana y no hay escalado ni bordes negros. En un teléfono se
+   * le pide una resolución cómoda y la pantalla se navega con los dedos —ver
+   * `RESOLUCION_MOVIL`—, porque encoger un escritorio a 390 px no lo adapta, lo
+   * vuelve ilegible.
+   */
+  const pedirResolucion = useCallback(() => {
+    const consola = consolaRef.current
+    const marco = viewportRef.current
+    if (!consola || !marco) return
+    if (esChica) {
+      consola.resize(RESOLUCION_MOVIL.ancho, RESOLUCION_MOVIL.alto)
+      window.setTimeout(ajustar, 400)
+    } else {
+      consola.resize(marco.clientWidth, marco.clientHeight)
+      window.setTimeout(() => setVista({ ...VISTA_INICIAL }), 400)
+    }
+  }, [esChica, ajustar, setVista])
+
+  // Conecta al entrar y cada vez que se cambia de pestaña. El cleanup del
   // efecto es lo que garantiza que no queden dos sesiones vivas a la vez.
   useEffect(() => {
     if (mode !== 'rdp') connect()
-    return () => { cleanupRef.current?.(); cleanupRef.current = null }
+    return () => { cleanupRef.current?.(); cleanupRef.current = null; consolaRef.current?.stop() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, vmId])
 
   const rdpMethod = conn?.methods.find((m) => m.type === 'rdp')
-  const sshMethod = conn?.methods.find((m) => m.type === 'ssh')
-  // Que el metodo EXISTA para este sistema operativo, que es lo que decide si
+  const serialMethod = conn?.methods.find((m) => m.type === 'serial')
+  // Que el método EXISTA para este sistema operativo, que es lo que decide si
   // la pestaña se ve.
-  const availableModes: Mode[] = ['vnc', ...(sshMethod ? ['ssh' as Mode] : []), ...(rdpMethod ? ['rdp' as Mode] : [])]
+  const availableModes: Mode[] = ['console', ...(serialMethod ? ['serial' as Mode] : []), ...(rdpMethod ? ['rdp' as Mode] : [])]
 
-  // Y aparte: si HAY POR DONDE. Un RDP contra una VM sin IP publica no tiene
-  // destino -- el backend ya contesta `available: false`, `host: null` y una
-  // nota que lo explica-- y esta pantalla lo ignoraba: mostraba la direccion
-  // como `:3389` y un boton de descarga que disparaba un 400 que nadie veia.
+  // Y aparte: si HAY POR DÓNDE. Un RDP contra una VM sin IP pública no tiene
+  // destino —el backend ya contesta `available: false`, `host: null` y una nota
+  // que lo explica— y esta pantalla lo ignoraba: mostraba la dirección como
+  // `:3389` y un botón de descarga que disparaba un 400 que nadie veía.
   //
-  // Se grisa en vez de esconderse, que es el criterio del resto del panel (el
-  // plan vedado a una cuenta de prueba tampoco se esconde, se grisa con el
-  // motivo): quien busca RDP porque sabe que existe merece leer por que no esta,
-  // no encontrar la pestaña desaparecida.
+  // Se grisa en vez de esconderse, que es el criterio del resto del panel.
   const rdpAlcanzable = Boolean(rdpMethod?.available)
 
   // Si el SO detectado no ofrece el modo activo (ej. RDP en una VM Linux), se
-  // vuelve a VNC en vez de mostrar una pestana rota.
+  // vuelve a la consola en vez de mostrar una pestaña rota.
   useEffect(() => {
-    if (conn && !availableModes.includes(mode)) setMode('vnc')
+    if (conn && !availableModes.includes(mode)) setMode('console')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn])
 
   // El estado de pantalla completa sale del EVENTO del navegador y nunca del
-  // clic. Se entra y se sale tambien por fuera del boton -ESC y F11 son del
-  // navegador y no se pueden interceptar-, asi que si el icono se actualizara
-  // en el handler quedaria mintiendo apenas el usuario use el teclado.
-  // `fullscreenchange` es la unica fuente de verdad.
+  // clic. Se entra y se sale también por fuera del botón —ESC y F11 son del
+  // navegador y no se pueden interceptar—, así que si el icono se actualizara en
+  // el handler quedaría mintiendo apenas el usuario use el teclado.
   useEffect(() => {
     const sync = () => setIsFullscreen(Boolean(document.fullscreenElement))
     document.addEventListener('fullscreenchange', sync)
@@ -203,10 +304,22 @@ export function ConsolePage () {
 
   const toggleFullscreen = useCallback(() => {
     // Las dos devuelven una Promise: sin `.catch` un rechazo del navegador
-    // (gesto no valido, permiso denegado) queda como unhandled rejection.
+    // (gesto no válido, permiso denegado) queda como unhandled rejection.
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
     else document.documentElement.requestFullscreen().catch(() => {})
   }, [])
+
+  /**
+   * El botón de sonido ES el gesto que la política de autoplay exige. Por eso
+   * arranca en silencio: no es una preferencia, es la única forma de que el
+   * navegador deje sonar algo.
+   */
+  const alternarSonido = useCallback(async () => {
+    const consola = consolaRef.current
+    if (!consola) return
+    if (!consola.hayAudio) { setError(t('console.soundUnsupported')); return }
+    setSonando(await consola.setSonido(!sonando))
+  }, [sonando, t])
 
   const statusChip = {
     idle: { label: t('console.disconnected'), color: 'default' as const },
@@ -219,44 +332,70 @@ export function ConsolePage () {
     navigator.clipboard.writeText(value).then(() => setCopied(true)).catch(() => {})
   }
 
+  const enConsola = mode === 'console'
+
   return (
-    <Box sx={{ height: '100vh', display: 'flex', flexDirection: 'column', bgcolor: 'console.surface' }}>
-      {/* Barra superior */}
+    <Box sx={{ height: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: 'console.surface' }}>
+      {/* Barra superior. `flexWrap` con `useFlexGap` es lo que hace que en un
+          teléfono los controles bajen a una segunda fila en vez de comprimirse
+          hasta ser intocables. */}
       <Stack
-        direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap
-        sx={{ px: 2, py: 1, bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider' }}
+        direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap
+        sx={{ px: { xs: 1, sm: 2 }, py: 1, bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider' }}
       >
-        <Typography variant="subtitle1" fontWeight={600} noWrap>
+        <Typography variant="subtitle1" fontWeight={600} noWrap sx={{ maxWidth: { xs: 140, sm: 'none' } }}>
           {vm?.name || `VM ${vmId}`}
         </Typography>
-        {conn?.os_name && <Chip size="small" variant="outlined" label={conn.os_name} />}
+        {conn?.os_name && <Chip size="small" variant="outlined" label={conn.os_name} sx={{ display: { xs: 'none', md: 'inline-flex' } }} />}
         <Chip size="small" color={statusChip.color} label={statusChip.label} variant="outlined" />
 
         <Box sx={{ flexGrow: 1 }} />
 
         <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_e, v) => v && setMode(v)}>
-          <ToggleButton value="vnc">VNC</ToggleButton>
-          {/* La etiqueta la manda el backend: el `kind: 'ssh'` del panel es la
-              consola SERIE de libvirt, y cuando la VM no tiene una via de
-              entrada externa se llama «Terminal del panel». Decirle SSH ahi hace
-              creer que el SSH esta roto, cuando lo que no hay es por donde. */}
-          {sshMethod && <ToggleButton value="ssh">{sshMethod.label}</ToggleButton>}
+          <ToggleButton value="console">{t('console.local')}</ToggleButton>
+          {/* La etiqueta la manda el backend: el modo `serial` del panel es la
+              consola SERIE de libvirt, y cuando la VM no tiene una vía de entrada
+              externa se llama «Terminal del panel». Decirle SSH ahí hace creer
+              que el SSH está roto, cuando lo que no hay es por dónde. */}
+          {serialMethod && <ToggleButton value="serial">{serialMethod.label}</ToggleButton>}
           {rdpMethod && (
             <ToggleButton value="rdp" disabled={!rdpAlcanzable}>{rdpMethod.label}</ToggleButton>
           )}
         </ToggleButtonGroup>
 
-        {mode === 'vnc' && (
-          <Tooltip title={t('console.keyboardTooltip')}>
-            <IconButton
-              size="small"
-              color={showKeyboard ? 'primary' : 'default'}
-              onClick={() => setShowKeyboard((v) => !v)}
-              aria-label={t('console.onScreenKeyboard')}
-            >
-              <KeyboardIcon />
-            </IconButton>
-          </Tooltip>
+        {enConsola && (
+          <>
+            <Tooltip title={sonando ? t('console.soundOff') : t('console.soundOn')}>
+              <span>
+                <IconButton
+                  size="small"
+                  color={sonando ? 'primary' : 'default'}
+                  disabled={status !== 'connected'}
+                  onClick={alternarSonido}
+                  aria-label={sonando ? t('console.soundOff') : t('console.soundOn')}
+                >
+                  {sonando ? <VolumeUpIcon /> : <VolumeOffIcon />}
+                </IconButton>
+              </span>
+            </Tooltip>
+            <Tooltip title={t('console.fitScreen')}>
+              <span>
+                <IconButton size="small" disabled={status !== 'connected'} onClick={ajustar} aria-label={t('console.fitScreen')}>
+                  <FitScreenIcon />
+                </IconButton>
+              </span>
+            </Tooltip>
+            <Tooltip title={t('console.keyboardTooltip')}>
+              <IconButton
+                size="small"
+                color={showKeyboard ? 'primary' : 'default'}
+                onClick={() => setShowKeyboard((v) => !v)}
+                aria-label={t('console.onScreenKeyboard')}
+              >
+                <KeyboardIcon />
+              </IconButton>
+            </Tooltip>
+          </>
         )}
         {mode !== 'rdp' && (
           <Tooltip title={t('console.reconnect')}>
@@ -276,11 +415,14 @@ export function ConsolePage () {
       </Stack>
 
       {error && <Alert severity="warning" onClose={() => setError(null)} sx={{ borderRadius: 0 }}>{error}</Alert>}
+      {enConsola && status === 'connected' && !hayAgente && (
+        <Alert severity="info" sx={{ borderRadius: 0, py: 0 }}>{t('console.agentMissing')}</Alert>
+      )}
 
       {/* Cuerpo */}
-      <Box sx={{ flexGrow: 1, position: 'relative', minHeight: 0, overflow: 'hidden' }}>
+      <Box ref={viewportRef} sx={{ flexGrow: 1, position: 'relative', minHeight: 0, overflow: 'hidden' }}>
         {mode === 'rdp' ? (
-          <Box sx={{ p: 3, overflow: 'auto', height: '100%' }}>
+          <Box sx={{ p: { xs: 2, sm: 3 }, overflow: 'auto', height: '100%' }}>
             <Card variant="outlined" sx={{ maxWidth: 640 }}>
               <CardContent>
                 <Typography variant="h6" gutterBottom>{t('console.rdp')}</Typography>
@@ -288,13 +430,13 @@ export function ConsolePage () {
                   <Trans k="console.rdpHelp" c={{ c: <code /> }} />
                 </Typography>
                 {/* Sin destino no hay tarjeta de datos: la nota del backend dice
-                    por que y a donde ir. Va como TEXTO y no como tooltip de la
-                    pestaña gris -- en un telefono no hay hover, y un tooltip es
-                    una explicacion que nadie lee. */}
+                    por qué y a dónde ir. Va como TEXTO y no como tooltip de la
+                    pestaña gris —en un teléfono no hay hover, y un tooltip es una
+                    explicación que nadie lee. */}
                 {!rdpAlcanzable && (
                   <Alert severity="info">{rdpMethod?.note || t('console.rdpUnreachable')}</Alert>
                 )}
-                {rdpAlcanzable && <Table size="small">
+                {rdpAlcanzable && <Box sx={{ overflowX: 'auto' }}><Table size="small">
                   <TableBody>
                     <TableRow>
                       <TableCell>{t('console.address')}</TableCell>
@@ -319,13 +461,10 @@ export function ConsolePage () {
                       <TableCell>{t('console.passwordHint')}</TableCell>
                     </TableRow>
                   </TableBody>
-                </Table>}
+                </Table></Box>}
                 <Button
                   sx={{ mt: 2 }} variant="contained" startIcon={<DownloadIcon />}
                   disabled={!rdpAlcanzable}
-                  // Con `.catch`, como en la pantalla de detalle: sin el, el 400
-                  // del backend quedaba en una promesa rechazada suelta y el
-                  // boton parecia no hacer nada.
                   onClick={() => vmsApi.downloadRdp(vmId, vm?.name || `vm-${vmId}`).catch((e) => setError(errorMessage(e, t('console.rdpDownloadFailed'))))}
                 >
                   {t('common.actions.download', { what: '.rdp' })}
@@ -336,13 +475,21 @@ export function ConsolePage () {
         ) : (
           <>
             {/* Contenedor de montaje: SIEMPRE sin hijos JSX (ver comentario del
-                encabezado). noVNC y xterm escriben acá directamente. */}
+                encabezado). El cliente y xterm escriben acá directamente.
+                `touchAction: none` es lo que evita que el navegador se quede con
+                el gesto para hacer scroll de la página antes de que llegue acá. */}
             <Box
               ref={mountRef}
+              id={mountId}
               sx={{
-                position: 'absolute', inset: 0,
-                bgcolor: mode === 'vnc' ? theme.palette.console.canvas : theme.palette.console.terminal,
-                '& canvas': { display: 'block' }
+                position: 'absolute', top: 0, left: 0,
+                width: enConsola ? 'max-content' : '100%',
+                height: enConsola ? 'auto' : '100%',
+                touchAction: 'none',
+                bgcolor: enConsola ? theme.palette.console.canvas : theme.palette.console.terminal,
+                '& canvas': { display: 'block', outline: 'none' },
+                // El <audio> que crea el cliente no tiene por qué verse.
+                '& audio': { display: 'none' }
               }}
             />
             {status !== 'connected' && (
@@ -365,19 +512,27 @@ export function ConsolePage () {
         )}
       </Box>
 
-      {mode === 'ssh' && sshMethod?.host && (
-        <Box sx={{ px: 2, py: 0.75, bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider' }}>
-          <Typography variant="caption" color="text.secondary">
-            {t('console.serialHelp')} <code>ssh {sshMethod.username}@{sshMethod.host} -p {sshMethod.port}</code>
-            <IconButton size="small" onClick={() => copy(`ssh ${sshMethod.username}@${sshMethod.host} -p ${sshMethod.port}`)}>
+      {mode === 'serial' && serialMethod?.host && (
+        <Box sx={{ px: 2, py: 0.75, bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider', overflowX: 'auto' }}>
+          <Typography variant="caption" color="text.secondary" noWrap>
+            {t('console.serialHelp')} <code>ssh {serialMethod.username}@{serialMethod.host} -p {serialMethod.port}</code>
+            <IconButton size="small" onClick={() => copy(`ssh ${serialMethod.username}@${serialMethod.host} -p ${serialMethod.port}`)}>
               <ContentCopyIcon sx={{ fontSize: 13 }} />
             </IconButton>
           </Typography>
         </Box>
       )}
 
-      {mode === 'vnc' && showKeyboard && (
-        <OnScreenKeyboard target={rfbRef.current} disabled={status !== 'connected'} />
+      {/* La ayuda de gestos solo donde hay dedos, y solo mientras el teclado no
+          esté ocupando la parte de abajo. */}
+      {enConsola && esChica && status === 'connected' && !showKeyboard && (
+        <Box sx={{ px: 1.5, py: 0.5, bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider' }}>
+          <Typography variant="caption" color="text.secondary">{t('console.touchHint')}</Typography>
+        </Box>
+      )}
+
+      {enConsola && showKeyboard && (
+        <OnScreenKeyboard target={targetRef.current} disabled={status !== 'connected'} />
       )}
 
       <Snackbar open={copied} autoHideDuration={1800} onClose={() => setCopied(false)} message={t('common.actions.copied')} />

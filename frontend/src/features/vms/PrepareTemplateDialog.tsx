@@ -22,7 +22,7 @@ import { useT } from '../../i18n/t'
  *
  * El botón «Tecleármelo» es lo que hace usable esto desde el teléfono: manda el
  * comando por `send-key`, que funciona sin red, sin puertos y sin agente. La
- * alternativa es escribir a mano una ruta larga sobre un VNC con el teclado en
+ * alternativa es escribir a mano una ruta larga sobre la consola con el teclado en
  * pantalla.
  */
 export function PrepareTemplateDialog ({ vm, open, onClose }: {

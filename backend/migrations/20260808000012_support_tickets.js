@@ -9,7 +9,7 @@
  *
  * En este repo "ticket" YA significa otra cosa: `services/consoleTickets.js` son
  * vales efimeros en memoria, con 30 segundos de vida, que autentican el
- * WebSocket de la consola VNC. Una tabla `tickets` a secas obligaria a cada
+ * WebSocket de la consola grafica. Una tabla `tickets` a secas obligaria a cada
  * lector a adivinar de cual se habla.
  *
  * ------------------------------------------------------------------------

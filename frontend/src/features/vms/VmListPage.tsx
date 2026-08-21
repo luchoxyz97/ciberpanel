@@ -202,7 +202,7 @@ export function VmListPage () {
             <Tooltip title={running ? t('vms.actions.console') : t('vms.list.vmIsOff')}>
               <span>
                 <IconButton size="small" disabled={!running}
-                  onClick={(e) => { e.stopPropagation(); openConsoleWindow(p.row.id, 'vnc') }}>
+                  onClick={(e) => { e.stopPropagation(); openConsoleWindow(p.row.id, 'console') }}>
                   <TerminalIcon fontSize="small" />
                 </IconButton>
               </span>

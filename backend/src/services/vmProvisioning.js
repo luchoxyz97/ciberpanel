@@ -648,7 +648,7 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
  *   - seed nuevo + disco viejo: el disco viejo ya consumio su `instance-id`, asi
  *     que cloud-init no reejecuta nada y la VM arranca como estaba. Dano cero.
  *   - disco nuevo + seed viejo: la VM se autoconfigura con la contrasena de la
- *     instalacion ANTERIOR, que ya nadie tiene. Queda inaccesible salvo por VNC.
+ *     instalacion ANTERIOR, que ya nadie tiene. Queda inaccesible salvo por la consola.
  *
  * ---------------------------------------------------------------------------
  * Lo que NO se toca, y por que
@@ -1714,6 +1714,26 @@ async function prepareForTemplate (vm) {
   }
 }
 
+/**
+ * Regenera el XML de una VM con el generador ACTUAL, conservando el ISO y el
+ * kit que tenga puestos.
+ *
+ * Existe porque el XML de un dominio se escribe una vez, al crearlo, y despues
+ * queda congelado: cambiar `libvirtXml.js` no toca ninguna VM que ya exista. Sin
+ * esto, cada cambio del generador obliga a borrar y recrear las maquinas, o a
+ * editarlas a mano con `virsh edit`.
+ *
+ * El cambio entra en el PROXIMO ARRANQUE. libvirt acepta la definicion nueva con
+ * el dominio encendido, pero el que esta corriendo sigue siendo el viejo: los
+ * dispositivos se le pasan a QEMU al arrancar. Por eso quien llama a esto tiene
+ * que decidir aparte si reinicia.
+ */
+async function redefinirDominio (vm) {
+  const isoPath = vm.mounted_iso ? await isoLibrary.resolve(vm.mounted_iso).catch(() => null) : null
+  await redefinirConIso(vm, isoPath)
+  return { name: vm.name, mounted_iso: vm.mounted_iso || null, kit_iso_path: vm.kit_iso_path || null }
+}
+
 /** Saca el kit de la VM y borra su ISO. Se llama al publicar. */
 async function clearTemplateKit (vm) {
   if (!vm.kit_iso_path) return
@@ -1729,7 +1749,7 @@ module.exports = {
   createVm, reinstallVm, deleteVm, editVm, transferVm, reassignIp,
   beginOp, windowsHostname, migrateVmOffDedicatedIp,
   mountIso, ejectIso, hardCycle, formatBlankVm,
-  prepareForTemplate, clearTemplateKit,
+  prepareForTemplate, clearTemplateKit, redefinirDominio,
   previewMigracionLegacy, migrarLegacyANat,
   // Se exportan para poder probarlas sin base ni libvirt: son las dos reglas
   // puras de todo este modulo.

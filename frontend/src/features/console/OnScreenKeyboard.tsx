@@ -8,7 +8,7 @@ import {
 import { useT } from '../../i18n/t'
 
 /**
- * Teclado en pantalla para la consola VNC, con la distribucion fisica de un
+ * Teclado en pantalla para la consola grafica, con la distribucion fisica de un
  * ANSI de 104 teclas.
  *
  * Existe porque hay teclas que el navegador nunca deja llegar a la VM: el
@@ -148,7 +148,7 @@ export function OnScreenKeyboard ({ target, disabled }: { target: KeyboardTarget
   /**
    * Pulsa una tecla con los modificadores activos alrededor.
    *
-   * El servidor VNC de QEMU traduce cada keysym a un scancode de PS/2, y un
+   * El panel traduce cada keysym a un scancode de PS/2 (ver spiceTarget.ts), y un
    * scancode no tiene noción de mayúscula: quien decide el caso es el estado de
    * la tecla Shift dentro del huésped. Por eso, con Shift activo, se manda el
    * keysym de la versión con Shift (`!` en vez de `1`) Y ADEMÁS se rodea de

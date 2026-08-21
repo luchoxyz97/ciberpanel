@@ -660,7 +660,7 @@ export function VmDetailPage () {
             )}
 
             <Button variant="text" color="inherit" startIcon={<TerminalIcon />}
-              disabled={!running} onClick={() => openConsoleWindow(vm.id, 'vnc')}>{t('vms.actions.console')}</Button>
+              disabled={!running} onClick={() => openConsoleWindow(vm.id, 'console')}>{t('vms.actions.console')}</Button>
 
             {canSuspend && (vm.admin_suspended
               ? <Button variant="text" color="success"
@@ -967,10 +967,10 @@ export function VmDetailPage () {
                         </Stack>
                         {m.host && (
                           <Typography variant="body2" color="text.secondary">
-                            {m.type === 'ssh'
+                            {m.type === 'serial'
                               ? <code>ssh {m.username}@{m.host} -p {m.port}</code>
                               : <code>{m.host}:{m.port}</code>}
-                            <IconButton size="small" onClick={() => copy(m.type === 'ssh' ? `ssh ${m.username}@${m.host} -p ${m.port}` : `${m.host}:${m.port}`)}>
+                            <IconButton size="small" onClick={() => copy(m.type === 'serial' ? `ssh ${m.username}@${m.host} -p ${m.port}` : `${m.host}:${m.port}`)}>
                               <ContentCopyIcon sx={{ fontSize: 13 }} />
                             </IconButton>
                           </Typography>
@@ -983,17 +983,17 @@ export function VmDetailPage () {
                         {m.host && m.lan_host && (
                           <Typography variant="body2" color="text.secondary">
                             {t('vms.detail.fromLanPrefix')}{' '}
-                            {m.type === 'ssh'
+                            {m.type === 'serial'
                               ? <code>ssh {m.username}@{m.lan_host} -p {m.port}</code>
                               : <code>{m.lan_host}:{m.port}</code>}
-                            <IconButton size="small" onClick={() => copy(m.type === 'ssh' ? `ssh ${m.username}@${m.lan_host} -p ${m.port}` : `${m.lan_host}:${m.port}`)}>
+                            <IconButton size="small" onClick={() => copy(m.type === 'serial' ? `ssh ${m.username}@${m.lan_host} -p ${m.port}` : `${m.lan_host}:${m.port}`)}>
                               <ContentCopyIcon sx={{ fontSize: 13 }} />
                             </IconButton>
                           </Typography>
                         )}
-                        {m.type === 'vnc' && (
+                        {m.type === 'console' && (
                           <Typography variant="body2" color="text.secondary">
-                            {t('vms.detail.vncOutOfBand')}
+                            {t('vms.detail.consoleOutOfBand')}
                           </Typography>
                         )}
                         {/* Lo manda el backend cuando no hay destino externo que
@@ -1007,7 +1007,7 @@ export function VmDetailPage () {
                       <Stack direction="row" spacing={1}>
                         {m.in_browser && (
                           <Button variant="contained" size="small" disabled={!m.available}
-                            onClick={() => openConsoleWindow(vm.id, m.type as 'vnc' | 'ssh')}>
+                            onClick={() => openConsoleWindow(vm.id, m.type as 'console' | 'serial')}>
                             {t('vms.ports.open')}
                           </Button>
                         )}

@@ -4,7 +4,7 @@
  * Generacion pura (sin I/O) del XML de dominio libvirt, clonando el patron
  * relevado en las VMs adoptadas (`luchoxyz97`, `pterodactyl`, `vmdev`):
  * pc-q35, cpu host-passthrough, disco vda virtio con discard=unmap, interfaz
- * bridge sin nwfilter, VNC autoport con listen SIEMPRE explicito en 127.0.0.1
+ * bridge sin nwfilter, consola SPICE con autoport y listen SIEMPRE en 127.0.0.1
  * (a diferencia de `vmdev`, que lo dejaba implicito), watchdog itco, rng
  * virtio, guest-agent, memballoon, input tablet usb.
  *
@@ -16,9 +16,13 @@
  *    la VM con varias horas de desfasaje.
  *  - enlightenments Hyper-V: sin ellos, Windows sobre KVM consume CPU de mas
  *    y el reloj deriva.
- *  - video: `virtio` solo funciona si el huesped tiene el driver virtio-gpu.
- *    En Windows se usa `vga`, que anda siempre, para no arriesgar una consola
- *    VNC en negro (el rendimiento es irrelevante para una consola).
+ *
+ * El VIDEO ya no depende del sistema huesped: las dos familias llevan `qxl`.
+ * Antes eran `virtio` en Linux y `vga` en Windows, elegidos para que la consola
+ * nunca quedara en negro. Con SPICE la eleccion la decide otra cosa: `qxl` es el
+ * unico modelo que, junto con el `spice-vdagent` de adentro, deja que el huesped
+ * CAMBIE DE RESOLUCION cuando cambia el tamano de la ventana. Un huesped sin el
+ * driver arranca igual, en modo VGA compatible: se ve, pero con resolucion fija.
  */
 
 function escapeXmlAttr (value) {
@@ -41,7 +45,7 @@ function escapeXmlAttr (value) {
  * @param {string} opts.bridge - nombre de la interfaz del host (network_bridges.name)
  * @param {boolean} [opts.isolated=false] - aislamiento de puerto del bridge (VMs NAT)
  * @param {'linux'|'windows'} [opts.osFamily='linux']
- * @param {string} [opts.vncListenAddr='127.0.0.1']
+ * @param {string} [opts.consoleListenAddr='127.0.0.1'] - siempre loopback: la sirve el proxy del panel
  * @param {string} [opts.seedIsoPath] - si se pasa, agrega un cdrom con el seed NoCloud
  * @param {string} [opts.installIsoPath] - ISO de instalacion montada en la bandeja `sdc`
  * @param {string} [opts.driversIsoPath] - ISO de drivers virtio, bandeja fija `sdd`
@@ -50,7 +54,7 @@ function escapeXmlAttr (value) {
 function buildDomainXml (opts) {
   const {
     name, uuid, vcpus, memoryMb, diskPath, mac, bridge, isolated = false,
-    osFamily = 'linux', vncListenAddr = '127.0.0.1', seedIsoPath,
+    osFamily = 'linux', consoleListenAddr = '127.0.0.1', seedIsoPath,
     installIsoPath = null, driversIsoPath = null, kitIsoPath = null
   } = opts
 
@@ -74,7 +78,6 @@ function buildDomainXml (opts) {
 
   const isWindows = osFamily === 'windows'
   const memoryKib = memoryMb * 1024
-  const videoModel = isWindows ? 'vga' : 'virtio'
   const clockOffset = isWindows ? 'localtime' : 'utc'
 
   const hypervXml = isWindows
@@ -191,12 +194,39 @@ function buildDomainXml (opts) {
       <mac address='${escapeXmlAttr(mac)}'/>
       <model type='virtio'/>${isolatedXml}
     </interface>
-    <graphics type='vnc' port='-1' autoport='yes' listen='${escapeXmlAttr(vncListenAddr)}'>
-      <listen type='address' address='${escapeXmlAttr(vncListenAddr)}'/>
+    <!-- La consola grafica. Escucha SOLO en loopback: el panel la sirve por su
+         propio proxy WebSocket (services/spiceProxy.js), autenticado con un
+         ticket. El puerto nunca sale del host.
+
+         Las cuatro lineas de compresion no son adorno; este host sale por un
+         tunel WireGuard con MTU 1400 y ~30 ms:
+           image auto_glz  LZ para fotos y GLZ para lo que se repite en pantalla,
+                           que es casi todo en un escritorio.
+           jpeg/zlib auto  el servidor decide por region segun lo que le convenga.
+           playback on     el audio viaja en OPUS y no en PCM crudo. Son ~64 kbit/s
+                           contra ~1,4 Mbit/s: la diferencia mas grande de la lista.
+           streaming filter  detecta las zonas que se comportan como video y las
+                           manda como video en vez de como mapa de bits. -->
+    <graphics type='spice' port='-1' autoport='yes' listen='${escapeXmlAttr(consoleListenAddr)}'>
+      <listen type='address' address='${escapeXmlAttr(consoleListenAddr)}'/>
+      <image compression='auto_glz'/>
+      <jpeg compression='auto'/>
+      <zlib compression='auto'/>
+      <playback compression='on'/>
+      <streaming mode='filter'/>
     </graphics>
+    <!-- ram y vram explicitos y no por defecto: con los 16 MB que qemu asume
+         para vgamem, una pantalla de 2560x1440 a 32 bits no entra y el huesped
+         se queda en una resolucion menor sin decir por que. 64 MB alcanzan para
+         cualquier monitor que alguien vaya a usar. -->
     <video>
-      <model type='${videoModel}'/>
+      <model type='qxl' ram='65536' vram='65536' vgamem='16384' heads='1'/>
     </video>
+    <!-- Audio. ich9 es HDA, que Windows y Linux modernos reconocen sin instalar
+         nada. Antes habia un audio type='none' al final de este bloque: la
+         VM no tenia placa de sonido en absoluto. -->
+    <sound model='ich9'/>
+    <audio id='1' type='spice'/>
     <input type='tablet' bus='usb'/>
     <input type='mouse' bus='ps2'/>
     <input type='keyboard' bus='ps2'/>
@@ -216,12 +246,19 @@ function buildDomainXml (opts) {
     <channel type='unix'>
       <target type='virtio' name='org.qemu.guest_agent.0'/>
     </channel>
+    <!-- ESTE canal es el que hace posible el redimensionado. Es por donde el
+         cliente le pide al spice-vdagent de adentro del huesped que cambie la
+         resolucion cuando cambia el tamano de la ventana. Sin el, la consola
+         anda y suena, pero el escritorio se queda del tamano con el que arranco
+         y lo unico que se puede hacer es escalarlo del lado del navegador. -->
+    <channel type='spicevmc'>
+      <target type='virtio' name='com.redhat.spice.0'/>
+    </channel>
     <rng model='virtio'>
       <backend model='random'>/dev/urandom</backend>
     </rng>
     <watchdog model='itco' action='reset'/>
     <memballoon model='virtio'/>
-    <audio id='1' type='none'/>
   </devices>
 </domain>`
 }

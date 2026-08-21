@@ -1,3 +1,15 @@
+<!--
+  INSTANTANEA HISTORICA. No es el XML que el panel genera hoy: es el que
+  generaba ANTES, y esta guardado justamente para poder comparar contra el.
+
+  Los tests de `libvirtXml.test.js` afirman, linea por linea, QUE cambio desde
+  entonces. Por eso este archivo todavia dice `graphics type='vnc'`: la prueba
+  de que la consola dejo de ser VNC es que esa linea figure entre las QUITADAS.
+  Borrarla de aca borraria la prueba.
+
+  Si se vuelve a cambiar el XML, lo que se actualiza es el ESPERADO del test, no
+  este archivo.
+-->
 <domain type='kvm'>
   <name>vm-fixture</name>
   <uuid>11111111-2222-3333-4444-555555555555</uuid>

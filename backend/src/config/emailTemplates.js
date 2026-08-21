@@ -183,7 +183,7 @@ ${BOTON('{{reset_url}}', 'Choose a new password')}
   //
   // SOBRE LA CONTRASENA EN EL CUERPO. Hasta el 2026-08-09 estas plantillas no la
   // llevaban, a proposito. Se cambio por decision del operador: el usuario la
-  // necesita a mano y perderla obligaba a entrar por VNC a cambiarla desde
+  // necesita a mano y perderla obligaba a entrar por la consola a cambiarla desde
   // adentro. El costo asumido es real y no tiene vuelta: **queda en el buzon del
   // destinatario para siempre**. Lo que si se acota es la ventana del lado del
   // panel -- `sensible: true` hace que `mailQueue` borre las variables apenas la

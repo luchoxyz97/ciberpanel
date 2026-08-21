@@ -1,0 +1,232 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+
+const libvirtXml = require('../src/services/libvirtXml')
+const consoleTickets = require('../src/services/consoleTickets')
+const { acumularDesdeYa } = require('../src/services/consolePipe')
+
+const BASE = {
+  name: 'vm-consola',
+  uuid: '11111111-2222-3333-4444-555555555555',
+  vcpus: 2,
+  memoryMb: 2048,
+  diskPath: '/var/lib/libvirt/images/vm-consola.qcow2',
+  mac: '52:54:00:aa:bb:cc',
+  bridge: 'vmlan'
+}
+
+/**
+ * La consola grafica, ahora en SPICE.
+ *
+ * Lo que se prueba aca es lo que NO se puede descubrir mirando una pantalla: que
+ * el dominio salga con las piezas justas, y que el ticket aguante la forma en
+ * que SPICE se conecta. El resto -- que se vea, que suene -- se comprueba con
+ * una VM de verdad delante.
+ */
+
+// --------------------------------------------------------------------------
+// El dominio
+// --------------------------------------------------------------------------
+
+test('el dominio ya no ofrece VNC por ningun lado', () => {
+  // No es una formalidad: mientras el XML siga declarando `graphics type='vnc'`,
+  // libvirt abre ese puerto igual y la VM queda escuchando por dos protocolos.
+  for (const osFamily of ['linux', 'windows']) {
+    const xml = libvirtXml.buildDomainXml({ ...BASE, osFamily })
+    assert.ok(!/vnc/i.test(xml), `el XML de ${osFamily} todavia menciona VNC`)
+  }
+})
+
+test('la consola escucha SOLO en loopback', () => {
+  // El puerto no sale del host: lo sirve el proxy del panel, con su ticket. Si
+  // esto se aflojara, cualquiera con la IP y el puerto entra a la pantalla de la
+  // VM sin pasar por el panel.
+  const xml = libvirtXml.buildDomainXml({ ...BASE })
+  assert.match(xml, /<graphics type='spice' port='-1' autoport='yes' listen='127\.0\.0\.1'>/)
+  assert.match(xml, /<listen type='address' address='127\.0\.0\.1'\/>/)
+})
+
+/**
+ * Sin este canal la consola anda y suena, pero el escritorio se queda del tamano
+ * con el que arranco: es por aca por donde el cliente le pide la resolucion al
+ * `spice-vdagent` del huesped. Es la pieza mas facil de perder en un refactor,
+ * porque nada falla hasta que alguien agranda la ventana.
+ */
+test('esta el canal del agente, que es lo que permite cambiar de resolucion', () => {
+  const xml = libvirtXml.buildDomainXml({ ...BASE })
+  assert.match(xml, /<channel type='spicevmc'>/)
+  assert.match(xml, /<target type='virtio' name='com\.redhat\.spice\.0'\/>/)
+})
+
+test('hay placa de sonido y el audio sale por la consola', () => {
+  // Antes habia `<audio type='none'/>`: la VM no tenia placa de sonido, asi que
+  // el huesped ni siquiera veia un dispositivo que usar.
+  const xml = libvirtXml.buildDomainXml({ ...BASE })
+  assert.match(xml, /<sound model='ich9'\/>/)
+  assert.match(xml, /<audio id='1' type='spice'\/>/)
+  // El elemento exacto, no la cadena suelta: `check='none'` del bloque de CPU
+  // tambien contiene "type='none'" si se busca de mas.
+  assert.ok(!/<audio[^>]*type='none'/.test(xml))
+})
+
+/**
+ * Las cuatro son la respuesta al pedido de gastar poco. La que mas pesa es
+ * `playback`: sin ella el audio viaja en PCM crudo, que son ~1,4 Mbit/s
+ * constantes contra los ~64 kbit/s de Opus.
+ */
+test('la compresion viene declarada y no librada al default del servidor', () => {
+  const xml = libvirtXml.buildDomainXml({ ...BASE })
+  assert.match(xml, /<image compression='auto_glz'\/>/)
+  assert.match(xml, /<jpeg compression='auto'\/>/)
+  assert.match(xml, /<zlib compression='auto'\/>/)
+  assert.match(xml, /<playback compression='on'\/>/)
+  assert.match(xml, /<streaming mode='filter'\/>/)
+})
+
+/**
+ * `qxl` en las dos familias. Antes eran `virtio` en Linux y `vga` en Windows,
+ * elegidos para que la consola no quedara en negro; ahora lo que decide es que
+ * `qxl` es el unico que, con el agente, deja que el huesped cambie de resolucion.
+ */
+test('las dos familias llevan el mismo modelo de video', () => {
+  for (const osFamily of ['linux', 'windows']) {
+    const xml = libvirtXml.buildDomainXml({ ...BASE, osFamily })
+    assert.match(xml, /<model type='qxl' ram='65536' vram='65536' vgamem='16384' heads='1'\/>/)
+  }
+})
+
+test('lo que no es de la consola siguio igual', () => {
+  // El cambio de protocolo no tenia por que tocar el arranque, la red ni el
+  // seed, y este test es el que lo sostiene.
+  const xml = libvirtXml.buildDomainXml({
+    ...BASE, seedIsoPath: '/var/lib/libvirt/images/seeds/vm-consola-seed.iso', isolated: true
+  })
+  assert.match(xml, /<target dev='sdb' bus='sata'\/>/)
+  assert.match(xml, /<port isolated='yes'\/>/)
+  assert.match(xml, /<target type='virtio' name='org\.qemu\.guest_agent\.0'\/>/)
+  assert.match(xml, /<target type='isa-serial' port='0'>/)
+})
+
+// --------------------------------------------------------------------------
+// El ticket
+// --------------------------------------------------------------------------
+
+/**
+ * SPICE abre una conexion TCP POR CANAL -- main, display, inputs, cursor,
+ * playback --, asi que el navegador levanta un WebSocket para cada una y el
+ * ticket se canjea varias veces. Con el ticket de un solo uso que habia antes,
+ * conectaba el primer canal y los otros cuatro rebotaban con 401: en pantalla
+ * eso se veia como una consola que conecta y se queda negra y muda.
+ */
+test('el ticket de la consola grafica aguanta un canje por canal', () => {
+  const ticket = consoleTickets.issue(1, 'console', 7)
+  let canjes = 0
+  while (consoleTickets.consume(ticket)) canjes++
+  assert.equal(canjes, consoleTickets.USOS_CONSOLA)
+  assert.ok(canjes >= 5, 'tienen que entrar los cinco canales de SPICE')
+})
+
+test('la consola de texto sigue siendo de un solo uso', () => {
+  // Usa una sola conexion: aflojarle el limite seria regalar reusos que no
+  // necesita.
+  const ticket = consoleTickets.issue(1, 'serial', 7)
+  assert.ok(consoleTickets.consume(ticket))
+  assert.equal(consoleTickets.consume(ticket), null)
+})
+
+test('agotado el ticket no queda nada canjeable', () => {
+  const ticket = consoleTickets.issue(1, 'console', 7)
+  for (let i = 0; i < consoleTickets.USOS_CONSOLA; i++) consoleTickets.consume(ticket)
+  assert.equal(consoleTickets.consume(ticket), null)
+})
+
+test('el claim dice de quien es, en todos los canjes y no solo en el primero', () => {
+  // Es lo que permite revalidar el acceso en CADA canal, que es lo que sostiene
+  // la seguridad ahora que el ticket dejo de ser de un solo uso.
+  const ticket = consoleTickets.issue(42, 'console', 7)
+  const primero = consoleTickets.consume(ticket)
+  const segundo = consoleTickets.consume(ticket)
+  for (const claim of [primero, segundo]) {
+    assert.equal(claim.userId, 7)
+    assert.equal(claim.vmId, 42)
+    assert.equal(claim.kind, 'console')
+  }
+})
+
+test('suspender una cuenta mata sus tickets aunque les queden usos', () => {
+  const mio = consoleTickets.issue(1, 'console', 99)
+  const ajeno = consoleTickets.issue(1, 'console', 100)
+  assert.equal(consoleTickets.revokeForUser(99), 1)
+  assert.equal(consoleTickets.consume(mio), null)
+  assert.ok(consoleTickets.consume(ajeno))
+})
+
+// --------------------------------------------------------------------------
+// Lo que el cliente manda antes de que haya a donde escribirlo
+// --------------------------------------------------------------------------
+
+/** Un WebSocket de mentira con lo justo: emitir mensajes y sacar oyentes. */
+function wsFalso () {
+  const oyentes = []
+  return {
+    on: (evento, fn) => { if (evento === 'message') oyentes.push(fn) },
+    off: (evento, fn) => {
+      const i = oyentes.indexOf(fn)
+      if (i >= 0) oyentes.splice(i, 1)
+    },
+    /** Simula un mensaje entrante. Se pierde si nadie lo escucha, como el de verdad. */
+    recibir: (data) => oyentes.forEach((fn) => fn(data)),
+    get oyentes () { return oyentes.length }
+  }
+}
+
+/**
+ * EL BUG QUE COSTO MEDIA TARDE, y que ningun test unitario habria encontrado
+ * porque solo aparece de punta a punta.
+ *
+ * `ws` emite los mensajes a medida que llegan y los que no tienen oyente SE
+ * PIERDEN. Atender una consola arranca con trabajo asincronico -- leer la fila y
+ * correr `virsh dumpxml`, cientos de milisegundos-- y en SPICE **habla primero
+ * el cliente**: manda su cabecera de enlace apenas abre.
+ *
+ * Sintoma: el WebSocket abre bien, no da ningun error, y del servidor no vuelve
+ * jamas un solo byte. Medido el 2026-08-21 contra la VM `test111`: por TCP
+ * directo el servidor contestaba su cabecera, a traves del proxy no.
+ */
+test('lo que llega mientras se averigua el destino no se pierde', async () => {
+  const ws = wsFalso()
+  const volcar = acumularDesdeYa(ws)
+
+  // El cliente habla ya, como hace de verdad.
+  ws.recibir('cabecera-de-enlace')
+  ws.recibir('y-algo-mas')
+
+  // Y recien despues el panel termina de averiguar a donde conectarse.
+  await new Promise((r) => setTimeout(r, 5))
+
+  const escrito = []
+  volcar((d) => escrito.push(d))
+  assert.deepEqual(escrito, ['cabecera-de-enlace', 'y-algo-mas'])
+})
+
+test('al volcar deja de acumular: lo siguiente va derecho', () => {
+  const ws = wsFalso()
+  const volcar = acumularDesdeYa(ws)
+  assert.equal(ws.oyentes, 1)
+  volcar(() => {})
+  // El oyente temporal se saca, o cada mensaje se guardaria para siempre en un
+  // arreglo que nadie vacia.
+  assert.equal(ws.oyentes, 0)
+})
+
+test('volcar dos veces no repite lo que ya se escribio', () => {
+  const ws = wsFalso()
+  const volcar = acumularDesdeYa(ws)
+  ws.recibir('hola')
+  const escrito = []
+  volcar((d) => escrito.push(d))
+  volcar((d) => escrito.push(d))
+  assert.deepEqual(escrito, ['hola'])
+})

@@ -29,7 +29,7 @@ function hechosSanos (extra = {}) {
     memoryMb: 4096,
     vmName: 'plantilla-mint',
     inspeccion: { family: 'linux', name: 'Linux Mint 22.3', variant: 'linuxmint', windowsBranch: null },
-    marcas: { provisionador: true, guestAgent: true, virtio: true },
+    marcas: { provisionador: true, guestAgent: true, virtio: true, spiceAgent: true },
     sysprepHecho: null,
     tieneBackingFile: false,
     seInspecciono: true,
@@ -101,7 +101,7 @@ test('un disco sin sistema operativo no es una plantilla, y ahi no hay nada que 
 test('sin cloud-init el provisionador es "none" y se avisa que el clon no recibe IP ni contraseña', () => {
   const r = templatePublish.decidirPreflight(hechosSanos({
     inspeccion: { family: 'linux', name: 'Debian 13', variant: 'debian', windowsBranch: null },
-    marcas: { provisionador: false, guestAgent: true, virtio: true }
+    marcas: { provisionador: false, guestAgent: true, virtio: true, spiceAgent: true }
   }))
   assert.deepEqual(r.problemas, [])
   assert.equal(r.sugerido.provisioner, 'none')
@@ -113,7 +113,7 @@ test('sin cloud-init el provisionador es "none" y se avisa que el clon no recibe
 test('en Windows la marca que se busca es cloudbase-init, no cloud-init', () => {
   const conCloudbase = templatePublish.decidirPreflight(hechosSanos({
     inspeccion: { family: 'windows', name: 'Windows 10 Enterprise LTSC', variant: null, windowsBranch: 'client' },
-    marcas: { provisionador: true, guestAgent: true, virtio: true },
+    marcas: { provisionador: true, guestAgent: true, virtio: true, spiceAgent: true },
     sysprepHecho: true
   }))
   assert.equal(conCloudbase.sugerido.provisioner, 'cloudbase-init')
@@ -124,7 +124,7 @@ test('en Windows la marca que se busca es cloudbase-init, no cloud-init', () => 
 
 test('sin agente de invitado se avisa: el panel se queda sin poder mirar adentro del clon', () => {
   const r = templatePublish.decidirPreflight(hechosSanos({
-    marcas: { provisionador: true, guestAgent: false, virtio: true }
+    marcas: { provisionador: true, guestAgent: false, virtio: true, spiceAgent: true }
   }))
   assert.ok(r.avisos.some((a) => /agente de invitado/.test(a)))
 })
@@ -132,7 +132,7 @@ test('sin agente de invitado se avisa: el panel se queda sin poder mirar adentro
 test('un Windows sin rastro de sysprep se avisa por el SID compartido, pero no bloquea', () => {
   const r = templatePublish.decidirPreflight(hechosSanos({
     inspeccion: { family: 'windows', name: 'Windows 7', variant: null, windowsBranch: 'client' },
-    marcas: { provisionador: true, guestAgent: true, virtio: true },
+    marcas: { provisionador: true, guestAgent: true, virtio: true, spiceAgent: true },
     sysprepHecho: false
   }))
   assert.deepEqual(r.problemas, [])
@@ -147,7 +147,7 @@ test('un Windows sin rastro de sysprep se avisa por el SID compartido, pero no b
 test('no haber podido comprobar sysprep no es lo mismo que no haberlo corrido', () => {
   const r = templatePublish.decidirPreflight(hechosSanos({
     inspeccion: { family: 'windows', name: 'Windows 7', variant: null, windowsBranch: 'client' },
-    marcas: { provisionador: true, guestAgent: true, virtio: true },
+    marcas: { provisionador: true, guestAgent: true, virtio: true, spiceAgent: true },
     sysprepHecho: null
   }))
   assert.ok(!r.avisos.some((a) => /SID/.test(a)))
@@ -278,11 +278,11 @@ test('la lista de sellado es explicita y no delega en los defaults de libguestfs
 test('en Linux, cloud-guest-utils y qemu-utils no cuentan como cloud-init ni como agente', () => {
   assert.deepEqual(
     templatePublish.marcasDeLinux(['cloud-guest-utils', 'qemu-utils', 'grub-cloud-amd64']),
-    { provisionador: false, guestAgent: false, virtio: true }
+    { provisionador: false, guestAgent: false, spiceAgent: false, virtio: true }
   )
   assert.deepEqual(
-    templatePublish.marcasDeLinux(['cloud-init', 'qemu-guest-agent']),
-    { provisionador: true, guestAgent: true, virtio: true }
+    templatePublish.marcasDeLinux(['cloud-init', 'qemu-guest-agent', 'spice-vdagent']),
+    { provisionador: true, guestAgent: true, spiceAgent: true, virtio: true }
   )
 })
 
@@ -308,8 +308,8 @@ test('en Windows el listado de aplicaciones son GUIDs: la deteccion va por direc
 
   // Por directorios, que es lo que realmente dejan los tres instaladores.
   assert.deepEqual(
-    templatePublish.marcasSegunDirectorios(['Cloudbase Solutions', 'Qemu-ga', 'Virtio-Win', 'Windows NT']),
-    { provisionador: true, guestAgent: true, virtio: true }
+    templatePublish.marcasSegunDirectorios(['Cloudbase Solutions', 'Qemu-ga', 'Virtio-Win', 'SPICE Guest Tools', 'Windows NT']),
+    { provisionador: true, guestAgent: true, virtio: true, spiceAgent: true }
   )
 })
 
@@ -321,7 +321,7 @@ test('en Windows el listado de aplicaciones son GUIDs: la deteccion va por direc
 test('un Windows sin drivers virtio se avisa: sus clones no van a poder arrancar', () => {
   const r = templatePublish.decidirPreflight(hechosSanos({
     inspeccion: { family: 'windows', name: 'Windows 8.1', variant: null, windowsBranch: 'client' },
-    marcas: { provisionador: true, guestAgent: true, virtio: false },
+    marcas: { provisionador: true, guestAgent: true, virtio: false, spiceAgent: true },
     sysprepHecho: true
   }))
   assert.deepEqual(r.problemas, [])
@@ -352,4 +352,19 @@ test('lo terminado deja de ocupar el turno', () => {
   for (const final of ['listo', 'error']) {
     assert.ok(!templatePublish.ESTADOS_OCUPADOS.includes(final))
   }
+})
+
+/**
+ * Sin el agente de escritorio la consola funciona y suena, pero la pantalla del
+ * huesped se queda con la resolucion con la que arranco: el cambio de tamano se
+ * le PIDE al agente de adentro. Es aviso y no problema porque la plantilla sirve
+ * igual.
+ */
+test('sin el agente de escritorio se avisa: la pantalla no va a seguir a la ventana', () => {
+  const r = templatePublish.decidirPreflight(hechosSanos({
+    marcas: { provisionador: true, guestAgent: true, virtio: true, spiceAgent: false }
+  }))
+  assert.deepEqual(r.problemas, [])
+  const aviso = r.avisos.find((a) => /tamaño de la ventana/.test(a))
+  assert.ok(aviso)
 })

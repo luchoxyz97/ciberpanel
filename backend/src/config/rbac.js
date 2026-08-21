@@ -60,7 +60,7 @@ const PERMISSIONS = {
   'vms.media.manage.all': 'Montar y expulsar ISOs de arranque en cualquier VM',
   'vms.suspend': 'Suspender o reanudar cualquier VM de forma administrativa',
   'vms.transfer': 'Transferir la propiedad de una VM a otro usuario',
-  'console.own': 'Acceder a la consola VNC/SSH/RDP de las VMs propias',
+  'console.own': 'Acceder a la consola, al SSH y al RDP de las VMs propias',
   'console.all': 'Acceder a la consola de cualquier VM',
   'audit.read': 'Consultar la bitacora de auditoria',
   // Infraestructura del host: exclusivo de Super Administrador (ver rbac abajo).

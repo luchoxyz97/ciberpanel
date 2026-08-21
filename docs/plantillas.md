@@ -47,7 +47,7 @@ los scripts nunca sirvieron: no hay imagen cloud y el desatendido de la sección
 
 **A. Cualquier sistema, instalado a mano.** Es el único camino para 7 y 8.1, y funciona para todo.
 
-1. VM vacía + ISO montado, instalar por la consola VNC como siempre.
+1. VM vacía + ISO montado, instalar por la consola del panel como siempre.
 2. Ficha de la VM → **Preparar para plantilla**. El panel arma un ISO con el kit
    (`services/templateKit.js`) y lo monta: en Windows es el `templates/payload/` entero, en Linux un
    `setup.sh` que instala `cloud-init` y `qemu-guest-agent`, fija el datasource **NoCloud** y agrega

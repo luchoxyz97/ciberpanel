@@ -16,7 +16,7 @@ import { Trans } from '../../i18n/Trans'
  *
  * El panel guarda solo el hash de la contraseña, así que esto es literalmente
  * la única oportunidad de copiarla: al salir de la página o refrescar, el store
- * en memoria se vacía y no hay forma de recuperarla (habría que entrar por VNC
+ * en memoria se vacía y no hay forma de recuperarla (habría que entrar por la consola
  * y cambiarla desde adentro).
  *
  * Por eso el cartel no se cierra con una X ni haciendo clic afuera: hay que
@@ -160,7 +160,7 @@ export function CredentialsBanner ({ creds, credentials }: {
             <Typography variant="body2" sx={{ mb: 2, color: (t) => t.palette.banner.text }}>
               <Trans k="vms.credentials.howToEnter" c={{ b: <b /> }} v={{
                 noInternet: tr('vms.credentials.noInternet'),
-                vnc: tr('vms.credentials.vncConsole'),
+                console: tr('vms.credentials.localConsole'),
                 terminal: tr('vms.credentials.panelTerminal')
               }} />
             </Typography>

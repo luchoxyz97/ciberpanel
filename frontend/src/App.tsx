@@ -9,7 +9,7 @@ import { DashboardPage } from './features/dashboard/DashboardPage'
  * Lo que NO baja al entrar.
  *
  * El panel era un solo archivo de 1,2 MB: quien abría el inicio se descargaba
- * la grilla de datos, la consola VNC con su teclado en pantalla y las seis
+ * la grilla de datos, la consola con su teclado en pantalla y las seis
  * pantallas de administración que un usuario común no puede ni abrir. Todo eso
  * ahora llega cuando se necesita.
  *

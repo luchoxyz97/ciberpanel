@@ -42,7 +42,7 @@ const exec = promisify(execFile)
  * `SetupComplete.cmd` son confiables (ver `templates/README.md`), asi que el
  * disparo a mano no es un atajo sino el mecanismo que funciona.
  *
- * Para que "a mano" no signifique tipear una ruta larga sobre un VNC desde el
+ * Para que "a mano" no signifique tipear una ruta larga sobre la consola desde el
  * telefono, esta `vmTyping`: el panel manda el comando por `send-key`.
  *
  * ------------------------------------------------------------------------
@@ -59,7 +59,11 @@ const exec = promisify(execFile)
 const PAYLOAD_DIR = process.env.VPSCP_PAYLOAD_DIR ||
   path.resolve(__dirname, '../../../templates/payload')
 
-/** Archivos del payload de Windows, con el MSI que baja `fetch-payload.sh`. */
+/**
+ * Archivos del payload de Windows. Sin estos el kit no tiene sentido: son el
+ * script y el provisionador que el clon va a necesitar para recibir su IP y su
+ * contrasena.
+ */
 const PAYLOAD_WINDOWS = [
   'setup.ps1',
   'SetupComplete.cmd',
@@ -69,6 +73,16 @@ const PAYLOAD_WINDOWS = [
 ]
 
 /**
+ * Lo que viaja SI ESTA. El agente de escritorio de SPICE hace que la pantalla
+ * del huesped siga el tamano de la ventana de la consola, y eso es una comodidad
+ * y no un requisito: sin el la plantilla sirve igual, solo que con resolucion
+ * fija. Frenar el armado entero por esto seria desproporcionado -- y ademas
+ * `setup.ps1` ya avisa adentro cuando no lo encuentra, y el preflight de
+ * publicacion lo vuelve a avisar antes de que la plantilla salga al catalogo.
+ */
+const PAYLOAD_WINDOWS_OPCIONAL = ['spice-guest-tools.exe']
+
+/**
  * El kit de Linux. Se genera aca y no vive en `templates/payload/` porque hasta
  * ahora no existia: el payload versionado es todo de Windows, ya que las
  * imagenes cloud de Linux traen cloud-init puesto de fabrica. El que lo necesita
@@ -76,9 +90,12 @@ const PAYLOAD_WINDOWS = [
  *
  * Las tres cosas que hace, y por que cada una:
  *
- *   1. `cloud-init` + `qemu-guest-agent`. El primero consume el seed `cidata`;
- *      el segundo es el unico canal por el que el panel mira adentro del huesped
- *      (`provisioningStatus.js`) y por el que reconcilia la red.
+ *   1. `cloud-init` + `qemu-guest-agent` + `spice-vdagent`. El primero consume
+ *      el seed `cidata`; el segundo es el unico canal por el que el panel mira
+ *      adentro del huesped (`provisioningStatus.js`) y por el que reconcilia la
+ *      red; el tercero es el que recibe los pedidos de cambio de resolucion de
+ *      la consola. Sin el, la consola anda y suena pero el escritorio se queda
+ *      del tamano con el que arranco.
  *   2. Datasource NoCloud EXPLICITO. Sin fijarlo, cloud-init sale a buscar
  *      datasources por la red en cada arranque y tarda minutos en rendirse antes
  *      de leer el CD que tiene al lado.
@@ -89,6 +106,9 @@ const PAYLOAD_WINDOWS = [
 const SETUP_SH = `#!/bin/sh
 # ============================================================================
 #  VPSCP - Kit de aprovisionamiento para una plantilla Linux armada a mano.
+#  Deja adentro lo que el panel necesita: cloud-init (para recibir IP y clave),
+#  el agente de QEMU (para que el panel pueda mirar adentro) y el agente de
+#  SPICE (para que la pantalla siga el tamano de la ventana).
 #  Corre UNA vez, adentro de la VM que se esta convirtiendo en plantilla.
 #  Termina apagando la maquina: ese apagado es la señal para el panel.
 # ============================================================================
@@ -101,15 +121,15 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 
-log 'instalando cloud-init y qemu-guest-agent...'
+log 'instalando cloud-init, qemu-guest-agent y spice-vdagent...'
 if command -v apt-get >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
-  apt-get install -y cloud-init qemu-guest-agent
+  apt-get install -y cloud-init qemu-guest-agent spice-vdagent
 elif command -v dnf >/dev/null 2>&1; then
-  dnf install -y cloud-init qemu-guest-agent
+  dnf install -y cloud-init qemu-guest-agent spice-vdagent
 elif command -v yum >/dev/null 2>&1; then
-  yum install -y cloud-init qemu-guest-agent
+  yum install -y cloud-init qemu-guest-agent spice-vdagent
 else
   echo 'No reconozco el gestor de paquetes de este sistema' >&2
   exit 1
@@ -136,6 +156,10 @@ fi
 
 systemctl enable qemu-guest-agent 2>/dev/null || true
 systemctl enable cloud-init 2>/dev/null || true
+# El de SPICE corre en la SESION grafica, no como servicio del sistema: el
+# paquete deja el .desktop de autoarranque y el spice-vdagentd por socket.
+# Habilitarlo igual no molesta y cubre las distros que lo traen como servicio.
+systemctl enable spice-vdagentd 2>/dev/null || true
 
 # Borra el estado de esta corrida para que en el CLON cloud-init vuelva a
 # arrancar de cero. El sellado con virt-sysprep lo repite del lado del panel;
@@ -196,6 +220,11 @@ async function buildKitIso (vmName, osFamily, { autounattendXml = null } = {}) {
           )
         })
       }
+      for (const archivo of PAYLOAD_WINDOWS_OPCIONAL) {
+        await fs.copyFile(path.join(PAYLOAD_DIR, archivo), path.join(payloadDir, archivo))
+          .catch(() => console.warn(`[plantilla] falta ${archivo} en ${PAYLOAD_DIR}: la plantilla va a salir sin escalado de pantalla. Corré \`sudo ./templates/fetch-payload.sh\`.`))
+      }
+
       await fs.writeFile(path.join(payloadDir, 'VPSCP_PAYLOAD'), '')
 
       if (autounattendXml) {
@@ -205,7 +234,7 @@ async function buildKitIso (vmName, osFamily, { autounattendXml = null } = {}) {
         await fs.writeFile(destino, autounattendXml)
         // Validar ANTES de empaquetar. Windows Setup rechaza un answer file mal
         // formado EN SILENCIO -- se queda esperando en la primera pantalla-- y
-        // para enterarse hay que arrancar la VM y mirarla por VNC media hora
+        // para enterarse hay que arrancar la VM y mirarla por la consola media hora
         // despues. Es la misma comprobacion que hace `make-unattend.sh`.
         await exec('xmllint', ['--noout', destino]).catch((err) => {
           throw new Error(`El answer file generado no es XML valido: ${String(err.stderr || err.message).trim()}`)
@@ -230,4 +259,4 @@ async function deleteKitIso (kitPath) {
   })
 }
 
-module.exports = { buildKitIso, deleteKitIso, kitIsoPathFor, comandoDe, PAYLOAD_DIR, SETUP_SH }
+module.exports = { buildKitIso, deleteKitIso, kitIsoPathFor, comandoDe, PAYLOAD_DIR, PAYLOAD_WINDOWS_OPCIONAL, SETUP_SH }

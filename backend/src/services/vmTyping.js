@@ -17,11 +17,11 @@ const { ApiError } = require('../utils/errors')
  * que correrle uno adentro para que instale el kit de aprovisionamiento.
  *
  * `send-key` inyecta pulsaciones en el teclado virtual, o sea POR DEBAJO de todo
- * eso: funciona igual que si alguien tecleara en el VNC. Es el unico canal que
+ * eso: funciona igual que si alguien tecleara en la consola. Es el unico canal que
  * no depende de que el huesped colabore.
  *
  * Y es lo que hace usable la pantalla desde un telefono: escribir a mano
- * `powershell -ExecutionPolicy Bypass -File D:\payload\setup.ps1` sobre un VNC,
+ * `powershell -ExecutionPolicy Bypass -File D:\payload\setup.ps1` sobre la consola,
  * con el teclado en pantalla, es exactamente el trabajo que este servicio
  * elimina.
  *

@@ -70,7 +70,7 @@ exports.seed = async function seed (knex) {
         ip_pool_id: ipRow ? ipRow.id : null,
         mac_address: d.mac_address,
         bridge: d.bridge || 'wanip',
-        vnc_port: d.vnc_port,
+        spice_port: d.spice_port,
         managed: false,
         last_known_state: d.state,
         state_synced_at: trx.fn.now()

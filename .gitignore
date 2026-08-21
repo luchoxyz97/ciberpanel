@@ -23,10 +23,11 @@ dist/
 wg0.conf
 *.conf.bak.*
 
-# Binarios de terceros que baja templates/fetch-payload.sh: pesan 62 MB y ~700
-# MB, tienen su propia cadencia de versiones y meterlos al repo lo volveria
+# Binarios de terceros que baja templates/fetch-payload.sh: pesan entre 10 MB y
+# ~700 MB, tienen su propia cadencia de versiones y meterlos al repo lo volveria
 # inmanejable sin dejar de quedar viejos.
 templates/payload/*.msi
+templates/payload/*.exe
 
 # Artefactos de operacion del host.
 *.log

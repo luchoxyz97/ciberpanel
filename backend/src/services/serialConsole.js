@@ -4,6 +4,7 @@ const fs = require('node:fs')
 const db = require('../db/knex')
 const hostInventory = require('./hostInventory')
 const libvirtDomain = require('./libvirtDomain')
+const { acumularDesdeYa } = require('./consolePipe')
 
 /**
  * Consola de texto "SSH" del panel: en realidad es la consola serie de
@@ -55,7 +56,20 @@ function abrirPty (path) {
   return fs.openSync(path, fs.constants.O_RDWR | fs.constants.O_NOCTTY)
 }
 
-async function attach (ws, vmId) {
+function attach (ws, vmId) {
+  // SINCRONO y antes de cualquier `await`. El porque esta en `consolePipe.js`:
+  // la pantalla manda un Enter apenas abre -- para que el getty redibuje el
+  // prompt-- y averiguar el pty lleva un `virsh dumpxml`. Sin esto ese Enter se
+  // perdia, y la consola quedaba en blanco hasta que el usuario tocara una
+  // tecla: exactamente el sintoma que ese Enter venia a evitar.
+  const volcar = acumularDesdeYa(ws)
+  return conectar(ws, vmId, volcar).catch((err) => {
+    if (ws.readyState === ws.OPEN) ws.close(1011, 'Error interno de la consola')
+    throw err
+  })
+}
+
+async function conectar (ws, vmId, volcar) {
   const vm = await db('vms').where({ id: vmId }).first()
   if (!vm) return ws.close(1011, 'La VM ya no existe')
 
@@ -94,9 +108,12 @@ async function attach (ws, vmId) {
   readStream.on('data', (chunk) => { if (ws.readyState === ws.OPEN) ws.send(chunk.toString('utf8')) })
   readStream.on('error', () => { if (ws.readyState === ws.OPEN) ws.close(1011, 'Se corto la consola serie'); cleanup() })
   writeStream.on('error', () => cleanup())
-  ws.on('message', (data) => { if (!closed) writeStream.write(data.toString()) })
+  const escribir = (data) => { if (!closed) writeStream.write(data.toString()) }
+  ws.on('message', escribir)
   ws.on('close', cleanup)
   ws.on('error', cleanup)
+
+  volcar(escribir)
 }
 
 module.exports = { attach, abrirPty }

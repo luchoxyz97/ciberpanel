@@ -493,7 +493,7 @@ en Linux). Ese apagado ES la señal de que se puede publicar, igual en las dos f
 256 caracteres) o `{ "key": "enter" | "tab" | "esc" | "backspace" | "win-r" }`.
 
 Funciona **sin red, sin puertos y sin agente**, que es exactamente la situación de una VM recién
-instalada. Pide `console.*` y no `templates.write`: es menos poder que abrir la consola VNC, que ya
+instalada. Pide `console.*` y no `templates.write`: es menos poder que abrir la consola gráfica, que ya
 permite teclear lo mismo a mano.
 
 Asume teclado **en-US**, el que fija el propio `autounattend.xml`. Un carácter que no se puede tipear
@@ -598,7 +598,7 @@ caliente sin dejarla en un estado incoherente.
 apagada no hay a quién escribirle. `POST /vms/:id/start` reconcilia la red por guest agent en cada
 arranque (idempotente), lo que además cubre el hueco de `reassignIp`, que cambiaba la IP en la base
 y en el firewall y dejaba la VM sin red sin decirlo. Si el guest agent no responde, el cambio se
-aplica igual pero la VM arranca con la red vieja y hay que arreglarla desde la consola VNC: el
+aplica igual pero la VM arranca con la red vieja y hay que arreglarla desde la consola del panel: el
 preview lo avisa antes de confirmar.
 
 **`POST /vms/:id/edit-preview`** toma el mismo body y devuelve qué pasaría sin aplicarlo:
@@ -662,7 +662,7 @@ sobrescriben con lo que diga libvirt: son las que impiden que se toque una VM en
   "network": { "ip_pool_id": 3, "ip_address": "38.180.185.99", "prefix_len": 32,
                "gateway": "10.0.0.3", "mtu": 1400, "bridge": "wanip" },
   "admin_suspended": false, "managed": false,
-  "last_known_state": "running", "live_state": "running", "vnc_port": 5900
+  "last_known_state": "running", "live_state": "running", "spice_port": 5900
 } }
 ```
 

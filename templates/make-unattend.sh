@@ -283,7 +283,7 @@ XMLEOF
 
 # Validar el XML ANTES de empaquetarlo. Windows Setup rechaza un answer file mal
 # formado en silencio -- se queda esperando en la primera pantalla-- y para
-# enterarse hay que arrancar la VM y mirarla por VNC, o sea media hora despues.
+# enterarse hay que arrancar la VM y mirarla por la consola, media hora despues.
 # El caso que motivo esto: un comentario con `--` adentro, que en XML es ilegal y
 # en el resto de este repo es el estilo normal de escribir.
 if command -v xmllint >/dev/null 2>&1; then

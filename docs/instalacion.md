@@ -300,7 +300,7 @@ curl -X PUT https://<api>/api/network/mode \
 
 Cuatro caminos, y ninguno necesita una IP pública:
 
-1. **La consola del panel** —VNC y terminal serie—, que anda aunque la VM no
+1. **La consola del panel** —la gráfica y la terminal serie—, que anda aunque la VM no
    tenga red. Es la que siempre funciona.
 2. **Los puertos publicados**, que salen en `<dirección del servidor>:<puerto>`.
    El de acceso (22/3389) se crea solo al dar de alta la VM, en un puerto alto

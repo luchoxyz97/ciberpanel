@@ -9,7 +9,7 @@
  * El nombre de ventana por VM es lo que hace que abrir la consola de la misma
  * máquina dos veces reutilice la ventana en vez de apilar copias.
  */
-export function openConsoleWindow (vmId: number, kind: 'vnc' | 'ssh' | 'rdp' = 'vnc') {
+export function openConsoleWindow (vmId: number, kind: 'console' | 'serial' | 'rdp' = 'console') {
   window.open(
     `/console/${vmId}?kind=${kind}`,
     `vpscp-console-${vmId}`,

@@ -2,10 +2,11 @@
 #  VPSCP - Post-instalacion de la plantilla Windows (corre una sola vez,
 #  disparado por FirstLogonCommands de autounattend.xml).
 #
-#  Deja la imagen lista para clonar: drivers virtio, qemu-guest-agent,
-#  cloudbase-init apuntando al datasource NoCloud (el mismo seed ISO que
-#  genera el panel para Linux), RDP habilitado, y sysprep /generalize al
-#  final para que cada clon arranque como una maquina nueva.
+#  Deja la imagen lista para clonar: drivers virtio, qemu-guest-agent, el
+#  agente de escritorio de SPICE (para que la pantalla siga el tamano de la
+#  ventana de la consola), cloudbase-init apuntando al datasource NoCloud (el
+#  mismo seed ISO que genera el panel para Linux), RDP habilitado, y sysprep
+#  /generalize al final para que cada clon arranque como una maquina nueva.
 # ============================================================================
 
 $ErrorActionPreference = 'Stop'
@@ -20,7 +21,7 @@ trap {
     Log "ERROR: $_"
     Log $_.ScriptStackTrace
     # No sysprepear una imagen a medio armar: dejar la VM encendida para poder
-    # diagnosticar por VNC que fallo.
+    # diagnosticar por la consola que fallo.
     Start-Sleep -Seconds 86400
 }
 
@@ -65,6 +66,31 @@ if ($virtio) {
     }
 } else {
     Log 'ADVERTENCIA: no se encontro el ISO de virtio-win'
+}
+
+# --- Agente de escritorio de SPICE -------------------------------------------
+# Es lo que hace que la pantalla del huesped SIGA EL TAMANO de la ventana de la
+# consola del panel: el cliente le pide la resolucion por el canal del agente
+# (com.redhat.spice.0). Sin esto la consola funciona y suena igual, pero el
+# escritorio se queda con la resolucion con la que arranco.
+#
+# No viene en el ISO de virtio -- que si trae los drivers qxl y qxldod --: lo
+# baja templates/fetch-payload.sh y viaja en el payload.
+#
+# Instalarlo NO es obligatorio para que la plantilla sirva, asi que un fallo aca
+# se anota y se sigue: cortar el build entero por el escalado seria perder
+# cuarenta minutos de instalacion por una comodidad.
+$spiceTools = Join-Path $payload 'spice-guest-tools.exe'
+if (Test-Path $spiceTools) {
+    Log 'Instalando las herramientas de escritorio de SPICE...'
+    try {
+        $p = Start-Process $spiceTools -ArgumentList @('/S') -Wait -PassThru
+        Log "  spice-guest-tools exit=$($p.ExitCode)"
+    } catch {
+        Log "  ADVERTENCIA: fallo el instalador de SPICE: $_"
+    }
+} else {
+    Log 'ADVERTENCIA: no esta spice-guest-tools.exe en el payload; corre templates/fetch-payload.sh'
 }
 
 # --- Cloudbase-Init ----------------------------------------------------------

@@ -44,7 +44,8 @@ apt-get install -y -qq \
   nftables conntrack iproute2 bridge-utils \
   nginx \
   curl ca-certificates git rsync \
-  libguestfs-tools genisoimage wimtools libxml2-utils
+  libguestfs-tools genisoimage wimtools libxml2-utils \
+  qemu-system-modules-spice spice-vdagent
 
 # Las cuatro ultimas no son opcionales, aunque el panel arranque sin ellas:
 #
@@ -64,7 +65,20 @@ apt-get install -y -qq \
 #                     desatendido desde el panel.
 #   libxml2-utils     `xmllint`. Valida el answer file ANTES de empaquetarlo:
 #                     Windows Setup rechaza uno mal formado en silencio y para
-#                     enterarse hay que mirar el VNC media hora despues.
+#                     enterarse hay que mirar la consola media hora despues.
+#
+#   qemu-system-modules-spice
+#                     LA CONSOLA DEL PANEL. Sin este paquete qemu no tiene
+#                     soporte de SPICE -- `-spice help` responde "There is no
+#                     option group 'spice'" -- y `virsh domcapabilities` no lista
+#                     ni `spice` entre los tipos de graficos ni `qxl` entre los
+#                     modelos de video. Toda VM que el panel defina queda sin
+#                     consola. Se comprueba con:
+#                       virsh domcapabilities | grep -A8 '<graphics'
+#   spice-vdagent     No hace falta para SERVIR la consola, pero arrastra
+#                     `spice-vdagentd` y las herramientas de diagnostico. El que
+#                     importa de verdad es el que va ADENTRO de cada VM: es lo
+#                     que hace que la pantalla siga el tamano de la ventana.
 
 # Node 22: el del repositorio de Debian es mas viejo que lo que pide el backend
 # (usa `node --watch` y APIs recientes). Se instala desde NodeSource.

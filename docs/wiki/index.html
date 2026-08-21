@@ -550,7 +550,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   <h3>Los pasos, en orden</h3>
   <div class="tw"><table>
     <tr><th>#</th><th>Qué hacés</th><th>Por qué</th></tr>
-    <tr><td>1</td><td>«Montar ISO» y encender</td><td>Hasta que haya un sistema, la <strong>consola VNC es la única forma de entrar</strong>: no hay SSH ni RDP porque no hay nada escuchando.</td></tr>
+    <tr><td>1</td><td>«Montar ISO» y encender</td><td>Hasta que haya un sistema, la <strong>consola local es la única forma de entrar</strong>: no hay SSH ni RDP porque no hay nada escuchando.</td></tr>
     <tr><td>2</td><td>Instalar el sistema y crear ahí el usuario y la contraseña</td><td>El panel <strong>no las pone ni las conoce</strong>. No hay forma de recuperarlas desde acá: anotalas.</td></tr>
     <tr><td>3</td><td>Instalar el <code>qemu-guest-agent</code> adentro</td><td>Es el único canal por el que el panel puede configurarle la red o cambiar la contraseña con la máquina encendida.</td></tr>
     <tr><td>4</td><td>«Detectar sistema operativo»</td><td>Recién ahí el panel sabe qué instalaste y habilita el acceso correcto, el puerto y el resto de las acciones.</td></tr>
@@ -583,10 +583,35 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   <span class="eyebrow">Uso diario</span>
   <h2>Consola y acceso</h2>
   <div class="cards">
-    <div class="card"><b>Consola VNC</b><span>En el navegador. Funciona aunque la VM no tenga red, y tiene teclado en pantalla configurable.</span></div>
+    <div class="card"><b>Consola local</b><span>En el navegador, con <strong>sonido</strong> y teclado en pantalla. Funciona aunque la VM no tenga red, y la pantalla acompaña el tamaño de la ventana.</span></div>
     <div class="card"><b>Consola serie</b><span>Para cuando el gráfico no sirve. Usa un pty propio del panel.</span></div>
     <div class="card"><b>SSH / RDP</b><span>Sobre la IP pública, en puertos ofuscados sorteados entre 30000 y 35565.</span></div>
   </div>
+
+  <h3>La consola local</h3>
+  <p>Se abre en su propia ventana y funciona <strong>aunque la VM no tenga red</strong>: no pasa por la IP de la máquina, pasa por el hipervisor. Es la única vía mientras una máquina no tenga sistema operativo instalado.</p>
+
+  <div class="note info"><span class="t">El sonido arranca apagado, y no es un descuido</span>
+    <p>Ningún navegador deja que una página empiece a sonar sola. Por eso hay un botón de <strong>sonido</strong> en la barra: apretarlo una vez es lo que le da permiso. Desde ahí la VM suena.</p>
+  </div>
+
+  <div class="note info"><span class="t">La pantalla acompaña el tamaño de la ventana</span>
+    <p>Si agrandás la ventana, el escritorio de adentro <strong>cambia de resolución</strong> para ocuparla. Para eso hace falta el <strong>agente de escritorio</strong> instalado adentro de la VM: las que salen de una plantilla armada con el panel ya lo traen. Si falta, la consola avisa arriba — sigue funcionando y sigue sonando, pero la pantalla se queda con la resolución con la que arrancó.</p>
+  </div>
+
+  <h3>Desde el teléfono</h3>
+  <p>La consola está pensada para usarse con los dedos. Un dedo mueve el <strong>puntero</strong>, no la pantalla: adentro hay un escritorio y lo que uno quiere es apuntar.</p>
+  <div class="tw"><table>
+    <tr><th>Gesto</th><th>Qué hace</th></tr>
+    <tr><td>Tocar</td><td>Clic izquierdo ahí</td></tr>
+    <tr><td>Mantener apretado</td><td>Clic derecho. El teléfono vibra apenas para avisar que salió</td></tr>
+    <tr><td>Arrastrar con un dedo</td><td>Mueve el puntero</td></tr>
+    <tr><td>Arrastrar con dos dedos</td><td>Corre la vista</td></tr>
+    <tr><td>Pellizcar</td><td>Acerca y aleja</td></tr>
+    <tr><td>Doble toque</td><td>Vuelve a ajustar todo a la pantalla</td></tr>
+  </table></div>
+  <p>En una pantalla chica el escritorio <strong>no</strong> se achica al tamaño del teléfono: se queda en una resolución cómoda y se navega con zoom. Un Windows a 390 píxeles de ancho no se adapta —los iconos y los menús siguen midiendo lo mismo—, así que encogerlo no lo haría usable, lo haría ilegible.</p>
+  <p>Y para escribir está el <strong>teclado en pantalla</strong>, con las teclas que un teléfono no tiene: <code>Ctrl+Alt+Supr</code>, las de función, las flechas.</p>
   <figure>
     <div class="shot">
       <div class="s-bar"><span class="burger"></span><b>web-1 · Consola</b><span class="grow"></span><span class="s-chip">conectada</span><span class="s-avatar">L</span></div>
@@ -598,7 +623,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
       </div>
       <div style="background:var(--p-paper);border-top:1px solid var(--p-div);padding:8px 12px;display:flex;gap:7px;align-items:center">
         <span class="s-btn gh">Ctrl+Alt+Supr</span><span class="s-btn gh">Teclado en pantalla</span>
-        <span style="flex:1"></span><span class="s-mini">VNC · serie</span>
+        <span style="flex:1"></span><span class="s-mini">local · serie</span>
       </div>
     </div>
     <figcaption>La consola, en el navegador. Es el camino que queda cuando la VM perdió la red o el firewall de adentro se cerró sobre sí mismo.</figcaption>
@@ -1631,7 +1656,7 @@ cd /opt/vpscp/backend &amp;&amp; node --test "test/*.test.js"</code></pre>
     ['borrar una VM', 'vms'], ['bridge de VMs', 'modelo'],
     ['capacidad', 'capacidad'], ['certificado', 'certificado'], ['ciclo de cobro', 'creditos'],
     ['códigos promocionales', 'recarga'], ['cutover', 'exposicion'],
-    ['consola serie', 'consola'], ['consola VNC', 'consola'], ['contraseña de una VM', 'vms'],
+    ['consola serie', 'consola'], ['consola local', 'consola'], ['contraseña de una VM', 'vms'],
     ['correo (SMTP)', 'ajustes'], ['créditos', 'creditos'],
     ['DDNS', 'modo'], ['disco', 'capacidad'],
     ['dos firewalls', 'exposicion'],

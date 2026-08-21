@@ -347,7 +347,13 @@ const openPortSchema = z.object({
 })
 
 const egressSchema = z.object({ enabled: z.boolean() })
-const consoleTicketSchema = z.object({ kind: z.enum(['vnc', 'ssh']) })
+/**
+ * `console` es la consola grafica y `serial` la de texto. Los nombres internos
+ * dejan de nombrar protocolos a proposito: el valor anterior era `ssh` para algo
+ * que NO es SSH -- es la consola serie de libvirt -- y esa mentira sobrevivio
+ * meses porque estaba escrita en el contrato.
+ */
+const consoleTicketSchema = z.object({ kind: z.enum(['console', 'serial']) })
 
 const VM_COLUMNS = [
   'vms.id', 'vms.libvirt_uuid', 'vms.name', 'vms.owner_user_id', 'vms.template_id',
@@ -358,7 +364,7 @@ const VM_COLUMNS = [
   'vms.windows_credentials_status', 'vms.windows_credentials_detail', 'vms.windows_credentials_at',
   'vms.vcpus', 'vms.memory_mb', 'vms.disk_gb', 'vms.ip_pool_id', 'vms.mac_address',
   'vms.bridge', 'vms.network_bridge_id', 'vms.private_ip', 'vms.internet_egress',
-  'vms.admin_suspended', 'vms.suspend_reason', 'vms.vnc_port',
+  'vms.admin_suspended', 'vms.suspend_reason', 'vms.spice_port',
   // El ISO montado y quien manda sobre el XML. Los dos los necesita la ficha:
   // el primero decide si el boton dice «Montar» o «Expulsar», y el segundo si
   // ese boton se muestra -- una VM adoptada del host no se puede tocar por aca.
@@ -901,7 +907,7 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
   // Un cambio de red se escribe en frio, y la configuracion de ADENTRO del
   // huesped se aplica al encender, por el guest agent. Si el agente no esta, la
   // VM va a arrancar con la red vieja y sin salida, y el panel no va a poder
-  // arreglarla: solo queda entrar por la consola VNC y configurarla a mano.
+  // arreglarla: solo queda entrar por la consola del panel y configurarla a mano.
   //
   // Es un aviso, no un impedimento: puede ser exactamente lo que el usuario
   // quiere hacer, y bloquearlo lo dejaria sin forma de mover una VM cuyo agente
@@ -912,7 +918,7 @@ router.post('/:id/edit-preview', authorizeAny('vms.update.own', 'vms.update.all'
       avisos.push(
         'El agente invitado no responde. La red de adentro de la VM se aplica al encender y necesita ese agente: ' +
         'si no vuelve, la VM va a arrancar con la configuración vieja y sin salida, y vas a tener que arreglarla ' +
-        'a mano desde la consola VNC.'
+        'a mano desde la consola del panel.'
       )
     }
   }
@@ -1771,7 +1777,7 @@ router.post('/:id/prepare-template', authorize('templates.write'), asyncHandler(
  * Tipea adentro de la VM por `send-key`.
  *
  * Pide `console.*` y no `templates.write`: es exactamente el mismo poder que ya
- * tiene quien puede abrir la consola VNC -- de hecho es MENOS, porque solo manda
+ * tiene quien puede abrir la consola grafica -- de hecho es MENOS, porque solo manda
  * pulsaciones-- y atarlo a otro permiso haria que alguien con consola no pudiera
  * hacer por un boton lo que puede hacer tecleando.
  */
@@ -1913,7 +1919,7 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
   // desde la red de casa, y lo que falta es publicarle el puerto.
   const sinVia = perfil.laboratorio
     ? 'Esta máquina no tiene ese puerto publicado: entrá por la consola del panel, o publicáselo desde Puertos.'
-    : 'Esta VM no recibe conexiones desde internet: entrá por la consola VNC.'
+    : 'Esta VM no recibe conexiones desde internet: entrá por la consola del panel.'
 
   // Una VM que el panel creo VACIA y a la que todavia no se le detecto nada: no
   // hay sistema operativo adentro, ni instalandose siquiera hasta que alguien
@@ -1932,13 +1938,18 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
 
   const methods = []
 
-  // VNC siempre: es out-of-band, funciona aunque la red del huesped este rota.
-  // En una VM vacia es ADEMAS la unica via: es la pantalla del hipervisor, asi
-  // que muestra el instalador desde el primer segundo, sin depender de que haya
-  // un sistema operativo ni un servicio escuchando.
+  // La consola grafica siempre: es out-of-band, funciona aunque la red del
+  // huesped este rota. En una VM vacia es ADEMAS la unica via: es la pantalla
+  // del hipervisor, asi que muestra el instalador desde el primer segundo, sin
+  // depender de que haya un sistema operativo ni un servicio escuchando.
+  //
+  // Se llama «Consola local» y no por el protocolo que usa por debajo. Al dueno
+  // de la VM el protocolo no le dice nada, y ponerlo en la etiqueta ya causo un
+  // malentendido caro: la pestana serie decia «SSH» y la gente reportaba que el
+  // SSH no andaba cuando lo que no habia era una via externa.
   methods.push({
-    type: 'vnc',
-    label: 'Consola VNC',
+    type: 'console',
+    label: 'Consola local',
     available: running,
     in_browser: true,
     note: sinSistema
@@ -1975,7 +1986,7 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
 
   if (!sinSistema && (vm.os_family === 'linux' || vm.os_family === 'unknown')) {
     // La terminal del panel NO es un cliente SSH: es la consola serie de libvirt
-    // (ver services/serialConsole.js), tan out-of-band como el VNC. Por eso
+    // (ver services/serialConsole.js), tan out-of-band como la grafica. Por eso
     // `available` mira si la VM esta encendida y no si tiene IP publica: sin esa
     // distincion, una VM NAT mostraba el boton "Abrir" deshabilitado sobre una
     // consola que funciona perfectamente.
@@ -1984,7 +1995,7 @@ router.get('/:id/connection', authorizeAny('console.own', 'console.all'), asyncH
     // que no anda desde ningun lado donde el usuario este.
     const porSsh = alcanzable(sshForward)
     methods.push({
-      type: 'ssh',
+      type: 'serial',
       label: porSsh ? 'SSH' : 'Terminal del panel',
       available: running,
       host: porSsh ? publicIp : null,
@@ -2069,7 +2080,7 @@ router.get('/:id/rdp', authorizeAny('console.own', 'console.all'), asyncHandler(
       : 'Esta VM no tiene IP publica dedicada: no se puede generar un .rdp')
   }
   if (vm.os_family === 'linux') {
-    throw ApiError.badRequest('Esta VM corre Linux: usa SSH o la consola VNC, no RDP')
+    throw ApiError.badRequest('Esta VM corre Linux: usá SSH o la consola del panel, no RDP')
   }
 
   // El puerto sale del helper de `networkEngine` -- el mismo que usa

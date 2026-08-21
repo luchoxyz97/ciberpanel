@@ -38,7 +38,7 @@ Panel web para administrar máquinas virtuales KVM sobre este host, con RBAC, cr
 │   │   │                  cotizables (registro de conceptos cotizables)
 │   │   │                  quoting (motor de presupuestos) · quotePdf
 │   │   │                  supportTickets · promoCodes · avatars · authTokens
-│   │   │                  vmUsage (consumo real) · vncProxy · serialConsole
+│   │   │                  vmUsage (consumo real) · spiceProxy · serialConsole · consolePipe
 │   │   │                  consoleTickets · hostInventory · hostRoute
 │   │   ├── utils/         errors · http
 │   │   ├── app.js
@@ -199,7 +199,7 @@ Lo que hay que sostener del lado del panel:
   presupuesto **total**, y `waitUntilReady` no deja que un llamador se cuelgue del plazo, más largo,
   de una espera en vuelo.
 - **Las consolas se sostienen con el ping de `server.js`** (`CONSOLE_SWEEP_MS`, 30 s): Cloudflare
-  cierra los WebSocket inactivos al ~100 s y mirar una pantalla VNC quieta no genera tráfico. Si
+  cierra los WebSocket inactivos al ~100 s y mirar una pantalla quieta no genera tráfico. Si
   alguna vez las consolas se cortan solas detrás del proxy, ese intervalo es la perilla.
 - **Rocket Loader y la minificación de JS, apagados** (reescriben el bundle de la SPA), y una regla
   de *skip* de seguridad para `api-vms.luchoxyz97.com/*`, para que Bot Fight Mode no le conteste HTML
@@ -344,7 +344,7 @@ vea en el acto.
 Toda VM nace en el bridge NAT con su privada fija y sale a internet por `masquerade`. Se llega a
 ella por cuatro caminos:
 
-1. **La consola del panel** (VNC y terminal serie), que anda aunque la VM no tenga red.
+1. **La consola del panel** (la gráfica y la terminal serie), que anda aunque la VM no tenga red.
 2. **Un puerto publicado**, que sale en `publish_address:<puerto>`. El puerto de acceso (22/3389) se
    sortea al crear la VM igual que en proveedor —pero ahí el sorteo esconde el puerto de los
    escaneos de internet, y acá es **la única forma de que cada máquina tenga el suyo**: todas
@@ -457,7 +457,7 @@ del firewall del host (`ip filter`/`ip mangle`) que usa este README para el acce
 | Desde internet | inalcanzable, sin excepción | los puertos publicados, con DNAT 1:1 |
 | Puertos | no tiene ni puede tener | qué llega **desde internet** |
 | Desde la red interna | las otras VMs del dueño y las VPN que la autoricen | igual |
-| Acceso del dueño | consola VNC, terminal del panel, VPN | + RDP/SSH en el puerto sorteado |
+| Acceso del dueño | consola local, terminal del panel, VPN | + RDP/SSH en el puerto sorteado |
 | Costo | solo el plan | plan **+ IP** |
 
 **Una VM sin IP pública no tiene puertos ni puede tenerlos**: ya es alcanzable entera desde sus
@@ -523,12 +523,12 @@ rediseño se despeina después.
 Tres cosas que no son obvias:
 
 - **Todos los botones van en MAYÚSCULAS** (`typography.button.textTransform: 'uppercase'`), como
-  en la consola real. La excepción es el `Ctrl+Alt+Supr` del teclado VNC: es el nombre literal de
+  en la consola real. La excepción es el `Ctrl+Alt+Supr` del teclado en pantalla: es el nombre literal de
   una combinación de teclas, no un rótulo, y lleva su `textTransform: 'none'` explícito.
 - **La barra ocupa el ancho completo y el cajón arranca debajo** (`AppShell.tsx`), que es la
   relación inversa a la del layout de MUI por defecto. La barra lleva `zIndex: drawer + 1` para
   eso; el cajón **temporal** de mobile necesita `drawer + 2` o la barra le tapa el primer ítem.
-- **Las teclas del teclado VNC no son `Button` de MUI** sino `Box component="button"`, así que no
+- **Las teclas del teclado en pantalla no son `Button` de MUI** sino `Box component="button"`, así que no
   heredan `typography.button`. Es lo que hace que un cambio de tema no las despeine.
 
 **La marca —isotipo y nombre— se pinta con un solo componente**, `shared/PanelBrand.tsx`, y no
@@ -546,7 +546,7 @@ el mismo fallback de la SPA que ya había roto el favicon. La imagen falla al *d
 descargar.
 
 El cajón se contrae a modo mini (solo iconos) y la elección se guarda en `localStorage`
-(`vpscp_nav_collapsed`), igual que el teclado VNC guarda su altura.
+(`vpscp_nav_collapsed`), igual que el teclado en pantalla guarda su altura.
 
 ### Buscador global
 
@@ -588,7 +588,7 @@ nada por su cuenta:
 ## Lo que el panel baja y lo que el panel pide
 
 El frontend era **un solo archivo de 1,2 MB** (349 KB comprimidos) que se bajaba entero en cada
-visita nueva: la grilla de datos completa aunque la primera pantalla no la use, la consola VNC con
+visita nueva: la grilla de datos completa aunque la primera pantalla no la use, la consola con
 su teclado, las seis pantallas de administración que un usuario común no puede ni abrir. Con las
 rutas en `React.lazy` (`App.tsx`), la carga inicial pasó a **522 KB / 175 KB comprimidos (−50%)** y
 el resto llega cuando se abre.
@@ -745,7 +745,7 @@ Tres piezas lo cierran:
 - **Un barrido cada 30 s sobre las consolas abiertas** (`server.js`) que hace dos cosas: manda
   `ping` y cierra el socket que no contestó el `pong` anterior —antes no había latido, y un cliente
   que desaparecía sin cerrar dejaba el `virsh` y el pty colgados hasta el `proxy_read_timeout` de
-  una hora de nginx, que mirando una pantalla VNC quieta tampoco se dispara—; y con **una sola**
+  una hora de nginx, que mirando una pantalla quieta tampoco se dispara—; y con **una sola**
   consulta cierra con `1008` las consolas de los usuarios que dejaron de estar activos.
 
 ## Créditos y planes
@@ -1023,7 +1023,7 @@ Dos detalles que no son adorno:
 - **El seed se pone en su lugar ANTES que el disco.** Si el proceso muere entre los dos `rename`,
   *seed nuevo + disco viejo* no hace daño: el disco viejo ya consumió su `instance-id` y cloud-init
   no reejecuta nada. Al revés —*disco nuevo + seed viejo*— la VM se autoconfiguraría con la
-  contraseña de la instalación anterior, que ya nadie tiene, y quedaría inaccesible salvo por VNC.
+  contraseña de la instalación anterior, que ya nadie tiene, y quedaría inaccesible salvo por la consola.
 - **No se llama `billing.settleVm`.** La VM no cambia de precio ni de dueño, así que el ciclo de
   cobro sigue corriendo solo; llamarlo dejaría un cargo agregado en el libro mayor que después nadie
   sabe de dónde salió. Y `billed_until` no se toca: ponerlo en `NOW()` regalaría hasta un minuto de
@@ -1041,7 +1041,7 @@ a mano.
 Es una atribución de **administrador** (`plans.manage`, el mismo permiso que salirse del catálogo).
 El criterio es el mismo: no es un producto que un usuario pueda usar solo. Se entrega **apagada**,
 sin usuario, sin contraseña y sin puerto de acceso publicado, y hasta que alguien instale algo la
-única vía de entrada es la consola VNC.
+única vía de entrada es la consola local.
 
 ### La biblioteca de ISOs
 
@@ -1150,7 +1150,7 @@ Detectar no es cosmético: es lo que habilita el resto.
   *después* no existía: se instalaba Windows, se detectaba, y el 3389 no se publicaba nunca. Ahora se
   llama, y **sólo en la transición** de `unknown` a un sistema real (llamarlo en cada clic dispararía
   un `syncAllRules` por gusto). Devuelve `null` solo si la VM no tiene IP pública.
-- **La consola deja de ofrecer sólo VNC** y pasa a ofrecer SSH o RDP, el que corresponda.
+- **La consola deja de ofrecer sólo la local** y pasa a ofrecer SSH o RDP, el que corresponda.
 - **El reseteo de contraseña** toma el camino correcto en vez de asumir Linux.
 
 ### Sin guest agent no hay red automática
@@ -1161,7 +1161,7 @@ es justamente lo que hay que reparar—, y por eso `linuxNetwork` y `windowsNetw
 
 En una VM instalada a mano eso significa un problema de huevo y gallina: sin red no se puede
 `apt install qemu-guest-agent`, y sin el agente el panel no puede darle red. **Se rompe a mano, una
-vez**, entrando por la consola VNC y configurando la red con el esquema del panel (`/32` + gateway
+vez**, entrando por la consola local y configurando la red con el esquema del panel (`/32` + gateway
 `on-link` + MTU 1400; ver *Modelo de red vigente*). Con eso se instala el agente, y a partir de ahí
 todo lo demás funciona solo, incluido «Reparar red» en cada arranque.
 
@@ -1333,7 +1333,66 @@ el caso a reparar. Es idempotente: si la IP ya está puesta, no toca nada.
 - **Automático:** al crear una VM Windows, en segundo plano (el alta no espera a que Windows arranque).
 - **Manual:** botón *Reparar red* en la pestaña Red, o `POST /api/vms/:id/network/reapply`.
 
-## Teclado de la consola VNC
+## La consola del panel
+
+Dos vías, las dos **out-of-band**: funcionan aunque la red del huésped esté rota, porque no pasan por
+ella. En pantalla se llaman **«Consola local»** —la gráfica— y **«Terminal del panel»** —la de texto,
+que es la consola serie de libvirt y no un cliente SSH, aunque cuando la VM tiene una vía externa la
+etiqueta pase a decir SSH.
+
+La gráfica va sobre **SPICE**. El navegador no habla SPICE ni TCP, así que
+`services/spiceProxy.js` empalma cada WebSocket con el puerto que libvirt deja en `127.0.0.1` —el
+puerto nunca sale del host y se averigua en vivo, porque `autoport` lo reasigna en cada arranque—.
+
+Tres cosas que RFB no daba y por las que se cambió:
+
+| | Cómo |
+|---|---|
+| **Sonido** | Canal `playback` en **Opus**, decodificado con MediaSource. Son ~64 kbit/s; en crudo serían ~1,4 Mbit/s. Arranca **silenciado**: ningún navegador deja que un `<audio>` suene sin un gesto, así que el botón de sonido **es** ese gesto. |
+| **Resolución** | El cliente le pide el tamaño al `spice-vdagent` del huésped por el canal `com.redhat.spice.0`. En pantallas anchas sigue a la ventana; en un teléfono se fija en 1280×720 y se navega con los dedos, porque un escritorio a 390 px no se adapta, se vuelve ilegible. |
+| **Ancho de banda** | `image auto_glz`, `jpeg` y `zlib` automáticos y `streaming filter`, declarados en el XML del dominio: se ven en el `-spice …` del proceso de QEMU. |
+
+**Sin el agente adentro de la VM no hay cambio de resolución** —la consola anda y suena igual, pero
+el escritorio se queda con la resolución de arranque— y la pantalla lo avisa. Lo instala el kit de
+plantillas (`services/templateKit.js`): `spice-vdagent` en Linux, `spice-guest-tools` en Windows.
+
+### Dos cosas que hay que saber si se toca esto
+
+**El ticket ya no es de un solo uso.** SPICE abre **una conexión por canal** (main, display, inputs,
+cursor, playback), así que el navegador levanta varios WebSockets y el ticket se canjea varias veces.
+Lo que sostiene la seguridad no es el contador sino que `server.js` revalida **en cada canje**, contra
+la base, que el usuario exista, siga activo y siga teniendo acceso a esa VM.
+
+**Lo que el cliente manda antes de que haya a dónde escribirlo se guarda** (`services/consolePipe.js`).
+`ws` emite los mensajes a medida que llegan y los que no tienen oyente se pierden. Atender una consola
+arranca con un `virsh dumpxml` —cientos de milisegundos— y en SPICE **habla primero el cliente**: sin
+ese buffer, la cabecera de enlace se perdía y el servidor la esperaba para siempre. El síntoma es de
+los peores: el WebSocket abre bien, no da ningún error, y no vuelve jamás un solo byte. Con el
+protocolo anterior no pasaba porque ahí hablaba primero el servidor. La consola de texto tenía el
+mismo problema con su Enter inicial, y se arregló igual.
+
+### En el teléfono
+
+| Gesto | Qué hace |
+|---|---|
+| Toque | Clic izquierdo ahí |
+| Toque sostenido | Clic derecho (con una vibración corta, porque no hay cursor que avise) |
+| Arrastre con un dedo | Mueve el puntero |
+| Arrastre con dos dedos | Desplaza la vista |
+| Pellizco | Acerca y aleja |
+| Doble toque | Ajusta a la pantalla |
+
+Un dedo mueve el **puntero** y no la vista, al revés de lo que hace una página web: adentro hay un
+escritorio y lo que uno quiere con el dedo es apuntar.
+
+### El cliente es de terceros y está vendorizado
+
+`frontend/src/vendor/spice-html5` (LGPL-3.0). **No se modifica**: lo que el panel agrega encima vive
+en `spiceClient.ts`, `spiceTarget.ts` y `spiceTouch.ts`, que lo envuelven. Sale en su propio trozo de
+Vite y con mapa de fuente, que es lo que la licencia pide —que se pueda reemplazar por otra versión—.
+El detalle, en el README de esa carpeta.
+
+## Teclado de la consola
 
 Es un **ANSI de 104 teclas** con la distribución física real: fila de función, bloque QWERTY, clúster
 de edición, flechas en T invertida y pad numérico. El layout vive como datos en `keyboardLayout.ts`,
@@ -1424,9 +1483,10 @@ EOF
 
 ### Mayúsculas y símbolos
 
-El servidor VNC de QEMU traduce cada keysym a un **scancode de PS/2**. Para las letras infiere el
-Shift solo, pero **para los símbolos de la fila superior no**: mandar el keysym `#` (0x23) emite el
-scancode de la tecla `3` sin Shift, y el huésped escribe `3`.
+El teclado en pantalla trabaja con **keysyms de X11** y la consola mueve **scancodes de PS/2**;
+la traducción la hace `features/console/spiceTarget.ts`. Para las letras el huésped infiere el Shift
+solo, pero **para los símbolos de la fila superior no**: el keysym `#` (0x23) vive en la misma tecla
+que el `3`, así que sin Shift explícito el huésped escribe `3`.
 
 Medido contra el prompt de login de una VM Ubuntu:
 
@@ -1440,9 +1500,10 @@ Importa mucho porque **todas** las contraseñas Windows que genera el panel tien
 teclado US lo requiera (`A-Z` y `~!@#$%^&*()_+{}|:"<>?`), y espacia las pulsaciones ~12 ms porque
 una ráfaga sin pausa hace que el huésped pierda teclas.
 
-Para reproducir o verificar sin navegador, un cliente RFB mínimo basta: handshake RFB 3.8 con auth
-`None` contra `127.0.0.1:<5900+display>` (`virsh vncdisplay <vm>`), y `KeyEvent` = tipo 4, down,
-2 bytes de padding, keysym de 4 bytes. Después se lee el resultado con `virsh screenshot`.
+La traducción se verifica sin navegador y sin VM: `cd frontend && npm test` recorre la distribución
+que se dibuja —las tres tablas de `keyboardLayout.ts`— y falla si alguna tecla quedó sin scancode.
+Es el test que importa, porque una entrada equivocada no rompe nada visible: escribe otra letra
+adentro de la VM y se descubre recién cuando alguien aprieta esa tecla.
 
 ## Alta de VM: progreso y credenciales de una sola vista
 

@@ -33,8 +33,9 @@ qemu-img create -f qcow2 "$DISK" "${DISK_GB}G" >/dev/null
 echo "[build] disco $DISK (${DISK_GB}G)"
 
 # Notas de diseno del dominio de build:
-#  - video 'vga': WinPE no tiene el driver de virtio-gpu, con virtio la
-#    pantalla queda negra y no se puede supervisar por VNC.
+#  - video 'qxl': WinPE no tiene el driver de virtio-gpu -- con virtio la
+#    pantalla queda negra y no se puede supervisar --, y qxl ademas cae solo en
+#    modo VGA compatible mientras el instalador no tenga su driver.
 #  - red en 'vmlan': el bridge existe pero esta DOWN, asi que la VM queda
 #    aislada. Todo lo que necesita (drivers, cloudbase-init) viaja en los ISOs,
 #    no hace falta internet y no se toca la red de produccion.
@@ -89,10 +90,10 @@ cat > "$BUILD/$SLUG/domain.xml" <<XML
       <source bridge='vmlan'/>
       <model type='virtio'/>
     </interface>
-    <graphics type='vnc' port='-1' autoport='yes' listen='127.0.0.1'>
+    <graphics type='spice' port='-1' autoport='yes' listen='127.0.0.1'>
       <listen type='address' address='127.0.0.1'/>
     </graphics>
-    <video><model type='vga'/></video>
+    <video><model type='qxl'/></video>
     <input type='tablet' bus='usb'/>
     <input type='keyboard' bus='ps2'/>
     <channel type='unix'>

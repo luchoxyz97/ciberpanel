@@ -1,0 +1,240 @@
+/**
+ * Gestos táctiles sobre la consola.
+ *
+ * ---------------------------------------------------------------------------
+ * POR QUÉ HACE FALTA
+ * ---------------------------------------------------------------------------
+ *
+ * La consola escucha eventos de **mouse**. Un teléfono manda eventos de
+ * **toque**, y el navegador los traduce a mouse solo en parte: sintetiza un clic
+ * donde tocaste, pero no hay clic derecho, no hay rueda, y arrastrar mueve la
+ * página en vez de mover el puntero.
+ *
+ * El resultado sin esto es una consola que en un teléfono deja hacer clics y
+ * nada más. Y este panel se administra desde el teléfono.
+ *
+ * ---------------------------------------------------------------------------
+ * QUÉ SE ELIGIÓ, Y QUÉ SE DESCARTÓ
+ * ---------------------------------------------------------------------------
+ *
+ * Un dedo mueve el PUNTERO y no la vista. Es lo contrario de lo que hace una
+ * página web, y es lo correcto acá: adentro hay un escritorio, y lo que uno
+ * quiere hacer con el dedo es apuntar. Desplazar la vista queda en dos dedos,
+ * que es el gesto que ya se usa para eso en cualquier mapa.
+ *
+ * El clic derecho es **mantener apretado** y no un botón en la barra: un botón
+ * obliga a apuntar primero, ir a la barra, y volver — y para cuando volviste el
+ * puntero se movió.
+ */
+
+export interface Vista {
+  /** Escala aplicada al lienzo (1 = tamaño real). */
+  escala: number
+  /** Desplazamiento en píxeles de pantalla. */
+  x: number
+  y: number
+}
+
+export interface OpcionesTactiles {
+  /** El elemento que recibe los toques (el marco, no el lienzo). */
+  viewport: HTMLElement
+  /** El lienzo que se transforma. */
+  lienzo: HTMLElement
+  /** Estado actual de la vista; se lee y se escribe. */
+  getVista: () => Vista
+  setVista: (v: Vista) => void
+  /** Manda un evento de mouse sintético al lienzo, en coordenadas del lienzo. */
+  emitir: (tipo: 'mousemove' | 'mousedown' | 'mouseup' | 'contextmenu', x: number, y: number, boton: number) => void
+}
+
+/** Cuánto puede moverse un dedo y seguir contando como toque y no como arrastre. */
+const TOLERANCIA_PX = 10
+
+/** Cuánto hay que sostener para que sea clic derecho. */
+const SOSTENIDO_MS = 500
+
+/** Dos toques dentro de esta ventana son un doble toque. */
+const DOBLE_TOQUE_MS = 300
+
+const LIMITE_ESCALA = { min: 0.25, max: 4 }
+
+const distancia = (a: Touch, b: Touch) =>
+  Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+
+const centro = (a: Touch, b: Touch) => ({
+  x: (a.clientX + b.clientX) / 2,
+  y: (a.clientY + b.clientY) / 2
+})
+
+/**
+ * Instala los gestos y devuelve la función que los desinstala.
+ */
+export function instalarGestos (o: OpcionesTactiles): () => void {
+  let inicio: { x: number, y: number, t: number } | null = null
+  let movido = false
+  let temporizadorSostenido: number | null = null
+  let ultimoToqueFin = 0
+  let pellizco: { distancia: number, escala: number, centro: { x: number, y: number } } | null = null
+  let arrastreDeVista: { x: number, y: number, vx: number, vy: number } | null = null
+
+  /** Pantalla → coordenadas del lienzo, deshaciendo la transformación. */
+  function aLienzo (clientX: number, clientY: number) {
+    const marco = o.viewport.getBoundingClientRect()
+    const v = o.getVista()
+    return {
+      x: (clientX - marco.left - v.x) / v.escala,
+      y: (clientY - marco.top - v.y) / v.escala
+    }
+  }
+
+  function cancelarSostenido () {
+    if (temporizadorSostenido != null) {
+      window.clearTimeout(temporizadorSostenido)
+      temporizadorSostenido = null
+    }
+  }
+
+  function onTouchStart (e: TouchEvent) {
+    if (e.touches.length === 2) {
+      cancelarSostenido()
+      inicio = null
+      const v = o.getVista()
+      pellizco = {
+        distancia: distancia(e.touches[0], e.touches[1]),
+        escala: v.escala,
+        centro: centro(e.touches[0], e.touches[1])
+      }
+      arrastreDeVista = { ...centro(e.touches[0], e.touches[1]), vx: v.x, vy: v.y }
+      e.preventDefault()
+      return
+    }
+
+    if (e.touches.length !== 1) return
+    const t = e.touches[0]
+    inicio = { x: t.clientX, y: t.clientY, t: Date.now() }
+    movido = false
+
+    // El puntero se lleva al dedo ANTES de cualquier clic: si no, el clic cae
+    // donde estaba el puntero de antes, que en un escritorio remoto es en
+    // cualquier lado.
+    const p = aLienzo(t.clientX, t.clientY)
+    o.emitir('mousemove', p.x, p.y, 0)
+
+    temporizadorSostenido = window.setTimeout(() => {
+      if (movido || !inicio) return
+      const q = aLienzo(inicio.x, inicio.y)
+      o.emitir('mousedown', q.x, q.y, 2)
+      o.emitir('mouseup', q.x, q.y, 2)
+      // Se marca como consumido para que al levantar el dedo no salga además un
+      // clic izquierdo.
+      inicio = null
+      // Una vibración corta es la única forma de avisar que el clic derecho ya
+      // salió: en una pantalla táctil no hay cursor que cambie de forma.
+      navigator.vibrate?.(15)
+    }, SOSTENIDO_MS)
+
+    e.preventDefault()
+  }
+
+  function onTouchMove (e: TouchEvent) {
+    if (pellizco && e.touches.length === 2) {
+      const d = distancia(e.touches[0], e.touches[1])
+      const c = centro(e.touches[0], e.touches[1])
+      const escala = Math.min(
+        LIMITE_ESCALA.max,
+        Math.max(LIMITE_ESCALA.min, pellizco.escala * (d / pellizco.distancia))
+      )
+      const v = o.getVista()
+      // El punto entre los dedos tiene que quedarse quieto mientras se acerca:
+      // sin esto el zoom "se va" hacia una esquina y hay que reencuadrar a mano.
+      const marco = o.viewport.getBoundingClientRect()
+      const anclaX = pellizco.centro.x - marco.left
+      const anclaY = pellizco.centro.y - marco.top
+      const k = escala / v.escala
+      o.setVista({
+        escala,
+        x: anclaX - (anclaX - v.x) * k + (c.x - pellizco.centro.x),
+        y: anclaY - (anclaY - v.y) * k + (c.y - pellizco.centro.y)
+      })
+      pellizco = { distancia: d, escala, centro: c }
+      if (arrastreDeVista) arrastreDeVista = null
+      e.preventDefault()
+      return
+    }
+
+    if (!inicio || e.touches.length !== 1) return
+    const t = e.touches[0]
+    if (!movido && Math.hypot(t.clientX - inicio.x, t.clientY - inicio.y) > TOLERANCIA_PX) {
+      movido = true
+      cancelarSostenido()
+    }
+    if (movido) {
+      const p = aLienzo(t.clientX, t.clientY)
+      o.emitir('mousemove', p.x, p.y, 0)
+    }
+    e.preventDefault()
+  }
+
+  function onTouchEnd (e: TouchEvent) {
+    cancelarSostenido()
+
+    if (pellizco && e.touches.length < 2) {
+      pellizco = null
+      arrastreDeVista = null
+      return
+    }
+
+    if (!inicio) return
+    const ahora = Date.now()
+
+    if (!movido) {
+      const p = aLienzo(inicio.x, inicio.y)
+      if (ahora - ultimoToqueFin < DOBLE_TOQUE_MS) {
+        // Doble toque: ajustar a la pantalla. No se manda clic, porque el
+        // primero de los dos ya salió y un tercero sería un doble clic no pedido.
+        o.setVista({ escala: 1, x: 0, y: 0 })
+      } else {
+        o.emitir('mousedown', p.x, p.y, 0)
+        o.emitir('mouseup', p.x, p.y, 0)
+      }
+      ultimoToqueFin = ahora
+    }
+
+    inicio = null
+    movido = false
+  }
+
+  const opts = { passive: false } as const
+  o.viewport.addEventListener('touchstart', onTouchStart, opts)
+  o.viewport.addEventListener('touchmove', onTouchMove, opts)
+  o.viewport.addEventListener('touchend', onTouchEnd, opts)
+  o.viewport.addEventListener('touchcancel', onTouchEnd, opts)
+
+  return () => {
+    cancelarSostenido()
+    o.viewport.removeEventListener('touchstart', onTouchStart)
+    o.viewport.removeEventListener('touchmove', onTouchMove)
+    o.viewport.removeEventListener('touchend', onTouchEnd)
+    o.viewport.removeEventListener('touchcancel', onTouchEnd)
+  }
+}
+
+/** Aplica la vista al lienzo. Se separa para poder probarla y para no repetirla. */
+export function aplicarVista (lienzo: HTMLElement, v: Vista) {
+  lienzo.style.transformOrigin = '0 0'
+  lienzo.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.escala})`
+}
+
+/**
+ * La escala que hace entrar `contenido` dentro de `marco`, sin agrandar de más.
+ *
+ * Nunca pasa de 1: agrandar el lienzo por encima de su tamaño real no muestra
+ * más información, solo lo deja borroso.
+ */
+export function escalaParaEntrar (
+  marco: { ancho: number, alto: number },
+  contenido: { ancho: number, alto: number }
+): number {
+  if (!contenido.ancho || !contenido.alto) return 1
+  return Math.min(1, marco.ancho / contenido.ancho, marco.alto / contenido.alto)
+}

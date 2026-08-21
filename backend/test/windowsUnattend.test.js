@@ -230,7 +230,7 @@ test('antes de Windows 8 no se emiten los Hide de cuenta en linea, que ese manif
 
 test('el answer file generado es XML bien formado', () => {
   // Un answer file mal formado lo rechaza Windows Setup EN SILENCIO: se queda
-  // esperando en la primera pantalla, y para enterarse hay que mirar el VNC.
+  // esperando en la primera pantalla, y para enterarse hay que mirar la consola.
   const { execFileSync } = require('node:child_process')
   const os = require('node:os')
   for (const f of ['wimlib-win10-ltsc.txt', 'wimlib-server-2012r2.txt']) {

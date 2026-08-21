@@ -9,6 +9,13 @@
 
     /* Bundler mode */
     "moduleResolution": "bundler",
+    /*
+     * Permite escribir la extension `.ts` en los imports. Vite la resuelve igual
+     * con o sin ella, pero SIN ella `node --test` no puede cargar los modulos:
+     * el cargador de ESM de Node no adivina extensiones. Es lo que hace
+     * ejecutables los tests de `test/` sin sumar un runner ni un transpilador.
+     */
+    "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": false,
     "moduleDetection": "force",
     "noEmit": true,

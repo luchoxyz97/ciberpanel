@@ -29,7 +29,15 @@ const fixture = (n) => fs.readFileSync(path.join(__dirname, 'fixtures', n), 'utf
 function diffDeLineas (viejo, nuevo) {
   // Se recorta el margen: la indentacion cambia segun donde quede anidado el
   // bloque y no es lo que este test cuida.
-  const l = (s) => s.split('\n').map((x) => x.trim()).filter((x) => x !== '')
+  //
+  // Y se descartan los COMENTARIOS del XML. El generador explica adentro del
+  // XML por que cada bloque es como es -- que se lee al hacer `virsh dumpxml`,
+  // que es donde alguien lo va a estar mirando --, pero un comentario no es
+  // estructura: contarlos hacia que agregar una linea de explicacion rompiera
+  // este test y obligara a copiar el texto del comentario adentro del esperado.
+  const l = (s) => s
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .split('\n').map((x) => x.trim()).filter((x) => x !== '')
   const antes = l(viejo)
   const despues = l(nuevo)
   const cuenta = (arr) => arr.reduce((m, x) => m.set(x, (m.get(x) || 0) + 1), new Map())
@@ -48,20 +56,39 @@ function diffDeLineas (viejo, nuevo) {
   return { agregadas, quitadas }
 }
 
-test('sin ISO: lo unico que cambia es el arranque y la bandeja vacia', () => {
+test('respecto del XML original: el arranque por dispositivo y la consola nueva', () => {
   const xml = libvirtXml.buildDomainXml({ ...BASE, osFamily: 'linux', isolated: true })
   const { agregadas, quitadas } = diffDeLineas(fixture('domain-linux.xml'), xml)
 
-  // El arranque global desaparece: es justamente lo que se esta migrando.
-  assert.deepEqual(quitadas, ["<boot dev='hd'/>"])
+  assert.deepEqual(quitadas.sort(), [
+    "<boot dev='hd'/>",              // el arranque global, reemplazado por el de cada dispositivo
+    "<graphics type='vnc' port='-1' autoport='yes' listen='127.0.0.1'>",
+    "<model type='virtio'/>",        // el video; el de la interfaz de red sigue estando
+    "<audio id='1' type='none'/>"    // la VM no tenia placa de sonido en absoluto
+  ].sort())
 
   assert.deepEqual(agregadas.sort(), [
-    "<boot order='1'/>", // el disco, que ahora dice su orden
+    "<boot order='1'/>",             // el disco, que ahora dice su orden
     '<disk type=\'file\' device=\'cdrom\'>',
     '<driver name=\'qemu\' type=\'raw\'/>',
     '<readonly/>',
     "<target dev='sdc' bus='sata'/>",
-    '</disk>'
+    '</disk>',
+    // La consola grafica, con su compresion.
+    "<graphics type='spice' port='-1' autoport='yes' listen='127.0.0.1'>",
+    "<image compression='auto_glz'/>",
+    "<jpeg compression='auto'/>",
+    "<zlib compression='auto'/>",
+    "<playback compression='on'/>",
+    "<streaming mode='filter'/>",
+    "<model type='qxl' ram='65536' vram='65536' vgamem='16384' heads='1'/>",
+    // Audio de verdad.
+    "<sound model='ich9'/>",
+    "<audio id='1' type='spice'/>",
+    // Y el canal sin el cual no hay redimensionado.
+    "<channel type='spicevmc'>",
+    "<target type='virtio' name='com.redhat.spice.0'/>",
+    '</channel>'
   ].sort())
 })
 
@@ -123,7 +150,15 @@ test('el seed de cloud-init quedo igual que antes', () => {
     ...BASE, osFamily: 'windows', seedIsoPath: '/var/lib/libvirt/images/seeds/vm-fixture-seed.iso'
   })
   const { quitadas } = diffDeLineas(fixture('domain-windows-seed.xml'), xml)
-  assert.deepEqual(quitadas, ["<boot dev='hd'/>"])
+  // Lo que desaparece es lo de siempre mas la consola vieja. La linea del seed
+  // NO esta en esta lista, que es lo que el test cuida: el mecanismo por el que
+  // la VM recibe su IP y su contrasena no se toco al cambiar de protocolo.
+  assert.deepEqual(quitadas.sort(), [
+    "<boot dev='hd'/>",
+    "<graphics type='vnc' port='-1' autoport='yes' listen='127.0.0.1'>",
+    "<model type='vga'/>",
+    "<audio id='1' type='none'/>"
+  ].sort())
   assert.ok(xml.includes("<target dev='sdb' bus='sata'/>"))
 })
 

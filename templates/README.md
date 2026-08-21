@@ -140,7 +140,7 @@ cd backend && npx knex seed:run --specific=03_os_templates.js
 > ```
 >
 > La letra del payload puede no ser `D:` —depende del orden en que Windows montó
-> los cdrom—; se ve en el explorador de la VM por VNC. De ahí en más todo sigue
+> los cdrom—; se ve en el explorador de la VM por la consola. De ahí en más todo sigue
 > siendo automático y la VM **sí** se apaga sola al terminar el sysprep.
 
 > ### ⚠️ Nunca pises el `.qcow2` de una plantilla ya publicada
@@ -167,7 +167,7 @@ volumen. La activación real corre por cuenta del dueño de la VM.
 un instalador a mano sin depender de la red del huésped —y en la rama cliente no
 es un rescate sino **el paso normal**, ver arriba—.
 
-Los dos plantones conocidos, y cómo se distinguen mirando el VNC:
+Los dos plantones conocidos, y cómo se distinguen mirando la consola:
 
 | Lo que se ve | Qué pasó |
 |---|---|

@@ -151,7 +151,9 @@ async function describeDomain (name) {
   const xml = await run('virsh', ['-c', config.infra.libvirtUri, 'dumpxml', name])
 
   const memKib = Number(firstMatch(xml, /<memory unit='KiB'>(\d+)<\/memory>/) || 0)
-  const vncPort = Number(firstMatch(xml, /<graphics type='vnc' port='(-?\d+)'/) || -1)
+  // El puerto de la consola grafica se lee del XML EN VIVO y no de la fila de
+  // `vms`, porque libvirt lo reasigna con `autoport='yes'` en cada arranque.
+  const spicePort = Number(firstMatch(xml, /<graphics type='spice' port='(-?\d+)'/) || -1)
   const diskPath = firstMatch(xml, /<source file='([^']+\.qcow2)'/)
 
   return {
@@ -163,7 +165,7 @@ async function describeDomain (name) {
     disk_gb: diskPath ? await diskSizeGb(diskPath) : null,
     mac_address: firstMatch(xml, /<mac address='([^']+)'/),
     bridge: firstMatch(xml, /<source bridge='([^']+)'/),
-    vnc_port: vncPort > 0 ? vncPort : null,
+    spice_port: spicePort > 0 ? spicePort : null,
     state: await domainState(name)
   }
 }

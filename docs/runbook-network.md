@@ -261,7 +261,7 @@ Las que ya existían antes del panel no tenían ninguno, así que se cargaron a 
 | `testwin` | 24580 → 3389 | RDP ofuscado, generado por el panel |
 
 **No se registró SSH en ninguna de las dos VMs legacy**, también a propósito. El rescate es la
-consola VNC del panel, que no depende de la red del huésped.
+consola local del panel, que no depende de la red del huésped.
 
 Para agregar puertos después del corte se usa el panel (pestaña de red de la VM) o
 `POST /api/vms/:id/ports`. Ojo con dos límites que son de la infraestructura, no del código:

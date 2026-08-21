@@ -33,9 +33,9 @@
  *             que sobrevivir a los siete temas. Sobre `#191330`, el `#FEF7E0`
  *             original es un rectángulo blanco lechoso.
  *
- * `console` — el visor VNC y la terminal. Es una excepción de **valor**, no de
+ * `console` — el visor gráfico y la terminal. Es una excepción de **valor**, no de
  *             ubicación: el marco tiene que quedar oscuro para que lo único
- *             brillante sea la pantalla del huésped, y noVNC/xterm reciben
+ *             brillante sea la pantalla del huésped, y el visor y xterm reciben
  *             strings crudos que no saben nada de MUI. Los valores son los
  *             mismos en los siete temas, pero viven acá y no desperdigados.
  *

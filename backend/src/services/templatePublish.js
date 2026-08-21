@@ -129,12 +129,22 @@ async function sysprepHecho (diskPath) {
  *
  * Lo que si es estable son los directorios que dejan los tres instaladores.
  */
-const PAQUETES_LINUX = { provisionador: 'cloud-init', guestAgent: 'qemu-guest-agent' }
+const PAQUETES_LINUX = {
+  provisionador: 'cloud-init',
+  guestAgent: 'qemu-guest-agent',
+  // El agente de SPICE, que es lo que hace que la pantalla del huesped siga el
+  // tamano de la ventana de la consola.
+  spiceAgent: 'spice-vdagent'
+}
 
 const DIRECTORIOS_WINDOWS = {
   provisionador: 'cloudbase solutions',
   guestAgent: 'qemu-ga',
-  virtio: 'virtio-win'
+  virtio: 'virtio-win',
+  // `spice-guest-tools` deja su propio directorio. No viene en el ISO de virtio
+  // (que si trae los drivers `qxl` y `qxldod`): se baja aparte con
+  // `templates/fetch-payload.sh`.
+  spiceAgent: 'spice'
 }
 
 const tiene = (apps, marca) => (apps || []).some((a) => a.includes(marca))
@@ -143,6 +153,7 @@ function marcasDeLinux (apps) {
   return {
     provisionador: tiene(apps, PAQUETES_LINUX.provisionador),
     guestAgent: tiene(apps, PAQUETES_LINUX.guestAgent),
+    spiceAgent: tiene(apps, PAQUETES_LINUX.spiceAgent),
     virtio: true // en Linux los drivers virtio van en el kernel: no hay nada que instalar
   }
 }
@@ -154,7 +165,8 @@ function marcasSegunDirectorios (nombres) {
   return {
     provisionador: hay(DIRECTORIOS_WINDOWS.provisionador),
     guestAgent: hay(DIRECTORIOS_WINDOWS.guestAgent),
-    virtio: hay(DIRECTORIOS_WINDOWS.virtio)
+    virtio: hay(DIRECTORIOS_WINDOWS.virtio),
+    spiceAgent: hay(DIRECTORIOS_WINDOWS.spiceAgent)
   }
 }
 
@@ -231,7 +243,7 @@ function decidirPreflight (h) {
   if (!h.inspeccion) return { problemas, avisos, sugerido: null }
 
   const family = h.inspeccion.family
-  const marcas = h.marcas || { provisionador: false, guestAgent: false, virtio: true }
+  const marcas = h.marcas || { provisionador: false, guestAgent: false, virtio: true, spiceAgent: false }
   const provisioner = provisionadorSegun(family, marcas)
 
   // --- Lo que se avisa -----------------------------------------------------
@@ -244,6 +256,13 @@ function decidirPreflight (h) {
   }
   if (!marcas.guestAgent) {
     avisos.push('Esta imagen no trae el agente de invitado: el panel no va a poder ver adentro de las VMs que salgan de acá, ni confirmar que la red quedó puesta. Prepará la VM antes de publicarla.')
+  }
+  // Sin el agente de SPICE la consola funciona y suena, pero el escritorio se
+  // queda del tamano con el que arranco: el cambio de resolucion se le pide al
+  // agente de adentro. Es un aviso y no un problema porque la plantilla sirve
+  // igual -- solo que la pantalla no acompana a la ventana.
+  if (!marcas.spiceAgent) {
+    avisos.push('Esta imagen no trae el agente de escritorio: la pantalla de las VMs que salgan de acá no va a seguir el tamaño de la ventana de la consola, se va a quedar con la resolución con la que arranquen. Prepará la VM antes de publicarla.')
   }
   // Un Windows sin viostor no ve un disco virtio, y el panel le da virtio a
   // todos los clones: la VM que salga de esta plantilla arranca en pantalla
