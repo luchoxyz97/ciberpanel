@@ -51,7 +51,7 @@
   "console.agentMissing": "La pantalla no sigue el tamaño de la ventana: falta el agente de escritorio dentro de la VM.",
   "console.hideBar": "Ocultar la barra",
   "console.showBar": "Mostrar la barra",
-  "console.soundBlocked": "El navegador bloqueó el sonido. Volvé a apretar el botón; tiene que arrancar desde un toque tuyo. Si insiste, en Firefox de Android entrá a los permisos del sitio → Reproducción automática y poné «Permitir audio y video»: viene en «Bloquear solo audio» y eso no lo destraba ningún toque.",
+  "console.soundBlocked": "El navegador bloqueó el sonido ({motivo}). Volvé a apretar el botón; tiene que arrancar desde un toque tuyo. Si insiste, en Firefox de Android entrá a los permisos del sitio → Reproducción automática y poné «Permitir audio y video».",
   "console.soundArmed": "Sonido activado. Todavía no vas a oír nada porque la VM no está reproduciendo: en cuanto emita algo, se escucha.",
   "console.soundNoData": "El sonido está encendido y el canal llega, pero el navegador no está reproduciendo nada ({detalle}). Suele ser que no puede decodificar el audio de la consola.",
   "console.soundStillSilent": "El sonido está encendido. La VM no emitió nada todavía: en cuanto suene algo, se escucha."

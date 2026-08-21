@@ -202,7 +202,14 @@ export function ConsolePage () {
           onDisconnected: (limpio) => { setStatus('idle'); if (!limpio) setError(t('console.dropped')) },
           onError: () => { setStatus('error'); setError(t('console.rejected')) },
           onAgent: () => { setHayAgente(true); pedirResolucion() },
-          onSonidoBloqueado: () => { setSonando(false); setAvisoSilencio(false); setError(t('console.soundBlocked')) }
+          onSonidoBloqueado: (motivo: string) => {
+            setSonando(false)
+            setAvisoSilencio(false)
+            // El motivo va en el cartel: «pausa» y «NotAllowedError» mandan a
+            // lugares distintos, y desde un telefono no hay otra forma de saber
+            // cual de los dos fue.
+            setError(t('console.soundBlocked', { motivo }))
+          }
         })
         consola.connect()
         consolaRef.current = consola
@@ -529,7 +536,7 @@ export function ConsolePage () {
         // gesto del usuario, que es lo unico que destraba la reproduccion.
         setSonando(false)
         setAvisoSilencio(false)
-        setError(t('console.soundBlocked'))
+        setError(t('console.soundBlocked', { motivo: `revisión: ${diagnostico.detalle}` }))
         return
       }
 

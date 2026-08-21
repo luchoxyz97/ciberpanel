@@ -54,7 +54,7 @@ export interface OpcionesDeConexion {
    * Sin avisar, eso es silencio sin ninguna explicación — que es exactamente
    * como se reportó el bug.
    */
-  onSonidoBloqueado: () => void
+  onSonidoBloqueado: (motivo: string) => void
 }
 
 /** Lo que el huésped dice sobre su propia salida de sonido. */
@@ -352,13 +352,23 @@ export class ConsolaRemota {
    * suene.
    */
   private quitarElSilencio (audio: HTMLAudioElement) {
-    const alPausar = () => {
+    const rendirse = (motivo: string) => {
       cerrar()
       audio.muted = true
       audio.play().catch(() => { /* volver al silencio siempre se puede */ })
       this.sonidoDeseado = false
-      this.opciones.onSonidoBloqueado()
+      this.opciones.onSonidoBloqueado(motivo)
     }
+
+    const alPausar = () => {
+      // UNA PAUSA NO ES SIEMPRE UN RECHAZO. Sacar un elemento del documento lo
+      // pausa por especificacion, y la biblioteca saca el suyo cada vez que el
+      // huesped deja de emitir. Confundir eso con un bloqueo apagaba el sonido
+      // solo, en el momento en que la VM se quedaba callada.
+      if (!audio.isConnected) { cerrar(); return }
+      rendirse(`pausa: ${this.diagnosticarSonido().detalle}`)
+    }
+
     const cerrar = () => {
       audio.removeEventListener('pause', alPausar)
       window.clearTimeout(temporizador)
@@ -372,21 +382,15 @@ export class ConsolaRemota {
       Parece redundante y es justo lo contrario: **el permiso se otorga adentro
       de `play()`, no al quitar el silencio**. Firefox marca el elemento como
       «este puede sonar» cuando alguien llama a `play()` mientras hay un toque
-      del usuario en curso, y esa marca se queda pegada al elemento.
-
-      Como ahora el elemento arranca solo y reproduce callado, al apretar el
-      boton NO estaba en pausa, asi que la version anterior se salteaba el
-      `play()` y se limitaba a desmutear. Sin esa llamada no habia marca, y
-      Firefox contestaba al desmute pausando el elemento -- y de paso volvia a
-      anotar «bloquear audio» para el sitio, que es por que el permiso se
-      revertia solo despues de tocar el altavoz.
+      del usuario en curso, y esa marca se queda pegada al elemento. Desmutear
+      no otorga nada: solo consulta la marca.
 
       El orden tambien importa: primero la marca, despues el sonido.
     */
     audio.play().catch((err: unknown) => {
       // `AbortError` es "te interrumpi otra reproduccion", no "no te dejo".
-      const nombre = err && typeof err === 'object' && 'name' in err ? String((err as Error).name) : ''
-      if (nombre !== 'AbortError') alPausar()
+      const nombre = err && typeof err === 'object' && 'name' in err ? String((err as Error).name) : 'rechazo'
+      if (nombre !== 'AbortError') rendirse(nombre)
     })
     audio.muted = false
   }
