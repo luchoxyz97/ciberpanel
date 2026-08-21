@@ -45,12 +45,13 @@ function escapeXmlAttr (value) {
  * @param {string} [opts.seedIsoPath] - si se pasa, agrega un cdrom con el seed NoCloud
  * @param {string} [opts.installIsoPath] - ISO de instalacion montada en la bandeja `sdc`
  * @param {string} [opts.driversIsoPath] - ISO de drivers virtio, bandeja fija `sdd`
+ * @param {string} [opts.kitIsoPath] - kit de aprovisionamiento de plantilla, bandeja fija `sde`
  */
 function buildDomainXml (opts) {
   const {
     name, uuid, vcpus, memoryMb, diskPath, mac, bridge, isolated = false,
     osFamily = 'linux', vncListenAddr = '127.0.0.1', seedIsoPath,
-    installIsoPath = null, driversIsoPath = null
+    installIsoPath = null, driversIsoPath = null, kitIsoPath = null
   } = opts
 
   // Aislamiento de puerto del bridge: la VM no puede hablar en L2 con las otras
@@ -109,7 +110,8 @@ function buildDomainXml (opts) {
   // usan las VMs adoptadas del host -- asi que deja de haber dos formas.
   //
   // Los targets son fijos y no se pisan: `sdb` es del seed de cloud-init (que ya
-  // existia), `sdc` la bandeja de instalacion y `sdd` la de drivers.
+  // existia), `sdc` la bandeja de instalacion, `sdd` la de drivers y `sde` la
+  // del kit de plantilla.
   const discoOrden = installIsoPath ? 2 : 1
 
   // La bandeja de instalacion va SIEMPRE, aunque este vacia. Es lo que permite
@@ -136,6 +138,21 @@ function buildDomainXml (opts) {
       <driver name='qemu' type='raw'/>
       <source file='${escapeXmlAttr(driversIsoPath)}'/>
       <target dev='sdd' bus='sata'/>
+      <readonly/>
+    </disk>`
+    : ''
+
+  // El kit de aprovisionamiento, mientras se esta armando una plantilla. Es un
+  // medio TRANSITORIO -- vive lo que dura el armado-- pero va en el XML igual
+  // que los demas, y no insertado en caliente, porque `setup.ps1` reinicia la VM
+  // varias veces y tiene que seguir encontrandolo despues de cada reinicio. Sin
+  // `<boot order>`: nunca se arranca de aca.
+  const kitCdromXml = kitIsoPath
+    ? `
+    <disk type='file' device='cdrom'>
+      <driver name='qemu' type='raw'/>
+      <source file='${escapeXmlAttr(kitIsoPath)}'/>
+      <target dev='sde' bus='sata'/>
       <readonly/>
     </disk>`
     : ''
@@ -168,7 +185,7 @@ function buildDomainXml (opts) {
       <source file='${escapeXmlAttr(diskPath)}'/>
       <target dev='vda' bus='virtio'/>
       <boot order='${discoOrden}'/>
-    </disk>${seedDiskXml}${installCdromXml}${driversCdromXml}
+    </disk>${seedDiskXml}${installCdromXml}${driversCdromXml}${kitCdromXml}
     <interface type='bridge'>
       <source bridge='${escapeXmlAttr(bridge)}'/>
       <mac address='${escapeXmlAttr(mac)}'/>

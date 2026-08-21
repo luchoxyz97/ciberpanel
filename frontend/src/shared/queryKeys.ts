@@ -23,6 +23,10 @@ export const qk = {
   vm: (id: number) => ['vm', id] as const,
   users: ['users'] as const,
   templates: ['templates'] as const,
+  // Prefijo de `templates` a propósito: publicar una plantilla invalida el
+  // catálogo, y el catálogo no tiene por qué saber que existen los armados.
+  templateBuilds: ['templates', 'builds'] as const,
+  templateBuild: (id: number) => ['templates', 'builds', id] as const,
   roles: ['roles'] as const,
   plans: ['plans'] as const,
   bridges: ['bridges'] as const,

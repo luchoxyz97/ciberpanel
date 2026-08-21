@@ -6,11 +6,15 @@ import {
   Switch, FormControlLabel, Tooltip
 } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
+import WindowsIcon from '@mui/icons-material/DesktopWindowsOutlined'
 import EditIcon from '@mui/icons-material/EditOutlined'
 import DeleteIcon from '@mui/icons-material/DeleteOutline'
 import { templatesApi, type OsTemplate } from '../../../api/endpoints'
+import LinearProgress from '@mui/material/LinearProgress'
 import { useAuthStore } from '../../../auth/store'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
+import { BuildWindowsDialog } from './BuildWindowsDialog'
+import { openConsoleWindow } from '../../vms/consoleWindow'
 import { CATALOGO_STALE_MS } from '../../../app/queryClient'
 import { errorMessage } from '../../../shared/errorMessage'
 import { useToast } from '../../../shared/useToast'
@@ -39,10 +43,33 @@ export function TemplatesPage () {
   const [editing, setEditing] = useState<OsTemplate | null>(null)
   const [open, setOpen] = useState(false)
   const [toDelete, setToDelete] = useState<OsTemplate | null>(null)
+  const [buildOpen, setBuildOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const { setToast, toast } = useToast()
 
   const query = useQuery({ queryKey: qk.templates, queryFn: templatesApi.list, staleTime: CATALOGO_STALE_MS })
+
+  /*
+    Los armados en curso. Existe para poder CERRAR el diálogo de publicación,
+    irse, y volver a mirar desde otro dispositivo: una conversión de 12 GB tarda
+    minutos y este panel se administra desde el teléfono, donde la pantalla se
+    bloquea sola. Sin este banner, cerrar el diálogo equivaldría a perder de
+    vista el trabajo.
+
+    Solo se sondea si hay `templates.write`: quien no puede publicar no tiene
+    nada que mirar acá.
+  */
+  const armados = useQuery({
+    queryKey: qk.templateBuilds,
+    queryFn: () => templatesApi.builds(true),
+    enabled: canWrite,
+    /*
+      5 s con algo activo y no 3: el diálogo de publicación ya sondea su propio
+      armado más seguido, y una instalación de Windows dura 40 minutos — a 3 s
+      serían ochocientas consultas para mirar una fase que casi nunca cambia.
+    */
+    refetchInterval: (q) => (q.state.data && q.state.data.length ? 5000 : 15000)
+  })
   const invalidate = () => qc.invalidateQueries({ queryKey: qk.templates })
   const onError = (e: unknown) => setError(errorMessage(e))
 
@@ -102,10 +129,49 @@ export function TemplatesPage () {
             <Trans k="templates.subtitle" c={{ c: <code /> }} />
           </Typography>
         </Box>
-        {canWrite && <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>{tr('templates.new')}</Button>}
+        {canWrite && (
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+            {/* Armar Windows solo: es la acción que reemplaza a los scripts de
+                consola, así que va primero aunque «Nueva» sea la genérica. */}
+            <Button variant="contained" startIcon={<WindowsIcon />} onClick={() => setBuildOpen(true)}>
+              {tr('templates.build.action')}
+            </Button>
+            <Button variant="outlined" startIcon={<AddIcon />} onClick={openCreate}>{tr('templates.new')}</Button>
+          </Stack>
+        )}
       </Stack>
 
       {error && !open && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
+
+      {(armados.data || []).map((b) => (
+        <Alert
+          severity="info"
+          key={b.id}
+          sx={{ mb: 2 }}
+          /*
+            Durante la instalación no hay progreso que sondear —Windows Setup no
+            reporta nada hacia afuera—, así que lo único honesto que se puede
+            ofrecer es la consola para mirarlo.
+          */
+          action={b.state === 'instalando' && b.vm_id
+            ? (
+              <Button size="small" onClick={() => openConsoleWindow(b.vm_id!)}>
+                {tr('templates.builds.openConsole')}
+              </Button>
+              )
+            : undefined}
+        >
+          <Typography variant="body2">
+            {tr('templates.builds.running', { vm: b.vm_name || '—' })} · {tr(`templates.publish.phase.${b.state}`)}
+          </Typography>
+          <LinearProgress
+            variant={b.percent ? 'determinate' : 'indeterminate'}
+            value={b.percent}
+            sx={{ mt: 1 }}
+          />
+          <Typography variant="caption" color="text.secondary">{b.detail}</Typography>
+        </Alert>
+      ))}
 
       <Grid container spacing={2}>
         {(query.data || []).map((t) => (
@@ -171,7 +237,7 @@ export function TemplatesPage () {
         {query.data?.length === 0 && (
           <Grid size={12}>
             <Alert severity="info">
-              <Trans k="templates.emptyHelp" c={{ c: <code />, c2: <code /> }} />
+              {tr('templates.emptyHelpNew')}
             </Alert>
           </Grid>
         )}
@@ -263,6 +329,12 @@ export function TemplatesPage () {
         message={<>{tr('templates.removeBody')} <b>{toDelete?.name}</b>{tr('templates.removeTail')}</>}
         onConfirm={() => deleteMutation.mutate()}
         onClose={() => setToDelete(null)}
+      />
+
+      <BuildWindowsDialog
+        open={buildOpen}
+        onClose={() => setBuildOpen(false)}
+        onStarted={() => setToast(tr('templates.build.started'))}
       />
 
       {toast}

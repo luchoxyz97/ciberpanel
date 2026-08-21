@@ -15,6 +15,8 @@ import PowerIcon from '@mui/icons-material/PowerSettingsNewOutlined'
 import RestartIcon from '@mui/icons-material/RestartAltOutlined'
 import PauseIcon from '@mui/icons-material/PauseCircleOutlined'
 import SwapIcon from '@mui/icons-material/SwapHorizOutlined'
+import LayersIcon from '@mui/icons-material/LayersOutlined'
+import BuildIcon from '@mui/icons-material/BuildOutlined'
 import ReinstallIcon from '@mui/icons-material/SettingsBackupRestoreOutlined'
 import KeyIcon from '@mui/icons-material/VpnKeyOutlined'
 import TuneIcon from '@mui/icons-material/TuneOutlined'
@@ -27,6 +29,8 @@ import AlbumIcon from '@mui/icons-material/AlbumOutlined'
 import { vmsApi, usersApi, ipPoolApi, MAX_PAGE_LIMIT } from '../../api/endpoints'
 import { ApiError } from '../../api/client'
 import { useAuthStore } from '../../auth/store'
+import { PrepareTemplateDialog } from './PrepareTemplateDialog'
+import { PublishTemplateDialog } from './PublishTemplateDialog'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { CredentialsBanner } from './CredentialsBanner'
 import { EditVmDialog } from './EditVmDialog'
@@ -382,6 +386,8 @@ export function VmDetailPage () {
   const [suspendReason, setSuspendReason] = useState('')
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [reinstallOpen, setReinstallOpen] = useState(false)
+  const [prepareOpen, setPrepareOpen] = useState(false)
+  const [publishOpen, setPublishOpen] = useState(false)
   const [isoOpen, setIsoOpen] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
   const [transferOpen, setTransferOpen] = useState(false)
@@ -430,6 +436,17 @@ export function VmDetailPage () {
   const canPower = hasPermission('vms.power.own') || hasPermission('vms.power.all')
   const canDelete = hasPermission('vms.delete.own') || hasPermission('vms.delete.all')
   const canReinstall = hasPermission('vms.reinstall.own') || hasPermission('vms.reinstall.all')
+  /*
+    Armar plantillas. Se muestra con `templates.write` -- que un Administrador ya
+    tiene-- y sobre VMs que el panel gestiona: publicar el disco de una maquina
+    adoptada del host, cuyo XML escribio otro, no tiene forma de salir bien.
+
+    Que el DUEÑO tenga que ser administrador lo decide el servidor y no esta
+    pantalla: el motivo -- que los archivos del cliente serian la base de todas
+    las VMs futuras-- es una regla del producto, no una condicion de la vista, y
+    el preflight lo explica con todas las letras.
+  */
+  const puedeArmarPlantilla = hasPermission('templates.write') && Boolean(vm?.xml_gestionado_por_panel)
   // Sin plantilla de origen: se creó vacía. Y si además no se le detectó nada,
   // no hay sistema operativo adentro — varias acciones de la ficha dejan de
   // tener sentido, no solo de nombre.
@@ -706,6 +723,31 @@ export function VmDetailPage () {
                 onClick={() => setReinstallOpen(true)}>
                 {esVacia ? t('vms.actions.format') : t('vms.actions.reinstall')}
               </Button>
+            )}
+            {puedeArmarPlantilla && (
+              <>
+                {/* Se grisa y se explica en vez de esconderse: es el criterio del
+                    resto del panel. Esconder un boton deja al operador buscando
+                    una funcion que sabe que existe. */}
+                <Tooltip title={vm.admin_suspended ? t('vms.detail.suspendedByAdmin') : t('templates.prepare.hint')}>
+                  <span>
+                    <Button variant="text" color="inherit" startIcon={<BuildIcon />}
+                      disabled={vm.admin_suspended}
+                      onClick={() => setPrepareOpen(true)}>
+                      {t('templates.prepare.action')}
+                    </Button>
+                  </span>
+                </Tooltip>
+                <Tooltip title={vm.last_known_state === 'running' ? t('templates.publish.needsOff') : t('templates.publish.hint')}>
+                  <span>
+                    <Button variant="text" color="inherit" startIcon={<LayersIcon />}
+                      disabled={vm.last_known_state === 'running' || vm.admin_suspended}
+                      onClick={() => setPublishOpen(true)}>
+                      {t('templates.publish.action')}
+                    </Button>
+                  </span>
+                </Tooltip>
+              </>
             )}
             {canDelete && (
               <Button variant="text" color="error" startIcon={<DeleteIcon />}
@@ -1311,6 +1353,14 @@ export function VmDetailPage () {
             </>}
         onConfirm={() => reinstallMutation.mutate()}
         onClose={() => setReinstallOpen(false)}
+      />
+
+      <PrepareTemplateDialog vm={vm} open={prepareOpen} onClose={() => setPrepareOpen(false)} />
+      <PublishTemplateDialog
+        vm={vm}
+        open={publishOpen}
+        onClose={() => setPublishOpen(false)}
+        onDone={(mensaje) => setToast(mensaje)}
       />
 
       <ConfirmDialog

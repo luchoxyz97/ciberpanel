@@ -1,0 +1,131 @@
+WIM Information:
+----------------
+Path:           /tmp/tmp.rlMNvnE50N/sources/install.wim
+GUID:           0xd9e082e10a3fd748bc9c8b5b5751a62c
+Version:        68864
+Image Count:    4
+Compression:    LZX
+Chunk Size:     32768 bytes
+Part Number:    1/1
+Boot Index:     0
+Size:           4771952353 bytes
+Attributes:     Integrity info, Relative path junction
+
+Available Images:
+-----------------
+Index:                  1
+Name:                   Windows Server 2012 R2 SERVERSTANDARDCORE
+Description:            Windows Server 2012 R2 SERVERSTANDARDCORE
+Display Name:           Windows Server 2012 R2 Standard (Server Core Installation)
+Display Description:    This option (recommended) reduces management and servicing by installing only what is needed to run most server roles and applications. It does not include a GUI, but you can fully manage the server locally or remotely with Windows PowerShell or other tools. You can switch to a different installation option later. See "Windows Server Installation Options."
+Directory Count:        16084
+File Count:             88788
+Total Bytes:            7460086466
+Hard Link Bytes:        2308961609
+Creation Time:          Sat Nov 22 08:13:31 2014 UTC
+Last Modification Time: Sat Nov 22 08:13:57 2014 UTC
+Architecture:           x86_64
+Product Name:           Microsoft® Windows® Operating System
+Edition ID:             ServerStandard
+Installation Type:      Server Core
+HAL:                    acpiapic
+Product Type:           ServerNT
+Product Suite:          Terminal Server
+Languages:              en-US 
+Default Language:       en-US
+System Root:            WINDOWS
+Major Version:          6
+Minor Version:          3
+Build:                  9600
+Service Pack Build:     17415
+Service Pack Level:     0
+Flags:                  ServerStandardCore
+WIMBoot compatible:     no
+
+Index:                  2
+Name:                   Windows Server 2012 R2 SERVERSTANDARD
+Description:            Windows Server 2012 R2 SERVERSTANDARD
+Display Name:           Windows Server 2012 R2 Standard (Server with a GUI)
+Display Description:    This option is useful when a GUI is required—for example, to provide backward compatibility for an application that cannot be run on a Server Core installation. All server roles and features are supported. You can switch to a different installation option later. See "Windows Server Installation Options."
+Directory Count:        23715
+File Count:             113256
+Total Bytes:            13068096479
+Hard Link Bytes:        4501488883
+Creation Time:          Sat Nov 22 08:25:31 2014 UTC
+Last Modification Time: Sat Nov 22 08:26:14 2014 UTC
+Architecture:           x86_64
+Product Name:           Microsoft® Windows® Operating System
+Edition ID:             ServerStandard
+Installation Type:      Server
+HAL:                    acpiapic
+Product Type:           ServerNT
+Product Suite:          Terminal Server
+Languages:              en-US 
+Default Language:       en-US
+System Root:            WINDOWS
+Major Version:          6
+Minor Version:          3
+Build:                  9600
+Service Pack Build:     17415
+Service Pack Level:     0
+Flags:                  ServerStandard
+WIMBoot compatible:     no
+
+Index:                  3
+Name:                   Windows Server 2012 R2 SERVERDATACENTERCORE
+Description:            Windows Server 2012 R2 SERVERDATACENTERCORE
+Display Name:           Windows Server 2012 R2 Datacenter (Server Core Installation)
+Display Description:    This option (recommended) reduces management and servicing by installing only what is needed to run most server roles and applications. It does not include a GUI, but you can fully manage the server locally or remotely with Windows PowerShell or other tools. You can switch to a different installation option later. See "Windows Server Installation Options."
+Directory Count:        16064
+File Count:             88681
+Total Bytes:            7457614120
+Hard Link Bytes:        2308342511
+Creation Time:          Sat Nov 22 08:34:25 2014 UTC
+Last Modification Time: Sat Nov 22 08:35:27 2014 UTC
+Architecture:           x86_64
+Product Name:           Microsoft® Windows® Operating System
+Edition ID:             ServerDatacenter
+Installation Type:      Server Core
+HAL:                    acpiapic
+Product Type:           ServerNT
+Product Suite:          Terminal Server
+Languages:              en-US 
+Default Language:       en-US
+System Root:            WINDOWS
+Major Version:          6
+Minor Version:          3
+Build:                  9600
+Service Pack Build:     17415
+Service Pack Level:     0
+Flags:                  ServerDataCenterCore
+WIMBoot compatible:     no
+
+Index:                  4
+Name:                   Windows Server 2012 R2 SERVERDATACENTER
+Description:            Windows Server 2012 R2 SERVERDATACENTER
+Display Name:           Windows Server 2012 R2 Datacenter (Server with a GUI)
+Display Description:    This option is useful when a GUI is required—for example, to provide backward compatibility for an application that cannot be run on a Server Core installation. All server roles and features are supported. You can switch to a different installation option later. See "Windows Server Installation Options."
+Directory Count:        23690
+File Count:             113136
+Total Bytes:            13067663813
+Hard Link Bytes:        4500226155
+Creation Time:          Sat Nov 22 08:46:27 2014 UTC
+Last Modification Time: Sat Nov 22 08:47:30 2014 UTC
+Architecture:           x86_64
+Product Name:           Microsoft® Windows® Operating System
+Edition ID:             ServerDatacenter
+Installation Type:      Server
+HAL:                    acpiapic
+Product Type:           ServerNT
+Product Suite:          Terminal Server
+Languages:              en-US 
+Default Language:       en-US
+System Root:            WINDOWS
+Major Version:          6
+Minor Version:          3
+Build:                  9600
+Service Pack Build:     17415
+Service Pack Level:     0
+Flags:                  ServerDataCenter
+WIMBoot compatible:     no
+

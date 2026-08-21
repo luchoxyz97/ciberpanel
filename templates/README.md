@@ -13,6 +13,35 @@ plantilla se arma una vez y se usa muchas.
 
 ---
 
+## Antes de seguir: esto ya se hace desde el panel
+
+Desde el 2026-08-20 no hace falta consola del host para armar una plantilla, y
+para **Windows 7 y 8.1 nunca la hubo**: no tienen imagen cloud y el desatendido
+de acá no los cubre.
+
+| Lo que querés | Dónde |
+|---|---|
+| Cualquier sistema, instalado a mano | VM vacía + ISO por consola → ficha de la VM → **Preparar para plantilla** → **Publicar como plantilla** |
+| Windows 10 / 11 / Server, desatendido | Panel → **Plantillas → Armar Windows** |
+| Registrar un `.qcow2` que ya está en el disco | Panel → **Plantillas → Nueva** |
+
+El panel hace lo mismo que estos scripts y algunas cosas que ellos no: deduce el
+índice del WIM, la carpeta de drivers virtio, la rama y la clave GVLK de la
+edición elegida —los cuatro parámetros que acá se tipean a mano—, valida que el
+ISO de virtio traiga drivers para esa versión **antes** de arrancar, aplana la
+cadena de backing files al publicar y sella la imagen con `virt-sysprep`.
+
+**Estos scripts siguen acá y siguen andando**: son el camino cuando el backend
+no está, y son la referencia de la que salió el porte
+(`src/services/windowsUnattend.js`, `templateKit.js`, `templatePublish.js`).
+El `payload/` lo usan los dos: el panel lo empaqueta tal cual.
+
+Lo que **ya no hace falta** por el camino del panel: el `mv` a
+`/var/lib/libvirt/templates`, editar `seeds/03_os_templates.js` y correr
+`knex seed:run`. El alta en `os_templates` la hace el panel.
+
+---
+
 ## Linux — 2 minutos
 
 Las imágenes cloud oficiales ya traen `cloud-init` adentro: no hay nada que

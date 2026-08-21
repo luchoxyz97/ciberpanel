@@ -520,10 +520,31 @@ queda afuera.
 ## 7. Plantillas de sistema operativo
 
 El panel clona VMs a partir de imágenes `.qcow2` en
-`/var/lib/libvirt/templates`. El instructivo completo para armarlas —incluidas
-las de Windows con `sysprep`— está en **`docs/plantillas.md`**.
+`/var/lib/libvirt/templates`. El porqué de cada decisión está en
+**`docs/plantillas.md`**.
 
-Lo mínimo para probar:
+**Armar plantillas nuevas se hace desde el panel**, sin consola del host: se
+instala el sistema en una VM vacía por la consola web, se aprieta *Preparar para
+plantilla* y después *Publicar*. Para Windows 10/11/Server hay además
+*Plantillas → Armar Windows*, que lo instala desatendido. Ver
+`docs/plantillas.md` §0.
+
+Ese camino necesita cuatro herramientas del host —`libguestfs-tools`,
+`genisoimage`, `wimtools` y `libxml2-utils`— que `deploy/install.sh` instala
+desde el 2026-08-20. **En una instalación anterior a esa fecha hay que
+agregarlas a mano**, y conviene hacerlo aunque no vayas a armar plantillas:
+`libguestfs-tools` es lo que usa el panel para ponerle la contraseña a un
+Windows recién clonado, y sin él esas VMs se entregan sin credencial sin que
+nada lo diga.
+
+```bash
+sudo apt-get install -y libguestfs-tools genisoimage wimtools libxml2-utils
+``` Para el kit de Windows hace falta además correr una
+vez `sudo ./templates/fetch-payload.sh`, que baja el instalador de
+cloudbase-init y el ISO de drivers virtio (no están versionados: son binarios de
+terceros, pesados y con su propia cadencia).
+
+Lo mínimo para arrancar con una plantilla ya hecha, sin armar nada:
 
 ```bash
 cd /var/lib/libvirt/templates
@@ -808,6 +829,13 @@ puerto. `bridge -d link show dev <vnetX> | grep isolated` tiene que decir
 **El cobro no corre.** `journalctl -u vpscp-backend | grep billing`. Debería
 aparecer una línea por minuto.
 
+**Un armado de plantilla se quedó clavado.** `journalctl -u vpscp-backend | grep
+plantilla`. Si el backend se reinició en el medio, la fila pasa sola a `error` al
+arrancar y su `.parcial` se borra; si en cambio dice «pasó las 2 horas», la
+instalación de Windows se plantó y la VM de armado quedó encendida a propósito —
+entrá por su consola para ver en qué pantalla está. Los dos plantones conocidos
+están tabulados en `templates/README.md`.
+
 **Las VMs de prueba no se borran.** `journalctl -u vpscp-backend | grep trial`.
 El barrido solo loguea cuando borró algo, así que el silencio es normal. Si hay
 VMs que deberían haber vencido, revisar en ese orden: que
@@ -825,5 +853,5 @@ el comportamiento buscado.
 | Arquitectura, decisiones y modelo de red | `README.md` |
 | Modo de operación (proveedor / laboratorio) | `README.md` §«Modo de operación» · manual del panel §«Modo de operación» |
 | Firewall, NAT y deny-by-default | `docs/runbook-network.md` |
-| Cómo armar plantillas qcow2 | `docs/plantillas.md` |
+| Cómo armar plantillas qcow2 | `docs/plantillas.md` (§0: desde el panel) |
 | Referencia de la API | `docs/api.md` |

@@ -454,7 +454,24 @@ export const vmsApi = {
    * `<a href>` pelado (así estaba antes y devolvía 401): se baja por fetch y se
    * entrega como blob.
    */
-  downloadRdp: (id: number, vmName: string) => apiDownload(`/vms/${id}/rdp`, `${vmName}.rdp`)
+  downloadRdp: (id: number, vmName: string) => apiDownload(`/vms/${id}/rdp`, `${vmName}.rdp`),
+
+  // --- Armado de plantillas ---
+  /**
+   * Monta el kit de aprovisionamiento y enciende la VM. Devuelve el comando que
+   * hay que correr adentro: no se dispara solo porque el canal que lo dispararía
+   * —el agente de invitado— es una de las cosas que el kit instala.
+   */
+  prepareTemplate: (id: number) =>
+    apiRequest<{ kit_iso_path: string, os_family: 'linux' | 'windows', comando: string, ya_estaba_encendida: boolean }>(
+      `/vms/${id}/prepare-template`, { method: 'POST' }),
+  /** Teclea adentro de la VM por `send-key`: funciona sin red, sin puertos y sin agente. */
+  type: (id: number, body: { text?: string, key?: string }) =>
+    apiRequest<{ caracteres?: number, tecla?: string }>(`/vms/${id}/type`, { method: 'POST', body }),
+  publishPreview: (id: number) => apiRequest<PublishPreflight>(`/vms/${id}/publish-template/preview`),
+  /** Responde 202: el trabajo arranca y se sigue por `templatesApi.build(id)`. */
+  publishTemplate: (id: number, body: Record<string, unknown>) =>
+    apiRequest<TemplateBuild>(`/vms/${id}/publish-template`, { method: 'POST', body })
 }
 
 // --- Templates --------------------------------------------------------------
@@ -482,8 +499,80 @@ export interface OsTemplate {
   image_exists?: boolean
 }
 
+/**
+ * Veredicto de «¿esta VM se puede publicar como plantilla?».
+ *
+ * `problemas` bloquea y `avisos` no: la misma separación que usa el preview de
+ * edición de VMs. Los avisos son lo que hace útil esta pantalla — «esta imagen
+ * no trae cloud-init» es un problema que antes se descubría con el cliente
+ * adentro.
+ */
+export interface PublishPreflight {
+  problemas: string[]
+  avisos: string[]
+  sugerido: {
+    name: string
+    os_family: 'linux' | 'windows'
+    os_variant: string | null
+    windows_branch: 'client' | 'server' | null
+    provisioner: 'cloud-init' | 'cloudbase-init' | 'none'
+    min_disk_gb: number
+    min_memory_mb: number
+    default_user: string | null
+  } | null
+  disco: { virtual_gb: number | null, asignado_bytes: number | null, tiene_backing_file: boolean }
+  espacio: { libre_bytes: number | null, alcanza: boolean | null }
+}
+
+/** Una publicación en curso o terminada. Es lo que alimenta la barra de progreso. */
+export interface TemplateBuild {
+  id: number
+  kind: 'publicacion' | 'build_windows'
+  vm_id: number | null
+  vm_name: string | null
+  template_id: number | null
+  state: 'instalando' | 'preparando' | 'convirtiendo' | 'sellando' | 'publicando' | 'listo' | 'error'
+  percent: number
+  detail: string | null
+  error: string | null
+  image_path: string | null
+  size_bytes: number | null
+  started_at: string
+  finished_at: string | null
+}
+
+/**
+ * Una edición adentro de un ISO de instalación de Windows, con la rama, los
+ * drivers virtio y la clave GVLK **ya deducidos** de ella.
+ *
+ * Es lo que reemplaza a los cuatro argumentos sueltos de `make-unattend.sh`,
+ * donde equivocarse no daba ningún síntoma hasta que la imagen estaba construida
+ * horas después.
+ */
+export interface WindowsEdition {
+  index: number
+  name: string
+  edition_id: string | null
+  rama: 'client' | 'server'
+  build: number | null
+  virtio_dir: string | null
+  /** El ISO de virtio de este host trae drivers para esta versión. */
+  virtio_disponible: boolean
+  /** `null` si no está en la tabla de claves públicas: hay que pegarla a mano. */
+  gvlk: string | null
+  /** El desatendido está probado en esta familia (Windows 10 / Server 2016+). */
+  probado: boolean
+}
+
 export const templatesApi = {
   list: () => apiRequest<OsTemplate[]>('/templates'),
+  editions: (isoFilename: string) =>
+    apiRequest<WindowsEdition[]>(`/templates/isos/${encodeURIComponent(isoFilename)}/editions`),
+  startBuild: (body: Record<string, unknown>) =>
+    apiRequest<TemplateBuild>('/templates/builds', { method: 'POST', body }),
+  builds: (active?: boolean) =>
+    apiRequest<TemplateBuild[]>('/templates/builds', { query: active ? { active: 'true' } : undefined }),
+  build: (id: number) => apiRequest<TemplateBuild>(`/templates/builds/${id}`),
   create: (body: Record<string, unknown>) => apiRequest<OsTemplate>('/templates', { method: 'POST', body }),
   update: (id: number, body: Record<string, unknown>) => apiRequest<OsTemplate>(`/templates/${id}`, { method: 'PATCH', body }),
   remove: (id: number) => apiRequest<void>(`/templates/${id}`, { method: 'DELETE' })

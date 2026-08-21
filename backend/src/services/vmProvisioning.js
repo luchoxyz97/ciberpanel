@@ -15,6 +15,7 @@ const privateIpAllocator = require('./privateIpAllocator')
 const diskImage = require('./diskImage')
 const cloudInit = require('./cloudInit')
 const isoLibrary = require('./isoLibrary')
+const templateKit = require('./templateKit')
 const libvirtXml = require('./libvirtXml')
 const libvirtDomain = require('./libvirtDomain')
 const vmState = require('./vmState')
@@ -1392,7 +1393,12 @@ async function redefinirConIso (vm, isoPath) {
     osFamily: vm.os_family === 'windows' ? 'windows' : 'linux',
     seedIsoPath,
     installIsoPath: isoPath,
-    driversIsoPath: vm.template_id ? null : await isoLibrary.driversIso()
+    driversIsoPath: vm.template_id ? null : await isoLibrary.driversIso(),
+    // El kit sobrevive a cualquier redefinicion mientras la fila lo tenga
+    // puesto: montar o expulsar un ISO no puede llevarselo sin que nadie lo
+    // pida, o el comando que el panel dice que hay que correr apuntaria a un CD
+    // que ya no esta.
+    kitIsoPath: vm.kit_iso_path || null
   })
   await libvirtDomain.defineDomain(xml)
 }
@@ -1662,10 +1668,68 @@ async function migrateVmOffDedicatedIp (vmId) {
   return resultado
 }
 
+/**
+ * Le monta a la VM el kit de aprovisionamiento y la enciende.
+ *
+ * Es el paso que convierte "una VM con un sistema instalado" en "una VM que
+ * puede ser plantilla". Lo que falta adentro -- cloud-init o cloudbase-init, el
+ * guest agent, los drivers virtio-- lo instala un script que viaja en el CD; ver
+ * `services/templateKit.js` para el porque de cada pieza.
+ *
+ * Devuelve el comando a correr adentro. No se dispara solo a proposito: el canal
+ * que lo dispararia -el guest agent- es justamente una de las cosas que el kit
+ * instala, asi que en la VM donde hace falta no esta.
+ */
+async function prepareForTemplate (vm) {
+  const familia = vm.os_family === 'windows' ? 'windows' : 'linux'
+
+  // Se regenera siempre en vez de reusar el de un intento anterior: el payload
+  // del repo pudo cambiar entre uno y otro, y un kit viejo es justamente el tipo
+  // de cosa que nadie sospecha cuando la plantilla sale mal.
+  await templateKit.deleteKitIso(templateKit.kitIsoPathFor(vm.name)).catch(() => {})
+  const kitPath = await templateKit.buildKitIso(vm.name, familia)
+
+  await db('vms').where({ id: vm.id }).update({ kit_iso_path: kitPath, updated_at: db.fn.now() })
+
+  // Se redefine con la fila YA actualizada: `redefinirConIso` lee `kit_iso_path`
+  // de la VM que recibe, y con la copia vieja el cdrom no entraria en el XML.
+  const isoPath = vm.mounted_iso ? await isoLibrary.resolve(vm.mounted_iso).catch(() => null) : null
+  await redefinirConIso({ ...vm, kit_iso_path: kitPath }, isoPath)
+
+  const estado = await libvirtDomain.domainState(vm.name).catch(() => null)
+  if (estado !== 'running') {
+    await libvirtDomain.startDomain(vm.name)
+    await db('vms').where({ id: vm.id }).update({
+      last_known_state: 'running', state_synced_at: db.fn.now(), updated_at: db.fn.now()
+    })
+  }
+
+  return {
+    kit_iso_path: kitPath,
+    os_family: familia,
+    comando: templateKit.comandoDe(familia),
+    // El apagado ES la señal: `setup.ps1` cierra con `sysprep /generalize
+    // /shutdown` y el `setup.sh` de Linux con `poweroff`.
+    ya_estaba_encendida: estado === 'running'
+  }
+}
+
+/** Saca el kit de la VM y borra su ISO. Se llama al publicar. */
+async function clearTemplateKit (vm) {
+  if (!vm.kit_iso_path) return
+  await templateKit.deleteKitIso(vm.kit_iso_path).catch(() => {})
+  await db('vms').where({ id: vm.id }).update({ kit_iso_path: null, updated_at: db.fn.now() })
+  const isoPath = vm.mounted_iso ? await isoLibrary.resolve(vm.mounted_iso).catch(() => null) : null
+  await redefinirConIso({ ...vm, kit_iso_path: null }, isoPath).catch((err) => {
+    console.warn(`[plantilla] ${vm.name}: no se pudo sacar el kit del XML -- ${err.message}`)
+  })
+}
+
 module.exports = {
   createVm, reinstallVm, deleteVm, editVm, transferVm, reassignIp,
   beginOp, windowsHostname, migrateVmOffDedicatedIp,
   mountIso, ejectIso, hardCycle, formatBlankVm,
+  prepareForTemplate, clearTemplateKit,
   previewMigracionLegacy, migrarLegacyANat,
   // Se exportan para poder probarlas sin base ni libvirt: son las dos reglas
   // puras de todo este modulo.

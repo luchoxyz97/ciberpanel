@@ -18,6 +18,9 @@ const diskImage = require('../services/diskImage')
 const guestNetwork = require('../services/guestNetwork')
 const osDetect = require('../services/osDetect')
 const provisioningStatus = require('../services/provisioningStatus')
+const templatePublish = require('../services/templatePublish')
+const templateKit = require('../services/templateKit')
+const vmTyping = require('../services/vmTyping')
 const vmUsage = require('../services/vmUsage')
 const vmState = require('../services/vmState')
 const billing = require('../services/billing')
@@ -32,7 +35,7 @@ const audit = require('../middleware/audit')
 const { authenticate, authorize, authorizeAny, hasPermission } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
 const { ApiError } = require('../utils/errors')
-const { ok, created, noContent, asyncHandler, pagination, pageMeta } = require('../utils/http')
+const { ok, created, accepted, noContent, asyncHandler, pagination, pageMeta } = require('../utils/http')
 const { paginationSchema, nonEmptyPatch } = require('../utils/schemas')
 
 const router = express.Router()
@@ -248,6 +251,38 @@ const createSchema = z.object({
   }
 )
 
+/**
+ * Publicar una VM como plantilla.
+ *
+ * Los campos son los mismos que `os_templates` -- el formulario es el de
+ * «Plantillas -> Nueva» ya relleno por el preflight-- menos `image_path`, que es
+ * justamente lo que este endpoint viene a NO pedirle a nadie: la ruta la decide
+ * el servidor y por eso no se acepta del cliente.
+ */
+const publishTemplateSchema = z.object({
+  name: z.string().min(1).max(128),
+  os_family: z.enum(['linux', 'windows']),
+  os_variant: z.string().max(64).nullable().optional(),
+  windows_branch: z.enum(['client', 'server']).nullable().optional(),
+  provisioner: z.enum(['cloud-init', 'cloudbase-init', 'none']),
+  min_disk_gb: z.number().int().min(1),
+  min_memory_mb: z.number().int().min(256),
+  default_user: z.string().max(64).nullable().optional(),
+  enabled: z.boolean().optional(),
+  // Republicar: escribe un archivo NUEVO y le cambia el `image_path` a esta
+  // fila. El archivo anterior no se toca, porque las VMs ya creadas cuelgan de el.
+  replace_template_id: z.number().int().min(1).nullable().optional()
+})
+
+/** Texto a tipear adentro de la VM, o una tecla con nombre propio. */
+const typeSchema = z.object({
+  text: z.string().min(1).max(vmTyping.MAX_CARACTERES).optional(),
+  key: z.enum(Object.keys(vmTyping.ESPECIALES)).optional()
+}).refine((v) => Boolean(v.text) !== Boolean(v.key), {
+  message: 'Mandá "text" o "key", uno de los dos',
+  path: ['text']
+})
+
 // Edicion de una VM ya creada. Reemplaza al viejo `resizeSchema`, que solo
 // aceptaba los tres recursos: ahora tambien se cambia de plan, se pone o se
 // saca la IP publica y se renombra. Todo con la VM apagada -- ver
@@ -327,7 +362,7 @@ const VM_COLUMNS = [
   // El ISO montado y quien manda sobre el XML. Los dos los necesita la ficha:
   // el primero decide si el boton dice «Montar» o «Expulsar», y el segundo si
   // ese boton se muestra -- una VM adoptada del host no se puede tocar por aca.
-  'vms.mounted_iso', 'vms.xml_gestionado_por_panel',
+  'vms.mounted_iso', 'vms.kit_iso_path', 'vms.xml_gestionado_por_panel',
   'vms.managed', 'vms.last_known_state', 'vms.state_synced_at', 'vms.created_at', 'vms.updated_at',
   'vms.plan_id', 'vms.hourly_rate', 'vms.billing_exempt',
   // La marca de procedencia y su fecha de vencimiento. Las dos las necesita el
@@ -1697,6 +1732,120 @@ router.post('/:id/network/reapply', authorizeAny('vms.update.own', 'vms.update.a
 // --- Sistema operativo y vias de acceso ---------------------------------------
 
 /** Fuerza una redeteccion del SO (la UI la ofrece cuando quedo en `unknown`). */
+/**
+ * ------------------------------------------------------------------------
+ * Armado de plantillas
+ * ------------------------------------------------------------------------
+ *
+ * Tres endpoints que van juntos y en este orden: preparar la VM, tipear el
+ * comando adentro, y publicarla. El porque de cada uno esta en
+ * `services/templateKit.js` y `services/templatePublish.js`.
+ *
+ * Los tres piden `templates.write` -- el permiso que ya existe y que un
+ * Administrador ya tiene-- y no un permiso nuevo: uno nuevo obligaria a
+ * re-correr el seed de permisos en produccion.
+ */
+
+router.post('/:id/prepare-template', authorize('templates.write'), asyncHandler(async (req, res) => {
+  const vm = await loadVm(Number(req.params.id))
+  assertSinOperacionEnCurso(vm)
+  assertPuedeCambiarMedio(vm)
+
+  const rol = await templatePublish.rolDelDueno(vm.owner_user_id)
+  if (!['admin', 'superadmin'].includes(rol)) {
+    throw ApiError.badRequest('Solo se preparan como plantilla las VMs de cuentas administradoras')
+  }
+
+  const r = await vmProvisioning.prepareForTemplate(vm)
+
+  await audit.record(req, {
+    action: 'template.prepare',
+    targetType: 'vm',
+    targetId: vm.id,
+    details: { name: vm.name, os_family: r.os_family, kit_iso_path: r.kit_iso_path }
+  })
+  return ok(res, r)
+}))
+
+/**
+ * Tipea adentro de la VM por `send-key`.
+ *
+ * Pide `console.*` y no `templates.write`: es exactamente el mismo poder que ya
+ * tiene quien puede abrir la consola VNC -- de hecho es MENOS, porque solo manda
+ * pulsaciones-- y atarlo a otro permiso haria que alguien con consola no pudiera
+ * hacer por un boton lo que puede hacer tecleando.
+ */
+router.post('/:id/type', authorizeAny('console.own', 'console.all'), validate(typeSchema), asyncHandler(async (req, res) => {
+  const vm = await loadVm(Number(req.params.id))
+  assertVmAccess(req.user, vm, 'console.own', 'console.all')
+
+  const estado = await libvirtDomain.domainState(vm.name).catch(() => null)
+  if (estado !== 'running') {
+    throw ApiError.conflict('La VM tiene que estar encendida para poder tipearle algo')
+  }
+
+  const r = req.body.key
+    ? await vmTyping.tecla(vm.name, req.body.key)
+    : await vmTyping.tipear(vm.name, req.body.text)
+  return ok(res, r)
+}))
+
+router.get('/:id/publish-template/preview', authorize('templates.write'), asyncHandler(async (req, res) => {
+  const vm = await loadVm(Number(req.params.id))
+  return ok(res, await templatePublish.preflight(vm))
+}))
+
+router.post('/:id/publish-template', authorize('templates.write'), validate(publishTemplateSchema), asyncHandler(async (req, res) => {
+  const vm = await loadVm(Number(req.params.id))
+  const body = req.body
+
+  // El preflight se vuelve a correr del lado del servidor. El del formulario es
+  // informativo y pudo mirarse hace diez minutos: entre medio la VM pudo
+  // encenderse, o alguien pudo lanzar otra publicacion.
+  const veredicto = await templatePublish.preflight(vm)
+  if (veredicto.problemas.length) {
+    throw ApiError.conflict(veredicto.problemas[0], { problemas: veredicto.problemas })
+  }
+
+  if (body.replace_template_id) {
+    const destino = await db('os_templates').where({ id: body.replace_template_id }).first()
+    if (!destino) throw ApiError.badRequest(`No existe la plantilla ${body.replace_template_id}`)
+  }
+
+  // El kit deja de tener sentido en cuanto la imagen se publica, y dejarlo
+  // puesto se copiaria a la plantilla como un cdrom que apunta a un archivo que
+  // se va a borrar.
+  await vmProvisioning.clearTemplateKit(vm)
+
+  // El lock se toma ANTES de responder: desde aca hasta que `publish` termine,
+  // nadie puede encender la VM ni cambiarle el disco por debajo.
+  await vmProvisioning.beginOp(vm.id, 'provisioning')
+
+  const [buildId] = await db('template_builds').insert({
+    kind: 'publicacion',
+    vm_id: vm.id,
+    created_by: req.user.id,
+    state: 'preparando',
+    detail: 'Empezando',
+    params: JSON.stringify(body)
+  })
+
+  await audit.record(req, {
+    action: 'template.publish',
+    targetType: 'vm',
+    targetId: vm.id,
+    details: { name: vm.name, template_name: body.name, build_id: buildId, replace_template_id: body.replace_template_id || null }
+  })
+
+  // Sin `await`: el request contesta ya y el trabajo sigue solo. `publish` no
+  // lanza -- todo fallo termina escrito en la fila--, asi que no hay rechazo
+  // suelto que atrapar; el `.catch` cubre lo impensado.
+  templatePublish.publish(vm, body, buildId).catch((err) =>
+    console.error(`[plantilla] publicación ${buildId}: fallo inesperado -- ${err.message}`))
+
+  return accepted(res, await db('template_builds').where({ id: buildId }).first())
+}))
+
 router.post('/:id/detect-os', authorizeAny('vms.read.own', 'vms.read.all'), asyncHandler(async (req, res) => {
   const vm = await loadVm(Number(req.params.id))
   assertVmAccess(req.user, vm, 'vms.read.own', 'vms.read.all')

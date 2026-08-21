@@ -5,7 +5,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 
-const { parseInspectorXml } = require('../src/services/osInspect')
+const { parseInspectorXml, parseAplicaciones } = require('../src/services/osInspect')
 
 const fixture = (n) => fs.readFileSync(path.join(__dirname, 'fixtures', n), 'utf8')
 
@@ -73,4 +73,22 @@ test('una rama desconocida no se guarda', () => {
   // quedar en NULL en vez de hacer fallar el UPDATE.
   const xml = fixture('virt-inspector-windows.xml').replace('Server</product_variant>', 'Embedded</product_variant>')
   assert.equal(parseInspectorXml(xml).windowsBranch, null)
+})
+
+/**
+ * El listado de aplicaciones es lo que le permite al preflight de publicacion
+ * decir «esta imagen no trae cloud-init» ANTES de que la plantilla salga al
+ * catalogo, en vez de descubrirlo con un cliente adentro.
+ */
+test('se leen los nombres de los paquetes instalados, normalizados a minusculas', () => {
+  const xml = `<applications>
+    <application><name>cloud-init</name><version>24.1</version></application>
+    <application><name>QEMU-Guest-Agent</name></application>
+  </applications>`
+  assert.deepEqual(parseAplicaciones(xml), ['cloud-init', 'qemu-guest-agent'])
+})
+
+test('sin bloque de aplicaciones la respuesta es una lista vacia, no un error', () => {
+  assert.deepEqual(parseAplicaciones(fixture('virt-inspector-linux.xml')), [])
+  assert.deepEqual(parseAplicaciones(null), [])
 })

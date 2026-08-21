@@ -29,6 +29,10 @@ Panel web para administrar máquinas virtuales KVM sobre este host, con RBAC, cr
 │   │   │                  windowsCredentials/linuxCredentials  la misma credencial
 │   │   │                                    verificada por guest agent, y el reseteo
 │   │   │                  provisioningStatus (la fase que ve la barra de progreso)
+│   │   │                  templateKit (el CD que deja a una VM lista para ser plantilla)
+│   │   │                  templatePublish (preflight + convertir/sellar/publicar)
+│   │   │                  templateBuild · windowsUnattend (armado desatendido)
+│   │   │                  vmTyping (teclea adentro de la VM por send-key)
 │   │   │                  mailer · mailQueue · mailTemplates · secretBox
 │   │   │                  wgEngine/wgConfig/wgKeys · vpnAllocator/vpnEligibility
 │   │   │                  cotizables (registro de conceptos cotizables)
@@ -40,7 +44,7 @@ Panel web para administrar máquinas virtuales KVM sobre este host, con RBAC, cr
 │   │   ├── app.js
 │   │   └── server.js
 │   ├── assets/fonts/      DejaVu, embebida en el PDF de los presupuestos
-│   ├── migrations/        45 migraciones Knex
+│   ├── migrations/        57 migraciones Knex
 │   ├── seeds/             roles+permisos · superadmin · plantillas · adopción · bridges
 │   │                      migración a gestionadas · planes y precios · plantillas de correo
 │   ├── scripts/           create-admin.js (primer superadmin — la única puerta)
@@ -928,8 +932,8 @@ libro mayor, es que alguien se salteó el servicio.
 
 ## Catálogo de plantillas
 
-Cinco plantillas registradas en `/var/lib/libvirt/templates`. Ver **`docs/plantillas.md`** para
-el instructivo completo de cómo armar nuevas.
+Cinco plantillas registradas en `/var/lib/libvirt/templates`. Armar nuevas **se hace desde el panel**
+(ver más abajo); el porqué de cada decisión está en **`docs/plantillas.md`**.
 
 | Plantilla | Familia | Rama | Provisionador | Mín. disco / RAM |
 |---|---|---|---|---|
@@ -940,7 +944,40 @@ el instructivo completo de cómo armar nuevas.
 | Windows 10 Enterprise LTSC 2021 | windows | **`client`** | `cloudbase-init` | 40 GB / 2 GB |
 
 Las de Linux son imágenes cloud oficiales (se descargan, no se instalan). Las de Windows se
-arman con instalación desatendida + `sysprep`, automatizada en `/var/lib/libvirt/build/`.
+arman con instalación desatendida + `sysprep`.
+
+### Armar plantillas nuevas, desde el panel
+
+Desde el **2026-08-20** no hace falta consola del host, y el catálogo dejó de estar limitado a lo que
+tiene imagen cloud o desatendido: **Windows 7, 8.1, 10, 11, Server, Debian, Mint, lo que sea**.
+
+| Lo que querés | Dónde |
+|---|---|
+| Cualquier sistema, instalado a mano | VM vacía + ISO por consola → ficha de la VM → **Preparar para plantilla** → **Publicar como plantilla** |
+| Windows 10 / 11 / Server, desatendido | **Plantillas → Armar Windows** |
+| Registrar un `.qcow2` que ya está en el disco | **Plantillas → Nueva** |
+
+**Preparar** le monta a la VM un CD con lo que el panel necesita adentro —`cloud-init` o
+`cloudbase-init`, el agente de invitado, y en Windows los drivers virtio— y muestra el comando a
+correr. No se dispara solo a propósito: el canal que lo haría, el guest agent, es una de las cosas que
+el kit instala. El botón «Tecleármelo adentro» lo manda por `virsh send-key`, que funciona **sin red,
+sin puertos y sin agente**. Los dos kits terminan apagando la máquina, y **ese apagado es la señal**
+de que se puede publicar.
+
+**Publicar** verifica (dueño administrador, VM apagada, espacio), copia el disco **aplanando la cadena
+de backing files**, sella con `virt-sysprep` y da de alta la fila en `os_templates`. Nunca pisa un
+archivo publicado: el nombre lleva fecha y el viejo se conserva mientras tenga VMs colgadas.
+
+**Armar Windows** lee las ediciones del ISO con `wimlib-imagex` y **deduce** el índice del WIM, la
+carpeta de drivers virtio, la rama y la clave GVLK de la edición elegida — los cuatro parámetros que
+`make-unattend.sh` recibe tecleados, y donde equivocarse no daba ningún síntoma hasta que la imagen
+estaba construida cuarenta minutos después. Al terminar, la VM se apaga sola y la publicación se
+encadena sola.
+
+Todo el trabajo corre en segundo plano con su fila en `template_builds`, así que se puede cerrar el
+diálogo, irse y volver a mirar desde el teléfono. El porqué de cada decisión está en
+**`docs/plantillas.md` §0**; los endpoints, en `docs/api.md` §3.5 y §3.7. Los scripts de `templates/`
+siguen andando y son el camino de rescate cuando el backend no está.
 
 **Las dos familias comparten el mismo seed NoCloud**: un ISO `cidata` con `user-data`,
 `meta-data` y `network-config` que genera el panel por VM. En Linux lo consume `cloud-init`;

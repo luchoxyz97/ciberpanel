@@ -1,5 +1,7 @@
 'use strict'
 
+const path = require('node:path')
+const fsp = require('node:fs/promises')
 const { WebSocketServer } = require('ws')
 const app = require('./app')
 const config = require('./config')
@@ -22,6 +24,7 @@ const authTokens = require('./services/authTokens')
 const trialAccounts = require('./services/trialAccounts')
 const vmProvisioning = require('./services/vmProvisioning')
 const vmAutostart = require('./services/vmAutostart')
+const templateBuild = require('./services/templateBuild')
 const audit = require('./middleware/audit')
 const payments = require('./routes/payments')
 
@@ -66,6 +69,82 @@ async function destrabarOperacionesColgadas () {
 
 destrabarOperacionesColgadas().catch((err) =>
   console.error(`[vm] no se pudieron destrabar las operaciones colgadas: ${err.message}`))
+
+/**
+ * Lo mismo, para los armados de plantilla.
+ *
+ * Un `qemu-img convert` de 12 GB tarda minutos, y el proceso que lo sigue es
+ * este. Si el backend se reinicia en el medio -- un deploy, un `systemctl
+ * restart`-- el hijo muere con el y la fila queda en `convirtiendo` para
+ * siempre. Eso no solo miente en la pantalla: bloquea TODAS las publicaciones
+ * siguientes, porque el preflight rechaza cuando hay una activa.
+ *
+ * No hay margen de 15 minutos como en las VMs: aca no puede haber otro proceso
+ * trabajando: el trabajo corre DENTRO de este backend, asi que si el backend
+ * acaba de arrancar, no hay ninguno vivo. Y se borra el `.parcial`, que son
+ * gigabytes de un archivo que ya no le sirve a nadie.
+ */
+async function destrabarArmadosColgados () {
+  const colgados = await db('template_builds')
+    .whereNotIn('state', ['listo', 'error'])
+    .select('id', 'state', 'image_path')
+
+  for (const build of colgados) {
+    await db('template_builds').where({ id: build.id }).update({
+      state: 'error',
+      error: `El backend se reinició mientras el armado estaba en "${build.state}"`,
+      finished_at: db.fn.now()
+    })
+    console.warn(`[plantilla] el armado ${build.id} quedó a medio camino en "${build.state}": se marcó como fallido`)
+  }
+
+  // Los `.parcial` se barren por directorio y no por fila: si el proceso murio
+  // antes de escribir `image_path`, la fila no sabe que archivo dejo.
+  const dir = config.infra.templatesPath
+  const restos = await fsp.readdir(dir).catch(() => [])
+  for (const archivo of restos.filter((f) => f.endsWith('.parcial'))) {
+    await fsp.unlink(path.join(dir, archivo)).catch(() => {})
+    console.warn(`[plantilla] se borró el resto de un armado interrumpido: ${archivo}`)
+  }
+}
+
+destrabarArmadosColgados().catch((err) =>
+  console.error(`[plantilla] no se pudieron destrabar los armados colgados: ${err.message}`))
+
+/**
+ * Vigilante de los armados desatendidos de Windows.
+ *
+ * Windows Setup no reporta progreso hacia afuera, asi que no hay nada que
+ * sondear adentro del huesped. Lo que si hay es un final inequivoco: `setup.ps1`
+ * cierra con `sysprep /generalize /shutdown`, o sea que **el apagado del dominio
+ * ES la señal** -- la misma que `templates/README.md` le indica mirar al
+ * operador hoy--. Cuando llega, el build encadena solo con la publicacion.
+ *
+ * `setTimeout` encadenado y no `setInterval`, por el mismo motivo que el ciclo
+ * de cobro y el barrido de prueba: la pasada que detecta el apagado NO vuelve
+ * enseguida -- se queda adentro de `qemu-img convert`, que son minutos--, y con
+ * `setInterval` la siguiente entraria a publicar el mismo build otra vez.
+ *
+ * Un minuto de intervalo: contra una instalacion de cuarenta minutos, esperar
+ * hasta sesenta segundos de mas para arrancar la publicacion no se nota, y
+ * sondear mas seguido es despertar al proceso para preguntar por algo que casi
+ * nunca cambio.
+ */
+const BUILD_WATCH_MS = 60_000
+let buildWatchTimer = null
+
+async function runBuildWatch () {
+  try {
+    const avanzados = await templateBuild.vigilarBuilds()
+    if (avanzados) console.log(`[plantilla] ${avanzados} armado(s) avanzaron de fase`)
+  } catch (err) {
+    console.error(`[plantilla] el vigilante de armados fallo: ${err.message}`)
+  } finally {
+    buildWatchTimer = setTimeout(runBuildWatch, BUILD_WATCH_MS)
+  }
+}
+
+buildWatchTimer = setTimeout(runBuildWatch, BUILD_WATCH_MS)
 
 // Que las VMs encendidas vuelvan solas si se reinicia el host. Solo agrega la
 // bandera, nunca la saca: el porque esta en `services/vmAutostart.js`.
@@ -707,6 +786,7 @@ async function shutdown (signal) {
   if (networkTimer) clearTimeout(networkTimer)
   if (mailTimer) clearTimeout(mailTimer)
   if (trialSweepTimer) clearTimeout(trialSweepTimer)
+  if (buildWatchTimer) clearTimeout(buildWatchTimer)
   clearInterval(consoleSweep)
   clearInterval(tokenPruneTimer)
   clearInterval(paymentSweepTimer)

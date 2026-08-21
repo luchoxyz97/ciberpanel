@@ -392,6 +392,123 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /templates/builds:
+    get:
+      tags: [templates]
+      summary: Armados de plantilla, en curso o recientes
+      description: |
+        Requiere `templates.write`. Con `active=true` devuelve solo lo que esta
+        corriendo; sin el parametro, los ultimos 20.
+
+        Existe porque el trabajo dura minutos y no vive en el request: se puede
+        cerrar el dialogo, irse y volver a mirar desde otro dispositivo.
+      parameters:
+        - name: active
+          in: query
+          schema: { type: string, enum: ['true'] }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/TemplateBuild' }
+    post:
+      tags: [templates]
+      summary: Armar una plantilla Windows desatendida
+      description: |
+        Requiere `templates.write`. Crea la VM de armado (`plantilla-<slug>`,
+        duenio el actor, sin cargo), genera el ISO de respuestas y la arranca.
+
+        Responde **202**: Windows Setup no reporta progreso hacia afuera, asi que
+        lo que se sigue es la fase y el apagado del dominio. Al apagarse, el
+        backend encadena la publicacion solo.
+
+        `product_key` es opcional cuando la edicion elegida tiene GVLK conocida.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, iso, index]
+              properties:
+                name: { type: string, maxLength: 128 }
+                iso: { type: string }
+                index: { type: integer, minimum: 1 }
+                product_key: { type: string, maxLength: 64 }
+                vcpus: { type: integer, minimum: 1, maximum: 64 }
+                memory_mb: { type: integer, minimum: 1024 }
+                disk_gb: { type: integer, minimum: 20 }
+      responses:
+        '202':
+          description: El armado arranco
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/TemplateBuild' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /templates/builds/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [templates]
+      summary: Estado de un armado
+      description: 'Requiere: `templates.write`. Es lo que alimenta la barra de progreso.'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/TemplateBuild' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /templates/isos/{filename}/editions:
+    parameters:
+      - name: filename
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [templates]
+      summary: Ediciones que trae un ISO de instalacion de Windows
+      description: |
+        Requiere `templates.write`. Monta el ISO de solo lectura y lee
+        `install.wim` (o `install.esd`) con `wimlib-imagex`. Tarda segundos.
+
+        Por cada edicion devuelve tres campos DEDUCIDOS -- `rama`, `virtio_dir` y
+        `gvlk` --, que son tres de los cuatro argumentos que
+        `templates/make-unattend.sh` recibe tecleados.
+
+        `gvlk` puede venir `null` y eso no es un error: la clave va con la
+        EDICION y no con el nombre del ISO, y lo que no esta en la tabla no se
+        inventa. Una clave equivocada hace abortar al instalador con un error que
+        no apunta a la clave.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/WindowsEdition' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /templates/{id}:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -648,6 +765,145 @@ paths:
       summary: Descargar un .rdp preconfigurado (Fase 4)
       responses: { '501': { $ref: '#/components/responses/NotImplemented' } }
 
+  /vms/{id}/prepare-template:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [vms, templates]
+      summary: Montarle a la VM el kit de aprovisionamiento
+      description: |
+        Requiere `templates.write`. Genera un ISO con lo que el panel necesita
+        adentro -- `cloud-init` o `cloudbase-init`, el guest agent, y en Windows
+        los drivers virtio --, lo monta y enciende la VM.
+
+        Devuelve el comando a correr adentro. **No se dispara solo a proposito**:
+        el canal que lo haria, el guest agent, es una de las cosas que el kit
+        instala, asi que en la VM donde hace falta no esta.
+
+        Los dos kits terminan APAGANDO la maquina (`sysprep /generalize
+        /shutdown` en Windows, `poweroff` en Linux). Ese apagado es la senial de
+        que se puede publicar.
+      responses:
+        '200':
+          description: Kit montado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      kit_iso_path: { type: string }
+                      os_family: { type: string, enum: [linux, windows] }
+                      comando: { type: string }
+                      ya_estaba_encendida: { type: boolean }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /vms/{id}/type:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [vms]
+      summary: Teclear adentro de la VM por send-key
+      description: |
+        Requiere `console.own` o `console.all` -- es MENOS poder que abrir la
+        consola VNC, que ya permite teclear lo mismo a mano.
+
+        Funciona sin red, sin puertos y sin agente, que es exactamente la
+        situacion de una VM recien instalada. Asume teclado en-US.
+
+        Un caracter que no se puede tipear con esa distribucion devuelve 400 y no
+        se manda NADA: omitirlo en silencio haria llegar un comando al que le
+        falta una letra, y el error que vuelve de adentro no se pareceria a la
+        causa.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text: { type: string, maxLength: 256 }
+                key: { type: string, enum: [enter, tab, esc, backspace, win-r] }
+      responses:
+        '200': { description: Enviado }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { description: La VM tiene que estar encendida }
+
+  /vms/{id}/publish-template/preview:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [vms, templates]
+      summary: Se puede publicar esta VM como plantilla?
+      description: |
+        Requiere `templates.write`. No escribe nada.
+
+        `problemas` bloquea; `avisos` no, y es lo que hace util la pantalla: dice
+        que le FALTA a la imagen -- cloud-init, el guest agent, sysprep, los
+        drivers virtio -- antes de que la plantilla salga al catalogo.
+
+        `sugerido` sale de `virt-inspector` y llena el formulario solo.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/PublishPreflight' }
+
+  /vms/{id}/publish-template:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [vms, templates]
+      summary: Publicar el disco de esta VM como plantilla
+      description: |
+        Requiere `templates.write`. Responde **202**: la conversion tarda minutos
+        y se sigue por `GET /templates/builds/{id}`.
+
+        El body son los campos de `os_templates` MENOS `image_path`, que es
+        justamente lo que este endpoint viene a no pedirle a nadie: la ruta la
+        decide el servidor.
+
+        Solo se publican VMs de cuentas administradoras: el disco de un cliente
+        se convertiria en la base de todas las VMs futuras, y una vez que hay
+        hijas colgando del backing file no hay vuelta atras.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, os_family, provisioner, min_disk_gb, min_memory_mb]
+              properties:
+                name: { type: string, maxLength: 128 }
+                os_family: { type: string, enum: [linux, windows] }
+                os_variant: { type: string, nullable: true }
+                windows_branch: { type: string, enum: [client, server], nullable: true }
+                provisioner: { type: string, enum: [cloud-init, cloudbase-init, none] }
+                min_disk_gb: { type: integer, minimum: 1 }
+                min_memory_mb: { type: integer, minimum: 256 }
+                default_user: { type: string, nullable: true }
+                enabled: { type: boolean }
+                replace_template_id:
+                  type: integer
+                  nullable: true
+                  description: |
+                    Republicar sobre una fila existente. Escribe un archivo NUEVO
+                    y le cambia el `image_path`: el anterior NO se borra, porque
+                    las VMs ya creadas cuelgan de el.
+      responses:
+        '202':
+          description: La publicacion arranco
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/TemplateBuild' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /audit:
     get:
       tags: [audit]
@@ -850,6 +1106,91 @@ components:
             vcpus: { type: [integer, 'null'] }
             memory_mb: { type: [integer, 'null'] }
             disk_gb: { type: [integer, 'null'] }
+
+    TemplateBuild:
+      type: object
+      description: |
+        Un armado de plantilla. Existe porque el trabajo dura minutos y no puede
+        vivir en el request: este panel se administra desde el telefono, donde la
+        pantalla se bloquea y la conexion se corta.
+      properties:
+        id: { type: integer }
+        kind: { type: string, enum: [publicacion, build_windows] }
+        vm_id: { type: integer, nullable: true }
+        vm_name: { type: string, nullable: true }
+        template_id: { type: integer, nullable: true }
+        state:
+          type: string
+          enum: [instalando, preparando, convirtiendo, sellando, publicando, listo, error]
+          description: |
+            Solo hay una a la vez, porque `qemu-img convert` compite por el unico
+            disco del host. `instalando` NO cuenta como disco ocupado: ahi Windows
+            se instala adentro de su VM y no hay conversion.
+        percent:
+          type: integer
+          description: |
+            Solo tiene sentido durante `convirtiendo` (sale de `qemu-img -p`).
+            Durante `instalando` es 0 y no hay forma honesta de estimarlo:
+            Windows Setup no reporta nada hacia afuera.
+        detail: { type: string, nullable: true }
+        error: { type: string, nullable: true }
+        image_path: { type: string, nullable: true }
+        size_bytes: { type: integer, nullable: true }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time, nullable: true }
+
+    WindowsEdition:
+      type: object
+      description: Una edicion adentro de un ISO, con la rama, los drivers y la clave ya deducidos.
+      properties:
+        index: { type: integer, description: 'Indice del WIM: el 2do argumento de make-unattend.sh' }
+        name: { type: string }
+        edition_id: { type: string, nullable: true }
+        rama:
+          type: string
+          enum: [client, server]
+          description: 'De `Installation Type` del WIM, no adivinada del nombre. «Server Core» es rama server.'
+        build: { type: integer, nullable: true }
+        virtio_dir:
+          type: string
+          nullable: true
+          description: |
+            De la version y el build. Windows 11 declara `Major Version: 10` igual
+            que Windows 10; lo unico que los separa es el build (22000 es el corte).
+        virtio_disponible:
+          type: boolean
+          description: |
+            El ISO de virtio de ESTE host trae drivers para esa version. Sin
+            ellos, WinPE no ve el disco y el instalador se planta en «no drives
+            found» -- media hora despues y sin decir por que.
+        gvlk:
+          type: string
+          nullable: true
+          description: |
+            Clave GVLK publica de la edicion. NO es una licencia. `null` cuando no
+            esta en la tabla: se pide a mano en vez de inventarla.
+        probado: { type: boolean, description: 'El desatendido esta probado en esta familia.' }
+
+    PublishPreflight:
+      type: object
+      properties:
+        problemas: { type: array, items: { type: string }, description: 'Bloquean la publicacion.' }
+        avisos: { type: array, items: { type: string }, description: 'Que le falta a la imagen. No bloquean.' }
+        sugerido:
+          type: object
+          nullable: true
+          description: 'Leido del disco con virt-inspector: llena el formulario solo.'
+        disco:
+          type: object
+          properties:
+            virtual_gb: { type: integer, nullable: true }
+            asignado_bytes: { type: integer, nullable: true }
+            tiene_backing_file: { type: boolean }
+        espacio:
+          type: object
+          properties:
+            libre_bytes: { type: integer, nullable: true }
+            alcanza: { type: boolean, nullable: true }
 
     Template:
       type: object

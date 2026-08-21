@@ -364,6 +364,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
     </details>
     <details class="book" open><summary>Operación</summary>
       <a href="#capacidad">Capacidad y plantillas</a>
+      <a href="#armar-plantillas">Armar una plantilla</a>
       <a href="#ajustes">Ajustes y auditoría</a>
       <a href="#certificado">Certificado TLS</a>
       <a href="#emergencias">Si me quedé afuera</a>
@@ -1321,7 +1322,65 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
     <p>Este servidor <strong>no tiene swap</strong>. Vender memoria que no existe no pone las cosas lentas: hace que el sistema <strong>mate la VM de un cliente</strong>, de golpe y sin aviso. Si alguna vez hace falta, agregá swap primero.</p>
   </div>
   <p>«Disco prometido» y «espacio libre» no son lo mismo: los discos se crean vacíos y crecen a medida que el cliente escribe. Por eso hay dos controles y los dos hacen falta.</p>
-  <p><strong>Plantillas</strong> son las imágenes base. Cada una define familia, usuario administrativo por defecto y cómo se siembra la contraseña en el primer arranque.</p>
+  <p><strong>Plantillas</strong> son las imágenes base. Cada una define familia, usuario administrativo por defecto y cómo se siembra la contraseña en el primer arranque. Para <strong>armar una nueva</strong>, ver <a href="#armar-plantillas">Armar una plantilla</a>.</p>
+</section>
+
+<section id="armar-plantillas">
+  <span class="eyebrow">Operación</span>
+  <h2>Armar una plantilla</h2>
+  <p>El catálogo no está limitado a lo que se puede descargar ya hecho. Cualquier sistema que se pueda instalar en una máquina virtual puede terminar siendo una plantilla: <strong>Windows 7, 8.1, 10, 11, Server, Debian, Mint, lo que sea</strong>. No hace falta entrar al servidor por consola.</p>
+
+  <div class="cards">
+    <div class="card"><b>Cualquier sistema, a mano</b><span>Máquina vacía + ISO, instalás por la consola, <b>Preparar</b> y <b>Publicar</b>. Es el único camino para Windows 7 y 8.1, y funciona para todo.</span></div>
+    <div class="card"><b>Windows, solo</b><span><b>Plantillas → Armar Windows</b>. Elegís el ISO y la edición, y se instala sin que nadie apriete nada. Cubre 10, 11 y Server.</span></div>
+    <div class="card"><b>Un .qcow2 que ya tenés</b><span><b>Plantillas → Nueva</b>, indicando la ruta del archivo en el servidor.</span></div>
+  </div>
+
+  <h3>Instalado a mano</h3>
+  <ol>
+    <li>Creá una <strong>máquina vacía</strong> y montale el ISO del sistema.</li>
+    <li>Instalalo por la <strong>consola</strong>, como lo harías en una computadora.</li>
+    <li>Apagala, y en su ficha apretá <strong>Preparar para plantilla</strong>.</li>
+    <li>El panel le monta un CD y te muestra <strong>un comando</strong>. Corrélo adentro — o apretá <strong>«Tecleármelo adentro»</strong> y lo escribe él.</li>
+    <li>Esperá: <strong>la máquina se apaga sola</strong> cuando termina.</li>
+    <li>Apretá <strong>Publicar como plantilla</strong>.</li>
+  </ol>
+
+  <div class="note info"><span class="t">Por qué hay que correr un comando y no lo hace todo el panel</span>
+    <p>Una máquina instalada a mano no trae el <strong>agente</strong> que el panel usa para hablar con ella, y el agente es justamente una de las cosas que ese comando instala. En la máquina donde hace falta, todavía no está. Por eso el botón «Tecleármelo adentro» escribe por el <strong>teclado virtual</strong>: funciona aunque la máquina no tenga red, ni puertos, ni agente.</p>
+  </div>
+
+  <div class="note warn"><span class="t">El apagado es la señal</span>
+    <p>Cuando el comando termina, la máquina <strong>se apaga sola</strong>. No hay un cartel que diga «listo»: ese apagado <em>es</em> el aviso, tanto en Windows como en Linux. Si en cambio te quedás mirando una pantalla quieta, algo se plantó — entrá por la consola y mirá.</p>
+  </div>
+
+  <h3>Windows desatendido</h3>
+  <p>Elegís el ISO y el panel te muestra <strong>qué ediciones trae adentro</strong>. Al elegir una, todo lo demás lo completa él: la rama, los drivers que corresponden y la clave de instalación. Después crea una máquina de armado —<strong>sin cargo</strong>—, la arranca, y Windows se instala solo. Son unos 40 minutos, casi todo de espera; podés mirarlo por la consola desde el aviso que queda en la pantalla de Plantillas.</p>
+  <p>Al terminar, la máquina se apaga sola y <strong>la plantilla se publica sin que tengas que hacer nada más</strong>. La máquina de armado queda ahí por si querés revisarla: borrala vos cuando no la necesites.</p>
+
+  <div class="note info"><span class="t">La clave de producto no es una licencia</span>
+    <p>El instalador de Windows <strong>exige</strong> una clave, y una vacía lo hace abortar. La que usa el panel es la clave genérica que Microsoft publica para instalar medios de volumen. <strong>Activar Windows sigue siendo cosa del dueño de la máquina.</strong> Si la edición que elegiste no está en la lista del panel, te la va a pedir: pegala vos en vez de arriesgar una equivocada, porque una clave que no corresponde hace fallar la instalación con un error que no habla de la clave.</p>
+  </div>
+
+  <h3>Lo que el panel te avisa antes de publicar</h3>
+  <p>Antes de convertir el disco en plantilla, el panel lo <strong>mira por dentro</strong> y te dice qué le falta. Estos avisos no te frenan: te dejan decidir con la información delante.</p>
+  <div class="tw"><table>
+    <tr><th>Aviso</th><th>Qué significa para tus clientes</th></tr>
+    <tr><td>No trae <code>cloud-init</code> / <code>cloudbase-init</code></td><td>Las máquinas que salgan de esta plantilla arrancan <strong>sin IP y sin contraseña</strong> puestas por el panel. Hay que prepararla.</td></tr>
+    <tr><td>No trae el agente de invitado</td><td>El panel no va a poder ver adentro de esas máquinas ni confirmar que la red quedó bien.</td></tr>
+    <tr><td>Windows sin <code>sysprep</code></td><td>Todas las máquinas creadas van a compartir la misma identidad de Windows.</td></tr>
+    <tr><td>Windows sin drivers virtio</td><td><strong>El más caro:</strong> esas máquinas no van a poder arrancar. Y el síntoma no se parece a un problema de plantilla, se parece a una máquina rota.</td></tr>
+  </table></div>
+
+  <div class="note danger"><span class="t">No se publica el disco de un cliente</span>
+    <p>Solo se pueden publicar máquinas de <strong>cuentas administradoras</strong>. El disco de un cliente pasaría a ser la base de <em>todas</em> las máquinas que se creen después — con sus archivos, sus claves y su historial adentro—, y una vez que hay máquinas colgando de esa imagen <strong>no hay vuelta atrás</strong>.</p>
+  </div>
+
+  <div class="note ok"><span class="t">Publicar de nuevo no pisa nada</span>
+    <p>Cuando publicás una versión nueva de una plantilla que ya tiene máquinas creadas, el archivo anterior <strong>se conserva</strong>: esas máquinas dependen de él. El panel escribe uno nuevo con la fecha en el nombre. Sobrescribir el viejo las rompería a todas, en silencio.</p>
+  </div>
+
+  <p>La publicación tarda varios minutos. <strong>Podés cerrar la ventana e irte</strong>: el trabajo sigue solo y lo volvés a ver desde el aviso de la pantalla de Plantillas, incluso desde otro dispositivo.</p>
 </section>
 
 <section id="ajustes">

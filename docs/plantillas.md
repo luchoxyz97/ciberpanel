@@ -1,9 +1,11 @@
 # Plantillas de sistema operativo
 
-> **¿Buscás los comandos para armar una?** Están en **`templates/README.md`**, al lado de los
-> scripts. Este documento es el que explica **por qué** cada paso es como es: por qué las VMs
-> Windows no reciben `network-config`, por qué hace falta la clave GVLK, cómo se configura la red en
-> el primer arranque y qué mirar cuando una plantilla no anda.
+> **¿Solo querés armar una?** Se hace **desde el panel** y no hace falta consola del host: ver
+> §0. Los comandos de los scripts —el camino de rescate— están en **`templates/README.md`**.
+>
+> Este documento es el que explica **por qué** cada paso es como es: por qué las VMs Windows no
+> reciben `network-config`, por qué hace falta la clave GVLK, cómo se configura la red en el primer
+> arranque y qué mirar cuando una plantilla no anda.
 
 Una **plantilla** es un archivo `.qcow2` en `/var/lib/libvirt/templates` que el panel clona
 (con *backing file*, no copia completa) cada vez que se crea una VM. La configuración
@@ -16,8 +18,8 @@ Ese seed es un ISO con etiqueta `cidata` que contiene `user-data`, `meta-data` y
 
 | Familia | Agente dentro de la imagen | Se instala |
 |---|---|---|
-| Linux | `cloud-init` | ya viene en las imágenes cloud oficiales |
-| Windows | `cloudbase-init` | lo instala el script de build |
+| Linux | `cloud-init` | ya viene en las imágenes cloud oficiales; en una instalada a mano lo pone el kit |
+| Windows | `cloudbase-init` | lo instala el kit del panel, o el script de build |
 
 Las dos familias comparten el **mismo** mecanismo de seed, así que el backend tiene una sola
 ruta de código (`src/services/cloudInit.js`).
@@ -28,6 +30,92 @@ ruta de código (`src/services/cloudInit.js`).
 > a medio reclonar con la IP todavía asignada— se evita construyendo el disco y el seed nuevos
 > **al lado** de los viejos y cambiándolos con `rename(2)`. Detalle en el README, sección
 > «Reinstalar el sistema operativo».
+
+---
+
+## 0. Armarlas desde el panel
+
+Desde el **2026-08-20** una plantilla se arma sin consola del host. Lo que sigue en las secciones 1 y
+2 son los scripts, que siguen siendo el camino de rescate cuando el backend no está y la referencia de
+la que salió el porte. Lo que cambia es cuál es el camino normal.
+
+**Por qué se hizo.** Los scripts alcanzaban para cinco plantillas. No alcanzan para un **catálogo**
+—Windows 7, 8.1, 10, 11, Server, Debian, Mint—, que es lo que hace vendible al panel. Y para 7 y 8.1
+los scripts nunca sirvieron: no hay imagen cloud y el desatendido de la sección 2 no los cubre.
+
+### Dos recorridos, un solo final
+
+**A. Cualquier sistema, instalado a mano.** Es el único camino para 7 y 8.1, y funciona para todo.
+
+1. VM vacía + ISO montado, instalar por la consola VNC como siempre.
+2. Ficha de la VM → **Preparar para plantilla**. El panel arma un ISO con el kit
+   (`services/templateKit.js`) y lo monta: en Windows es el `templates/payload/` entero, en Linux un
+   `setup.sh` que instala `cloud-init` y `qemu-guest-agent`, fija el datasource **NoCloud** y agrega
+   `console=ttyS0`.
+3. Correr el comando adentro. El botón **«Tecleármelo adentro»** lo manda por `virsh send-key`
+   (`services/vmTyping.js`), que funciona **sin red, sin puertos y sin agente** — que es exactamente
+   la situación de una VM recién instalada.
+4. **La VM se apaga sola.** Ese apagado es la señal, igual en las dos familias.
+5. **Publicar como plantilla.**
+
+**B. Windows desatendido.** Plantillas → **Armar Windows**. Cubre 10, 11 y Server.
+
+El panel lee las ediciones del ISO y **deduce los cuatro parámetros** que la sección 2 le pide
+tecleados al operador: índice del WIM, carpeta de drivers virtio, rama y clave GVLK. Al terminar, la
+VM se apaga sola y el backend **encadena la publicación solo**.
+
+### Por qué el kit no se dispara solo
+
+Podría intentarse por el guest agent. Pero el agente es una de las cosas que el kit **instala**: en la
+VM donde hace falta, no está. Y en la rama cliente ya está comprobado que ni `FirstLogonCommands` ni
+`SetupComplete.cmd` son confiables (§2). Disparar a mano no es un atajo: es el mecanismo que funciona.
+
+### Qué deduce el panel, y de dónde
+
+| Dato | De dónde sale | Qué reemplaza |
+|---|---|---|
+| Rama | `Installation Type` del WIM (`Client` / `Server` / `Server Core`) | El 5º argumento de `make-unattend.sh`, que si no se pasaba se **adivinaba** del nombre de la carpeta de drivers |
+| Carpeta virtio | Versión mayor/menor y **build** | El 3er argumento |
+| Clave GVLK | `Edition ID` | El 4º argumento |
+| Índice del WIM | La edición elegida del desplegable | El 2º argumento |
+
+**Windows 11 declara `Major Version: 10`**, igual que Windows 10; lo único que los separa es el build
+(22000 es el corte). Y la carpeta virtio se **valida contra las que el ISO de virtio del host
+realmente trae**: si falta, el panel frena antes en vez de dejar que el instalador se plante en «no
+drives found» media hora después.
+
+> **La trampa del nombre del ISO, resuelta sola.** La tabla de GVLK de §«Claves GVLK» advierte que la
+> clave va con la **edición** y no con el nombre del archivo. El panel la busca por `Edition ID`, así
+> que en el medio `..._iot_enterprise_ltsc_...` le pone al índice 1 (`EnterpriseS`) la clave correcta
+> y al índice 2 (`IoTEnterpriseS`) **ninguna**: pide que la peguen. Lo que no está en la tabla no se
+> inventa — una clave equivocada hace abortar al instalador con un error que no apunta a la clave.
+
+### Qué se comprueba antes de publicar
+
+El preflight (`services/templatePublish.js`) mira el disco y **explica**. Bloquean: dueño que no es
+administrador, VM encendida, otra publicación en curso, falta de espacio. Avisan sin bloquear: falta
+de `cloud-init`/`cloudbase-init`, falta del guest agent, Windows sin rastro de `sysprep`, y Windows
+**sin drivers virtio** — el aviso más caro, porque el panel le da disco virtio a todos los clones y la
+VM nueva arrancaría en pantalla azul, un síntoma que no se parece a un problema de plantilla.
+
+> **En Windows, `virt-inspector` no sirve para saber qué hay instalado.** Medido el 2026-08-20 contra
+> `windows-10-ltsc-2021.qcow2` —construida por `payload/setup.ps1`, o sea que tiene cloudbase-init,
+> virtio y el agente— devuelve cinco entradas y **tres son GUIDs crudos**: para los productos
+> instalados por MSI no resuelve el `DisplayName`. Detectar por ahí habría puesto «esta imagen no trae
+> cloudbase-init» en **todas** las plantillas Windows del panel. Lo estable son los directorios que
+> dejan los instaladores: `Cloudbase Solutions`, `Qemu-ga`, `Virtio-Win`. En Linux la base de paquetes
+> sí sirve, con una salvedad: `cloud-guest-utils` y `qemu-utils` **no** son `cloud-init` ni
+> `qemu-guest-agent`, y contarlos daría por buena una plantilla que arranca sin IP.
+
+### Qué hace la publicación
+
+`qemu-img convert` a una copia —nunca sobre el disco de la VM origen—, que además **aplana la cadena
+de backing files**; después `virt-sysprep` con una lista explícita de operaciones; después un `rename`
+atómico y el alta en `os_templates`. El detalle de cada decisión está en el docblock de
+`services/templatePublish.js` y en `docs/api.md` §3.7.
+
+La advertencia de **nunca pisar un `.qcow2` publicado** (§«Publicar una versión nueva») sigue valiendo
+y ahora la aplica el panel solo: el nombre lleva fecha y sufijo, y el archivo viejo se conserva.
 
 ---
 

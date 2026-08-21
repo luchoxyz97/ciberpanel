@@ -43,7 +43,28 @@ apt-get install -y -qq \
   mariadb-server \
   nftables conntrack iproute2 bridge-utils \
   nginx \
-  curl ca-certificates git rsync
+  curl ca-certificates git rsync \
+  libguestfs-tools genisoimage wimtools libxml2-utils
+
+# Las cuatro ultimas no son opcionales, aunque el panel arranque sin ellas:
+#
+#   libguestfs-tools  Mirar y escribir ADENTRO del disco de una VM apagada. Es
+#                     como el panel le pone la contrasena a un Windows recien
+#                     clonado (`windowsFirstBoot.js`), como detecta el sistema
+#                     operativo de una VM que no tiene agente (`osInspect.js`) y
+#                     como sella una imagen al publicarla como plantilla.
+#                     Faltaba desde siempre en este script: en el host original
+#                     entro como dependencia de otra cosa, y una instalacion
+#                     nueva se quedaba sin credenciales de Windows sin que nada
+#                     lo dijera hasta que un cliente no podia entrar.
+#   genisoimage       Arma el seed NoCloud y el kit de plantilla. Hoy lo arrastra
+#                     `cloud-image-utils`, pero depender de eso es depender de
+#                     una dependencia ajena que puede cambiar.
+#   wimtools          Lee que ediciones trae un ISO de Windows, para el armado
+#                     desatendido desde el panel.
+#   libxml2-utils     `xmllint`. Valida el answer file ANTES de empaquetarlo:
+#                     Windows Setup rechaza uno mal formado en silencio y para
+#                     enterarse hay que mirar el VNC media hora despues.
 
 # Node 22: el del repositorio de Debian es mas viejo que lo que pide el backend
 # (usa `node --watch` y APIs recientes). Se instala desde NodeSource.

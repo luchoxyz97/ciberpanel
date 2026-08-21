@@ -1,0 +1,71 @@
+WIM Information:
+----------------
+Path:           /tmp/tmp.x1qkQK4elI/sources/install.wim
+GUID:           0x92a0db5dbbbda944bb33b675faace463
+Version:        68864
+Image Count:    2
+Compression:    LZX
+Chunk Size:     32768 bytes
+Part Number:    1/1
+Boot Index:     0
+Size:           3927785874 bytes
+Attributes:     Relative path junction
+
+Available Images:
+-----------------
+Index:                  1
+Name:                   Windows 10 Enterprise LTSC 2021
+Description:            Windows 10 Enterprise LTSC 2021
+Display Name:           Windows 10 Enterprise LTSC
+Display Description:    Windows 10 Enterprise LTSC
+Directory Count:        25505
+File Count:             88539
+Total Bytes:            13557566813
+Hard Link Bytes:        5767622755
+Creation Time:          Wed Oct 06 14:04:00 2021 UTC
+Last Modification Time: Wed Oct 06 18:05:56 2021 UTC
+Architecture:           x86_64
+Product Name:           Microsoft® Windows® Operating System
+Edition ID:             EnterpriseS
+Installation Type:      Client
+Product Type:           WinNT
+Product Suite:          Terminal Server
+Languages:              en-US 
+Default Language:       en-US
+System Root:            WINDOWS
+Major Version:          10
+Minor Version:          0
+Build:                  19041
+Service Pack Build:     1288
+Service Pack Level:     0
+Flags:                  EnterpriseS
+WIMBoot compatible:     no
+
+Index:                  2
+Name:                   Windows 10 IoT Enterprise LTSC 2021
+Description:            Windows 10 IoT Enterprise LTSC 2021
+Display Name:           Windows 10 IoT Enterprise LTSC
+Display Description:    Windows 10 IoT Enterprise LTSC
+Directory Count:        25505
+File Count:             88540
+Total Bytes:            13560468900
+Hard Link Bytes:        5767622755
+Creation Time:          Wed Oct 06 14:06:10 2021 UTC
+Last Modification Time: Wed Oct 06 18:06:17 2021 UTC
+Architecture:           x86_64
+Product Name:           Microsoft® Windows® Operating System
+Edition ID:             IoTEnterpriseS
+Installation Type:      Client
+Product Type:           WinNT
+Product Suite:          Terminal Server
+Languages:              en-US 
+Default Language:       en-US
+System Root:            WINDOWS
+Major Version:          10
+Minor Version:          0
+Build:                  19041
+Service Pack Build:     1288
+Service Pack Level:     0
+Flags:                  IoTEnterpriseS
+WIMBoot compatible:     no
+

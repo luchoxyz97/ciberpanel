@@ -48,11 +48,20 @@ const config = require('../config')
 // sistema operativo" sobre una VM que si lo tiene.
 const INSPECT_TIMEOUT_MS = 120_000
 
-function runInspector (domain) {
+function runInspector (domain, { conAplicaciones = false } = {}) {
   return new Promise((resolve, reject) => {
     execFile(
       'virt-inspector',
-      ['-c', config.infra.libvirtUri, '-d', domain, '--no-applications', '--no-icon'],
+      [
+        '-c', config.infra.libvirtUri, '-d', domain,
+        // El listado de aplicaciones cuesta leer la base de paquetes entera
+        // (dpkg/rpm, o las claves de desinstalacion del registro en Windows), asi
+        // que se pide SOLO cuando alguien lo va a mirar: hoy, el preflight de
+        // publicacion de plantillas, que necesita saber si adentro hay
+        // cloud-init, cloudbase-init y el guest agent.
+        ...(conAplicaciones ? [] : ['--no-applications']),
+        '--no-icon'
+      ],
       { timeout: INSPECT_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024 },
       (err, stdout, stderr) => {
         if (err) return reject(new Error(`virt-inspector ${domain} fallo: ${String(stderr || err.message).trim()}`))
@@ -111,19 +120,37 @@ function parseInspectorXml (xml) {
 }
 
 /**
+ * Nombres de los paquetes instalados, en minusculas.
+ *
+ * Se devuelven crudos y sin interpretar: quien pregunta es el que sabe que esta
+ * buscando. En Linux son nombres de paquete (`cloud-init`, `qemu-guest-agent`) y
+ * en Windows los nombres de las entradas de desinstalacion del registro
+ * (`Cloudbase-Init`, `Virtio-win-driver-installer`), asi que la comparacion util
+ * es por SUBCADENA y no por igualdad.
+ */
+function parseAplicaciones (xml) {
+  if (!xml) return []
+  return [...xml.matchAll(/<application>[\s\S]*?<name>([^<]*)<\/name>/g)]
+    .map((m) => m[1].trim().toLowerCase())
+    .filter(Boolean)
+}
+
+/**
  * Inspecciona el disco de una VM. Devuelve `null` -- y no lanza -- cuando no hay
  * sistema operativo que encontrar, que es el caso normal de una VM recien creada
  * y todavia vacia: eso no es un error, es la respuesta.
  */
-async function inspect (domain) {
+async function inspect (domain, { conAplicaciones = false } = {}) {
   let xml
   try {
-    xml = await runInspector(domain)
+    xml = await runInspector(domain, { conAplicaciones })
   } catch (err) {
     console.warn(`[os-inspect] ${domain}: no se pudo inspeccionar el disco -- ${err.message}`)
     return null
   }
-  return parseInspectorXml(xml)
+  const base = parseInspectorXml(xml)
+  if (!base) return null
+  return conAplicaciones ? { ...base, aplicaciones: parseAplicaciones(xml) } : base
 }
 
-module.exports = { inspect, parseInspectorXml }
+module.exports = { inspect, parseInspectorXml, parseAplicaciones }

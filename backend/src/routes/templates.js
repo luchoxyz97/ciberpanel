@@ -11,8 +11,9 @@ const audit = require('../middleware/audit')
 const { authenticate, authorize } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
 const { ApiError } = require('../utils/errors')
-const { ok, created, noContent, asyncHandler, pagination, pageMeta } = require('../utils/http')
+const { ok, created, accepted, noContent, asyncHandler, pagination, pageMeta } = require('../utils/http')
 const { paginationSchema, nonEmptyPatch } = require('../utils/schemas')
+const templateBuild = require('../services/templateBuild')
 
 const router = express.Router()
 router.use(authenticate)
@@ -54,6 +55,20 @@ const createSchema = baseSchema.refine((v) => v.os_family === 'windows' || !v.wi
 const updateSchema = nonEmptyPatch(baseSchema.partial())
 
 
+/**
+ * Armado desatendido. La clave es opcional: si la edicion elegida esta en la
+ * tabla de GVLK publicas se completa sola, y si no, la pantalla la pide.
+ */
+const buildSchema = z.object({
+  name: z.string().min(1).max(128),
+  iso: z.string().min(1).max(255),
+  index: z.number().int().min(1),
+  product_key: z.string().max(64).optional(),
+  vcpus: z.number().int().min(1).max(64).optional(),
+  memory_mb: z.number().int().min(1024).optional(),
+  disk_gb: z.number().int().min(20).optional()
+})
+
 const listQuerySchema = z.object({
   os_family: z.enum(['linux', 'windows']).optional(),
   enabled: z.enum(['true', 'false']).optional()
@@ -89,6 +104,79 @@ async function withFileStatus (row) {
 function defaultProvisioner (osFamily) {
   return osFamily === 'windows' ? 'cloudbase-init' : 'cloud-init'
 }
+
+/**
+ * Estado de los armados de plantilla.
+ *
+ * Va en su propia ruta y ANTES de `/:id` -- si no, Express le pasaria "builds"
+ * como id a la ruta de detalle. Existe porque el trabajo dura minutos y no vive
+ * en el request: la pantalla lo sondea, y sobre todo permite CERRAR el dialogo,
+ * irse, y volver a mirar desde otro dispositivo. Que es el caso normal cuando el
+ * panel se administra desde el telefono.
+ */
+/**
+ * Las ediciones que trae un ISO de instalacion de Windows, con la rama, la
+ * carpeta de drivers virtio y la clave GVLK YA DEDUCIDAS de cada una.
+ *
+ * Es lo que reemplaza a los cuatro argumentos sueltos de `make-unattend.sh`
+ * -- indice del WIM, carpeta de drivers, clave, rama--, donde equivocarse no da
+ * ningun sintoma hasta que la imagen esta construida horas despues.
+ *
+ * Tarda unos segundos: monta el ISO y lee `install.wim`.
+ */
+router.get('/isos/:filename/editions', authorize('templates.write'), asyncHandler(async (req, res) => {
+  return ok(res, await templateBuild.edicionesDisponibles(req.params.filename))
+}))
+
+/**
+ * Lanza una instalacion desatendida de Windows.
+ *
+ * Responde 202: crea la VM de armado, la arranca y se va. Windows Setup no
+ * reporta progreso hacia afuera, asi que lo que se sigue es la fase y el
+ * apagado del dominio -- ver `services/templateBuild.js`.
+ */
+router.post('/builds', authorize('templates.write'), validate(buildSchema), asyncHandler(async (req, res) => {
+  const b = req.body
+  const fila = await templateBuild.iniciarBuildWindows({
+    actorId: req.user.id,
+    isoFilename: b.iso,
+    index: b.index,
+    productKey: b.product_key || null,
+    nombre: b.name,
+    vcpus: b.vcpus,
+    memoryMb: b.memory_mb,
+    diskGb: b.disk_gb
+  })
+
+  await audit.record(req, {
+    action: 'template.build',
+    targetType: 'vm',
+    targetId: fila.vm_id,
+    details: { template_name: b.name, iso: b.iso, index: b.index, build_id: fila.id }
+  })
+  return accepted(res, fila)
+}))
+
+router.get('/builds', authorize('templates.write'), asyncHandler(async (req, res) => {
+  const activos = req.query.active === 'true'
+  const q = db('template_builds')
+    .leftJoin('vms', 'vms.id', 'template_builds.vm_id')
+    .select('template_builds.*', 'vms.name as vm_name')
+    .orderBy('template_builds.id', 'desc')
+  if (activos) q.whereNotIn('template_builds.state', ['listo', 'error'])
+  else q.limit(20)
+  return ok(res, await q)
+}))
+
+router.get('/builds/:id', authorize('templates.write'), asyncHandler(async (req, res) => {
+  const row = await db('template_builds')
+    .leftJoin('vms', 'vms.id', 'template_builds.vm_id')
+    .select('template_builds.*', 'vms.name as vm_name')
+    .where('template_builds.id', Number(req.params.id))
+    .first()
+  if (!row) throw ApiError.notFound(`No existe el armado ${req.params.id}`)
+  return ok(res, row)
+}))
 
 router.get('/', authorize('templates.read'), validate(listQuerySchema, 'query'), asyncHandler(async (req, res) => {
   const q = req.validatedQuery
@@ -164,6 +252,9 @@ router.delete('/:id', authorize('templates.write'), asyncHandler(async (req, res
   }
 
   await db('os_templates').where({ id }).del()
+  // El archivo NO se borra. Puede seguir siendo el backing file de VMs que
+  // nacieron de una version anterior de otra fila -- republicar deja el qcow2
+  // viejo en su lugar justamente por eso-- y borrarlo las rompe en silencio.
   await audit.record(req, { action: 'template.delete', targetType: 'template', targetId: id, details: { name: current.name } })
   return noContent(res)
 }))

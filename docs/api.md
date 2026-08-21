@@ -253,6 +253,10 @@ Una cuenta creada por un administrador nace con `is_trial: false`, al revés que
 | ✅ | `POST /templates` | `templates.write` |
 | ✅ | `PATCH /templates/:id` | `templates.write` |
 | ✅ | `DELETE /templates/:id` | `templates.write` |
+| ✅ | `GET /templates/builds` | `templates.write` |
+| ✅ | `GET /templates/builds/:id` | `templates.write` |
+| ✅ | `POST /templates/builds` | `templates.write` |
+| ✅ | `GET /templates/isos/:filename/editions` | `templates.write` |
 
 **`POST /templates`**
 ```json
@@ -268,6 +272,60 @@ Una cuenta creada por un administrador nace con `is_trial: false`, al revés que
 - `DELETE` borra **solo el registro del catálogo**, nunca el archivo `.qcow2`. Las VMs creadas desde esa plantilla quedan con `template: null`.
 
 > El catálogo arranca **vacío**: `/var/lib/libvirt/templates` existe y está registrado como pool libvirt, pero todavía no se descargó ninguna imagen base.
+
+#### Armar una plantilla desde el panel
+
+`POST /templates` sigue siendo el alta **manual**: registra un `.qcow2` que ya está en el disco del
+host. Lo que sigue es el camino por el que el archivo se produce sin consola, y desemboca en la misma
+tabla.
+
+Son dos recorridos que terminan igual:
+
+1. **Cualquier sistema, instalado a mano.** VM vacía + ISO → `POST /vms/:id/prepare-template` →
+   (opcional) `POST /vms/:id/type` → la VM se apaga sola → `POST /vms/:id/publish-template`.
+2. **Windows desatendido.** `GET /templates/isos/:filename/editions` para elegir edición →
+   `POST /templates/builds` → la VM se instala y se apaga sola → el backend **encadena la publicación
+   solo**, sin otra llamada.
+
+**`GET /templates/isos/:filename/editions`** — monta el ISO de solo lectura y lee `install.wim` (o
+`install.esd`) con `wimlib-imagex`. Tarda segundos. Por cada edición devuelve `index`, `name`,
+`edition_id`, y tres campos **deducidos**: `rama` (de `Installation Type`, no adivinada del nombre),
+`virtio_dir` (de la versión y el build) y `gvlk`. Más `virtio_disponible`, que compara `virtio_dir`
+contra las carpetas que el ISO de virtio del host realmente trae, y `probado`.
+
+Son los cuatro parámetros que `templates/make-unattend.sh` recibe tecleados, y donde equivocarse no
+daba ningún síntoma hasta que la imagen estaba construida horas después.
+
+> **`gvlk` puede venir `null` y eso no es un error.** La clave va con la **edición**, no con el nombre
+> del ISO: el medio `..._iot_enterprise_ltsc_...` tiene dos índices, y el 1 instala `EnterpriseS`
+> mientras el 2 instala `IoTEnterpriseS`, que lleva otra clave. Lo que no está en la tabla no se
+> inventa — una clave equivocada hace abortar al instalador con un error que no apunta a la clave.
+
+**`POST /templates/builds`** → **202**. Crea la VM de armado (`plantilla-<slug>`, dueño el actor,
+`billing_exempt`), genera el ISO de respuestas, arranca y devuelve la fila de `template_builds`.
+
+```json
+{ "name": "Windows Server 2022", "iso": "win2022.iso", "index": 2,
+  "product_key": "VDYBN-...", "vcpus": 8, "memory_mb": 8192, "disk_gb": 40 }
+```
+
+`product_key` es opcional cuando la edición tiene `gvlk` conocida.
+
+**`GET /templates/builds`** — `?active=true` devuelve solo lo que está en curso; sin el parámetro,
+los últimos 20. Es lo que alimenta el banner de la pantalla de Plantillas, y lo que permite cerrar el
+diálogo, irse y volver a mirar desde otro dispositivo.
+
+Las fases de `state` son `instalando` → `preparando` → `convirtiendo` → `sellando` → `publicando` →
+`listo`, más `error`. **Solo hay una a la vez**, porque `qemu-img convert` compite por el único disco
+del host — pero `instalando` **no** cuenta como disco ocupado: ahí Windows se instala adentro de su
+VM y no hay conversión, así que no bloquea publicaciones de otras VMs.
+
+`percent` solo tiene sentido durante `convirtiendo` (sale del progreso de `qemu-img -p`). Durante
+`instalando` es 0 y **no hay forma honesta de estimarlo**: Windows Setup no reporta nada hacia afuera.
+Lo que se ofrece en su lugar es la consola de la VM de armado.
+
+Si el backend se reinicia con un armado en curso, al arrancar la fila pasa a `error` y su `.parcial`
+se borra. Sin eso quedaría en `convirtiendo` para siempre y bloquearía la cola.
 
 ### 3.6 Pool de IPs — `/ip-pool`
 
@@ -319,6 +377,10 @@ Una cuenta creada por un administrador nace con `is_trial: false`, al revés que
 | ✅ | `GET /vms/:id/rdp` | `console.own` / `.all` |
 | ✅ | `GET /vms/:id/usage` | `vms.read.own` / `.all` |
 | ✅ | `POST /vms/:id/edit-preview` | `vms.update.own` / `.all` |
+| ✅ | `POST /vms/:id/prepare-template` | `templates.write` |
+| ✅ | `GET /vms/:id/publish-template/preview` | `templates.write` |
+| ✅ | `POST /vms/:id/publish-template` | `templates.write` |
+| ✅ | `POST /vms/:id/type` | `console.own` / `.all` |
 
 #### Máquinas de prueba
 
@@ -405,6 +467,89 @@ Cuando la familia pasa de `unknown` a un sistema real, además **publica el puer
 porque no hay nada que publicar.
 
 Nunca responde error por no poder detectar: es un `200` con `source: 'none'`.
+
+#### Convertir una VM en plantilla — `/vms/:id/prepare-template` y `/publish-template`
+
+Las dos mitades del camino manual. La primera le mete a la VM lo que el panel necesita; la segunda
+convierte su disco en una plantilla del catálogo. Ver también §3.5.
+
+**`POST /vms/:id/prepare-template`** — genera un ISO con el kit, lo monta en la bandeja `sde`, guarda
+su ruta en `vms.kit_iso_path` y enciende la VM. Devuelve `{ kit_iso_path, os_family, comando }`.
+
+El kit lleva `cloud-init` + `qemu-guest-agent` en Linux, y en Windows el `templates/payload/` entero
+—`cloudbase-init`, drivers virtio, RDP— con su marcador `VPSCP_PAYLOAD`.
+
+**No se dispara solo, y es a propósito**: el canal que lo dispararía, el agente de invitado, es una de
+las cosas que el kit instala. En la VM donde hace falta, no está. Por eso el endpoint devuelve el
+comando en vez de ejecutarlo, y por eso existe `POST /vms/:id/type`.
+
+La ruta se guarda en la fila porque el dominio se **redefine** cada vez que se monta o expulsa un
+medio: sin la columna, montar un ISO después le sacaría el kit a la VM sin que nadie lo pidiera.
+
+Los dos kits terminan **apagando la máquina** (`sysprep /generalize /shutdown` en Windows, `poweroff`
+en Linux). Ese apagado ES la señal de que se puede publicar, igual en las dos familias.
+
+**`POST /vms/:id/type`** — teclea adentro de la VM por `virsh send-key`. `{ "text": "..." }` (máximo
+256 caracteres) o `{ "key": "enter" | "tab" | "esc" | "backspace" | "win-r" }`.
+
+Funciona **sin red, sin puertos y sin agente**, que es exactamente la situación de una VM recién
+instalada. Pide `console.*` y no `templates.write`: es menos poder que abrir la consola VNC, que ya
+permite teclear lo mismo a mano.
+
+Asume teclado **en-US**, el que fija el propio `autounattend.xml`. Un carácter que no se puede tipear
+con esa distribución devuelve **400** y no se manda nada: omitirlo en silencio haría llegar un comando
+al que le falta una letra, y el error que vuelve de adentro no se parecería en nada a la causa.
+
+**`GET /vms/:id/publish-template/preview`** — el veredicto, sin escribir nada:
+`{ problemas[], avisos[], sugerido, disco, espacio }`. Misma forma que `POST /vms/:id/edit-preview`.
+
+`problemas` bloquea: dueño que no es administrador —publicar el disco de un cliente convertiría sus
+archivos y sus claves en la base de todas las VMs futuras—, VM encendida, operación en curso, otra
+publicación activa, o espacio insuficiente.
+
+`avisos` no bloquea y es lo que hace útil la pantalla: qué le **falta** a la imagen. Ausencia de
+cloud-init/cloudbase-init (la plantilla saldría con `provisioner: "none"`, o sea clones sin IP ni
+contraseña), ausencia del guest agent, un Windows sin rastro de `sysprep`, y un Windows **sin drivers
+virtio** — el más caro de los tres, porque el panel le da disco virtio a todos los clones y esa VM
+nueva arrancaría en pantalla azul, un síntoma que no se parece a un problema de plantilla.
+
+> **Cómo se averigua qué trae la imagen, y por qué son dos métodos.** En Linux alcanza con la base de
+> paquetes de `virt-inspector`. **En Windows no sirve**: medido el 2026-08-20 contra
+> `windows-10-ltsc-2021.qcow2` —construida por `payload/setup.ps1`, o sea que tiene todo— el inspector
+> devuelve cinco entradas y tres son **GUIDs crudos**, porque para lo instalado por MSI no resuelve el
+> `DisplayName`. Detectar por ahí habría puesto «esta imagen no trae cloudbase-init» en todas las
+> plantillas Windows del panel. Lo estable son los directorios que dejan los instaladores:
+> `Cloudbase Solutions`, `Qemu-ga`, `Virtio-Win`.
+
+`sugerido` viene de `virt-inspector` y llena el formulario solo: familia, variante, rama, más
+`min_disk_gb` calculado del **tamaño virtual** del origen — un overlay nunca puede ser más chico que
+su backing file.
+
+Con la VM encendida no se inspecciona el disco (se estaría leyendo algo que alguien está escribiendo),
+y por eso tampoco se afirma que no haya sistema operativo: no se miró.
+
+**`POST /vms/:id/publish-template`** → **202** con la fila de `template_builds`. El body son los
+campos de `os_templates` **menos `image_path`**, que es justamente lo que este endpoint viene a no
+pedirle a nadie: la ruta la decide el servidor. `replace_template_id` republica sobre una fila
+existente.
+
+El preflight se vuelve a correr en el servidor: el del formulario pudo mirarse hace diez minutos.
+
+Tres reglas del pipeline que no se negocian:
+
+1. **Se trabaja sobre una copia**, nunca sobre el disco de la VM origen: publicar no puede romper la
+   máquina desde la que publicaste.
+2. **La copia se aplana.** Si la VM nació de otra plantilla, su disco es un overlay; copiarlo tal cual
+   publicaría una plantilla que *depende* de otra, y borrar la primera rompería en silencio a las
+   nietas. `qemu-img convert` produce un archivo independiente. Sin `-c`: comprimir ahorraría disco
+   pero se descomprimiría en **cada lectura de cada clon**, para siempre.
+3. **Nunca se pisa un archivo publicado.** El nombre lleva fecha y sufijo, y el archivo viejo se
+   conserva mientras tenga hijas colgadas.
+
+El sellado usa `virt-sysprep` con una lista **explícita** y no `defaults` —que cambia entre versiones
+de libguestfs—. La operación que más importa es `cloud-init`: sin borrar `/var/lib/cloud`, cloud-init
+cree que ya corrió y los clones arrancan sin contraseña y sin red. En Windows el sellado se **omite**:
+ahí no generaliza `virt-sysprep` sino el `sysprep` de adentro, y el preflight ya avisó si no corrió.
 
 #### Migrar una VM del modelo anterior a NAT — `/vms/:id/migrate-to-nat`
 
