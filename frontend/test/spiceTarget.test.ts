@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 
 import { scancodeDe, codeDe } from '../src/features/console/spiceTarget.ts'
 import { KEYSYM, F_KEYSYM, KP_DIGIT, MAIN_ROWS, NAV_GRID, NUMPAD_CELLS } from '../src/features/console/keyboardLayout.ts'
-import { escalaParaEntrar, vistaPara, siguienteEncuadre } from '../src/features/console/spiceTouch.ts'
+import {
+  escalaParaEntrar, vistaPara, siguienteEncuadre, resolucionParaLaPantalla
+} from '../src/features/console/spiceTouch.ts'
 
 /**
  * La traducción del teclado en pantalla a la consola.
@@ -175,4 +177,46 @@ test('el botón cicla los tres y vuelve al principio', () => {
 
 test('sin lienzo no se divide por cero', () => {
   assert.deepEqual(vistaPara('alto', { ancho: 400, alto: 800 }, { ancho: 0, alto: 0 }), { escala: 1, x: 0, y: 0 })
+})
+
+/**
+ * La resolución que se le pide al huésped.
+ *
+ * Es lo que hace que en un teléfono se vea como corresponde. Encuadrar mueve el
+ * escritorio dentro del marco pero no le cambia la forma: uno apaisado en una
+ * pantalla vertical va a sobrar o a faltar, se lo acomode como se lo acomode.
+ */
+
+test('en un teléfono se pide una resolución VERTICAL, con la forma de la pantalla', () => {
+  const r = resolucionParaLaPantalla(400, 820)
+  assert.ok(r.alto > r.ancho, 'si el huesped queda apaisado, no se arreglo nada')
+  // La forma tiene que ser la de la pantalla, con el error del redondeo a 8.
+  assert.ok(Math.abs(r.ancho / r.alto - 400 / 820) < 0.02)
+})
+
+test('se agranda proporcionalmente hasta el mínimo que aceptan los huéspedes', () => {
+  const r = resolucionParaLaPantalla(400, 820)
+  assert.ok(r.ancho >= 640 && r.alto >= 480)
+  // Agrandar cada lado por su cuenta hasta el minimo daria 640x820, que es una
+  // forma distinta a la de la pantalla: exactamente lo que se estaba arreglando.
+  assert.notEqual(r.alto, 820)
+})
+
+test('en una computadora se pide el tamaño de la ventana, sin pasarse', () => {
+  assert.deepEqual(resolucionParaLaPantalla(1600, 900), { ancho: 1600, alto: 896 })
+  // Redondear hacia arriba pediria 904 y el escritorio quedaria unos pixeles mas
+  // grande que el lugar donde tiene que entrar: bordes o barras por 4 px.
+  assert.deepEqual(resolucionParaLaPantalla(1600, 1200), { ancho: 1600, alto: 1200 })
+})
+
+test('las medidas son múltiplos de 8, que es lo que aceptan los drivers', () => {
+  for (const [a, b] of [[400, 820], [391, 733], [1366, 768]]) {
+    const r = resolucionParaLaPantalla(a, b)
+    assert.equal(r.ancho % 8, 0)
+    assert.equal(r.alto % 8, 0)
+  }
+})
+
+test('sin medidas no se pide una resolución de cero', () => {
+  assert.deepEqual(resolucionParaLaPantalla(0, 0), { ancho: 640, alto: 480 })
 })

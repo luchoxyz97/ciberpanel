@@ -62,6 +62,12 @@ const DOBLE_TOQUE_MS = 300
 
 const LIMITE_ESCALA = { min: 0.25, max: 4 }
 
+/** Cuánto tiene que cambiar la distancia entre los dedos para que sea un zoom. */
+const UMBRAL_DE_ZOOM_PX = 24
+
+/** Cuánto se tienen que correr los dos dedos juntos para que sea un arrastre. */
+const UMBRAL_DE_ARRASTRE_PX = 16
+
 /** Cuántos píxeles de dedo valen una muesca de rueda. */
 const PASO_DE_RUEDA_PX = 28
 
@@ -84,8 +90,25 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
   let movido = false
   let temporizadorSostenido: number | null = null
   let ultimoToqueFin = 0
-  let pellizco: { distancia: number, escala: number, centro: { x: number, y: number } } | null = null
-  let arrastreDeVista: { x: number, y: number, vx: number, vy: number } | null = null
+  /**
+   * El gesto de dos dedos, y CUAL de los dos gestos de dos dedos resulto ser.
+   *
+   * Zoom y arrastre chocan: separar los dedos para acercar tambien mueve el
+   * centro, y arrastrar dos dedos juntos tambien cambia un poco la distancia
+   * entre ellos. Si los dos se aplican a la vez, acercar corre la pantalla y
+   * arrastrar la agranda -- que es exactamente lo que se sentia.
+   *
+   * Por eso se decide UNA vez, con el primer movimiento que pase de la
+   * tolerancia, y queda fijo hasta que se levantan los dedos.
+   */
+  let pellizco: {
+    distancia: number
+    escala: number
+    centro: { x: number, y: number }
+    distanciaInicial: number
+    centroInicial: { x: number, y: number }
+    modo: 'indeciso' | 'zoom' | 'arrastre'
+  } | null = null
   /** Píxeles de dedo todavía no convertidos en muescas de rueda. */
   let acumuladoDeRueda = 0
 
@@ -111,12 +134,16 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
       cancelarSostenido()
       inicio = null
       const v = o.getVista()
+      const d0 = distancia(e.touches[0], e.touches[1])
+      const c0 = centro(e.touches[0], e.touches[1])
       pellizco = {
-        distancia: distancia(e.touches[0], e.touches[1]),
+        distancia: d0,
         escala: v.escala,
-        centro: centro(e.touches[0], e.touches[1])
+        centro: c0,
+        distanciaInicial: d0,
+        centroInicial: c0,
+        modo: 'indeciso'
       }
-      arrastreDeVista = { ...centro(e.touches[0], e.touches[1]), vx: v.x, vy: v.y }
       e.preventDefault()
       return
     }
@@ -152,26 +179,48 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
     if (pellizco && e.touches.length === 2) {
       const d = distancia(e.touches[0], e.touches[1])
       const c = centro(e.touches[0], e.touches[1])
-      const escala = Math.min(
-        LIMITE_ESCALA.max,
-        Math.max(LIMITE_ESCALA.min, pellizco.escala * (d / pellizco.distancia))
-      )
+
+      // Quien de los dos es. Se decide una sola vez por gesto.
+      if (pellizco.modo === 'indeciso') {
+        const cambioDeDistancia = Math.abs(d - pellizco.distanciaInicial)
+        const corrimiento = Math.hypot(c.x - pellizco.centroInicial.x, c.y - pellizco.centroInicial.y)
+        if (cambioDeDistancia > UMBRAL_DE_ZOOM_PX) pellizco.modo = 'zoom'
+        else if (corrimiento > UMBRAL_DE_ARRASTRE_PX) pellizco.modo = 'arrastre'
+        else { e.preventDefault(); return }
+      }
+
       const v = o.getVista()
-      // El punto entre los dedos tiene que quedarse quieto mientras se acerca:
-      // sin esto el zoom "se va" hacia una esquina y hay que reencuadrar a mano.
       const marco = o.viewport.getBoundingClientRect()
-      const anclaX = pellizco.centro.x - marco.left
-      const anclaY = pellizco.centro.y - marco.top
-      const k = escala / v.escala
+      const dx = c.x - pellizco.centro.x
+      const dy = c.y - pellizco.centro.y
+
+      if (pellizco.modo === 'zoom') {
+        const escala = Math.min(
+          LIMITE_ESCALA.max,
+          Math.max(LIMITE_ESCALA.min, pellizco.escala * (d / pellizco.distancia))
+        )
+        // El punto entre los dedos tiene que quedarse quieto mientras se acerca:
+        // sin esto el zoom "se va" hacia una esquina y hay que reencuadrar a mano.
+        const anclaX = pellizco.centro.x - marco.left
+        const anclaY = pellizco.centro.y - marco.top
+        const k = escala / v.escala
+        o.setVista({
+          escala,
+          x: anclaX - (anclaX - v.x) * k + dx,
+          y: anclaY - (anclaY - v.y) * k + dy
+        })
+        pellizco = { ...pellizco, distancia: d, escala, centro: c }
+        e.preventDefault()
+        return
+      }
 
       /*
-        CADA EJE HACE LO QUE SIRVE EN ESE EJE.
+        ARRASTRE: CADA EJE HACE LO QUE SIRVE EN ESE EJE.
 
-        Dos dedos no significan una sola cosa: significan «mover», y lo que hay
-        para mover depende de si el escritorio se sale del marco o no.
+        Lo que hay para mover depende de si el escritorio se sale del marco:
 
-        - Si se sale, arrastrar corre la VISTA. Es lo que hace falta con el
-          encuadre a lo alto, donde el escritorio se sale por los costados.
+        - Si se sale, arrastrar corre la VISTA. Es lo que hace falta cuando el
+          escritorio no entra entero.
         - Si NO se sale, no hay nada que correr, y ahi arrastrar manda RUEDA al
           huesped: es el gesto con el que uno hace scroll en cualquier lado.
 
@@ -182,28 +231,23 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
       const caja = o.lienzo.getBoundingClientRect()
       const desbordaX = caja.width > marco.width + 1
       const desbordaY = caja.height > marco.height + 1
-      const dx = c.x - pellizco.centro.x
-      const dy = c.y - pellizco.centro.y
 
-      o.setVista({
-        escala,
-        x: anclaX - (anclaX - v.x) * k + (desbordaX ? dx : 0),
-        y: anclaY - (anclaY - v.y) * k + (desbordaY ? dy : 0)
-      })
+      if (desbordaX || desbordaY) {
+        o.setVista({ escala: v.escala, x: v.x + (desbordaX ? dx : 0), y: v.y + (desbordaY ? dy : 0) })
+      }
 
       if (!desbordaY && o.rueda) {
         acumuladoDeRueda += dy
         while (Math.abs(acumuladoDeRueda) >= PASO_DE_RUEDA_PX) {
           const signo = Math.sign(acumuladoDeRueda)
           // Los dedos bajan, el contenido sube: es el sentido natural, el mismo
-          // que tiene desplazar una hoja de papel con la mano.
+          // que tiene correr una hoja de papel con la mano.
           o.rueda(-signo * MUESCA)
           acumuladoDeRueda -= signo * PASO_DE_RUEDA_PX
         }
       }
 
-      pellizco = { distancia: d, escala, centro: c }
-      if (arrastreDeVista) arrastreDeVista = null
+      pellizco = { ...pellizco, distancia: d, centro: c }
       e.preventDefault()
       return
     }
@@ -226,7 +270,6 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
 
     if (pellizco && e.touches.length < 2) {
       pellizco = null
-      arrastreDeVista = null
       acumuladoDeRueda = 0
       return
     }
@@ -350,5 +393,53 @@ export function vistaPara (
     escala,
     x: sobraX / 2,
     y: sobraY > 0 ? sobraY / 2 : 0
+  }
+}
+
+/**
+ * La resolución que hay que pedirle al huésped para llenar el marco.
+ *
+ * ---------------------------------------------------------------------------
+ * ESTO ES LO QUE HACE QUE EN UN TELÉFONO SE VEA COMO CORRESPONDE
+ * ---------------------------------------------------------------------------
+ *
+ * Encuadrar mueve el escritorio dentro del marco, pero no cambia su FORMA: un
+ * escritorio apaisado en una pantalla vertical va a sobrar por los costados o a
+ * faltar por arriba y abajo, se lo acomode como se lo acomode.
+ *
+ * La solución es la misma que usa Escritorio Remoto de Android: no acomodar un
+ * escritorio apaisado, sino **pedirle al huésped que se ponga vertical**. Windows
+ * se reordena y a partir de ahí llena la pantalla del teléfono sin bordes, sin
+ * escalar y sin nada que arrastrar.
+ *
+ * El único límite es el mínimo que aceptan los huéspedes (640x480), y por eso no
+ * se pide el tamaño exacto en píxeles del teléfono sino ese tamaño AGRANDADO
+ * hasta cumplirlo. Agrandar de forma proporcional es lo que importa: agrandar
+ * cada lado por su cuenta hasta el mínimo devolvería una forma distinta a la de
+ * la pantalla, que es justo lo que se estaba tratando de arreglar.
+ */
+const MINIMO_DEL_HUESPED = { ancho: 640, alto: 480 }
+
+/** Ningún lado pasa de esto: mas pixeles es mas ancho de banda y mas CPU, para nada. */
+const LADO_MAXIMO = 1920
+
+export function resolucionParaLaPantalla (
+  ancho: number,
+  alto: number
+): { ancho: number, alto: number } {
+  if (ancho <= 0 || alto <= 0) return { ...MINIMO_DEL_HUESPED }
+
+  let k = Math.max(1, MINIMO_DEL_HUESPED.ancho / ancho, MINIMO_DEL_HUESPED.alto / alto)
+  // Si agrandar para llegar al mínimo se pasa del máximo, se agranda menos --
+  // pero nunca se ACHICA lo que ya entraba, que es el caso de una computadora.
+  const ladoMayor = Math.max(ancho, alto) * k
+  if (ladoMayor > LADO_MAXIMO) k = Math.max(1, k * (LADO_MAXIMO / ladoMayor))
+
+  // Múltiplos de 8: varios drivers de video rechazan otras medidas y se quedan
+  // con la resolución anterior sin decir nada. Hacia ABAJO, para no pedir un
+  // escritorio unos píxeles más grande que el lugar donde va a entrar.
+  return {
+    ancho: Math.max(MINIMO_DEL_HUESPED.ancho, Math.floor(ancho * k / 8) * 8),
+    alto: Math.max(MINIMO_DEL_HUESPED.alto, Math.floor(alto * k / 8) * 8)
   }
 }

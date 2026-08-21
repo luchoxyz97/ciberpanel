@@ -25,7 +25,10 @@ import { vmsApi, type ConnectionInfo } from '../../api/endpoints'
 import { OnScreenKeyboard, type KeyboardTarget } from './OnScreenKeyboard'
 import { ConsolaRemota } from './spiceClient'
 import { crearTargetDeTeclado } from './spiceTarget'
-import { instalarGestos, aplicarVista, vistaPara, siguienteEncuadre, type Vista, type Encuadre } from './spiceTouch'
+import {
+  instalarGestos, aplicarVista, vistaPara, siguienteEncuadre, resolucionParaLaPantalla,
+  type Vista, type Encuadre
+} from './spiceTouch'
 import { errorMessage } from '../../shared/errorMessage'
 import { qk } from '../../shared/queryKeys'
 import { useT } from '../../i18n/t'
@@ -56,16 +59,6 @@ const VISTA_INICIAL: Vista = { escala: 1, x: 0, y: 0 }
  * de sí misma, una vez por conexión.
  */
 const RUIDO_DEL_CLIENTE = /No message handlers for this channel|Channel type \d+ not implemented/
-
-/**
- * En una pantalla chica el huésped NO se achica al tamaño del teléfono.
- *
- * Un escritorio de Windows a 390 píxeles de ancho no se adapta: los iconos, los
- * menús y los diálogos siguen midiendo lo mismo, así que lo único que se
- * consigue es que no entre nada. Se le pide una resolución cómoda y la pantalla
- * se navega con pellizco y arrastre, que es lo que un teléfono sabe hacer bien.
- */
-const RESOLUCION_MOVIL = { ancho: 1280, alto: 720 }
 
 /**
  * Consola de la VM. Se abre en una ventana aparte (`window.open` desde el
@@ -329,24 +322,31 @@ export function ConsolePage () {
   }, [mode, vmId, mountId, teardown, ajustar, setVista])
 
   /**
-   * Le pide al huésped la resolución que corresponde.
+   * Le pide al huésped que se ponga con la forma de la pantalla.
    *
-   * En pantallas anchas es el tamaño del marco, así que el escritorio ocupa
-   * exactamente la ventana y no hay escalado ni bordes negros. En un teléfono se
-   * le pide una resolución cómoda y la pantalla se navega con los dedos —ver
-   * `RESOLUCION_MOVIL`—, porque encoger un escritorio a 390 px no lo adapta, lo
-   * vuelve ilegible.
+   * EN UN TELEFONO ESTO ES LO QUE IMPORTA, mucho más que el encuadre. Encuadrar
+   * mueve el escritorio dentro del marco, pero no le cambia la FORMA: uno
+   * apaisado dentro de una pantalla vertical va a sobrar por los costados o a
+   * faltar arriba y abajo, se lo acomode como se lo acomode.
+   *
+   * Así que no se acomoda un escritorio apaisado: se le pide al huésped que se
+   * ponga **vertical**, que es lo que hace Escritorio Remoto de Android. Windows
+   * se reordena y a partir de ahí llena la pantalla del teléfono, sin bordes,
+   * sin escalar y sin nada que arrastrar. Al girar el teléfono se vuelve a pedir.
+   *
+   * Antes acá había una resolución fija de 1280x720 para pantallas chicas, y era
+   * la causa de la franja apaisada en el medio del teléfono.
    */
   const pedirResolucion = useCallback(() => {
     const consola = consolaRef.current
     const marco = viewportRef.current
     if (!consola || !marco) return
-    if (esChica) consola.resize(RESOLUCION_MOVIL.ancho, RESOLUCION_MOVIL.alto)
-    else consola.resize(marco.clientWidth, marco.clientHeight)
+    const r = resolucionParaLaPantalla(marco.clientWidth, marco.clientHeight)
+    consola.resize(r.ancho, r.alto)
     // No hace falta encuadrar acá: cuando el huésped acepte la resolución, el
     // lienzo cambia de tamaño y el observador de abajo lo encuadra solo. Antes
     // esto era un `setTimeout` de 400 ms adivinando cuánto tarda el huésped.
-  }, [esChica])
+  }, [])
 
   // Conecta al entrar y cada vez que se cambia de pestaña. El cleanup del
   // efecto es lo que garantiza que no queden dos sesiones vivas a la vez.
@@ -441,7 +441,7 @@ export function ConsolePage () {
    * decenas de eventos y cada uno es un pedido al agente del huésped.
    */
   useEffect(() => {
-    if (!enConsola || esChica || status !== 'connected') return
+    if (!enConsola || status !== 'connected') return
 
     let temporizador = 0
     const alCambiarLaVentana = () => {
@@ -455,7 +455,7 @@ export function ConsolePage () {
       window.removeEventListener('resize', alCambiarLaVentana)
       document.removeEventListener('fullscreenchange', alCambiarLaVentana)
     }
-  }, [enConsola, esChica, status, pedirResolucion])
+  }, [enConsola, status, pedirResolucion])
 
   // El estado de pantalla completa sale del EVENTO del navegador y nunca del
   // clic. Se entra y se sale también por fuera del botón —ESC y F11 son del
