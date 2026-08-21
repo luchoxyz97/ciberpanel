@@ -14,7 +14,6 @@
  * WireGuard `wg0`.
  */
 
-const crypto = require('node:crypto')
 const fs = require('node:fs/promises')
 const path = require('node:path')
 const os = require('node:os')
@@ -23,21 +22,32 @@ const { promisify } = require('node:util')
 
 const config = require('../config')
 const windowsNetwork = require('./windowsNetwork')
+const palabrasFaciles = require('./palabrasFaciles')
 
 const exec = promisify(execFile)
 
+/**
+ * Las dos familias comparten generador, y eso es el arreglo, no un atajo.
+ *
+ * Antes eran distintas porque Windows exige tres de cuatro categorias y
+ * `base64url` no las garantiza, asi que a la de Windows se le pegaba un `Vp` al
+ * principio y un `#7` al final. El formato `PalabraPalabra##` cumple esa
+ * politica solo -- mayuscula, minuscula y digito -- **sin relajar nada dentro de
+ * la imagen dorada**, que seria un cambio invisible en un `.qcow2` que despues
+ * nadie vuelve a mirar.
+ *
+ * Se conservan las dos funciones aunque hagan lo mismo: son dos preguntas
+ * distintas ("¿que contraseña le pongo a un Linux?" / "¿y a un Windows?") y el
+ * dia que Windows vuelva a pedir algo propio, el lugar donde cambiarlo ya
+ * existe. Ver `services/palabrasFaciles.js` para el porque del formato y para la
+ * cuenta de entropia, que esta escrita sin maquillar.
+ */
 function generateInitialPassword () {
-  return crypto.randomBytes(9).toString('base64url') // ~12 caracteres
+  return palabrasFaciles.generarPassword()
 }
 
-/**
- * Password de Windows: tiene que cumplir la politica por defecto (3 de 4
- * categorias). base64url solo garantiza letras/digitos/-/_, asi que se le
- * agrega un simbolo y se asegura al menos una mayuscula y una minuscula.
- */
 function generateWindowsPassword () {
-  const body = crypto.randomBytes(9).toString('base64url').replace(/[-_]/g, 'x')
-  return `Vp${body}#7`
+  return palabrasFaciles.generarPassword()
 }
 
 /**
