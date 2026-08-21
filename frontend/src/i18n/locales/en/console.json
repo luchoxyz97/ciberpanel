@@ -51,6 +51,6 @@
   "console.agentMissing": "The screen isn't following the window size: the desktop agent is missing inside the VM.",
   "console.hideBar": "Hide the toolbar",
   "console.showBar": "Show the toolbar",
-  "console.soundNoChannel": "This VM has not opened its sound channel yet. That usually means it was powered on before the panel gave it a sound card: shut it down and start it again.",
-  "console.soundBlocked": "The browser blocked the sound. Press the button again; playback has to start from a tap of yours."
+  "console.soundBlocked": "The browser blocked the sound. Press the button again; playback has to start from a tap of yours.",
+  "console.soundArmed": "Sound is on. You won't hear anything yet because the VM isn't playing: as soon as it makes a sound, you will."
 }

@@ -55,7 +55,7 @@ export class ConsolaRemota {
       uri: this.opciones.uri,
       screen_id: this.mountId,
       onsuccess: () => {
-        this.silenciarAlConectar()
+        this.vigilarAudio()
         this.opciones.onConnected()
       },
       onagent: () => {
@@ -70,6 +70,9 @@ export class ConsolaRemota {
   }
 
   stop () {
+    this.observador?.disconnect()
+    this.observador = null
+    this.sonidoDeseado = false
     try { this.sc?.stop() } catch { /* ya cerrada */ }
     this.sc = null
     this.agente = false
@@ -125,73 +128,88 @@ export class ConsolaRemota {
 
   // --- Audio ----------------------------------------------------------------
 
-  /** El `<audio>` que la biblioteca cuelga del contenedor, si ya lo creó. */
+  /**
+   * EL ELEMENTO DE AUDIO NO EXISTE HASTA QUE EL HUESPED EMITE SONIDO.
+   *
+   * Es la pieza que hay que entender para que esto tenga sentido. El cliente crea
+   * el `<audio>` al recibir un `PLAYBACK_START`, o sea cuando la VM **empieza a
+   * reproducir algo**, y lo destruye en el `PLAYBACK_STOP`. Entre sonido y
+   * sonido no hay elemento.
+   *
+   * La primera version preguntaba si el elemento existía para decidir si se podía
+   * encender el sonido, y eso era imposible de acertar: en una máquina en
+   * silencio -- que es como está siempre antes de que uno la use -- no hay
+   * elemento, así que el botón fallaba SIEMPRE y decía que faltaba el canal.
+   * Peor: hacía pensar que la VM no tenía placa de sonido, cuando la tenía y
+   * Windows la veía.
+   *
+   * Ahora lo que se guarda es la INTENCION, y se aplica a cada elemento que
+   * aparezca. El observador se queda mirando toda la sesión, no solo el primer
+   * elemento.
+   */
+  private sonidoDeseado = false
+  private observador: MutationObserver | null = null
+
+  /** El `<audio>` que la biblioteca cuelga del contenedor, si en este momento hay uno. */
   private get elementoDeAudio (): HTMLAudioElement | null {
     return document.getElementById(this.mountId)?.querySelector('audio') || null
   }
 
   /**
-   * Deja el audio en silencio en cuanto aparece.
+   * Aplica la intención al elemento que haya ahora.
    *
-   * El canal de sonido se negocia después de conectar, así que el elemento puede
-   * no existir todavía: se observa el contenedor en vez de sondearlo con un
-   * temporizador. Sin esto, en los navegadores que SÍ permiten autoplay el
-   * sonido arrancaría sin que nadie lo pidiera, que es peor que el silencio.
+   * Arranca en silencio y eso no es una preferencia: el elemento viene con
+   * `autoplay`, y ningún navegador deja que eso suene sin un gesto del usuario.
+   * Sin silenciarlo, en los navegadores que sí lo permiten el sonido arrancaría
+   * sin que nadie lo pidiera.
    */
-  private silenciarAlConectar () {
+  private aplicarSonido () {
+    const audio = this.elementoDeAudio
+    if (!audio) return
+    audio.muted = !this.sonidoDeseado
+    if (this.sonidoDeseado) {
+      // Fuera del gesto que lo pidió, pero después de él: una vez que el usuario
+      // interactuó con la página, el navegador deja reproducir.
+      audio.play().catch(() => {})
+    }
+  }
+
+  private vigilarAudio () {
     const contenedor = document.getElementById(this.mountId)
     if (!contenedor) return
-
-    const silenciar = () => {
-      const audio = this.elementoDeAudio
-      if (audio) { audio.muted = true; return true }
-      return false
-    }
-    if (silenciar()) return
-
-    const observador = new MutationObserver(() => { if (silenciar()) observador.disconnect() })
-    observador.observe(contenedor, { childList: true })
-    // Que no quede observando para siempre si el canal de sonido nunca llega.
-    window.setTimeout(() => observador.disconnect(), 30_000)
+    this.aplicarSonido()
+    this.observador = new MutationObserver(() => this.aplicarSonido())
+    // Toda la sesión y no 30 segundos: el elemento se crea y se destruye con
+    // cada tanda de sonido, así que hay que estar mirando siempre.
+    this.observador.observe(contenedor, { childList: true })
   }
 
   /**
    * Enciende o apaga el sonido, y dice QUE PASO.
    *
-   * Devolver un simple `false` era un error: la pantalla no podia distinguir
-   * "este navegador no sabe reproducirlo" de "esta VM todavia no negoció el
-   * canal de sonido", y terminaba culpando al navegador en los dos casos. Son
-   * problemas distintos y se arreglan distinto.
-   *
-   * Sobre pedir permiso: **para REPRODUCIR audio no hay ningun permiso que
-   * pedirle al navegador**. El permiso existe para el microfono y la camara, no
-   * para la salida. Lo que hay es la politica de autoplay, que exige que la
-   * reproduccion empiece dentro de un gesto del usuario — y eso es exactamente
-   * lo que este metodo aprovecha al llamarse desde el clic del boton.
+   * Sobre pedir permiso: **para REPRODUCIR audio no hay ningún permiso que
+   * pedirle al navegador**. El permiso existe para el micrófono y la cámara, no
+   * para la salida. Lo que hay es la política de autoplay, que exige que la
+   * reproducción empiece dentro de un gesto del usuario — y eso es exactamente
+   * lo que este método aprovecha al llamarse desde el clic del botón.
    */
-  async setSonido (encendido: boolean): Promise<'ok' | 'apagado' | 'sin-soporte' | 'sin-canal' | 'bloqueado'> {
-    if (!encendido) {
-      const a = this.elementoDeAudio
-      if (a) a.muted = true
-      return 'apagado'
-    }
+  async setSonido (encendido: boolean): Promise<'ok' | 'apagado' | 'sin-soporte' | 'en-silencio' | 'bloqueado'> {
+    if (encendido && !ConsolaRemota.soportaAudio()) return 'sin-soporte'
 
-    // El cliente solo ofrece Opus si el navegador puede reproducirlo; si no,
-    // ni siquiera anuncia la capacidad y el servidor nunca abre el canal. Asi
-    // que la ausencia de soporte se comprueba ACA, donde todavia se puede decir
-    // por que, y no se deduce de que falte el elemento.
-    if (!ConsolaRemota.soportaAudio()) return 'sin-soporte'
-
+    this.sonidoDeseado = encendido
     const audio = this.elementoDeAudio
-    if (!audio) return 'sin-canal'
 
-    audio.muted = false
+    // Sin elemento no hay nada que hacer AHORA, y tampoco es un error: la VM
+    // está en silencio. Queda anotado y se aplica en cuanto suene algo.
+    if (!audio) return encendido ? 'en-silencio' : 'apagado'
+
+    audio.muted = !encendido
+    if (!encendido) return 'apagado'
     try {
-      // `play()` acá adentro es lo que aprovecha el gesto del usuario: la
-      // política de autoplay mira quién originó la llamada.
       await audio.play()
     } catch {
       audio.muted = true
+      this.sonidoDeseado = false
       return 'bloqueado'
     }
     return 'ok'
@@ -212,5 +230,4 @@ export class ConsolaRemota {
     return MediaSource.isTypeSupported('audio/webm; codecs="opus"')
   }
 
-  get hayAudio () { return Boolean(this.elementoDeAudio) }
 }

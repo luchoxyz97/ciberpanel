@@ -51,6 +51,6 @@
   "console.agentMissing": "La pantalla no sigue el tamaño de la ventana: falta el agente de escritorio dentro de la VM.",
   "console.hideBar": "Ocultar la barra",
   "console.showBar": "Mostrar la barra",
-  "console.soundNoChannel": "Esta VM todavía no abrió el canal de sonido. Suele pasar cuando la máquina se encendió antes de que el panel le agregara la placa de sonido: apagala y volvé a encenderla.",
-  "console.soundBlocked": "El navegador bloqueó el sonido. Volvé a apretar el botón; tiene que arrancar desde un toque tuyo."
+  "console.soundBlocked": "El navegador bloqueó el sonido. Volvé a apretar el botón; tiene que arrancar desde un toque tuyo.",
+  "console.soundArmed": "Sonido activado. Todavía no vas a oír nada porque la VM no está reproduciendo: en cuanto emita algo, se escucha."
 }

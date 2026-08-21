@@ -76,6 +76,8 @@ export function ConsolePage () {
   const [copied, setCopied] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [sonando, setSonando] = useState(false)
+  /** Se encendió el sonido pero la VM no está emitiendo nada todavía. */
+  const [avisoSilencio, setAvisoSilencio] = useState(false)
   const [hayAgente, setHayAgente] = useState(false)
   /**
    * En pantalla completa la barra se esconde, como hacen los clientes de
@@ -143,6 +145,7 @@ export function ConsolePage () {
     vistaRef.current = { ...VISTA_INICIAL }
     setStatus('idle')
     setSonando(false)
+    setAvisoSilencio(false)
     setHayAgente(false)
   }, [])
 
@@ -416,14 +419,19 @@ export function ConsolePage () {
     if (!consola) return
 
     const r = await consola.setSonido(!sonando)
-    setSonando(r === 'ok')
+    // `en-silencio` cuenta como encendido: la VM no está emitiendo nada en este
+    // momento, la intención quedó anotada y se aplica en cuanto suene algo. Que
+    // el botón volviera a apagarse ahí sería mentirle al usuario, que hizo bien
+    // en apretarlo.
+    setSonando(r === 'ok' || r === 'en-silencio')
+
     // Cada motivo tiene su propio texto: antes los tres decían «este navegador
     // no puede», que en dos de los tres casos era falso y mandaba a mirar donde
     // no era.
     if (r === 'sin-soporte') setError(t('console.soundUnsupported'))
-    else if (r === 'sin-canal') setError(t('console.soundNoChannel'))
     else if (r === 'bloqueado') setError(t('console.soundBlocked'))
     else setError(null)
+    setAvisoSilencio(r === 'en-silencio')
   }, [sonando, t])
 
   const statusChip = {
@@ -571,6 +579,11 @@ export function ConsolePage () {
       )}
 
       {error && <Alert severity="warning" onClose={() => setError(null)} sx={{ borderRadius: 0 }}>{error}</Alert>}
+      {avisoSilencio && (
+        <Alert severity="info" onClose={() => setAvisoSilencio(false)} sx={{ borderRadius: 0, py: 0 }}>
+          {t('console.soundArmed')}
+        </Alert>
+      )}
       {enConsola && status === 'connected' && !hayAgente && (
         <Alert severity="info" sx={{ borderRadius: 0, py: 0 }}>{t('console.agentMissing')}</Alert>
       )}
