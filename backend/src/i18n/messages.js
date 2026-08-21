@@ -130,7 +130,6 @@ const MESSAGES = {
     // "recargá por Mercado Pago" manda a la persona a una pantalla donde eso no
     // existe. La única que sabe qué canales hay es «Cargar saldo», así que el
     // mensaje delega ahí en vez de prometer un medio concreto.
-    'errors.vm.trialNoPublicIp': 'Las IP públicas dedicadas se habilitan con la primera recarga de créditos acreditada en tu cuenta. Entrá a «Cargar saldo» y ahí vas a ver las formas de recarga disponibles en este panel. Si de verdad necesitás una antes, abrí un ticket de soporte y la reservamos a mano. Mientras tanto tu máquina no queda aislada: entrás por la consola del panel y por VPN, con todos sus puertos.',
     // La contracara de la de arriba, y la que ve un SUPERADMINISTRADOR que puede
     // hacer la excepcion pero todavia no la pidio. Existe porque el mensaje del
     // cliente, leido por un administrador, manda a resolver un problema que no
@@ -139,12 +138,10 @@ const MESSAGES = {
     // frenaba era el flag de la cuenta--. Por eso este texto NO nombra el saldo
     // como causa, dice cual es la puerta, y aclara que la excepcion no asciende
     // la cuenta ni retiene la direccion para siempre.
-    'errors.vm.trialNoPublicIpAdmin': 'El dueño de esta VM (usuario {userId}) es una cuenta de prueba, y por regla una cuenta de prueba no toma una IP pública dedicada. No es falta de saldo ni un problema del pool. Como superadministrador podés hacer la excepción para esta máquina sin sacar la cuenta del trial: repetí la operación confirmando la excepción. La cuenta sigue siendo de prueba y la máquina conserva su marca de origen, así que si el plazo vence y se borra, la dirección vuelve al pool. La excepción queda registrada a tu nombre en la bitácora.',
     // A propósito NO dice «esperá a que se libere una»: el pool puede estar
     // lleno y la respuesta sería la misma. Acá no hay nada que el usuario pueda
     // hacer ni nada que esperar solo, así que lo único útil es decirle que
     // pregunte, y que su máquina sigue siendo alcanzable igual.
-    'errors.vm.publicIpOfferingDisabled': 'Este panel no está entregando IP públicas dedicadas por el momento. No es un problema de tu cuenta ni de saldo: es una decisión del operador, así que esperar no lo destraba. Si necesitás una, abrí un ticket de soporte y te contamos cuándo vuelven a estar disponibles. Tu máquina no queda aislada: entrás por la consola del panel y por VPN, con todos sus puertos.',
     // Mismo criterio que el de arriba: el tope con su numero, y las DOS formas de
     // salir. La primera es la que nadie adivina -- que borrar la que ya tenes
     // libera el lugar-- porque el mensaje se lee justo cuando la persona esta
@@ -164,25 +161,8 @@ const MESSAGES = {
     'errors.capacity.diskFree': 'No queda espacio real suficiente en el disco del servidor: pedís {piden} GB y hay {disponible} GB por encima del mínimo reservado',
 
     // --- VPN ---
-    'errors.vpn.needsKeySecret': 'Falta configurar VPN_KEY_SECRET en el backend: sin esa clave no se pueden guardar las credenciales de los integrantes.',
-    'errors.vpn.needsPrivateVm': 'La VPN sirve para llegar a tus máquinas privadas y no tenés ninguna activa. Creá una máquina con red privada (o reanudá una suspendida) y volvé a intentar.',
-    'errors.vpn.networkSuspended': 'La red "{nombre}" está suspendida ({motivo}): no se pueden agregar integrantes hasta que vuelva a habilitarse.',
-    'errors.vpn.nameTaken': 'Ya tenés una red VPN llamada "{nombre}"',
-    'errors.vpn.noBlocksLeft': 'No quedan bloques libres en el rango de la VPN',
-    'errors.vpn.noAddressesLeft': 'La red "{nombre}" no tiene direcciones libres para otro integrante',
-    'errors.vpn.vmNotYours': 'Estas máquinas no existen, no pertenecen al dueño de la red o no tienen red privada: {ids}',
 
     // --- Presupuestos ---
-    'errors.quotes.notFound': 'No existe el presupuesto {id}',
-    'errors.quotes.unknownKind': 'No se puede cotizar "{kind}": no es un concepto que el panel conozca',
-    'errors.quotes.badConfig': 'La configuración del ítem "{ref}" no es válida',
-    'errors.quotes.vmNeedsPlanOrResources': 'Cada máquina tiene que llevar un plan del catálogo, o los tres recursos (vCPU, memoria y disco)',
-    'errors.quotes.planNotFound': 'El plan {id} ya no existe en el catálogo',
-    'errors.quotes.customNeedsPermission': 'Cotizar recursos fuera del catálogo requiere el permiso para administrar planes',
-    'errors.quotes.hasProblems': 'El presupuesto todavía tiene cosas por resolver, así que no se guardó',
-    'errors.quotes.duplicatedRef': 'Hay dos ítems con la misma referencia en el presupuesto',
-    'errors.quotes.linkToNowhere': 'Un enlace apunta a un ítem que no está en el presupuesto',
-    'errors.quotes.selfLink': 'Un ítem no se puede enlazar consigo mismo',
 
     // --- Soporte ---
     'errors.support.notFound': 'No existe el ticket {id}',
@@ -208,25 +188,6 @@ const MESSAGES = {
     // el del pedido. Los rótulos de cada ítem se guardan como CLAVE en
     // `quote_items.breakdown` justamente para que se traduzcan en este momento
     // y no en el de guardar.
-    'quotes.pdf.title': 'Presupuesto',
-    'quotes.pdf.for': 'Para',
-    'quotes.pdf.period': 'Período cotizado',
-    'quotes.pdf.periodValue': '{count} {unit} ({hours} horas)',
-    'quotes.pdf.concept': 'Concepto',
-    'quotes.pdf.qty': 'Cant.',
-    'quotes.pdf.perHour': 'Por hora',
-    'quotes.pdf.periodTotal': 'Total',
-    'quotes.pdf.reaches': 'Alcanza a: {machines}',
-    'quotes.pdf.hourlyTotal': 'Total por hora',
-    'quotes.pdf.totalFor': 'Total por {count} {unit}',
-    'quotes.pdf.requiredCredits': 'Créditos a cargar',
-    'quotes.pdf.enoughBalance': 'Te alcanza con el saldo que tenés',
-    'quotes.pdf.balanceNote': 'Saldo actual: {balance}',
-    'quotes.pdf.equivalences': 'El mismo pedido, en otros períodos',
-    'quotes.pdf.notes': 'Notas',
-    'quotes.pdf.disclaimer': 'Los precios son los vigentes al {date} y quedaron congelados en este documento. La tarifa de cada recurso se fija al crearlo y no cambia después. Este presupuesto no reserva recursos ni compromete disponibilidad.',
-    'quotes.pdf.contact': 'Consultas: {email}',
-    'quotes.pdf.page': 'Página {n} de {total}',
 
     'common.period.minute_one': 'minuto',
     'common.period.minute_other': 'minutos',
@@ -238,20 +199,6 @@ const MESSAGES = {
     'common.period.month_other': 'meses',
     'common.period.year_one': 'año',
     'common.period.year_other': 'años',
-
-    'quotes.kind.vm': 'Máquina virtual',
-    'quotes.kind.vpnNetwork': 'Red VPN',
-    'quotes.title.vmPlan': 'plan {plan}',
-    'quotes.title.vmCustom': 'recursos a medida',
-    'quotes.title.vpnNetwork': 'red VPN de acceso',
-    'quotes.specs.vm': '{vcpus} vCPU · {ram} GB RAM · {disk} GB de disco · {network}',
-    'quotes.specs.vpnNetwork': 'Hasta 14 integrantes · se cobra por red, no por integrante',
-    'quotes.net.public': 'IP pública dedicada',
-    'quotes.net.private': 'IP privada (NAT compartida)',
-    'quotes.line.plan': 'Cómputo del plan {plan}',
-    'quotes.line.compute': 'Cómputo (vCPU, memoria y disco)',
-    'quotes.line.publicIp': 'IP pública dedicada',
-    'quotes.line.vpnNetwork': 'Red VPN'
   },
 
   en: {
@@ -314,9 +261,6 @@ const MESSAGES = {
     'errors.vm.nameTaken': 'A machine named "{nombre}" already exists',
     'errors.vm.diskShrink': 'The disk cannot be shrunk',
     'errors.vm.needsPlan': 'You have to choose a plan',
-    'errors.vm.trialNoPublicIp': 'Dedicated public IPs unlock with the first credit top-up credited to your account. Go to «Add credits» and you will see the top-up options this panel offers. If you genuinely need one sooner, open a support ticket and we will reserve it by hand. In the meantime your machine is not cut off: you reach it through the panel console and over VPN, on every port.',
-    'errors.vm.trialNoPublicIpAdmin': 'The owner of this VM (user {userId}) is a trial account, and by rule a trial account does not take a dedicated public IP. This is not about balance and it is not the pool. As a super administrator you can make an exception for this machine without taking the account out of the trial: repeat the operation confirming the exception. The account stays a trial and the machine keeps its origin mark, so if the deadline passes and it is deleted, the address goes back to the pool. The exception is recorded under your name in the audit log.',
-    'errors.vm.publicIpOfferingDisabled': 'This panel is not handing out dedicated public IPs at the moment. It is not about your account or your balance: it is an operator decision, so waiting will not unblock it. If you need one, open a support ticket and we will tell you when they are available again. Your machine is not cut off: you reach it through the panel console and over VPN, on every port.',
     'errors.vm.trialMaxVms': 'Trial accounts can have up to {tope} machine(s) at a time, and you have reached that limit. You can delete one of the machines you already have to make room, or add credits: with the first credited top-up the account stops being a trial and the limit goes away. «Add credits» lists the top-up options this panel offers.',
     'errors.vm.trialPlanNotAllowed': 'The "{plan}" plan is not available to trial accounts. You can pick any of the ones that are, or add credits: with the first credited top-up the account stops being a trial and the full catalogue opens up. «Add credits» lists the top-up options this panel offers.',
 
@@ -324,25 +268,6 @@ const MESSAGES = {
     'errors.capacity.memory': 'The server does not have that much free memory: you asked for {piden} MB and {disponible} MB are left',
     'errors.capacity.disk': 'The server does not have that much free disk: you asked for {piden} GB and {disponible} GB are left',
     'errors.capacity.diskFree': 'There is not enough real free space on the server disk: you asked for {piden} GB and there are {disponible} GB above the reserved minimum',
-
-    'errors.vpn.needsKeySecret': 'VPN_KEY_SECRET is not configured on the backend: without that key member credentials cannot be stored.',
-    'errors.vpn.needsPrivateVm': "A VPN exists to reach your private machines and you don't have any active. Create a machine with a private address (or resume a suspended one) and try again.",
-    'errors.vpn.networkSuspended': 'Network "{nombre}" is suspended ({motivo}): members cannot be added until it is enabled again.',
-    'errors.vpn.nameTaken': 'You already have a VPN network named "{nombre}"',
-    'errors.vpn.noBlocksLeft': 'No free blocks left in the VPN range',
-    'errors.vpn.noAddressesLeft': 'Network "{nombre}" has no free addresses for another member',
-    'errors.vpn.vmNotYours': "These machines don't exist, don't belong to the network owner, or have no private address: {ids}",
-
-    'errors.quotes.notFound': 'There is no quote {id}',
-    'errors.quotes.unknownKind': 'Cannot quote "{kind}": the panel does not know that concept',
-    'errors.quotes.badConfig': 'The configuration of item "{ref}" is not valid',
-    'errors.quotes.vmNeedsPlanOrResources': 'Every machine needs a plan from the catalog, or all three resources (vCPU, memory and disk)',
-    'errors.quotes.planNotFound': 'Plan {id} no longer exists in the catalog',
-    'errors.quotes.customNeedsPermission': 'Quoting resources outside the catalog requires the plan management permission',
-    'errors.quotes.hasProblems': 'The quote still has things to sort out, so it was not saved',
-    'errors.quotes.duplicatedRef': 'Two items in the quote share the same reference',
-    'errors.quotes.linkToNowhere': 'A link points to an item that is not in the quote',
-    'errors.quotes.selfLink': 'An item cannot be linked to itself',
 
     'errors.support.notFound': 'There is no ticket {id}',
     'errors.support.onlyClose': 'On your own ticket you can only close it',
@@ -359,26 +284,6 @@ const MESSAGES = {
     'errors.mail.notConfigured': 'Outgoing email is not configured in the backend .env ({faltan}): without it the panel cannot send any email.',
     'errors.mail.invalidRecipient': 'The email address "{email}" is not valid',
 
-    'quotes.pdf.title': 'Quote',
-    'quotes.pdf.for': 'For',
-    'quotes.pdf.period': 'Quoted period',
-    'quotes.pdf.periodValue': '{count} {unit} ({hours} hours)',
-    'quotes.pdf.concept': 'Item',
-    'quotes.pdf.qty': 'Qty',
-    'quotes.pdf.perHour': 'Per hour',
-    'quotes.pdf.periodTotal': 'Total',
-    'quotes.pdf.reaches': 'Reaches: {machines}',
-    'quotes.pdf.hourlyTotal': 'Total per hour',
-    'quotes.pdf.totalFor': 'Total for {count} {unit}',
-    'quotes.pdf.requiredCredits': 'Credits to top up',
-    'quotes.pdf.enoughBalance': 'Your current balance covers it',
-    'quotes.pdf.balanceNote': 'Current balance: {balance}',
-    'quotes.pdf.equivalences': 'The same basket, over other periods',
-    'quotes.pdf.notes': 'Notes',
-    'quotes.pdf.disclaimer': 'Prices are the ones in effect on {date} and were frozen into this document. Each resource rate is fixed when it is created and does not change afterwards. This quote does not reserve resources or guarantee availability.',
-    'quotes.pdf.contact': 'Questions: {email}',
-    'quotes.pdf.page': 'Page {n} of {total}',
-
     'common.period.minute_one': 'minute',
     'common.period.minute_other': 'minutes',
     'common.period.hour_one': 'hour',
@@ -389,20 +294,6 @@ const MESSAGES = {
     'common.period.month_other': 'months',
     'common.period.year_one': 'year',
     'common.period.year_other': 'years',
-
-    'quotes.kind.vm': 'Virtual machine',
-    'quotes.kind.vpnNetwork': 'VPN network',
-    'quotes.title.vmPlan': '{plan} plan',
-    'quotes.title.vmCustom': 'custom resources',
-    'quotes.title.vpnNetwork': 'access VPN network',
-    'quotes.specs.vm': '{vcpus} vCPU · {ram} GB RAM · {disk} GB disk · {network}',
-    'quotes.specs.vpnNetwork': 'Up to 14 members · charged per network, not per member',
-    'quotes.net.public': 'Dedicated public IP',
-    'quotes.net.private': 'Private IP (shared NAT)',
-    'quotes.line.plan': 'Compute for the {plan} plan',
-    'quotes.line.compute': 'Compute (vCPU, memory and disk)',
-    'quotes.line.publicIp': 'Dedicated public IP',
-    'quotes.line.vpnNetwork': 'VPN network'
   }
 }
 
