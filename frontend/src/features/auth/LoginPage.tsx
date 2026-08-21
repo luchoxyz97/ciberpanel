@@ -56,7 +56,19 @@ export function LoginPage () {
       // La respuesta del login ES `/auth/me` recién traído: sembrar la entrada
       // evita repetir el mismo pedido apenas monta el `AuthGuard`.
       queryClient.setQueryData(AUTH_ME_KEY, data.user)
-      navigate(location.state?.from?.pathname || '/', { replace: true })
+      // A dónde va cada uno.
+      //
+      // El cliente del ciber va a `/ciber`, que es un botón y nada más; quien
+      // administra va al panel. Sin esto, alguien que entra a usar una compu por
+      // quince minutos aterriza en el tablero de un panel de VPS — gráficos de
+      // capacidad, listado de máquinas, menú de administración — y tiene que
+      // adivinar dónde está lo suyo.
+      //
+      // `vms.read.all` como señal y no el nombre del rol: es un permiso que sólo
+      // tiene quien administra, y preguntar por el permiso en vez de por el rol
+      // es lo que hace que un rol nuevo funcione sin tocar esta línea.
+      const administra = (data.user.permissions || []).includes('vms.read.all')
+      navigate(location.state?.from?.pathname || (administra ? '/' : '/ciber'), { replace: true })
     } catch (e) {
       // Credenciales correctas pero cuenta suspendida: no es un error del
       // formulario, es el estado de la cuenta. Tiene pantalla propia.

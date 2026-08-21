@@ -99,10 +99,6 @@ app.use('/api/auth/refresh', limiter(120))
 app.use('/api/auth/register', limiter(5))
 app.use('/api/auth/verify/resend', limiter(5))
 app.use('/api/auth/forgot', limiter(5))
-// El enlace magico es la UNICA puerta del ciber, asi que su limite es el que
-// mas importa: sin el, alguien puede usar este endpoint para mandarle correo a
-// direcciones ajenas. Mismo numero que `forgot`, que resuelve el mismo problema.
-app.use('/api/auth/enlace', limiter(5))
 // Mas holgados: consumen un token que ya tienen, no lo piden. Un tope bajo acá
 // castigaria a quien se equivoca de contraseña al elegir la nueva.
 app.use('/api/auth/reset', limiter(20))

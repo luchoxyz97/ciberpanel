@@ -46,7 +46,6 @@ const PromoCodesPage = lazy(() => import('./features/admin/promos/PromoCodesPage
 const VmListPage = lazy(() => import('./features/vms/VmListPage').then((m) => ({ default: m.VmListPage })))
 const VmDetailPage = lazy(() => import('./features/vms/VmDetailPage').then((m) => ({ default: m.VmDetailPage })))
 const VmWizardPage = lazy(() => import('./features/vms/VmWizardPage').then((m) => ({ default: m.VmWizardPage })))
-const Entrar = lazy(() => import('./features/ciber/Entrar').then((m) => ({ default: m.Entrar })))
 const CiberPage = lazy(() => import('./features/ciber/CiberPage').then((m) => ({ default: m.CiberPage })))
 const ConsolePage = lazy(() => import('./features/console/ConsolePage').then((m) => ({ default: m.ConsolePage })))
 const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((m) => ({ default: m.ProfilePage })))
@@ -93,11 +92,6 @@ export function App () {
               ni menú de administración. Es una pantalla y un botón. Meterla
               adentro del panel la rodearía de todo lo que el cliente no tiene
               por qué ver — y de vocabulario que no entiende. */}
-          {/* La puerta del ciber. SIN `AuthGuard`, obviamente: es donde se
-              entra. Atiende las dos formas -- pedir el enlace y canjearlo -- con
-              la misma pantalla, porque son el mismo momento para quien mira. */}
-          <Route path="/entrar" element={<Entrar />} />
-          <Route path="/entrar/:token" element={<Entrar />} />
           <Route path="/ciber" element={<AuthGuard><CiberPage /></AuthGuard>} />
           <Route element={<AuthGuard><AppShell /></AuthGuard>}>
             <Route index element={<DashboardPage />} />

@@ -7,6 +7,7 @@ import {
 import MenuIcon from '@mui/icons-material/Menu'
 import DashboardIcon from '@mui/icons-material/DashboardOutlined'
 import DnsIcon from '@mui/icons-material/DnsOutlined'
+import ComputerIcon from '@mui/icons-material/ComputerOutlined'
 import PeopleIcon from '@mui/icons-material/PeopleOutline'
 import LayersIcon from '@mui/icons-material/LayersOutlined'
 import HistoryIcon from '@mui/icons-material/HistoryOutlined'
@@ -74,6 +75,11 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { label: 'common.nav.dashboard', icon: <DashboardIcon />, path: '/' },
       { label: 'common.nav.vms', icon: <DnsIcon />, path: '/vms' },
+      // La cara del cliente, desde el panel. Sin este enlace las dos mitades
+      // quedan incomunicadas: quien administra no tiene forma de ver lo que ve
+      // un cliente sin escribir la URL a mano, que es justo lo que hace que
+      // nadie la mire nunca.
+      { label: 'common.nav.ciber', icon: <ComputerIcon />, path: '/ciber' },
       // Todo usuario tiene `support.read.own`: abrir un ticket es lo mínimo que
       // tiene que poder hacer cualquiera.
       // En «Recursos» y no en «Administración»: cotizar es algo que hace el

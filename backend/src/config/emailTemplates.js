@@ -332,30 +332,6 @@ ${BOTON('{{vm_url}}', 'Open the machine in the panel')}`
     }
   },
 
-  'auth.magicLink': {
-    descripcion: 'El enlace para entrar sin contraseña. Es la ÚNICA forma de entrar al ciber.',
-    sensible: true,
-    vars: ['full_name', 'url', 'minutos'],
-    defaults: {
-      es: {
-        subject: 'Tu enlace para entrar',
-        body_html: `<p style="${P}">Hola:</p>
-<p style="${P}">Tocá el botón y entrás. No hace falta contraseña.</p>
-${BOTON('{{url}}', 'Entrar')}
-<p style="${P}">El enlace sirve <b>una sola vez</b> y vence en <b>{{minutos}} minutos</b>. Si se te venció, pedí otro desde la misma pantalla.</p>
-<p style="${P}">Si no pediste esto, no hagas nada: sin tocar el botón no pasa nada.</p>`
-      },
-      en: {
-        subject: 'Your sign-in link',
-        body_html: `<p style="${P}">Hi:</p>
-<p style="${P}">Tap the button to sign in. No password needed.</p>
-${BOTON('{{url}}', 'Sign in')}
-<p style="${P}">The link works <b>once</b> and expires in <b>{{minutos}} minutes</b>. If it expired, request a new one from the same screen.</p>
-<p style="${P}">If you did not request this, ignore it: nothing happens unless you tap the button.</p>`
-      }
-    }
-  },
-
   'vm.created.private': {
     descripcion: 'La VM terminó de crearse y NO tiene IP pública (sólo acceso por la IP privada).',
     sensible: true,
