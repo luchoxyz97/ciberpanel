@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
-  objetivoAlVivo, volumenDeMensaje, silencioDeMensaje, conCapacidadDeVolumen,
-  ATRASO_MAXIMO, MARGEN_AL_VIVO
+  ajusteAlVivo, volumenDeMensaje, silencioDeMensaje, conCapacidadDeVolumen,
+  MARGEN_AL_VIVO, VELOCIDAD_DE_ALCANCE
 } from '../src/features/console/audioConsola.ts'
 
 /**
@@ -14,28 +14,35 @@ import {
  * nada. Los dos son de administración del audio, no de reproducción.
  */
 
-test('un atraso chico no se toca: saltar por unos milisegundos es un chasquido al pedo', () => {
-  assert.equal(objetivoAlVivo(10, 9.9), null)
-  assert.equal(objetivoAlVivo(10, 10 - ATRASO_MAXIMO), null)
+test('un atraso minúsculo no se toca: ni salto ni cambio de velocidad', () => {
+  assert.deepEqual(ajusteAlVivo(10, 9.95), { saltarA: null, velocidad: 1 })
 })
 
-test('un atraso grande salta cerca del final', () => {
-  assert.equal(objetivoAlVivo(30, 0), 30 - MARGEN_AL_VIVO)
+test('un atraso chico se recupera acelerando, no saltando', () => {
+  // Saltar por medio segundo se oye como un chasquido cada pocos segundos.
+  const a = ajusteAlVivo(10, 9.5)
+  assert.equal(a.saltarA, null)
+  assert.equal(a.velocidad, VELOCIDAD_DE_ALCANCE)
+})
+
+test('un atraso grande se salta, porque acelerando no se alcanza nunca', () => {
+  // Treinta segundos al 5% mas rapido tardarian diez minutos en recuperarse.
+  const a = ajusteAlVivo(30, 0)
+  assert.equal(a.saltarA, 30 - MARGEN_AL_VIVO)
+  assert.equal(a.velocidad, 1, 'despues del salto no hay nada que alcanzar')
 })
 
 test('el salto no se muerde la cola', () => {
-  // Es LA propiedad que sostiene todo esto: despues de saltar, el `timeupdate`
+  // Es LA propiedad que sostiene todo esto: despues de saltar, el control
   // siguiente ve la misma situacion. Si volviera a saltar, seria un bucle, y un
-  // bucle de saltos es audio picado. Por eso el margen tiene que ser menor que
-  // el umbral.
-  const destino = objetivoAlVivo(30, 0)
-  assert.notEqual(destino, null)
-  assert.equal(objetivoAlVivo(30, destino as number), null)
+  // bucle de saltos es audio picado. Por eso el margen es menor que el umbral.
+  const destino = ajusteAlVivo(30, 0).saltarA as number
+  assert.equal(ajusteAlVivo(30, destino).saltarA, null)
 })
 
 test('sin datos no se inventa un destino', () => {
-  assert.equal(objetivoAlVivo(NaN, 0), null)
-  assert.equal(objetivoAlVivo(Infinity, 0), null)
+  assert.equal(ajusteAlVivo(NaN, 0).saltarA, null)
+  assert.equal(ajusteAlVivo(Infinity, 0).saltarA, null)
 })
 
 function mensajeDeVolumen (canales: number[]): ArrayBuffer {

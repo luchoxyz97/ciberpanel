@@ -47,6 +47,8 @@ export interface OpcionesTactiles {
   emitir: (tipo: 'mousemove' | 'mousedown' | 'mouseup' | 'contextmenu', x: number, y: number, boton: number) => void
   /** Doble toque: rehacer el encuadre elegido. Sin esto el doble toque no sabría cuál es. */
   alDobleToque?: () => void
+  /** Manda una muesca de rueda al huésped. Positivo baja, negativo sube. */
+  rueda?: (deltaY: number) => void
 }
 
 /** Cuánto puede moverse un dedo y seguir contando como toque y no como arrastre. */
@@ -59,6 +61,12 @@ const SOSTENIDO_MS = 500
 const DOBLE_TOQUE_MS = 300
 
 const LIMITE_ESCALA = { min: 0.25, max: 4 }
+
+/** Cuántos píxeles de dedo valen una muesca de rueda. */
+const PASO_DE_RUEDA_PX = 28
+
+/** Lo que manda una muesca. Es el valor que usa un mouse común en un navegador. */
+const MUESCA = 100
 
 const distancia = (a: Touch, b: Touch) =>
   Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
@@ -78,6 +86,8 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
   let ultimoToqueFin = 0
   let pellizco: { distancia: number, escala: number, centro: { x: number, y: number } } | null = null
   let arrastreDeVista: { x: number, y: number, vx: number, vy: number } | null = null
+  /** Píxeles de dedo todavía no convertidos en muescas de rueda. */
+  let acumuladoDeRueda = 0
 
   /** Pantalla → coordenadas del lienzo, deshaciendo la transformación. */
   function aLienzo (clientX: number, clientY: number) {
@@ -153,11 +163,45 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
       const anclaX = pellizco.centro.x - marco.left
       const anclaY = pellizco.centro.y - marco.top
       const k = escala / v.escala
+
+      /*
+        CADA EJE HACE LO QUE SIRVE EN ESE EJE.
+
+        Dos dedos no significan una sola cosa: significan «mover», y lo que hay
+        para mover depende de si el escritorio se sale del marco o no.
+
+        - Si se sale, arrastrar corre la VISTA. Es lo que hace falta con el
+          encuadre a lo alto, donde el escritorio se sale por los costados.
+        - Si NO se sale, no hay nada que correr, y ahi arrastrar manda RUEDA al
+          huesped: es el gesto con el que uno hace scroll en cualquier lado.
+
+        Antes el eje vertical siempre corria la vista, asi que en el unico caso
+        que importa -- una pagina larga adentro de la VM -- el gesto no hacia
+        nada visible y no habia forma de hacer scroll desde el telefono.
+      */
+      const caja = o.lienzo.getBoundingClientRect()
+      const desbordaX = caja.width > marco.width + 1
+      const desbordaY = caja.height > marco.height + 1
+      const dx = c.x - pellizco.centro.x
+      const dy = c.y - pellizco.centro.y
+
       o.setVista({
         escala,
-        x: anclaX - (anclaX - v.x) * k + (c.x - pellizco.centro.x),
-        y: anclaY - (anclaY - v.y) * k + (c.y - pellizco.centro.y)
+        x: anclaX - (anclaX - v.x) * k + (desbordaX ? dx : 0),
+        y: anclaY - (anclaY - v.y) * k + (desbordaY ? dy : 0)
       })
+
+      if (!desbordaY && o.rueda) {
+        acumuladoDeRueda += dy
+        while (Math.abs(acumuladoDeRueda) >= PASO_DE_RUEDA_PX) {
+          const signo = Math.sign(acumuladoDeRueda)
+          // Los dedos bajan, el contenido sube: es el sentido natural, el mismo
+          // que tiene desplazar una hoja de papel con la mano.
+          o.rueda(-signo * MUESCA)
+          acumuladoDeRueda -= signo * PASO_DE_RUEDA_PX
+        }
+      }
+
       pellizco = { distancia: d, escala, centro: c }
       if (arrastreDeVista) arrastreDeVista = null
       e.preventDefault()
@@ -183,6 +227,7 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
     if (pellizco && e.touches.length < 2) {
       pellizco = null
       arrastreDeVista = null
+      acumuladoDeRueda = 0
       return
     }
 

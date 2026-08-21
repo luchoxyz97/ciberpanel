@@ -257,6 +257,11 @@ export function ConsolePage () {
           lienzo: container,
           getVista: () => vistaRef.current,
           alDobleToque: () => ajustar(),
+          rueda: (deltaY: number) => {
+            const canvas = mountRef.current?.querySelector('canvas')
+            if (!canvas) return
+            canvas.dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }))
+          },
           setVista,
           emitir: (tipo, x, y, boton) => {
             const canvas = container.querySelector('canvas')

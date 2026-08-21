@@ -2,7 +2,7 @@ import { SpiceMainConn, sendCtrlAltDel } from '../../vendor/spice-html5/main.js'
 import * as Messages from '../../vendor/spice-html5/spicemsg.js'
 import { Constants } from '../../vendor/spice-html5/enums.js'
 import { SpicePlaybackConn } from '../../vendor/spice-html5/playback.js'
-import { objetivoAlVivo, volumenDeMensaje, silencioDeMensaje, conCapacidadDeVolumen } from './audioConsola'
+import { ajusteAlVivo, volumenDeMensaje, silencioDeMensaje, conCapacidadDeVolumen } from './audioConsola'
 
 /**
  * Envoltorio del cliente de consola.
@@ -287,9 +287,9 @@ export class ConsolaRemota {
   private irAlVivo (audio: HTMLAudioElement) {
     const guardado = audio.buffered
     if (!guardado.length) return
-    const destino = objetivoAlVivo(guardado.end(guardado.length - 1), audio.currentTime)
-    if (destino === null) return
-    audio.currentTime = destino
+    const ajuste = ajusteAlVivo(guardado.end(guardado.length - 1), audio.currentTime)
+    if (audio.playbackRate !== ajuste.velocidad) audio.playbackRate = ajuste.velocidad
+    if (ajuste.saltarA !== null) audio.currentTime = ajuste.saltarA
   }
 
   private aplicarSonido () {

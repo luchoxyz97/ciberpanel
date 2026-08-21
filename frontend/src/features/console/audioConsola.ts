@@ -21,28 +21,49 @@
  * normal, no se dispara jamás.
  * ---------------------------------------------------------------------- */
 
-/**
- * Cuánto se tolera ir atrasado, en segundos.
- *
- * Por debajo de esto no se toca nada: saltar por 50 ms se oye como un chasquido
- * y no arregla nada.
- */
-export const ATRASO_MAXIMO = 0.35
+/** A partir de cuánto atraso se acelera un poquito para alcanzar, en segundos. */
+export const ACELERAR_DESDE = 0.2
+
+/** A partir de cuánto atraso ya no se alcanza acelerando y hay que saltar. */
+export const SALTAR_DESDE = 1
 
 /** Adónde se salta: un poco antes del final, para no quedarse sin datos al instante. */
 export const MARGEN_AL_VIVO = 0.12
 
 /**
- * A qué segundo hay que saltar, o `null` si conviene quedarse donde está.
+ * Cuánto más rápido se reproduce mientras se alcanza.
  *
- * El margen tiene que ser MENOR que el umbral, y no es un detalle de gusto: si
- * fueran iguales, el salto dejaría la reproducción justo en el límite y el
- * `timeupdate` siguiente volvería a saltar. Un bucle de saltos es audio picado.
+ * Un 5% es del orden de la afinación de un piano viejo: se recupera medio
+ * segundo en diez y nadie lo nota. Al 10% ya se escucha como una voz apurada.
  */
-export function objetivoAlVivo (finDelBuffer: number, actual: number): number | null {
-  if (!Number.isFinite(finDelBuffer) || !Number.isFinite(actual)) return null
-  if (finDelBuffer - actual <= ATRASO_MAXIMO) return null
-  return Math.max(0, finDelBuffer - MARGEN_AL_VIVO)
+export const VELOCIDAD_DE_ALCANCE = 1.05
+
+/**
+ * Qué hacer para ponerse al día: acelerar, saltar, o nada.
+ *
+ * SON DOS REMEDIOS Y NO UNO PORQUE HAY DOS ENFERMEDADES.
+ *
+ * Un atraso grande viene de una pausa -- el elemento estuvo parado mientras la VM
+ * seguía sonando -- y ahí lo único que sirve es saltar: acelerar un 5% tardaría
+ * minutos en recuperar medio minuto.
+ *
+ * Un atraso chico viene de la deriva: el teléfono decodifica un poco más lento de
+ * lo que llega y se va quedando. Saltar por eso se oye como un chasquido cada
+ * pocos segundos; acelerar un poquito lo recupera sin que se note. Es lo que hace
+ * cualquier reproductor de transmisión en vivo.
+ *
+ * El margen tiene que ser MENOR que el umbral de salto, y no es un detalle de
+ * gusto: si fueran iguales, el salto dejaría la reproducción justo en el límite y
+ * el siguiente control volvería a saltar. Un bucle de saltos es audio picado.
+ */
+export function ajusteAlVivo (finDelBuffer: number, actual: number): { saltarA: number | null, velocidad: number } {
+  const quieto = { saltarA: null, velocidad: 1 }
+  if (!Number.isFinite(finDelBuffer) || !Number.isFinite(actual)) return quieto
+
+  const atraso = finDelBuffer - actual
+  if (atraso >= SALTAR_DESDE) return { saltarA: Math.max(0, finDelBuffer - MARGEN_AL_VIVO), velocidad: 1 }
+  if (atraso > ACELERAR_DESDE) return { saltarA: null, velocidad: VELOCIDAD_DE_ALCANCE }
+  return quieto
 }
 
 /* -------------------------------------------------------------------------
