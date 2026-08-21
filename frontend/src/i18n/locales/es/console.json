@@ -60,5 +60,7 @@
   "console.touchHelp": "Ayuda de gestos",
   "console.touchMode": "Modo táctil: arrastrar hace scroll",
   "console.mouseMode": "Modo mouse: el dedo aprieta el botón, para dibujar y seleccionar",
-  "console.fitScreen": "Ajustar a la pantalla: recentra y deshace el zoom"
+  "console.fitScreen": "Ajustar a la pantalla: recentra y deshace el zoom",
+  "console.soundNeedsTap": "El sonido está encendido. Tocá la pantalla una vez y arranca: el navegador solo lo deja empezar desde un toque tuyo.",
+  "console.soundGuestVolumeZero": "El sonido está encendido y llega bien, pero la VM tiene su propio volumen en cero. Subilo adentro de Windows."
 }

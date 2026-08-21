@@ -708,6 +708,22 @@ export function ConsolePage () {
 
       if (diagnostico.estado === 'silencio') { setAvisoSilencio(true); return }
 
+      // El navegador todavia no dejo arrancar, pero el proximo toque en
+      // cualquier parte lo destraba solo. No hay nada que decidir: se avisa y
+      // listo, y el boton se queda encendido porque la intencion sigue en pie.
+      if (diagnostico.estado === 'esperando-toque') {
+        setAvisoSilencio(false)
+        setError(t('console.soundNeedsTap'))
+        return
+      }
+
+      // Se arregla adentro de la VM y no aca.
+      if (diagnostico.estado === 'sin-volumen') {
+        setAvisoSilencio(false)
+        setError(t('console.soundGuestVolumeZero'))
+        return
+      }
+
       if (diagnostico.estado === 'bloqueado') {
         // Apagar el boton no es cosmetico: el proximo toque vuelve a ser un
         // gesto del usuario, que es lo unico que destraba la reproduccion.

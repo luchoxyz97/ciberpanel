@@ -165,6 +165,7 @@ export class ConsolaRemota {
   }
 
   stop () {
+    this.desarmarReintento()
     oyentesDeSonido.delete(this.mountId)
     this.observador?.disconnect()
     this.observador = null
@@ -284,12 +285,31 @@ export class ConsolaRemota {
    * al encender el sonido, al aparecer un elemento nuevo, y con cada
    * `timeupdate` mientras suena.
    */
+  private ultimoSalto = 0
+
   private irAlVivo (audio: HTMLAudioElement) {
     const guardado = audio.buffered
     if (!guardado.length) return
     const ajuste = ajusteAlVivo(guardado.end(guardado.length - 1), audio.currentTime)
     if (audio.playbackRate !== ajuste.velocidad) audio.playbackRate = ajuste.velocidad
-    if (ajuste.saltarA !== null) audio.currentTime = ajuste.saltarA
+    if (ajuste.saltarA === null) return
+
+    /*
+      UN SALTO POR SEGUNDO COMO MUCHO.
+
+      `timeupdate` llega unas cuatro veces por segundo. Si un salto no toma --
+      porque el navegador lo rechaza o lo acomoda a otro lado --, el control
+      siguiente ve el mismo atraso y vuelve a saltar, y un elemento que salta
+      cuatro veces por segundo no llega a sonar nunca: se escucha silencio con
+      todo aparentemente en orden.
+
+      Con este freno, un salto que no funciona cuesta un segundo de atraso, no
+      el audio entero.
+    */
+    const ahora = performance.now()
+    if (ahora - this.ultimoSalto < 1000) return
+    this.ultimoSalto = ahora
+    audio.currentTime = ajuste.saltarA
   }
 
   private aplicarSonido () {
@@ -362,23 +382,31 @@ export class ConsolaRemota {
       audio.muted = true
       audio.play().catch(() => { /* volver al silencio siempre se puede */ })
       /*
-        EL RECHAZO SE AVISA SIEMPRE, TAMBIEN EL DE UN INTENTO SIN GESTO.
+        EL RECHAZO SIN GESTO NO ES UNA FALLA: ES UN «TODAVIA NO».
 
-        Antes el intento oportunista -- el que ocurre cuando la VM empieza a
-        sonar minutos despues del ultimo toque -- fallaba en silencio y dejaba la
-        intencion en pie. La idea era no molestar por algo que el usuario no
-        pidio, y el resultado fue peor: el boton quedaba encendido, el audio
-        quedaba mudo, y nada iba a cambiar eso nunca. Un boton que dice que el
-        sonido esta encendido cuando no lo esta es una mentira, y ademas deja al
-        usuario sin el unico gesto que lo arregla, porque el proximo toque lo
-        APAGA en vez de reintentar.
+        El intento oportunista -- el que ocurre cuando la VM vuelve a sonar y el
+        cliente arma un elemento de audio NUEVO, minutos despues del ultimo
+        toque -- lo rechazan casi todos los navegadores, y con razon.
 
-        Ahora los dos casos terminan igual: boton apagado y un cartel que dice
-        que hay que tocar de nuevo. Tocar de nuevo funciona, porque ahi si hay
-        gesto.
+        Las dos reacciones que probe antes estaban mal las dos. Fallar en
+        silencio dejaba el boton encendido y el audio mudo para siempre. Avisar y
+        apagar el boton le echaba al usuario la culpa de algo que no hizo, y
+        encima le pedia que tocara de nuevo un boton que ya habia tocado.
+
+        Lo que corresponde es esperar: se arma un reintento para el proximo toque
+        en cualquier parte, y en una consola remota el proximo toque llega
+        enseguida. El usuario no tiene que hacer nada distinto de lo que ya iba a
+        hacer.
       */
+      if (!conGesto) {
+        // Sin gesto no se apaga nada ni se avisa: se queda esperando el proximo
+        // toque, que en una consola llega enseguida.
+        this.armarReintento()
+        return
+      }
+
       this.sonidoDeseado = false
-      this.opciones.onSonidoBloqueado(conGesto ? motivo : `sin toque, ${motivo}`)
+      this.opciones.onSonidoBloqueado(motivo)
     }
 
     const alPausar = () => {
@@ -416,6 +444,36 @@ export class ConsolaRemota {
     audio.muted = false
   }
 
+  /**
+   * Espera el próximo toque en cualquier parte y ahí reintenta.
+   *
+   * Un toque en el escritorio de adentro, en un botón de la barra, en cualquier
+   * lado: alcanza con que exista, porque lo que el navegador exige es que la
+   * reproducción arranque durante un gesto del usuario, no que el gesto sea
+   * sobre el botón de sonido.
+   *
+   * Va en la fase de captura para que llegue igual aunque alguien detenga el
+   * evento, y se desarma sola en cuanto se usa.
+   */
+  private reintentoConGesto: ((e: Event) => void) | null = null
+
+  private armarReintento () {
+    if (this.reintentoConGesto) return
+    const alTocar = () => {
+      this.desarmarReintento()
+      const audio = this.elementoDeAudio
+      if (audio && this.sonidoDeseado && audio.muted) this.quitarElSilencio(audio, true)
+    }
+    this.reintentoConGesto = alTocar
+    document.addEventListener('pointerdown', alTocar, true)
+  }
+
+  private desarmarReintento () {
+    if (!this.reintentoConGesto) return
+    document.removeEventListener('pointerdown', this.reintentoConGesto, true)
+    this.reintentoConGesto = null
+  }
+
   private vigilarAudio () {
     const contenedor = document.getElementById(this.mountId)
     if (!contenedor) return
@@ -440,7 +498,7 @@ export class ConsolaRemota {
    *   canal llega y el navegador no lo pudo decodificar.
    * - `sonando`: todo bien.
    */
-  diagnosticarSonido (): { estado: 'silencio' | 'bloqueado' | 'sin-datos' | 'sonando', detalle: string } {
+  diagnosticarSonido (): { estado: 'silencio' | 'bloqueado' | 'sin-datos' | 'sonando' | 'esperando-toque' | 'sin-volumen', detalle: string } {
     const audio = this.elementoDeAudio
     if (!audio) return { estado: 'silencio', detalle: '' }
 
@@ -456,7 +514,14 @@ export class ConsolaRemota {
     if (this.silencioDelHuesped) return { estado: 'sonando', detalle }
     if (audio.error) return { estado: 'sin-datos', detalle }
     if (audio.readyState < 2 || audio.buffered.length === 0) return { estado: 'sin-datos', detalle }
+    // Esperando un toque no es lo mismo que bloqueado: no hay nada roto y el
+    // usuario no tiene que decidir nada, solo seguir usando la consola.
+    if (audio.muted && this.reintentoConGesto) return { estado: 'esperando-toque', detalle }
     if (audio.paused || audio.muted) return { estado: 'bloqueado', detalle }
+    // Todo bien salvo que no se escucha: el huesped dice tener el volumen en
+    // cero. Es un caso aparte porque se arregla adentro de la VM, no aca, y
+    // porque sin decirlo se ve identico a que el audio este roto.
+    if (audio.volume === 0) return { estado: 'sin-volumen', detalle }
     return { estado: 'sonando', detalle }
   }
 
