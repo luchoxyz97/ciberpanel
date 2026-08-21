@@ -53,6 +53,17 @@ declare module '*/vendor/spice-html5/spicemsg.js' {
   export class SpiceMsgcKeyDown { code: number }
   export class SpiceMsgcKeyUp { code: number }
   export class SpiceMiniData { build_msg (type: number, msg: unknown): void }
+
+  /**
+   * El saludo de apertura de cada canal, con las capacidades que el cliente
+   * anuncia. Se declara para poder agregarle una desde afuera: sin anunciar
+   * SPICE_PLAYBACK_CAP_VOLUME el servidor no manda los cambios de volumen.
+   */
+  export class SpiceLinkMess {
+    channel_type: number
+    channel_caps: number[]
+    to_buffer (a: ArrayBuffer, at?: number): number
+  }
 }
 
 declare module '*/vendor/spice-html5/enums.js' {

@@ -84,3 +84,34 @@ export function silencioDeMensaje (datos: ArrayBuffer | null | undefined): boole
   if (!datos || datos.byteLength < 1) return null
   return new DataView(datos).getUint8(0) !== 0
 }
+
+/* -------------------------------------------------------------------------
+ * 3. Pedir que el huésped nos cuente su volumen
+ *
+ * El servidor de SPICE **no manda los cambios de volumen a quien no los pide**:
+ * `snd_playback_send_volume` y `snd_playback_send_mute` estan condicionados a
+ * que el cliente haya anunciado la capacidad SPICE_PLAYBACK_CAP_VOLUME al
+ * conectarse. La biblioteca anuncia una sola capacidad en ese canal, OPUS
+ * (`spiceconn.js:171`), asi que los mensajes de volumen NUNCA salian del host.
+ *
+ * O sea que manejarlos no alcanzaba: primero hay que pedirlos.
+ * ---------------------------------------------------------------------- */
+
+/** El bit de SPICE_PLAYBACK_CAP_VOLUME dentro de las capacidades del canal. */
+const BIT_VOLUMEN = 1 << 1
+
+/**
+ * Agrega la capacidad de volumen a las que ya anuncia el canal de reproducción.
+ *
+ * **No cambia la cantidad de elementos, y eso no es opcional.** El tamaño del
+ * mensaje se calcula ANTES de escribirlo y el búfer se reserva con esa medida
+ * (`spiceconn.js:193`); un elemento de más lo desborda y la conexión no llega ni
+ * a abrirse. Por eso con la lista vacía no se agrega nada: vacía significa que
+ * el navegador no puede reproducir audio, y entonces no hay volumen que respetar.
+ */
+export function conCapacidadDeVolumen (capacidades: number[]): number[] {
+  if (!capacidades.length) return capacidades
+  const copia = capacidades.slice()
+  copia[0] |= BIT_VOLUMEN
+  return copia
+}

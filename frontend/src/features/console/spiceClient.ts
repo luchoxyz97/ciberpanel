@@ -2,7 +2,7 @@ import { SpiceMainConn, sendCtrlAltDel } from '../../vendor/spice-html5/main.js'
 import * as Messages from '../../vendor/spice-html5/spicemsg.js'
 import { Constants } from '../../vendor/spice-html5/enums.js'
 import { SpicePlaybackConn } from '../../vendor/spice-html5/playback.js'
-import { objetivoAlVivo, volumenDeMensaje, silencioDeMensaje } from './audioConsola'
+import { objetivoAlVivo, volumenDeMensaje, silencioDeMensaje, conCapacidadDeVolumen } from './audioConsola'
 
 /**
  * Envoltorio del cliente de consola.
@@ -92,6 +92,18 @@ let prototipoParcheado = false
 function engancharVolumenDelHuesped () {
   if (prototipoParcheado) return
   prototipoParcheado = true
+
+  // PRIMERO HAY QUE PEDIRLOS. El servidor no manda los cambios de volumen a
+  // quien no anuncio la capacidad al conectarse, y la biblioteca anuncia una
+  // sola cosa en ese canal: OPUS. Con manejar los mensajes no alcanzaba porque
+  // no llegaba ninguno.
+  const alBuffer = (Messages.SpiceLinkMess as any).prototype.to_buffer
+  ;(Messages.SpiceLinkMess as any).prototype.to_buffer = function (a: ArrayBuffer, at?: number) {
+    if (this.channel_type === Constants.SPICE_CHANNEL_PLAYBACK) {
+      this.channel_caps = conCapacidadDeVolumen(this.channel_caps)
+    }
+    return alBuffer.call(this, a, at)
+  }
 
   const original = (SpicePlaybackConn as any).prototype.process_channel_message
   ;(SpicePlaybackConn as any).prototype.process_channel_message = function (msg: any) {
@@ -298,6 +310,11 @@ export class ConsolaRemota {
     // ese rechazo llegaba acá disfrazado de bloqueo: el sonido se apagaba solo a
     // los pocos segundos de encenderlo, sin que nadie tocara nada.
     if (esNuevo) {
+      // El salto al presente va DESPUES de que empiece a sonar, nunca antes.
+      // Mover `currentTime` deja el elemento buscando, y un `play()` sobre algo
+      // que esta buscando es mucho mas fragil -- sobre todo en un telefono, donde
+      // el permiso para reproducir se evalua en ese instante.
+      audio.addEventListener('playing', () => this.irAlVivo(audio))
       // `timeupdate` llega unas cuatro veces por segundo mientras suena, que es
       // suficiente para corregir el atraso que se acumula en un corte de red y no
       // tanto como para necesitar un temporizador propio.
@@ -305,8 +322,6 @@ export class ConsolaRemota {
     }
 
     if (!audio.paused && !esNuevo) return
-
-    this.irAlVivo(audio)
 
     // Fuera del gesto que lo pidió, pero después de él. Chrome suele aceptarlo
     // porque la activación queda pegada al documento; Firefox la exige por
@@ -358,10 +373,6 @@ export class ConsolaRemota {
     audio.volume = this.volumenDelHuesped
     audio.muted = !encendido || this.silencioDelHuesped
     if (!encendido) return 'apagado'
-
-    // Al encender se descarta lo que ya paso: interesa lo que la VM esta
-    // emitiendo AHORA, no lo que emitio mientras el sonido estaba apagado.
-    this.irAlVivo(audio)
 
     /*
       NO SE ESPERA EL `play()`, y esto no es descuido.

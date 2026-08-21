@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
-  objetivoAlVivo, volumenDeMensaje, silencioDeMensaje, ATRASO_MAXIMO, MARGEN_AL_VIVO
+  objetivoAlVivo, volumenDeMensaje, silencioDeMensaje, conCapacidadDeVolumen,
+  ATRASO_MAXIMO, MARGEN_AL_VIVO
 } from '../src/features/console/audioConsola.ts'
 
 /**
@@ -71,4 +72,18 @@ test('el silencio del huésped se lee como sí o no', () => {
   assert.equal(silencioDeMensaje(si), true)
   assert.equal(silencioDeMensaje(no), false)
   assert.equal(silencioDeMensaje(new ArrayBuffer(0)), null)
+})
+
+test('se anuncia la capacidad de volumen sin perder las que ya estaban', () => {
+  const opus = 1 << 3
+  const [caps] = conCapacidadDeVolumen([opus])
+  assert.equal(caps & opus, opus, 'OPUS tiene que seguir anunciandose')
+  assert.equal(caps & (1 << 1), 1 << 1, 'y ahora tambien VOLUME')
+})
+
+test('anunciar la capacidad no agranda el mensaje', () => {
+  // El tamano del saludo se calcula ANTES de escribirlo y el bufer se reserva
+  // con esa medida: un elemento de mas lo desborda y la consola no abre.
+  assert.equal(conCapacidadDeVolumen([1 << 3]).length, 1)
+  assert.deepEqual(conCapacidadDeVolumen([]), [])
 })
