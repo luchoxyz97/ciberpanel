@@ -120,6 +120,8 @@ export function ConsolePage () {
   const targetRef = useRef<KeyboardTarget | null>(null)
   const cleanupRef = useRef<(() => void) | null>(null)
   const vistaRef = useRef<Vista>({ ...VISTA_INICIAL })
+  /** La revisión de por qué no se escucha, unos segundos después de encender. */
+  const revisionSonidoRef = useRef<number | null>(null)
 
   const mountId = useMemo(() => `consola-${vmId}`, [vmId])
   const mensajesId = useMemo(() => `consola-msg-${vmId}`, [vmId])
@@ -501,7 +503,44 @@ export function ConsolePage () {
     if (r === 'sin-soporte') setError(t('console.soundUnsupported'))
     else setError(null)
     setAvisoSilencio(r === 'en-silencio')
+
+    /*
+      VOLVER A MIRAR UNOS SEGUNDOS DESPUES.
+
+      Encender el sonido no garantiza nada: el navegador puede aceptar el
+      `play()` y despues no reproducir. Y eso no tiene sintoma -- el boton queda
+      encendido, no salta ningun cartel -- asi que desde el telefono el silencio
+      es indistinguible de una VM callada.
+
+      Es una sola revision y no un sondeo: alcanza para saber en cual de los tres
+      lugares esta el problema, y no re-dibuja la pantalla cada segundo.
+    */
+    if (revisionSonidoRef.current) window.clearTimeout(revisionSonidoRef.current)
+    if (r !== 'ok' && r !== 'en-silencio') return
+
+    revisionSonidoRef.current = window.setTimeout(() => {
+      const diagnostico = consolaRef.current?.diagnosticarSonido()
+      if (!diagnostico || diagnostico.estado === 'sonando') return
+
+      if (diagnostico.estado === 'silencio') { setAvisoSilencio(true); return }
+
+      if (diagnostico.estado === 'bloqueado') {
+        // Apagar el boton no es cosmetico: el proximo toque vuelve a ser un
+        // gesto del usuario, que es lo unico que destraba la reproduccion.
+        setSonando(false)
+        setAvisoSilencio(false)
+        setError(t('console.soundBlocked'))
+        return
+      }
+
+      setAvisoSilencio(false)
+      setError(t('console.soundNoData', { detalle: diagnostico.detalle }))
+    }, 4000)
   }, [sonando, t])
+
+  useEffect(() => () => {
+    if (revisionSonidoRef.current) window.clearTimeout(revisionSonidoRef.current)
+  }, [])
 
   const statusChip = {
     idle: { label: t('console.disconnected'), color: 'default' as const },

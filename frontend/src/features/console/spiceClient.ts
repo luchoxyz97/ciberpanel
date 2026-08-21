@@ -352,6 +352,30 @@ export class ConsolaRemota {
   }
 
   /**
+   * Por qué no se escucha, cuando el sonido está encendido y no se escucha.
+   *
+   * Existe porque el silencio no tiene sintoma: el boton queda encendido, no hay
+   * ningun cartel, y desde un telefono no hay consola del navegador donde mirar.
+   * Cada estado manda a un lugar distinto -- la VM, el permiso del navegador, o
+   * el decodificador -- y sin esto los tres se ven igual.
+   *
+   * - `silencio`: no hay elemento, o sea que la VM no esta emitiendo nada.
+   * - `bloqueado`: el elemento existe y esta en pausa. El navegador no dejo.
+   * - `sin-datos`: esta reproduciendo pero no tiene nada que reproducir. El
+   *   canal llega y el navegador no lo pudo decodificar.
+   * - `sonando`: todo bien.
+   */
+  diagnosticarSonido (): { estado: 'silencio' | 'bloqueado' | 'sin-datos' | 'sonando', detalle: string } {
+    const audio = this.elementoDeAudio
+    if (!audio) return { estado: 'silencio', detalle: '' }
+
+    const detalle = `red ${audio.networkState}, listo ${audio.readyState}, buffers ${audio.buffered.length}`
+    if (audio.paused) return { estado: 'bloqueado', detalle }
+    if (audio.readyState < 2 || audio.buffered.length === 0) return { estado: 'sin-datos', detalle }
+    return { estado: 'sonando', detalle }
+  }
+
+  /**
    * Enciende o apaga el sonido, y dice QUE PASO.
    *
    * Sobre pedir permiso: **para REPRODUCIR audio no hay ningún permiso que
