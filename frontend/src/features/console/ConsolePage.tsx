@@ -718,6 +718,12 @@ export function ConsolePage () {
       }
 
       // Se arregla adentro de la VM y no aca.
+      if (diagnostico.estado === 'silenciado-adentro') {
+        setAvisoSilencio(false)
+        setError(t('console.soundGuestMuted'))
+        return
+      }
+
       if (diagnostico.estado === 'sin-volumen') {
         setAvisoSilencio(false)
         setError(t('console.soundGuestVolumeZero'))

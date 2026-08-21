@@ -62,5 +62,6 @@
   "console.mouseMode": "Mouse mode: the finger holds the button, for drawing and selecting",
   "console.fitScreen": "Fit to screen: recenters and undoes the zoom",
   "console.soundNeedsTap": "Sound is on. Tap the screen once and it starts: the browser only lets it begin from a tap of yours.",
-  "console.soundGuestVolumeZero": "Sound is on and arriving fine, but the VM has its own volume at zero. Turn it up inside Windows."
+  "console.soundGuestVolumeZero": "Sound is on and arriving fine, but the VM has its own volume at zero. Turn it up inside Windows.",
+  "console.soundGuestMuted": "The panel's sound is on, but the VM has its own speakers muted. Unmute them inside Windows."
 }

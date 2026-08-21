@@ -498,20 +498,35 @@ export class ConsolaRemota {
    *   canal llega y el navegador no lo pudo decodificar.
    * - `sonando`: todo bien.
    */
-  diagnosticarSonido (): { estado: 'silencio' | 'bloqueado' | 'sin-datos' | 'sonando' | 'esperando-toque' | 'sin-volumen', detalle: string } {
+  diagnosticarSonido (): {
+    estado: 'silencio' | 'bloqueado' | 'sin-datos' | 'sonando' | 'esperando-toque' | 'sin-volumen' | 'silenciado-adentro'
+    detalle: string
+  } {
     const audio = this.elementoDeAudio
     if (!audio) return { estado: 'silencio', detalle: '' }
 
     const detalle = `red ${audio.networkState}, listo ${audio.readyState},`
       + ` buffers ${audio.buffered.length}${audio.error ? `, error ${audio.error.code}` : ''}`
       + `${audio.muted ? ', en silencio' : ''}, volumen ${Math.round(audio.volume * 100)}%`
+      + `, huesped ${this.silencioDelHuesped ? 'silenciado' : `${Math.round(this.volumenDelHuesped * 100)}%`}`
 
     // EL ORDEN IMPORTA. Un elemento que no pudo decodificar tambien queda en
     // pausa, y llamar a eso «el navegador bloqueo el sonido» manda a revisar los
     // permisos cuando el problema es el codec. Solo es bloqueo si el elemento
     // TIENE con que reproducir y aun asi esta parado.
-    // El huesped eligio el silencio: no hay nada roto que informar.
-    if (this.silencioDelHuesped) return { estado: 'sonando', detalle }
+    /*
+      EL SILENCIO DEL HUESPED SE DICE, NO SE ESCONDE.
+
+      Estaba puesto como «no hay nada roto que informar», y era el peor de los
+      casos posibles: el boton encendido, el audio llegando, y ni un cartel. Que
+      no haya nada roto no quiere decir que no haya nada que explicar -- desde
+      afuera esto se ve exactamente igual que un audio que no anda, y el usuario
+      no tiene forma de saber que lo que falta esta adentro de la VM.
+
+      Y es doblemente importante desde que el panel respeta el volumen de
+      adentro: antes este estado no existia.
+    */
+    if (this.silencioDelHuesped) return { estado: 'silenciado-adentro', detalle }
     if (audio.error) return { estado: 'sin-datos', detalle }
     if (audio.readyState < 2 || audio.buffered.length === 0) return { estado: 'sin-datos', detalle }
     // Esperando un toque no es lo mismo que bloqueado: no hay nada roto y el
