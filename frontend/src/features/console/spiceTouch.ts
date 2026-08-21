@@ -71,20 +71,6 @@ export interface OpcionesTactiles {
    * el scroll de un dedo y el clic derecho, que vuelven al apagarlo.
    */
   modoMouse?: () => boolean
-  /**
-   * Si la vista está FIJA: ni se acerca ni se corre, se queda como la dejó el
-   * encuadre.
-   *
-   * Va puesta cuando el huésped tiene el agente de escritorio, porque ahí la
-   * pantalla del huésped ya mide exactamente lo que mide el marco: no sobra nada
-   * que valga la pena correr. Y si se puede correr aunque sea un poco, arrastrar
-   * un dedo a veces hace scroll y a veces mueve la pantalla, que es la clase de
-   * cosa que hace sentir que la consola no responde.
-   *
-   * Sin agente sí se puede: ahí el escritorio viene con la resolución que se le
-   * cante y hay que poder llegar a los bordes.
-   */
-  vistaFija?: () => boolean
 }
 
 /** Cuánto puede moverse un dedo y seguir contando como toque y no como arrastre. */
@@ -122,9 +108,12 @@ const centro = (a: Touch, b: Touch) => ({
 })
 
 /**
- * Instala los gestos y devuelve la función que los desinstala.
+ * Instala los gestos. Devuelve con qué desinstalarlos y con qué soltar el botón.
  */
-export function instalarGestos (o: OpcionesTactiles): () => void {
+export function instalarGestos (o: OpcionesTactiles): {
+  desinstalar: () => void
+  soltarTodo: () => void
+} {
   let inicio: { x: number, y: number, t: number } | null = null
   let movido = false
   let temporizadorSostenido: number | null = null
@@ -186,13 +175,22 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
   function moverLaVistaOScrollear (dx: number, dy: number) {
     const marco = o.viewport.getBoundingClientRect()
     const caja = o.lienzo.getBoundingClientRect()
-    const fija = o.vistaFija?.() ?? false
-    // La tolerancia no es de un pixel: el lienzo va escalado, y entre el
-    // redondeo de la escala y el del navegador la caja mide un par de pixeles de
-    // mas sin que sobre nada. Con un pixel de margen, ese ruido encendia el
-    // desplazamiento y el gesto de scroll movia la pantalla en su lugar.
-    const desbordaX = !fija && caja.width > marco.width + TOLERANCIA_DE_DESBORDE_PX
-    const desbordaY = !fija && caja.height > marco.height + TOLERANCIA_DE_DESBORDE_PX
+    /*
+      LA TOLERANCIA NO ES DE UN PIXEL, y ahi estaba el gesto que se confundia.
+
+      El lienzo va escalado, y entre el redondeo de la escala y el del navegador
+      la caja mide un par de pixeles de mas sin que sobre nada. Con un pixel de
+      margen, ese ruido alcanzaba para encender el desplazamiento: arrastrar un
+      dedo a veces hacia scroll y a veces movia la pantalla, segun el redondeo.
+
+      Con el escritorio a la medida del marco -- que es lo que pasa cuando el
+      huesped tiene el agente -- nunca desborda, asi que arrastrar es siempre
+      scroll. Y si uno se acerca con los dedos, ahi si desborda de verdad y
+      arrastrar corre la vista, que es lo unico que tiene sentido cuando estas
+      mirando un pedazo. El doble toque devuelve al encuadre.
+    */
+    const desbordaX = caja.width > marco.width + TOLERANCIA_DE_DESBORDE_PX
+    const desbordaY = caja.height > marco.height + TOLERANCIA_DE_DESBORDE_PX
 
     if (desbordaX || desbordaY) {
       const v = o.getVista()
@@ -290,10 +288,7 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
       const d = distancia(e.touches[0], e.touches[1])
       const c = centro(e.touches[0], e.touches[1])
 
-      // Quien de los dos es. Se decide una sola vez por gesto. Con la vista
-      // fija no hay zoom que decidir: todo es arrastre.
-      if (o.vistaFija?.()) pellizco.modo = 'arrastre'
-
+      // Quien de los dos es. Se decide una sola vez por gesto.
       if (pellizco.modo === 'indeciso') {
         const cambioDeDistancia = Math.abs(d - pellizco.distanciaInicial)
         const corrimiento = Math.hypot(c.x - pellizco.centroInicial.x, c.y - pellizco.centroInicial.y)
@@ -385,19 +380,23 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
     e.preventDefault()
   }
 
-  function onTouchEnd (e: TouchEvent) {
-    cancelarSostenido()
-    acumuladoDeRueda = 0
-
-    if (pellizco && e.touches.length < 2) {
-      pellizco = null
-      acumuladoDeRueda = 0
-      return
-    }
-
-    if (!inicio) return
-    const ahora = Date.now()
-
+  /**
+   * Suelta el botón y olvida el gesto en curso.
+   *
+   * EL BOTON APRETADO ES ESTADO ADENTRO DEL HUESPED, no acá: si el gesto que lo
+   * iba a soltar desaparece, el huésped se queda con el botón izquierdo apretado
+   * para siempre. Y eso no se ve como «no anda el arrastre»: se ve como que la
+   * consola enloquecio, porque a partir de ahi cada movimiento del dedo
+   * selecciona, mueve iconos o dibuja.
+   *
+   * Hay dos formas de que ese gesto desaparezca, y las dos pasaban:
+   *
+   * - Apoyar un segundo dedo en mitad de un arrastre. El `touchend` salia por la
+   *   rama del pellizco y nunca llegaba a soltar.
+   * - Cambiar de modo con el dedo apoyado. El gesto que iba a soltar el botón ya
+   *   no existe cuando el dedo se levanta.
+   */
+  function soltarTodo () {
     if (arrastrando) {
       // Se suelta DONDE QUEDO EL DEDO, no donde empezo. Soltar en el punto de
       // partida devolveria el icono a su lugar y borraria el trazo: el arrastre
@@ -405,14 +404,35 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
       const p = aLienzo(ultimoUnDedo.x, ultimoUnDedo.y)
       o.emitir('mouseup', p.x, p.y, 0)
       arrastrando = false
-      segundoToque = false
-      inicio = null
-      movido = false
-      // No se anota como fin de toque: encadenar otro doble toque justo despues
-      // de soltar un arrastre no es algo que nadie quiera.
-      ultimoToqueFin = 0
+    }
+    cancelarSostenido()
+    inicio = null
+    movido = false
+    segundoToque = false
+    pellizco = null
+    acumuladoDeRueda = 0
+    ultimoToqueFin = 0
+  }
+
+  function onTouchEnd (e: TouchEvent) {
+    cancelarSostenido()
+    acumuladoDeRueda = 0
+
+    // Primero se suelta el boton, y despues se decide que gesto fue. Al reves
+    // -- que era como estaba -- cualquier salida temprana se llevaba puesta la
+    // unica linea que soltaba el boton.
+    const estabaArrastrando = arrastrando
+    if (e.touches.length === 0) soltarTodo()
+
+    if (pellizco && e.touches.length < 2) {
+      pellizco = null
+      acumuladoDeRueda = 0
       return
     }
+
+    if (estabaArrastrando) return
+    if (!inicio) return
+    const ahora = Date.now()
 
     if (!movido) {
       const p = aLienzo(inicio.x, inicio.y)
@@ -438,12 +458,15 @@ export function instalarGestos (o: OpcionesTactiles): () => void {
   o.viewport.addEventListener('touchend', onTouchEnd, opts)
   o.viewport.addEventListener('touchcancel', onTouchEnd, opts)
 
-  return () => {
-    cancelarSostenido()
-    o.viewport.removeEventListener('touchstart', onTouchStart)
-    o.viewport.removeEventListener('touchmove', onTouchMove)
-    o.viewport.removeEventListener('touchend', onTouchEnd)
-    o.viewport.removeEventListener('touchcancel', onTouchEnd)
+  return {
+    desinstalar: () => {
+      soltarTodo()
+      o.viewport.removeEventListener('touchstart', onTouchStart)
+      o.viewport.removeEventListener('touchmove', onTouchMove)
+      o.viewport.removeEventListener('touchend', onTouchEnd)
+      o.viewport.removeEventListener('touchcancel', onTouchEnd)
+    },
+    soltarTodo
   }
 }
 

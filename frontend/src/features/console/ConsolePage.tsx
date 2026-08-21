@@ -141,6 +141,7 @@ export function ConsolePage () {
    */
   const [modoMouse, setModoMouse] = useState(false)
   const modoMouseRef = useRef(false)
+  const gestosRef = useRef<{ soltarTodo: () => void } | null>(null)
   const barraRef = useRef<HTMLDivElement>(null)
 
   // Refs y no estado: cambiarlos no debe disparar un re-render que remonte el
@@ -260,6 +261,21 @@ export function ConsolePage () {
     }
   }, [enConsola, status])
 
+  /**
+   * Cambia entre modo táctil y modo mouse, soltando lo que haya apretado.
+   *
+   * Soltar primero no es prolijidad: el botón apretado es estado ADENTRO del
+   * huésped, y el gesto que lo iba a soltar deja de existir al cambiar de modo.
+   * Sin esto, el huésped se quedaba con el botón izquierdo apretado para
+   * siempre, y a partir de ahí cada movimiento del dedo seleccionaba, movía
+   * iconos o dibujaba. No parecía «no anda el arrastre»: parecía que la consola
+   * había enloquecido.
+   */
+  const alternarModoMouse = useCallback(() => {
+    gestosRef.current?.soltarTodo()
+    setModoMouse((v) => { modoMouseRef.current = !v; return !v })
+  }, [])
+
   const ocultarAyuda = useCallback(() => {
     localStorage.setItem('consola.ayudaGestos', 'oculta')
     setMostrarAyuda(false)
@@ -345,16 +361,12 @@ export function ConsolePage () {
         // Los gestos van sobre el MARCO y no sobre el lienzo: el lienzo se mueve
         // y se escala, y un oyente sobre algo que se transforma recibe
         // coordenadas que hay que deshacer dos veces.
-        const desinstalar = instalarGestos({
+        const gestos = instalarGestos({
           viewport,
           lienzo: container,
           getVista: () => vistaRef.current,
           alDobleToque: () => ajustar(),
           modoMouse: () => modoMouseRef.current,
-          // Con agente, la pantalla del huésped mide lo que mide el marco: no
-          // hay nada que correr, y poder correrla un poco es lo que hacía que
-          // arrastrar a veces moviera la consola en vez de hacer scroll.
-          vistaFija: () => hayAgenteRef.current,
           rueda: (deltaY: number) => {
             const canvas = mountRef.current?.querySelector('canvas')
             if (!canvas) return
@@ -378,7 +390,8 @@ export function ConsolePage () {
         // El cambio de tamaño NO se escucha acá: lo cubren los `ResizeObserver`
         // de más abajo, que además ven lo que `window.resize` no ve -- abrir el
         // teclado en pantalla, por ejemplo.
-        cleanupRef.current = desinstalar
+        gestosRef.current = gestos
+        cleanupRef.current = gestos.desinstalar
       } else {
         const [{ Terminal }, { FitAddon }] = await Promise.all([
           import('@xterm/xterm'),
@@ -770,7 +783,7 @@ export function ConsolePage () {
                   <IconButton
                     size="small"
                     color={modoMouse ? 'primary' : 'default'}
-                    onClick={() => { modoMouseRef.current = !modoMouse; setModoMouse(!modoMouse) }}
+                    onClick={alternarModoMouse}
                     aria-label={modoMouse ? t('console.mouseMode') : t('console.touchMode')}
                   >
                     {modoMouse ? <MouseIcon /> : <TouchAppIcon />}
@@ -793,7 +806,13 @@ export function ConsolePage () {
               </Tooltip>
             )}
             {/* El icono muestra en cuál de los tres encuadres está, porque en una
-                pantalla táctil no hay tooltip que se pueda leer sin tocar. */}
+                pantalla táctil no hay tooltip que se pueda leer sin tocar.
+
+                Y CADA TOQUE VUELVE A ENCUADRAR: recentra y deshace el zoom. Es
+                la salida de emergencia de cualquier pellizco que dejó la
+                pantalla en un lugar raro, y tiene que estar siempre a la vista
+                justamente por eso. El doble toque sobre la consola hace lo
+                mismo, pero eso hay que saberlo; esto se ve. */}
             <Tooltip title={t(`console.frame.${encuadre}`)}>
               <span>
                 <IconButton
