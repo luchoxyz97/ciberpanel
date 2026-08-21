@@ -137,6 +137,13 @@ module.exports = {
     // (gestionadas por iptables-nft), para poder regenerarla completa sin
     // tocar reglas ajenas al panel.
     nftTableName: process.env.NFT_TABLE_NAME || 'cibercp',
+    // Cuanto espera una direccion privada antes de volver a entregarse.
+    //
+    // El respaldo del `conntrack -D`, no la proteccion. Dos minutos y no dos
+    // horas porque con un /24 y sesiones cortas un enfriamiento largo agotaria
+    // las direcciones antes que las sesiones, y quedarse sin direcciones es peor
+    // que el riesgo que evita.
+    enfriamientoIpSegundos: Number(process.env.ENFRIAMIENTO_IP_SEGUNDOS || 120),
     nftRulesPath: process.env.NFT_RULES_PATH || '/etc/cibercp/rules.nft',
     // Techo duro de puerto publico enrutable en esta infraestructura: nada por
     // encima de 35565 llega al host, asi que un forward mas alto se publica

@@ -785,12 +785,16 @@ async function deleteVm (vm) {
   const seedIsoPath = path.join(config.infra.seedIsoPath, `${vm.name}-seed.iso`)
   await cloudInit.deleteSeedIso(seedIsoPath).catch(() => {})
 
-  // La ruta /32 de la IP liberada NO se toca: es permanente a nivel pool
-  // (wg0.conf la mantiene para las 17 IPs, esten o no asignadas a una VM).
+  // La direccion privada se suelta con `liberarPrivateIp` y no borrando la fila
+  // a secas: esa funcion limpia conntrack ANTES de mandarla a enfriamiento, y en
+  // un ciber que recicla maquinas cada quince minutos eso es lo unico que evita
+  // que la sesion siguiente herede las conexiones de la anterior. Va FUERA de la
+  // transaccion porque habla con el kernel, y no puede hacer fracasar un borrado
+  // que ya destruyo el disco.
+  await privateIpAllocator.liberarPrivateIp(vm.private_ip, { networkBridgeId: vm.network_bridge_id })
+    .catch((err) => console.error(`[red] no se pudo enfriar ${vm.private_ip}: ${err.message}`))
 
   await db.transaction(async (trx) => {
-    // vm_port_forwards se borra solo (ON DELETE CASCADE); regenerar el
-    // ruleset despues para que nftables deje de tener el DNAT de esta VM.
     await trx('vms').where({ id: vm.id }).del()
   })
 

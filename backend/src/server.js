@@ -20,6 +20,7 @@ const authTokens = require('./services/authTokens')
 const trialAccounts = require('./services/trialAccounts')
 const vmProvisioning = require('./services/vmProvisioning')
 const vmAutostart = require('./services/vmAutostart')
+const privateIpAllocator = require('./services/privateIpAllocator')
 const templateBuild = require('./services/templateBuild')
 const audit = require('./middleware/audit')
 const payments = require('./routes/payments')
@@ -475,6 +476,22 @@ const paymentSweepTimer = setInterval(runPaymentSweep, config.payments.sweepInte
 paymentSweepTimer.unref()
 
 /**
+ * Poda la cola de enfriamiento de direcciones.
+ *
+ * Va colgada del mismo barrido que ya corre y no de un temporizador propio: es
+ * una sola consulta, no urge, y un `setInterval` mas es un lugar mas donde algo
+ * puede quedar corriendo despues de un reload.
+ */
+async function purgarEnfriamientoDeIps () {
+  try {
+    const borradas = await privateIpAllocator.purgarEnfriamiento()
+    if (borradas) console.log(`[red] ${borradas} direccion(es) salieron de la cola de enfriamiento`)
+  } catch (err) {
+    console.error(`[red] no se pudo purgar la cola de enfriamiento: ${err.message}`)
+  }
+}
+
+/**
  * Barrido de VMs de prueba vencidas: las borra de verdad.
  *
  * Es la PRIMERA accion destructiva automatica del panel, y todo lo que sigue esta
@@ -539,6 +556,7 @@ async function runTrialSweep () {
   } catch (err) {
     console.error(`[trial] el barrido de VMs de prueba fallo: ${err.message}`)
   } finally {
+    await purgarEnfriamientoDeIps()
     if (config.trial.sweepIntervalMs > 0) {
       trialSweepTimer = setTimeout(runTrialSweep, config.trial.sweepIntervalMs)
     }
