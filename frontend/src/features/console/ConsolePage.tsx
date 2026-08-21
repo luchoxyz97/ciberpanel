@@ -83,7 +83,16 @@ export function ConsolePage () {
   // siete temas: es una excepción de VALOR (el marco tiene que quedar oscuro
   // para que lo único brillante sea la pantalla del huésped), no de ubicación.
   const theme = useTheme()
-  const esChica = useMediaQuery(theme.breakpoints.down('sm'))
+  /**
+   * Si el que maneja esto es un DEDO, que no es lo mismo que una pantalla chica.
+   *
+   * Los controles táctiles estaban colgados del ancho, y un teléfono apaisado
+   * mide más de 600 px: al girarlo desaparecían el cambio de modo y la ayuda de
+   * gestos, justo cuando siguen haciendo tanta falta como antes. El ancho dice
+   * cuánto lugar hay; `pointer: coarse` dice con qué se está tocando, que es lo
+   * que estas dos cosas necesitan saber.
+   */
+  const esTactil = useMediaQuery('(pointer: coarse)')
   const { id } = useParams()
   const vmId = Number(id)
   const [params] = useSearchParams()
@@ -164,10 +173,11 @@ export function ConsolePage () {
     if (guardado === 'alto' || guardado === 'ancho' || guardado === 'ajustar') return guardado
     // EN UN TELEFONO EL QUE VIENE POR DEFECTO ES «A LO ALTO», y no es una
     // preferencia estetica: «ajustar» en una pantalla vertical deja el
-    // escritorio como una franja ilegible en el medio. Nadie quiere eso, asi que
+    // escritorio como una franja ilegible en el medio. Se pregunta por el dedo y
+    // no por el ancho: un telefono apaisado sigue siendo un telefono. Nadie quiere eso, asi que
     // no puede ser lo primero que se ve. En una computadora sigue siendo
     // «ajustar», donde si entra entero y ocupa la ventana.
-    return window.matchMedia('(max-width: 599.95px)').matches ? 'alto' : 'ajustar'
+    return window.matchMedia('(pointer: coarse)').matches ? 'alto' : 'ajustar'
   })
   const encuadreRef = useRef<Encuadre>(encuadre)
   /** La revisión de por qué no se escucha, unos segundos después de encender. */
@@ -747,7 +757,13 @@ export function ConsolePage () {
           })
         }}
       >
-        <Typography variant="subtitle1" fontWeight={600} noWrap sx={{ maxWidth: { xs: 140, sm: 'none' } }}>
+        {/* En un teléfono apaisado el ancho alcanza pero el ALTO no: si el
+            nombre empuja, la barra se parte en dos renglones y se come un tercio
+            de la consola. Con un dedo el nombre se recorta y listo. */}
+        <Typography
+          variant="subtitle1" fontWeight={600} noWrap
+          sx={{ maxWidth: esTactil ? 140 : { xs: 140, sm: 'none' } }}
+        >
           {vm?.name || `VM ${vmId}`}
         </Typography>
         {conn?.os_name && <Chip size="small" variant="outlined" label={conn.os_name} sx={{ display: { xs: 'none', md: 'inline-flex' } }} />}
@@ -787,7 +803,7 @@ export function ConsolePage () {
                 que se ve es el modo en el que estás o el modo al que vas a ir:
                 las dos lecturas son razonables y son opuestas. Con los dos
                 dibujados y uno marcado, no hay nada que interpretar. */}
-            {esChica && (
+            {esTactil && (
               <ToggleButtonGroup
                 size="small"
                 exclusive
@@ -802,7 +818,7 @@ export function ConsolePage () {
                 </ToggleButton>
               </ToggleButtonGroup>
             )}
-            {esChica && (
+            {esTactil && (
               <Tooltip title={t('console.touchHelp')}>
                 <span>
                   <IconButton
@@ -1087,7 +1103,7 @@ export function ConsolePage () {
           que le come alto a la consola en el aparato donde el alto es lo que
           falta. Cerrarla se recuerda para siempre; para volver a verla está el
           botón de la barra. */}
-      {enConsola && esChica && status === 'connected' && !showKeyboard && mostrarAyuda && (
+      {enConsola && esTactil && status === 'connected' && !showKeyboard && mostrarAyuda && (
         <Box sx={{
           px: 1.5, py: 0.5, bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider',
           display: 'flex', alignItems: 'center', gap: 1
