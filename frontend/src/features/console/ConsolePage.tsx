@@ -15,6 +15,8 @@ import VolumeUpIcon from '@mui/icons-material/VolumeUpOutlined'
 import VolumeOffIcon from '@mui/icons-material/VolumeOffOutlined'
 import FitScreenIcon from '@mui/icons-material/FitScreenOutlined'
 import HeightIcon from '@mui/icons-material/HeightOutlined'
+import CloseIcon from '@mui/icons-material/CloseOutlined'
+import HelpIcon from '@mui/icons-material/HelpOutlineOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import ExpandLessIcon from '@mui/icons-material/ExpandLess'
 import { useQuery } from '@tanstack/react-query'
@@ -94,6 +96,14 @@ export function ConsolePage () {
   const [sonando, setSonando] = useState(false)
   /** Se encendió el sonido pero la VM no está emitiendo nada todavía. */
   const [avisoSilencio, setAvisoSilencio] = useState(false)
+  /**
+   * La ayuda de gestos, que se cierra y no vuelve.
+   *
+   * Se recuerda en el aparato: los gestos se aprenden una vez, y a partir de ahí
+   * la franja solo le come alto a la consola justo donde el alto es lo que
+   * falta. Vuelve desde el botón de la barra.
+   */
+  const [mostrarAyuda, setMostrarAyuda] = useState(() => localStorage.getItem('consola.ayudaGestos') !== 'oculta')
   /** Lo último que el cliente tuvo para decir por su cuenta. */
   const [mensajeCliente, setMensajeCliente] = useState<string | null>(null)
   const [hayAgente, setHayAgente] = useState(false)
@@ -172,6 +182,18 @@ export function ConsolePage () {
       { ancho: lienzo.width, alto: lienzo.height }
     ))
   }, [setVista])
+
+  const ocultarAyuda = useCallback(() => {
+    localStorage.setItem('consola.ayudaGestos', 'oculta')
+    setMostrarAyuda(false)
+  }, [])
+
+  const alternarAyuda = useCallback(() => {
+    setMostrarAyuda((v) => {
+      localStorage.setItem('consola.ayudaGestos', v ? 'oculta' : 'visible')
+      return !v
+    })
+  }, [])
 
   const cambiarEncuadre = useCallback(() => {
     const proximo = siguienteEncuadre(encuadreRef.current)
@@ -658,6 +680,20 @@ export function ConsolePage () {
                 </IconButton>
               </span>
             </Tooltip>
+            {esChica && (
+              <Tooltip title={t('console.touchHelp')}>
+                <span>
+                  <IconButton
+                    size="small"
+                    color={mostrarAyuda ? 'primary' : 'default'}
+                    onClick={alternarAyuda}
+                    aria-label={t('console.touchHelp')}
+                  >
+                    <HelpIcon />
+                  </IconButton>
+                </span>
+              </Tooltip>
+            )}
             {/* El icono muestra en cuál de los tres encuadres está, porque en una
                 pantalla táctil no hay tooltip que se pueda leer sin tocar. */}
             <Tooltip title={t(`console.frame.${encuadre}`)}>
@@ -884,11 +920,24 @@ export function ConsolePage () {
         </Box>
       )}
 
-      {/* La ayuda de gestos solo donde hay dedos, y solo mientras el teclado no
-          esté ocupando la parte de abajo. */}
-      {enConsola && esChica && status === 'connected' && !showKeyboard && (
-        <Box sx={{ px: 1.5, py: 0.5, bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider' }}>
-          <Typography variant="caption" color="text.secondary">{t('console.touchHint')}</Typography>
+      {/* La ayuda de gestos solo donde hay dedos, mientras el teclado no esté
+          ocupando la parte de abajo, y SOLO HASTA QUE SE LA CIERRE.
+
+          Es una ayuda para la primera vez: a partir de la segunda es una franja
+          que le come alto a la consola en el aparato donde el alto es lo que
+          falta. Cerrarla se recuerda para siempre; para volver a verla está el
+          botón de la barra. */}
+      {enConsola && esChica && status === 'connected' && !showKeyboard && mostrarAyuda && (
+        <Box sx={{
+          px: 1.5, py: 0.5, bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider',
+          display: 'flex', alignItems: 'center', gap: 1
+        }}>
+          <Typography variant="caption" color="text.secondary" sx={{ flexGrow: 1 }}>
+            {t('console.touchHint')}
+          </Typography>
+          <IconButton size="small" onClick={ocultarAyuda} aria-label={t('common.actions.close')}>
+            <CloseIcon sx={{ fontSize: 16 }} />
+          </IconButton>
         </Box>
       )}
 
