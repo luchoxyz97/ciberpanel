@@ -333,35 +333,31 @@ export class ConsolaRemota {
     audio.volume = this.volumenDelHuesped
 
     /*
-      QUE EMPIECE SIEMPRE, AUNQUE SEA EN SILENCIO.
+      NO SE REPRODUCE EN SILENCIO A LA ESPERA. ESTO ES LO QUE FALTABA.
 
-      Reproducir en silencio no lo bloquea ningun navegador, ni siquiera con la
-      politica de autoplay mas estricta. Reproducir con sonido, fuera de un
-      gesto, lo bloquean todos.
+      La version anterior arrancaba el elemento CALLADO apenas aparecia, con la
+      idea de que reproducir en silencio no lo bloquea nadie -- que es cierto --
+      y de que despues bastaba con quitarle el silencio. El problema es que
+      «Bloquear solo audio», que es como viene Firefox en Android, significa
+      exactamente eso: reproducir callado se permite, VOLVERSE AUDIBLE se
+      bloquea. Y Firefox lo bloquea PAUSANDO el elemento.
 
-      Antes se intentaba directamente con sonido, y cuando el navegador decia que
-      no, el elemento se quedaba EN PAUSA. De ahi salian los dos sintomas: no se
-      escuchaba, y ademas el audio quedaba atrasado, porque mientras estuvo en
-      pausa se siguio acumulando.
+      O sea que el diseño caia justo en el unico caso que ese permiso rechaza, y
+      encima lo hacia siempre: primero callado, despues audible. De ahi el
+      «pausa» del diagnostico, con el volumen al 90% y sin silencio: el audio
+      estaba llegando y el elemento se frenaba solo en el instante de sonar.
 
-      Ahora el elemento arranca callado y no para nunca. Encender el sonido pasa
-      a ser solo quitarle el silencio, que es lo unico para lo que hace falta el
-      toque del usuario.
+      Un elemento EN PAUSA al que se le da `play()` con el sonido puesto durante
+      un toque del usuario es otra cosa: es reproduccion pedida por el usuario, y
+      eso no lo bloquea ninguna politica de autoplay, porque no es autoplay.
+
+      El atraso que esto podria dejar -- el elemento acumula mientras espera -- lo
+      resuelve el salto al presente en cuanto arranca.
     */
-    if (audio.paused) {
-      audio.muted = true
-      audio.play().catch(() => { /* en silencio no lo rechaza nadie */ })
-    }
-
     const debeSonar = this.sonidoDeseado && !this.silencioDelHuesped
-    if (!debeSonar) { audio.muted = true; return }
-    if (!audio.muted) return
+    if (!debeSonar) { audio.muted = true; audio.pause(); return }
+    if (!audio.muted && !audio.paused) return
 
-    // SIN GESTO. Este camino corre cuando el huesped empieza a sonar con el
-    // boton ya encendido, o sea minutos despues del ultimo toque. Es un intento
-    // OPORTUNISTA: en la computadora suele aceptarse y en el telefono casi
-    // nunca. Que se rechace no es una falla que haya que anunciar ni motivo para
-    // apagar el boton -- la intencion sigue en pie y el proximo toque la aplica.
     this.quitarElSilencio(audio, false)
   }
 
@@ -379,8 +375,10 @@ export class ConsolaRemota {
   private quitarElSilencio (audio: HTMLAudioElement, conGesto: boolean) {
     const rendirse = (motivo: string) => {
       cerrar()
+      // Se vuelve al silencio y se DEJA EN PAUSA: reproducir callado a la espera
+      // es lo que ponia a Firefox a bloquear el momento de volverse audible.
       audio.muted = true
-      audio.play().catch(() => { /* volver al silencio siempre se puede */ })
+      audio.pause()
       /*
         EL RECHAZO SIN GESTO NO ES UNA FALLA: ES UN «TODAVIA NO».
 
@@ -426,22 +424,20 @@ export class ConsolaRemota {
     audio.addEventListener('pause', alPausar)
 
     /*
-      `play()` SIEMPRE, aunque el elemento ya este reproduciendo.
+      PRIMERO EL SONIDO, DESPUES `play()`. El orden es todo el arreglo.
 
-      Parece redundante y es justo lo contrario: **el permiso se otorga adentro
-      de `play()`, no al quitar el silencio**. Firefox marca el elemento como
-      «este puede sonar» cuando alguien llama a `play()` mientras hay un toque
-      del usuario en curso, y esa marca se queda pegada al elemento. Desmutear
-      no otorga nada: solo consulta la marca.
-
-      El orden tambien importa: primero la marca, despues el sonido.
+      Al reves -- reproducir callado y despues quitar el silencio -- el navegador
+      ve un elemento que ya estaba sonando y que se vuelve audible solo, que es
+      literalmente la definicion de reproduccion automatica con sonido, y lo
+      frena. Asi, en cambio, ve un elemento en pausa al que un toque del usuario
+      le da `play()` con el sonido puesto: eso no es autoplay y nadie lo bloquea.
     */
+    audio.muted = false
     audio.play().catch((err: unknown) => {
       // `AbortError` es "te interrumpi otra reproduccion", no "no te dejo".
       const nombre = err && typeof err === 'object' && 'name' in err ? String((err as Error).name) : 'rechazo'
       if (nombre !== 'AbortError') rendirse(nombre)
     })
-    audio.muted = false
   }
 
   /**
@@ -561,7 +557,7 @@ export class ConsolaRemota {
 
     audio.volume = this.volumenDelHuesped
 
-    if (!encendido) { audio.muted = true; return 'apagado' }
+    if (!encendido) { audio.muted = true; audio.pause(); return 'apagado' }
     if (this.silencioDelHuesped) { audio.muted = true; return 'ok' }
 
     /*
