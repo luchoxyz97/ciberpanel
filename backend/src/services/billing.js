@@ -125,19 +125,6 @@ function publicIpRate (plan, settings) {
   return Number(settings.price_per_public_ip_hour)
 }
 
-/**
- * Tarifa horaria de una red VPN.
- *
- * Global y sin override por plan, a diferencia de la IP publica: una red VPN no
- * cuelga de ninguna VM y por lo tanto de ningun plan, asi que no hay de quien
- * heredar. Se cobra POR RED y no por peer porque el peer es un archivo `.conf`
- * mientras que la red es la que reserva un bloque del rango finito y escribe en
- * el kernel del host; cobrar por peer ademas haria que la factura se mueva cada
- * vez que alguien suma un telefono.
- */
-function vpnNetworkRate (settings) {
-  return Number(settings.price_per_vpn_network_hour)
-}
 
 /**
  * Tarifa horaria de una VM. Con plan, la del plan; sin plan (VM a medida que
@@ -189,7 +176,7 @@ async function getBalance (userId, trx = db) {
  * MariaDB trata los NULL como distintos en el UNIQUE): cada uno es un evento con
  * su motivo y colapsarlos perderia informacion real.
  */
-async function record (userId, { amount, kind, vmId = null, vmName = null, vpnNetworkId = null, vpnNetworkName = null, description = null, actorId = null, aggregateDaily = false }, trx = db) {
+async function record (userId, { amount, kind, vmId = null, vmName = null, description = null, actorId = null, aggregateDaily = false }, trx = db) {
   // Se redondea a la escala de las columnas ACA, una sola vez, y el mismo valor
   // va al saldo y al libro. Si se dejara pasar el float crudo, MariaDB lo
   // redondearia por separado en cada lado -- una vez sumandolo a un saldo de dos
@@ -208,17 +195,15 @@ async function record (userId, { amount, kind, vmId = null, vmName = null, vpnNe
     kind,
     vm_id: vmId,
     vm_name: vmName,
-    vpn_network_id: vpnNetworkId,
-    vpn_network_name: vpnNetworkName,
     // La clave de agregacion. Es un texto NOT NULL y no una columna de id
     // porque el UNIQUE que agrupa los cargos del dia tiene que poder distinguir
-    // "esta VM", "esta red VPN" y "ningun recurso" sin que ninguna de sus
+    // "esta VM" de "ningun recurso" sin que ninguna de sus
     // columnas sea NULL: MariaDB trata los NULL como distintos dentro de un
     // UNIQUE, asi que una columna nula ahi adentro desactiva el agrupamiento en
     // silencio y vuelven las 1440 filas por dia. Los movimientos que NO deben
     // agregarse (recargas, ajustes) siguen usando `period_date` NULL para eso,
     // que es donde el NULL si expresa lo que queremos.
-    subject_key: vmId ? `vm:${vmId}` : (vpnNetworkId ? `vpn:${vpnNetworkId}` : ''),
+    subject_key: vmId ? `vm:${vmId}` : '',
     description,
     actor_user_id: actorId
   }
@@ -279,7 +264,7 @@ async function topUp (userId, amount, { kind = 'topup', description = null, acto
     //
     // `resumed` sube hasta la ruta para que reconcilie WireGuard y nftables:
     // este servicio no habla con el kernel, igual que no habla con libvirt.
-    const resumed = amount > 0 ? await resumeIfSolvent(userId, trx) : { vms: [], networks: [] }
+    const resumed = amount > 0 ? await resumeIfSolvent(userId, trx) : { vms: [] }
     return { balance, resumed }
   })
 }
@@ -318,18 +303,7 @@ async function getSummary (userId) {
     )
     .first()
 
-  // El consumo de las redes VPN entra en el burn, o el "te queda X" del panel
-  // mentiria por lo bajo: mostraria una autonomia calculada sobre una parte del
-  // gasto y el saldo se agotaria antes de lo anunciado.
-  const vpnRow = await db('vpn_networks')
-    .where({ owner_user_id: userId })
-    .select(
-      db.raw('COUNT(*) AS networks'),
-      db.raw('COALESCE(SUM(CASE WHEN admin_suspended = 0 THEN hourly_rate ELSE 0 END), 0) AS burn')
-    )
-    .first()
-
-  const burn = Number(row.burn) + Number(vpnRow.burn)
+  const burn = Number(row.burn)
   const usable = balance - Number(settings.suspend_below)
   return {
     balance,
@@ -367,8 +341,7 @@ async function getSummary (userId) {
       vms: Number(row.vms),
       vcpus: Number(row.vcpus),
       memory_mb: Number(row.memory_mb),
-      disk_gb: Number(row.disk_gb),
-      vpn_networks: Number(vpnRow.networks)
+      disk_gb: Number(row.disk_gb)
     }
   }
 }
@@ -407,8 +380,8 @@ async function assertCanAfford (userId, hourlyRate, trx = db) {
  * Es la pregunta distinta de `assertCanAfford`: aquella pide saldo para un ciclo
  * de un recurso NUEVO, esta pide simplemente estar en verde. La usan las
  * operaciones que reviven o habilitan algo que ya existe -- reanudar una VM
- * suspendida por deuda, levantar una red VPN-- donde no hay tarifa nueva que
- * costear pero tampoco tiene sentido encender lo que el proximo ciclo apaga.
+ * suspendida por deuda-- donde no hay tarifa nueva que costear pero tampoco
+ * tiene sentido encender lo que el proximo ciclo apaga.
  *
  * Mismo criterio que `findInsolventUsers`: estar EN el umbral ya es estar
  * afuera.
@@ -462,32 +435,13 @@ async function findInsolventUsers (trx = db) {
     // `suspend_below` es -50 la regla sigue siendo "bloquear al llegar a -50",
     // no "bloquear en cero".
     .where('users.credits', '<=', settings.suspend_below)
-    // Tiene que quedarle algo por suspender, sea una VM o una red VPN.
-    //
-    // Antes esto era un INNER JOIN a `vms`, y con la VPN facturable dejo de ser
-    // correcto por partida doble: un usuario cuya unica deuda viene de una red
-    // VPN no tenia ninguna fila en `vms` que lo trajera a esta consulta, asi que
-    // acumulaba saldo negativo sin que nada lo frenara nunca. Van como EXISTS y
-    // no como dos JOIN porque un join a dos tablas multiplica filas y obligaria
-    // a un DISTINCT que oculta ese tipo de error en vez de evitarlo.
-    .where((q) => q
-      .whereExists((s) => s.select(1).from('vms')
-        .whereRaw('vms.owner_user_id = users.id').where('vms.admin_suspended', 0))
-      .orWhereExists((s) => s.select(1).from('vpn_networks')
-        .whereRaw('vpn_networks.owner_user_id = users.id').where('vpn_networks.admin_suspended', 0))
-    )
+    // Tiene que quedarle alguna VM por suspender.
+    .whereExists((s) => s.select(1).from('vms')
+      .whereRaw('vms.owner_user_id = users.id').where('vms.admin_suspended', 0))
     .select('users.id', 'users.email', 'users.credits')
 }
 
 const SUSPEND_REASON = 'Sin créditos'
-/**
- * El otro motivo por el que el sistema baja una red VPN, y va aparte del saldo a
- * proposito: son dos problemas distintos y el usuario tiene que poder leer cual
- * le toco. "Sin créditos" se arregla recargando; este se arregla teniendo una
- * VM privada andando, y decirle "sin créditos" a alguien con saldo de sobra
- * seria mandarlo a pagar algo que no le falta.
- */
-const SUSPEND_REASON_VPN_SIN_VM = 'Sin máquinas privadas activas'
 
 /**
  * Las VMs que NO devengan quedan afuera de la suspension por deuda.
@@ -557,27 +511,6 @@ async function horasParaBorrarVmDePrueba (trx = db) {
 }
 
 /**
- * Baja las redes VPN de un usuario sin saldo.
- *
- * A diferencia de las VMs, acá NO se filtra por tarifa: una red con
- * `hourly_rate = 0` -- las que ya existian cuando el servicio era gratis-- se
- * suspende igual. El motivo es que la VPN es un camino de acceso a las VMs, y
- * las VMs de un usuario sin saldo ya estan apagadas: dejarle el tunel abierto
- * hacia maquinas suspendidas no le sirve de nada y mantiene peers escritos en el
- * kernel del host, que es justo el recurso que se quiere liberar.
- */
-async function suspendVpnForDebt (userId, trx = db) {
-  const redes = await trx('vpn_networks')
-    .where({ owner_user_id: userId, admin_suspended: 0 })
-    .select('id', 'name')
-  if (!redes.length) return []
-  await trx('vpn_networks')
-    .whereIn('id', redes.map(r => r.id))
-    .update({ admin_suspended: true, suspend_reason: SUSPEND_REASON, updated_at: trx.fn.now() })
-  return redes
-}
-
-/**
  * Levanta la suspension POR DEUDA cuando el usuario vuelve a estar en verde.
  *
  * Filtra por `suspend_reason`: una VM suspendida a mano por un administrador
@@ -596,51 +529,16 @@ async function resumeIfSolvent (userId, trx = db) {
   //
   // La forma del retorno es la misma en los dos caminos: quien llama hace
   // `resumed.networks.length` sin mirar si hubo salida temprana.
-  if (balance <= Number(settings.suspend_below)) return { vms: [], networks: [] }
+  if (balance <= Number(settings.suspend_below)) return { vms: [] }
 
   const vms = await trx('vms')
     .where({ owner_user_id: userId, admin_suspended: 1, suspend_reason: SUSPEND_REASON })
     .select('id', 'name')
   if (vms.length) await liftSuspension(vms.map(v => v.id), trx)
 
-  // Las redes VPN se reanudan por el mismo camino, o una recarga dejaria las
-  // maquinas andando y el tunel para llegar a ellas caido -- que desde el lado
-  // del usuario se ve como "pague y sigue sin funcionar".
-  //
-  // No se reanudan las que bajaron por `SUSPEND_REASON_VPN_SIN_VM`: esas se
-  // arreglan reanudando una VM privada, no pagando, y `vpnService` las levanta
-  // por su propio camino cuando la condicion vuelve a cumplirse.
-  const redes = await trx('vpn_networks')
-    .where({ owner_user_id: userId, admin_suspended: 1, suspend_reason: SUSPEND_REASON })
-    .select('id', 'name')
-  if (redes.length) await liftVpnSuspension(redes.map(r => r.id), trx)
-
-  // Se devuelven las DOS cosas porque quien llama tiene que saber si hace falta
-  // reconciliar el kernel. Marcar la fila no devuelve el tunel: el peer sigue
-  // fuera de WireGuard hasta que alguien corre `syncAllPeers`, y el
-  // reconciliador periodico tarda hasta 15 minutos. Ese era el "la VPN tarda en
-  // responder cuando se reanuda la facturacion".
-  return { vms, networks: redes }
+  return { vms }
 }
 
-/**
- * Levanta la suspension de unas redes VPN y reinicia su reloj de facturacion.
- *
- * Hermana de `liftSuspension`, y existe por la misma razon que aquella: una red
- * suspendida no devenga pero su `billed_until` se queda quieto, asi que sin el
- * reset se le cobraria de una todo el tiempo que estuvo caida. En la suspension
- * por saldo eso era el lazo que documenta `liftSuspension`: recarga → se
- * reanuda → el ciclo le cobra los dias suspendidos → vuelve al rojo.
- */
-async function liftVpnSuspension (networkIds, trx = db) {
-  if (!networkIds.length) return
-  await trx('vpn_networks').whereIn('id', networkIds).update({
-    admin_suspended: false,
-    suspend_reason: null,
-    billed_until: trx.fn.now(),
-    updated_at: trx.fn.now()
-  })
-}
 
 /**
  * Levanta la suspension de unas VMs y **reinicia su reloj de facturacion**.
@@ -729,53 +627,6 @@ async function settleVm (vmId) {
 }
 
 /**
- * Cobra a UNA red VPN lo devengado y adelanta su `billed_until`.
- *
- * Calcado de `settleVm`, incluidas sus dos sutilezas: el tiempo se mide con
- * `TIMESTAMPDIFF` DENTRO de la consulta -- restar `Date.now()` contra una
- * columna de MariaDB da 3 horas de mas en este host-- y el reloj se adelanta por
- * los MISMOS segundos cobrados y no a `NOW()`, porque entre el SELECT y el
- * UPDATE pasa tiempo real que se regalaria en cada ciclo.
- *
- * Una red suspendida no devenga, por el mismo motivo que una VM suspendida: si
- * el servicio no funciona, no se factura, y un usuario sin saldo no puede ver
- * crecer una deuda que ya no tiene forma de frenar.
- */
-async function settleVpnNetwork (networkId) {
-  const red = await db('vpn_networks')
-    .where({ id: networkId })
-    .select(
-      'id', 'name', 'owner_user_id', 'hourly_rate', 'admin_suspended',
-      db.raw('TIMESTAMPDIFF(SECOND, billed_until, NOW()) AS elapsed_seconds')
-    )
-    .first()
-
-  if (!red || red.admin_suspended || Number(red.hourly_rate) <= 0) return null
-
-  const seconds = Number(red.elapsed_seconds)
-  if (!Number.isFinite(seconds) || seconds <= 0) return null
-
-  const amount = (seconds / SECONDS_PER_HOUR) * Number(red.hourly_rate)
-  if (amount <= 0) return null
-
-  await db.transaction(async (trx) => {
-    await record(red.owner_user_id, {
-      amount: -amount,
-      kind: 'charge',
-      vpnNetworkId: red.id,
-      vpnNetworkName: red.name,
-      description: `red VPN, consumo del día a ${Number(red.hourly_rate).toFixed(6)}/h`,
-      aggregateDaily: true
-    }, trx)
-
-    await trx('vpn_networks').where({ id: red.id })
-      .update({ billed_until: trx.raw('billed_until + INTERVAL ? SECOND', [seconds]) })
-  })
-
-  return { vpnNetworkId: red.id, vpnNetworkName: red.name, userId: red.owner_user_id, amount, seconds }
-}
-
-/**
  * Un ciclo de cobro. Idempotente respecto del tiempo: cobra exactamente los
  * segundos transcurridos desde `billed_until` y lo adelanta esa misma cantidad,
  * asi que correrlo mas seguido o mas espaciado da el mismo total, y un ciclo
@@ -811,36 +662,16 @@ async function chargeCycle () {
     if (charge) charges.push(charge)
   }
 
-  // Las redes VPN, con el mismo tratamiento y por los mismos motivos: se les
-  // adelanta el reloj a las que no devengan y se cobra a las que si.
-  await db('vpn_networks')
-    .where((q) => q.where('billing_exempt', true).orWhere('hourly_rate', 0))
-    .update({ billed_until: db.fn.now() })
-
-  const redesPendientes = await db('vpn_networks')
-    .whereNot('hourly_rate', 0)
-    .where('admin_suspended', 0)
-    .whereNotNull('billed_until')
-    .pluck('id')
-
-  for (const id of redesPendientes) {
-    const charge = await settleVpnNetwork(id)
-    if (charge) charges.push(charge)
-  }
-
   const suspended = []
-  const suspendedNetworks = []
   const insolvent = await findInsolventUsers()
   for (const user of insolvent) {
     await db.transaction(async (trx) => {
       const vms = await suspendForDebt(user.id, trx)
       for (const vm of vms) suspended.push({ ...vm, userId: user.id, email: user.email })
-      const redes = await suspendVpnForDebt(user.id, trx)
-      for (const red of redes) suspendedNetworks.push({ ...red, userId: user.id, email: user.email })
     })
   }
 
-  return { charges, suspended, suspendedNetworks }
+  return { charges, suspended }
 }
 
 module.exports = {
@@ -848,7 +679,6 @@ module.exports = {
   invalidateSettings,
   rateFor,
   publicIpRate,
-  vpnNetworkRate,
   record,
   topUp,
   getLedger,
@@ -860,10 +690,8 @@ module.exports = {
   HORAS_POR_CICLO,
   assertSolvent,
   settleVm,
-  settleVpnNetwork,
   chargeCycle,
   liftSuspension,
-  liftVpnSuspension,
   // La usa `routes/payments.js`: acredita con `record` adentro de la transaccion
   // que aprueba el pago -- para que no exista el instante "aprobado sin saldo"--
   // y por eso tiene que reanudar aparte, cosa que `topUp` hace por su cuenta.
@@ -871,6 +699,5 @@ module.exports = {
   // Los exporta para que las rutas distingan la suspension por deuda de la
   // manual sin repetir el literal: dos copias del mismo string en dos archivos
   // se desincronizan en cuanto alguien corrige la tilde.
-  SUSPEND_REASON,
-  SUSPEND_REASON_VPN_SIN_VM
+  SUSPEND_REASON
 }

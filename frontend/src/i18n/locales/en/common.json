@@ -29,8 +29,6 @@
   "common.date": "Date",
   "common.nav.dashboard": "Dashboard",
   "common.nav.vms": "Virtual machines",
-  "common.nav.vpn": "VPN",
-  "common.nav.vpc": "Internal networks",
   "common.nav.quotes": "Quotes",
   "common.nav.support": "Support",
   "common.nav.sectionResources": "Resources",

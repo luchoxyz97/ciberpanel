@@ -7,8 +7,6 @@ const db = require('../db/knex')
 const audit = require('../middleware/audit')
 const billing = require('../services/billing')
 const libvirtDomain = require('../services/libvirtDomain')
-const vpnEligibility = require('../services/vpnEligibility')
-const wgEngine = require('../services/wgEngine')
 const networkEngine = require('../services/networkEngine')
 const { authenticate, authorize } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
@@ -113,20 +111,6 @@ router.post('/users/:id/credits', authorize('credits.manage'), validate(creditSc
     exitTrial: salirDeTrial
   })
 
-  // Si la recarga levantó redes VPN, hay que devolverlas al kernel AHORA.
-  //
-  // Marcar la fila no restituye el tunel: el peer sigue fuera de WireGuard y su
-  // subred fuera de nftables hasta que alguien reconcilia, y el reconciliador
-  // periodico corre cada 15 minutos. Desde el lado del usuario eso se ve como
-  // "pagué y la VPN sigue sin andar", que es de las peores cosas que puede hacer
-  // un panel que acaba de cobrar.
-  if (resumed.networks.length) {
-    await wgEngine.syncAllPeers().catch((err) =>
-      console.error(`[vpn] no se pudieron reconciliar los peers tras la recarga del usuario ${id}: ${err.message}`))
-    await networkEngine.syncAllRules().catch((err) =>
-      console.error(`[vpn] no se pudo reconciliar el firewall tras la recarga del usuario ${id}: ${err.message}`))
-  }
-
   await audit.record(req, {
     action: 'credits.movement',
     targetType: 'user',
@@ -152,7 +136,6 @@ const settingsSchema = z.object({
   price_per_gb_ram_hour: z.coerce.number().min(0).optional(),
   price_per_gb_disk_hour: z.coerce.number().min(0).optional(),
   price_per_public_ip_hour: z.coerce.number().min(0).optional(),
-  price_per_vpn_network_hour: z.coerce.number().min(0).optional(),
   currency: z.string().min(1).max(8).optional(),
   // Dónde va la etiqueta respecto del número: «créditos» va detrás y «$»
   // delante, y del texto no se puede deducir sin adivinar.
@@ -216,7 +199,6 @@ function serializeSettings (row) {
     price_per_gb_ram_hour: Number(row.price_per_gb_ram_hour),
     price_per_gb_disk_hour: Number(row.price_per_gb_disk_hour),
     price_per_public_ip_hour: Number(row.price_per_public_ip_hour),
-    price_per_vpn_network_hour: Number(row.price_per_vpn_network_hour),
     suspend_below: Number(row.suspend_below),
     credit_price: Number(row.credit_price),
     min_topup_credits: Number(row.min_topup_credits),
@@ -255,39 +237,18 @@ router.post('/run-cycle', authorize('billing.manage'), asyncHandler(async (req, 
     } catch { /* la marca de suspension ya quedo; el proximo ciclo reintenta */ }
   }
 
-  // Y la VPN, con el mismo orden y los mismos reconciliadores que el ciclo
-  // automatico: si este endpoint hiciera menos que aquel, "correr el ciclo a
-  // mano" dejaria el host en un estado distinto del que deja el ciclo solo, que
-  // es la peor propiedad posible para una herramienta de soporte.
-  const vpn = await vpnEligibility.reconciliarSuspensiones()
-  if (result.suspendedNetworks.length || vpn.suspendidas.length || vpn.reanudadas.length) {
-    await wgEngine.syncAllPeers().catch((err) => console.error(`[vpn] reconcile de peers: ${err.message}`))
-    await networkEngine.syncAllRules().catch((err) => console.error(`[vpn] reconcile de firewall: ${err.message}`))
-  }
-
-  const redesSuspendidas = [...result.suspendedNetworks.map((r) => r.name), ...vpn.suspendidas.map((r) => r.name)]
-
   await audit.record(req, {
     action: 'billing.cycle.manual',
     targetType: 'billing',
     details: {
       charges: result.charges.length,
-      suspended: result.suspended.length,
-      suspended_networks: redesSuspendidas.length,
-      // Las que ya estaban abajo y solo cambiaron de motivo. Van aparte de
-      // `suspended_networks` porque no son una baja nueva, y van igual porque
-      // este endpoint tiene que reportar TODO lo que hizo: sin esto, correr el
-      // ciclo a mano informa menos de lo que cambio.
-      relabeled_networks: vpn.reetiquetadas.length,
-      resumed_networks: vpn.reanudadas.length
+      suspended: result.suspended.length
     }
   })
   return ok(res, {
     charged_vms: result.charges.length,
     total: result.charges.reduce((a, c) => a + c.amount, 0),
-    suspended: result.suspended.map((v) => v.name),
-    suspended_networks: redesSuspendidas,
-    resumed_networks: vpn.reanudadas.map((r) => r.name)
+    suspended: result.suspended.map((v) => v.name)
   })
 }))
 

@@ -20,10 +20,7 @@ const libvirtXml = require('./libvirtXml')
 const libvirtDomain = require('./libvirtDomain')
 const vmState = require('./vmState')
 const networkEngine = require('./networkEngine')
-// Sin ciclo: `vpnEligibility` depende de la base y de `billing`, y `wgEngine` de
 // la base y de la config. Ninguno de los dos vuelve a `vmProvisioning`.
-const vpnEligibility = require('./vpnEligibility')
-const wgEngine = require('./wgEngine')
 const windowsNetwork = require('./windowsNetwork')
 const guestNetwork = require('./guestNetwork')
 const windowsCredentials = require('./windowsCredentials')
@@ -656,7 +653,7 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
  *
  * La fila `vms` entera (id, nombre, MAC, `private_ip`, `ip_pool_id`, plan,
  * `hourly_rate`, `billed_until`, `libvirt_uuid`), `vm_port_forwards`,
- * `vpn_network_vms`, las reglas de nftables y la ruta /32 del host. Como el
+ * las reglas de nftables y la ruta /32 del host. Como el
  * nombre, la MAC y las IPs se conservan, el ruleset sigue siendo correcto: no
  * hace falta `syncAllRules()`. Eso es lo que vuelve la reinstalacion barata --
  * y lo que la distingue de borrar y crear de nuevo, que pierde la IP publica.
@@ -950,32 +947,6 @@ async function deleteVm (vm) {
 
   await networkEngine.syncAllRules().catch(() => {})
 
-  // Esta baja pudo dejar sin destino a una red VPN del dueño: la fila que la
-  // ataba a esta maquina se fue por CASCADE, y si era su ultima privada la red
-  // pasa a reservar un bloque del rango sin llegar a nada. El ciclo de cobro lo
-  // detecta igual, pero hasta un minuto despues -- y hasta este cambio, si la red
-  // ya estaba suspendida por deuda, no lo detectaba NUNCA.
-  //
-  // Va adentro de `deleteVm` y no en las dos rutas que la llaman, por el mismo
-  // argumento que ya esta escrito en el barrido de VMs de prueba: una funcion
-  // que borra la VM PERO deja la VPN apuntando al vacio es una trampa para el
-  // proximo que la llame desde otro lado. Es ademas el gesto simetrico del que
-  // hace `POST /vms/:id/resume`, que reconcilia al reanudar.
-  const vpn = await vpnEligibility.reconciliarSuspensiones().catch((err) => {
-    // No puede hacer fracasar un borrado ya cometido: la VM ya no existe, y
-    // dejar que esto tire haria que el barrido registre "no se pudo borrar" de
-    // algo que si borro. El proximo ciclo lo reintenta.
-    console.error(`[vpn] no se pudo reconciliar la VPN tras borrar ${vm.name}: ${err.message}`)
-    return { suspendidas: [], reetiquetadas: [], reanudadas: [] }
-  })
-
-  // Solo las que ACABAN de bajar necesitan que el kernel se entere. Una
-  // reetiquetada ya estaba suspendida: sus peers hace rato que no estan
-  // cargados, y `syncAllPeers` no tendria nada que sacar.
-  if (vpn.suspendidas.length) {
-    await wgEngine.syncAllPeers().catch((err) =>
-      console.error(`[vpn] no se pudieron reconciliar los peers tras borrar ${vm.name}: ${err.message}`))
-  }
 }
 
 /**
@@ -1268,24 +1239,6 @@ async function transferVm (vm, toUserId) {
 
     await trx('vms').where({ id: vm.id }).update({ owner_user_id: toUserId, updated_at: trx.fn.now() })
 
-    // Las redes VPN que la tenian autorizada son del dueño VIEJO. Dejarlas seria
-    // regalarle un acceso permanente a una maquina que ya no es suya, por un
-    // camino que no pasa por el panel: revocarle permisos o cerrarle la sesion
-    // no cortaria el tunel.
-    //
-    // Se sueltan todas y no se migran a una red del nuevo dueño: quien recibe la
-    // VM decide a que redes suyas sumarla, si es que quiere.
-    await trx('vpn_network_vms').where({ vm_id: vm.id }).del()
-
-    // Y lo mismo con las redes internas, por el motivo identico: las que la
-    // tenian son del dueño VIEJO, y dejarlas le regalaria a sus otras maquinas
-    // acceso permanente a una que ya no es suya -- por un camino que no pasa por
-    // ninguna pantalla del panel.
-    //
-    // El generador tiene una comprobacion de dueño que ignoraria esas filas
-    // igual, pero eso es la red de contencion: lo correcto es que la membresia
-    // no sobreviva a la transferencia, no que sobreviva y no se aplique.
-    await trx('vpc_network_vms').where({ vm_id: vm.id }).del()
   })
 
   // El firewall tiene que reflejar esa baja ya, no en el proximo reconcile. Va
@@ -1293,7 +1246,7 @@ async function transferVm (vm, toUserId) {
   // hacer fracasar una transferencia ya cometida: si falla, el reconcile
   // periodico lo corrige.
   await networkEngine.syncAllRules().catch((err) =>
-    console.error(`[vpn] no se pudo reconciliar el firewall tras transferir la VM ${vm.id}: ${err.message}`)
+    console.error(`[network] no se pudo reconciliar el firewall tras transferir la VM ${vm.id}: ${err.message}`)
   )
 
   return db('vms').where({ id: vm.id }).first()

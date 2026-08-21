@@ -88,20 +88,6 @@ const PERMISSIONS = {
   // del host de punta a punta. Quien puede editar un bridge no tiene por que
   // poder cambiar eso.
   'network.mode.manage': 'Alternar el modo de operacion del panel (proveedor o laboratorio) y su configuracion de red',
-  // VPN WireGuard de acceso. Una red y sus integrantes son del usuario que la
-  // crea; los `.all` existen para soporte, no para operacion normal.
-  'vpn.read.own': 'Ver las redes VPN propias y sus integrantes',
-  'vpn.read.all': 'Ver las redes VPN de cualquier usuario',
-  'vpn.manage.own': 'Crear y administrar redes VPN propias y sus integrantes',
-  'vpn.manage.all': 'Administrar las redes VPN de cualquier usuario',
-  // Redes internas (VPC). Dos maquinas de un mismo dueno NO se ven entre si:
-  // se ven si las metio en la misma red interna. Como la VPN, es una herramienta
-  // del usuario y no infraestructura del host, y los `.all` existen para
-  // soporte. A diferencia de la VPN, es gratis: no agrupa ningun recurso escaso.
-  'vpc.read.own': 'Ver las redes internas propias',
-  'vpc.read.all': 'Ver las redes internas de cualquier usuario',
-  'vpc.manage.own': 'Crear y administrar redes internas propias',
-  'vpc.manage.all': 'Administrar las redes internas de cualquier usuario',
   // Soporte. `support.manage` es la puerta del EQUIPO: incluye responder,
   // asignar, cambiar estado y escribir notas internas -- que el dueño del ticket
   // no ve nunca.
@@ -139,14 +125,10 @@ const USER_PERMISSIONS = [
   // La VPN es una herramienta del usuario, no de infraestructura: arma su red
   // cerrada para llegar a SUS VMs. El aislamiento entre usuarios no depende de
   // este permiso sino de las reglas de nftables por dueno (ver nftGenerator).
-  'vpn.read.own',
-  'vpn.manage.own',
   // Mismo criterio que la VPN: decidir cuales de SUS maquinas se hablan entre si
   // es del usuario. Lo que este permiso NO puede hacer es alcanzar la maquina de
   // otro -- eso lo impide la validacion de propiedad de la ruta y, detras, el
   // set por dueno de nftGenerator.
-  'vpc.read.own',
-  'vpc.manage.own',
   // Abrir un ticket es lo minimo que tiene que poder hacer cualquiera: sin esto,
   // un usuario con un problema no tiene forma de contarlo desde el panel.
   'support.read.own',
@@ -180,10 +162,6 @@ const ADMIN_PERMISSIONS = [
   'network.ports.manage.system',
   'network.egress.toggle.all',
   'network.resync',
-  'vpn.read.all',
-  'vpn.manage.all',
-  'vpc.read.all',
-  'vpc.manage.all',
   // Atender soporte es exactamente lo que hace un Administrador.
   'support.read.all',
   'support.manage'

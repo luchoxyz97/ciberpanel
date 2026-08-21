@@ -735,12 +735,6 @@ export interface BillingSettings {
   price_per_gb_ram_hour: number
   price_per_gb_disk_hour: number
   price_per_public_ip_hour: number
-  /**
-   * Por RED, no por integrante ni por máquina alcanzada. El backend lo devuelve
-   * y lo acepta desde que la VPN es facturable; faltaba acá, así que la pantalla
-   * de precios no tenía cómo editarlo y quedaba clavado en 0 para siempre.
-   */
-  price_per_vpn_network_hour: number
   /** Cuánta PLATA cuesta un crédito. En 0, la compra no se ofrece. */
   credit_price: number
   /**
@@ -962,8 +956,6 @@ export interface OperationModeSettings extends OperationModeInfo {
   trusted_cidrs?: string | null
   public_port_max?: number | null
   reserved_host_ports?: string | null
-  vpn_endpoint_host?: string | null
-  vpn_mtu?: number | null
   /** Y los que de verdad están rigiendo, para poder mostrarlos al lado. */
   effective?: {
     uplink_interface: string | null
@@ -972,8 +964,6 @@ export interface OperationModeSettings extends OperationModeInfo {
     trusted_cidrs: string[]
     public_port_max: number
     reserved_host_ports: number[]
-    vpn_endpoint_host: string
-    vpn_mtu: number
     uses_masquerade: boolean
     uses_mark_routing: boolean
   }
@@ -1326,52 +1316,6 @@ export const networkApi = {
   }
 }
 
-// --- Redes internas (VPC) ---------------------------------------------------
-
-/**
- * Un grupo de máquinas del mismo dueño que se ven entre sí.
- *
- * No tiene subred ni interfaz, a diferencia de una red VPN: no reparte
- * direcciones ni reserva un bloque. Las máquinas siguen donde estaban; lo único
- * que decide esta lista es quién puede iniciar una conexión contra quién. Por
- * eso es gratis y no tiene tarifa.
- */
-export interface VpcNetwork {
-  id: number
-  owner_user_id: number
-  name: string
-  enabled: boolean
-  created_at: string
-  /** Solo en el listado. */
-  vm_count?: number
-  /** Solo en el detalle y en las respuestas de escritura. */
-  vms?: VpcNetworkVm[]
-}
-
-export interface VpcNetworkVm {
-  id: number
-  name: string
-  private_ip: string | null
-}
-
-export const vpcApi = {
-  /** Con `vmId`, solo las redes a las que pertenece esa máquina. */
-  listNetworks: (vmId?: number) =>
-    apiRequest<VpcNetwork[]>(`/vpc/networks${vmId ? `?vm_id=${vmId}` : ''}`),
-  getNetwork: (id: number) => apiRequest<VpcNetwork>(`/vpc/networks/${id}`),
-  createNetwork: (body: { name: string, vm_ids?: number[] }) =>
-    apiRequest<VpcNetwork>('/vpc/networks', { method: 'POST', body }),
-  /**
-   * `vm_ids` REEMPLAZA la lista entera: `[]` deja la red sin alcance y omitirlo
-   * no la toca. Es lo mismo que hace la VPN, y la diferencia importa —mandar
-   * `[]` sin querer separa todas las máquinas.
-   */
-  updateNetwork: (id: number, body: { name?: string, enabled?: boolean, vm_ids?: number[] }) =>
-    apiRequest<VpcNetwork>(`/vpc/networks/${id}`, { method: 'PATCH', body }),
-  removeNetwork: (id: number) =>
-    apiRequest<void>(`/vpc/networks/${id}`, { method: 'DELETE' })
-}
-
 // --- Pagos y recarga de saldo ----------------------------------------------
 
 /**
@@ -1491,120 +1435,6 @@ export const hostApi = {
     apiRequest<Required<HostCapacity>>('/host/capacity', { method: 'PUT', body }),
   /** Lo que haya en el directorio de ISOs del host. Se deja por scp y aparece solo. */
   isos: () => apiRequest<HostIsoLibrary>('/host/isos')
-}
-
-// --- VPN WireGuard ----------------------------------------------------------
-
-export interface VpnNetwork {
-  id: number
-  owner_user_id: number
-  name: string
-  subnet_cidr: string
-  interface: string
-  /** Voluntad del dueño: el botón "deshabilitar" de la pantalla. */
-  enabled: boolean
-  /**
-   * Suspensión del SERVICIO, decidida por el sistema. Va aparte de `enabled` a
-   * propósito: si compartieran campo, reanudar por saldo prendería redes que el
-   * usuario había apagado a propósito.
-   */
-  admin_suspended: boolean
-  /** `Sin créditos` o `Sin máquinas privadas activas`. Se arreglan distinto. */
-  suspend_reason: string | null
-  /** Tarifa congelada al crear la red. Cambiar el precio no altera las que existen. */
-  hourly_rate: number
-  billing_exempt: boolean
-  created_at: string
-  /** Solo en el listado. */
-  peer_count?: number
-  /** Cuántas máquinas tiene autorizadas. Solo en el listado. */
-  vm_count?: number
-  /** Cuántos integrantes entran en la subred de la red. */
-  capacity?: number
-  /** Las máquinas que la red alcanza. Solo en el detalle y tras crear/editar. */
-  vms?: VpnNetworkVm[]
-}
-
-/** Una máquina autorizada, con lo justo para listarla. */
-export interface VpnNetworkVm {
-  id: number
-  name: string
-  private_ip: string | null
-  ip_address: string | null
-}
-
-export interface VpnPeer {
-  id: number
-  vpn_network_id: number
-  label: string
-  address: string
-  public_key: string
-  enabled: boolean
-  /**
-   * Epoch UNIX **en segundos**, tal como lo devuelve el kernel, o `null` si el
-   * integrante nunca se conectó.
-   *
-   * Llega crudo a propósito y se compara contra `Date.now()` del navegador, que
-   * es un reloj comparable. La otra opción —restar contra una fecha que viene de
-   * MariaDB— da tres horas de más en este host y no falla: solo miente.
-   */
-  last_handshake: number | null
-  endpoint: string | null
-  rx_bytes: number
-  tx_bytes: number
-  /** El kernel lo tiene cargado ahora mismo. */
-  in_kernel: boolean
-  created_at: string
-}
-
-/** Lo que devuelve el alta de un integrante: sus credenciales, una sola llamada. */
-export interface VpnPeerCreated extends VpnPeer {
-  config: string
-  config_filename: string
-  /** PNG en data: URI. */
-  qr: string
-  allowed_ips: string[]
-}
-
-export interface VpnPeerCredentials {
-  qr: string
-  config: string
-  config_filename: string
-  allowed_ips: string[]
-}
-
-export const vpnApi = {
-  listNetworks: () => apiRequest<VpnNetwork[]>('/vpn/networks'),
-  getNetwork: (id: number) => apiRequest<VpnNetwork>(`/vpn/networks/${id}`),
-  createNetwork: (name: string, vm_ids: number[] = []) =>
-    apiRequest<VpnNetwork>('/vpn/networks', { method: 'POST', body: { name, vm_ids } }),
-  /**
-   * `vm_ids` REEMPLAZA la lista entera, no agrega: mandar `[]` deja la red sin
-   * alcance. Omitirlo no la toca.
-   */
-  updateNetwork: (id: number, body: { name?: string, enabled?: boolean, vm_ids?: number[] }) =>
-    apiRequest<VpnNetwork>(`/vpn/networks/${id}`, { method: 'PATCH', body }),
-  removeNetwork: (id: number) =>
-    apiRequest(`/vpn/networks/${id}`, { method: 'DELETE' }),
-
-  listPeers: (networkId: number) =>
-    apiRequestWithMeta<VpnPeer[]>(`/vpn/networks/${networkId}/peers`),
-  createPeer: (networkId: number, label: string) =>
-    apiRequest<VpnPeerCreated>(`/vpn/networks/${networkId}/peers`, { method: 'POST', body: { label } }),
-  updatePeer: (id: number, body: { label?: string, enabled?: boolean }) =>
-    apiRequest<VpnPeer>(`/vpn/peers/${id}`, { method: 'PATCH', body }),
-  removePeer: (id: number) =>
-    apiRequest(`/vpn/peers/${id}`, { method: 'DELETE' }),
-
-  /** Vuelve a armar las credenciales: el .conf y el QR no se guardan, se generan. */
-  credentials: (id: number) => apiRequest<VpnPeerCredentials>(`/vpn/peers/${id}/qr`),
-  /**
-   * Descarga el `.conf`. Va por `apiDownload` y no por un `<a href>` porque la
-   * API exige el header Authorization, que un enlace del navegador no manda: el
-   * archivo bajaría con el JSON del 401 adentro.
-   */
-  downloadConfig: (id: number, filename: string) =>
-    apiDownload(`/vpn/peers/${id}/config`, filename)
 }
 
 // --- Presupuestos ----------------------------------------------------------

@@ -36,8 +36,7 @@ const CAMPOS_TARIFA = [
   'price_per_vcpu_hour',
   'price_per_gb_ram_hour',
   'price_per_gb_disk_hour',
-  'price_per_public_ip_hour',
-  'price_per_vpn_network_hour'
+  'price_per_public_ip_hour'
 ] as const
 type CampoTarifa = typeof CAMPOS_TARIFA[number]
 type Tarifas = Record<CampoTarifa, string>
@@ -379,7 +378,6 @@ export function PlansPage () {
                   host es la red. Faltaba este campo, así que el precio quedaba
                   en 0 sin que nadie tuviera cómo cambiarlo desde el panel. */}
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                {campoTarifa('price_per_vpn_network_hour', t('plans.perVpnNetwork', { unit: etiquetaForm }), t('plans.vpnPerNetworkHint'))}
               </Grid>
             </Grid>
 

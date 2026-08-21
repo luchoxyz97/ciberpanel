@@ -59,12 +59,6 @@ export const qk = {
   /** Estado del interruptor de IP pública dedicada y sus contadores. */
   dedicatedIp: ['dedicated-ip'] as const,
   dedicatedIpPreview: ['dedicated-ip', 'preview'] as const,
-  vpnNetworks: ['vpn-networks'] as const,
-  vpnNetwork: (id: number) => ['vpn-network', id] as const,
-  vpcNetworks: ['vpc-networks'] as const,
-  vpcNetwork: (id: number) => ['vpc-network', id] as const,
-  vpcNetworksDeVm: (vmId: number) => ['vpc-networks', 'de-vm', vmId] as const,
-  vpnPeers: (networkId: number) => ['vpn-peers', networkId] as const,
   promoCodes: ['promo-codes'] as const,
   payments: (params: Record<string, unknown> = {}) => ['payments', params] as const,
   /** Solo para invalidar: react-query matchea por prefijo. */

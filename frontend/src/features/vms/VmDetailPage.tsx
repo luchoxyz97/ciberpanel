@@ -45,7 +45,6 @@ import { useToast } from '../../shared/useToast'
 import { useUnidadDePrecio } from '../../shared/useUnidadDePrecio'
 import { qk } from '../../shared/queryKeys'
 import { useOperationMode } from '../../shared/useOperationMode'
-import { vpcApi } from '../../api/endpoints'
 import { useT } from '../../i18n/t'
 import { useFormato } from '../../i18n/format'
 import { Trans } from '../../i18n/Trans'
@@ -197,11 +196,7 @@ export function VmDetailPage () {
   })
   // A qué redes internas pertenece esta máquina. Solo en su solapa, como las
   // demás: es un dato de red y no vale la consulta en las otras tres.
-  const vpcQuery = useQuery({
-    queryKey: qk.vpcNetworksDeVm(vmId),
-    queryFn: () => vpcApi.listNetworks(vmId),
-    enabled: tab === 'network' && (hasPermission('vpc.read.own') || hasPermission('vpc.read.all'))
-  })
+
   // El consumo cuesta un proceso externo en el host, así que se pide SOLO en la
   // pestaña que lo muestra. Los 5 s son lo que hace que el porcentaje de CPU
   // exista: sale de la diferencia entre dos lecturas, y con una sola el backend
@@ -430,9 +425,6 @@ export function VmDetailPage () {
   const vm = vmQuery.data
   const conn = connQuery.data
   const running = (vm.live_state || vm.last_known_state) === 'running'
-
-  const puedeVerVpc = hasPermission('vpc.read.own') || hasPermission('vpc.read.all')
-  const redesDeLaVm = vpcQuery.data || []
   const canPower = hasPermission('vms.power.own') || hasPermission('vms.power.all')
   const canDelete = hasPermission('vms.delete.own') || hasPermission('vms.delete.all')
   const canReinstall = hasPermission('vms.reinstall.own') || hasPermission('vms.reinstall.all')
@@ -1033,37 +1025,6 @@ export function VmDetailPage () {
 
       {solapa === 'network' && (
         <Stack spacing={2}>
-          {/* A qué otras máquinas llega esta. Va PRIMERO en la solapa de red
-              porque es la pregunta que trae a alguien acá: dos servidores
-              propios que no se pinguean. El default —no ve a ninguna— no
-              produce ningún error en ninguna parte, así que si esta tarjeta no
-              lo dijera, no lo diría nada. */}
-          {puedeVerVpc && vm.network.private_ip && (
-            <Card variant="outlined">
-              <CardContent>
-                <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }} flexWrap="wrap" useFlexGap>
-                  <Typography variant="subtitle2">{t('vpc.onVm.title')}</Typography>
-                  <Button size="small" onClick={() => navigate('/redes-internas')}>{t('vpc.onVm.manage')}</Button>
-                </Stack>
-                {redesDeLaVm.length === 0
-                  ? <Typography variant="body2" color="text.secondary">{t('vpc.onVm.none')}</Typography>
-                  : (
-                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                      {redesDeLaVm.map((r) => (
-                        <Chip
-                          key={r.id}
-                          size="small"
-                          label={r.name}
-                          variant={r.enabled ? 'filled' : 'outlined'}
-                          onClick={() => navigate(`/redes-internas/${r.id}`)}
-                        />
-                      ))}
-                    </Stack>
-                    )}
-              </CardContent>
-            </Card>
-          )}
-
           <Card variant="outlined">
             <CardContent>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} justifyContent="space-between">

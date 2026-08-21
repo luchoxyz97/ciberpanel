@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Alert, AlertTitle, Box, Button, Card, CardContent, Chip, Dialog, DialogActions,
-  DialogContent, DialogContentText, DialogTitle, Divider, Grid2 as Grid, MenuItem,
+  DialogContent, DialogContentText, DialogTitle, Grid2 as Grid, MenuItem,
   Radio, Stack, Table, TableBody, TableCell, TableRow, TextField, Typography
 } from '@mui/material'
 import { networkApi } from '../../../api/endpoints'
@@ -52,8 +52,6 @@ type Form = {
   trusted_cidrs: string
   public_port_max: string
   reserved_host_ports: string
-  vpn_endpoint_host: string
-  vpn_mtu: string
 }
 
 const VACIO: Form = {
@@ -64,8 +62,6 @@ const VACIO: Form = {
   trusted_cidrs: '',
   public_port_max: '',
   reserved_host_ports: '',
-  vpn_endpoint_host: '',
-  vpn_mtu: ''
 }
 
 export function ModoDeOperacionCard () {
@@ -109,8 +105,6 @@ export function ModoDeOperacionCard () {
       trusted_cidrs: cargado.trusted_cidrs || '',
       public_port_max: cargado.public_port_max ? String(cargado.public_port_max) : '',
       reserved_host_ports: cargado.reserved_host_ports || '',
-      vpn_endpoint_host: cargado.vpn_endpoint_host || '',
-      vpn_mtu: cargado.vpn_mtu ? String(cargado.vpn_mtu) : ''
     })
   }, [cargado])
 
@@ -123,8 +117,6 @@ export function ModoDeOperacionCard () {
       trusted_cidrs: form.trusted_cidrs.trim(),
       public_port_max: form.public_port_max ? Number(form.public_port_max) : null,
       reserved_host_ports: form.reserved_host_ports.trim(),
-      vpn_endpoint_host: form.vpn_endpoint_host.trim(),
-      vpn_mtu: form.vpn_mtu ? Number(form.vpn_mtu) : null
     }),
     onSuccess: (r) => {
       setError(null)
@@ -295,7 +287,6 @@ export function ModoDeOperacionCard () {
                 <TextField
                   fullWidth label={t('modo.field.publicHostname')}
                   value={form.public_hostname}
-                  placeholder={efectivo.vpn_endpoint_host}
                   onChange={(e) => setForm({ ...form, public_hostname: e.target.value })}
                   helperText={t('modo.help.publicHostname')}
                 />
@@ -330,30 +321,11 @@ export function ModoDeOperacionCard () {
             </>
           )}
 
-          <Grid size={{ xs: 12 }}><Divider textAlign="left"><Typography variant="caption">{t('modo.vpnSection')}</Typography></Divider></Grid>
-
-          <Grid size={{ xs: 12, md: 6 }}>
-            <TextField
-              fullWidth label={t('modo.field.vpnEndpoint')} value={form.vpn_endpoint_host}
-              placeholder={efectivo.vpn_endpoint_host}
-              onChange={(e) => setForm({ ...form, vpn_endpoint_host: e.target.value })}
-              helperText={t('modo.help.vpnEndpoint', { efectivo: efectivo.vpn_endpoint_host })}
-            />
-          </Grid>
-
-          <Grid size={{ xs: 12, md: 6 }}>
-            <TextField
-              fullWidth label={t('modo.field.vpnMtu')} value={form.vpn_mtu} type="number"
-              placeholder={String(efectivo.vpn_mtu)}
-              onChange={(e) => setForm({ ...form, vpn_mtu: e.target.value })}
-              helperText={t('modo.help.vpnMtu', { efectivo: efectivo.vpn_mtu })}
-            />
-          </Grid>
         </Grid>
 
         {/* Lo que está rigiendo AHORA, que no es lo mismo que lo que dice el
             formulario: la mitad de los campos puede estar vacía y resolverse por
-            default. Sin esta tabla, saber con qué MTU sale un .conf de VPN
+            default. Sin esta tabla, saber qué dirección publica el panel
             obligaría a leer el .env por SSH. */}
         <Box sx={{ overflowX: 'auto', mt: 2 }}>
           <Table size="small">
@@ -380,10 +352,6 @@ export function ModoDeOperacionCard () {
               <TableRow>
                 <TableCell>{t('modo.eff.markRouting')}</TableCell>
                 <TableCell>{efectivo.uses_mark_routing ? t('modo.eff.yes') : t('modo.eff.no')}</TableCell>
-              </TableRow>
-              <TableRow>
-                <TableCell>{t('modo.eff.vpn')}</TableCell>
-                <TableCell><code>{efectivo.vpn_endpoint_host}</code> · MTU {efectivo.vpn_mtu}</TableCell>
               </TableRow>
             </TableBody>
           </Table>

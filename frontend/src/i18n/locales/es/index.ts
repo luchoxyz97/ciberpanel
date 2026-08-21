@@ -3,8 +3,6 @@ import auth from './auth.json'
 import profile from './profile.json'
 import support from './support.json'
 import admin from './admin.json'
-import vpn from './vpn.json'
-import vpc from './vpc.json'
 import vms from './vms.json'
 import dashboard from './dashboard.json'
 import consola from './console.json'
@@ -36,8 +34,6 @@ export default {
   ...profile,
   ...support,
   ...admin,
-  ...vpn,
-  ...vpc,
   ...vms,
   ...dashboard,
   ...consola,

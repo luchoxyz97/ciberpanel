@@ -8,7 +8,6 @@ const config = require('../config')
 const nftGenerator = require('./nftGenerator')
 const nftApply = require('./nftApply')
 const networkSettings = require('./networkSettings')
-const vpcMembership = require('./vpcMembership')
 const hostInventory = require('./hostInventory')
 const libvirtDomain = require('./libvirtDomain')
 const { ApiError } = require('../utils/errors')
@@ -57,67 +56,10 @@ async function loadState () {
   const portForwards = await db('vm_port_forwards').where({ enabled: true }).select('*')
   const settings = await db('network_settings').where({ id: 1 }).first()
 
-  // Que subredes VPN estan habilitadas a alcanzar cada VM.
-  //
-  // El join arranca en la tabla de autorizaciones, o sea que una red sin filas
-  // no aporta a ninguna VM: una red recien creada no abre nada hasta que su
-  // dueno elija las maquinas. La condicion sobre `users.status` es la que hace
-  // que suspender una cuenta le cierre el tunel en el proximo sync, sin depender
-  // de que la ruta de suspension haya llegado a correr entera.
-  //
-  // `vpn_networks.owner_user_id = vms.owner_user_id` en el join no es
-  // redundante con la validacion de la ruta: es la red de contencion. Si una VM
-  // cambiara de dueno y quedara una autorizacion vieja sin limpiar, esta
-  // condicion la ignora igual, y el acceso se corta en el proximo sync en vez de
-  // sobrevivir a la transferencia.
-  const vpnAutorizaciones = await db('vpn_network_vms')
-    .join('vpn_networks', 'vpn_networks.id', 'vpn_network_vms.vpn_network_id')
-    .join('vms', 'vms.id', 'vpn_network_vms.vm_id')
-    .join('users', 'users.id', 'vpn_networks.owner_user_id')
-    .where('vpn_networks.enabled', true)
-    .andWhere('users.status', 'active')
-    // Gemela del filtro de `wgEngine.syncAllPeers`: alla se decide QUIEN levanta
-    // el tunel, aca A QUE llega. Una red suspendida por saldo o por quedarse sin
-    // maquinas privadas tiene que perder las dos cosas -- si solo se le sacaran
-    // los peers, sus reglas quedarian abiertas esperando un origen que ya no
-    // existe; si solo se le sacaran las reglas, el tunel levantaria igual y el
-    // usuario veria una VPN conectada que no llega a ningun lado.
-    .andWhere('vpn_networks.admin_suspended', 0)
-    .whereRaw('vpn_networks.owner_user_id = vms.owner_user_id')
-    .select('vpn_network_vms.vm_id', 'vpn_networks.subnet_cidr')
-
-  const vpnSubnetsByVm = {}
-  for (const fila of vpnAutorizaciones) {
-    ;(vpnSubnetsByVm[fila.vm_id] ||= []).push(fila.subnet_cidr)
-  }
-
-  // El CIDR ENTERO de la VPN entra como destino interno, y no las subredes una
-  // por una, por dos motivos distintos:
-  //
-  //  1. `premark` usa `ip daddr != @internos` para no marcar el trafico interno.
-  //     La respuesta de una VM NAT a un peer tiene que quedar en la tabla
-  //     `main`; si se marca, se va por `default dev wg0` -- fuera del host.
-  //  2. Un peer de una red deshabilitada no debe empezar a recibir respuestas
-  //     ruteadas por el tunel de salida. Con el pool completo el ruteo es
-  //     estable, y quien decide el ALCANCE real son los sets `origenes_*`, que
-  //     si se arman subred por subred y por dueno.
-  const vpnCidr = config.network.vpn.cidr
-  const internalSources = vpnCidr ? [vpnCidr] : []
-
-  // Que maquinas comparten red interna. Sale de `vpcMembership` y no de una
-  // consulta escrita aca -- como si esta la de la VPN-- porque el servicio que
-  // borra redes internas necesita la MISMA consulta y requiere a este modulo:
-  // tenerla aca haria un ciclo de `require`. Ver la cabecera de ese archivo.
-  const vpcMembersByNetwork = await vpcMembership.membresiasParaFirewall()
-
   return {
     bridges,
     vms,
     portForwards,
-    internalSources,
-    vpnCidr,
-    vpnSubnetsByVm,
-    vpcMembersByNetwork,
     direccionesDelHost: await direccionesLocales(),
     cutoverActive: Boolean(settings && settings.cutover_active),
     // El perfil sale de la MISMA fila que `cutover_active`, y se resuelve una
@@ -449,60 +391,6 @@ async function dropEstablishedEgress (vm) {
   if (vm.ip_address) await flushConntrack('-d', vm.ip_address)
 }
 
-/**
- * Corta los flujos YA establecidos entre los integrantes de una red VPN y unas
- * VMs determinadas. Se llama al sacarle maquinas a una red o al deshabilitarla.
- *
- * Hace falta por el mismo motivo que en `setEgress`: quitarle una maquina a una
- * red saca su subred del set de origenes autorizados, pero eso solo decide sobre
- * conexiones NUEVAS. Lo que ya estaba abierto lo sigue dejando pasar
- * `ct state established,related accept`, asi que un RDP en curso sobrevive al
- * cambio y el permiso "parece que no se aplico" hasta que el integrante se
- * desconecta.
- *
- * No se puede resolver en el ruleset como los cortes totales de la VPN, que van
- * ANTES del accept de established (ver nftGenerator): aquellos son reglas de
- * `drop` explicitas y esto es la AUSENCIA de una regla de `accept`, que no tiene
- * donde adelantarse.
- *
- * Se borra por `-s <subred> -d <ip-vm>` y no por `-s <subred>` a secas: el
- * integrante puede seguir teniendo acceso legitimo a OTRAS maquinas de la misma
- * red, y esas sesiones no se tocan.
- */
-async function cortarAccesoVpn (subnetCidr, ips) {
-  if (!subnetCidr) return
-  for (const ip of [...new Set(ips)].filter(Boolean)) {
-    await flushConntrack('-s', subnetCidr, '-d', ip)
-  }
-}
-
-/**
- * Corta los flujos YA establecidos entre maquinas que dejaron de compartir una
- * red interna. Se llama al sacarles la red, al deshabilitarla y al borrarla.
- *
- * Gemela de `cortarAccesoVpn` y por el mismo motivo: sacar una `/32` del set
- * solo decide sobre conexiones NUEVAS, y lo que ya estaba abierto lo sigue
- * dejando pasar `ct state established,related accept`. Sin esto, una sesion SSH
- * entre dos VMs sobrevive a que su dueño las separe, y el cambio "parece que no
- * se aplico" hasta que alguien la cierra.
- *
- * LA DIFERENCIA con la version de la VPN esta en los DOS SENTIDOS. Alla el
- * origen es siempre la subred del tunel: los peers no reciben conexiones, las
- * inician. Aca cualquiera de las dos maquinas pudo haber iniciado la que esta
- * viva, y conntrack indexa por el tuple ORIGINAL -- borrar solo `-s a -d b`
- * dejaria en pie todo lo que empezo del otro lado.
- *
- * Recibe pares y no una lista plana justamente para no cortar de mas: si otra
- * red interna del mismo dueño sigue uniendo a esas dos maquinas, ese par no
- * llega hasta aca (ver `vpcMembership.paresVigentes`).
- */
-async function cortarAccesoInterno (pares) {
-  for (const [a, b] of pares || []) {
-    if (!a || !b) continue
-    await flushConntrack('-s', a, '-d', b)
-    await flushConntrack('-s', b, '-d', a)
-  }
-}
 
 async function setEgress (vmId, enabled) {
   const vm = await loadVmForNetwork(vmId) // 404 si no existe
@@ -610,8 +498,6 @@ module.exports = {
   syncAllRules,
   puertoDeAcceso,
   accessForward,
-  cortarAccesoVpn,
-  cortarAccesoInterno,
   resolvePortMode,
   listPorts,
   openPort,

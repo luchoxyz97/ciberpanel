@@ -195,7 +195,7 @@ const modeSchema = z.object({
   /**
    * Con que direccion se llega DESDE INTERNET. Opcional, y puede ser un nombre.
    *
-   * Misma validacion permisiva que `vpn_endpoint_host` y por el mismo motivo: no
+   * Validacion permisiva a proposito: no
    * se comprueba contra el DNS: un DDNS recien creado todavia no resuelve.
    *
    * Que ESTA acepte un nombre y `publish_address` no, doce lineas mas arriba, no
@@ -213,8 +213,6 @@ const modeSchema = z.object({
   // Un nombre de DNS o una IP. No se valida contra el DNS a proposito: un DDNS
   // recien creado todavia no resuelve, y rechazarlo obligaria a configurar el
   // panel en un orden que no siempre se puede.
-  vpn_endpoint_host: opcionalTexto(z.string().trim().max(190).regex(/^[A-Za-z0-9._:-]+$/, 'Tiene que ser una IP o un nombre de dominio')),
-  vpn_mtu: z.union([z.null(), z.coerce.number().int().min(576).max(9000)]).optional()
 })
 
 /** Lo que ve cualquiera con sesion: el modo y, si hay, donde se publica. */
@@ -255,8 +253,6 @@ router.get('/mode', asyncHandler(async (req, res) => {
     trusted_cidrs: s.trusted_cidrs,
     public_port_max: s.public_port_max,
     reserved_host_ports: s.reserved_host_ports,
-    vpn_endpoint_host: s.vpn_endpoint_host,
-    vpn_mtu: s.vpn_mtu,
     // Y los EFECTIVOS al lado, que es lo que de verdad esta rigiendo. Sin esto,
     // un campo vacio no dice nada: el operador no puede saber si su VPN esta
     // emitiendo 1340 o 1420 sin ir a leer el `.env` por SSH.
@@ -267,8 +263,6 @@ router.get('/mode', asyncHandler(async (req, res) => {
       trusted_cidrs: perfil.trustedCidrs,
       public_port_max: perfil.publicPortMax,
       reserved_host_ports: perfil.reservedHostPorts,
-      vpn_endpoint_host: perfil.vpnEndpointHost,
-      vpn_mtu: perfil.vpnMtu,
       uses_masquerade: perfil.usaMasquerade,
       uses_mark_routing: perfil.usaRuteoPorMarca
     }
@@ -323,14 +317,12 @@ router.put('/mode', authorize('network.mode.manage'), validate(modeSchema), asyn
   if (confianza.length) {
     const subredesNat = await db('network_bridges')
       .where({ mode: 'nat_shared' }).whereNotNull('subnet_cidr').pluck('subnet_cidr')
-    const vpnCidr = config.network.vpn.cidr
-
     for (const c of confianza) {
-      const choque = [...subredesNat, ...(vpnCidr ? [vpnCidr] : [])].find((otro) => seSolapan(c, otro))
+      const choque = subredesNat.find((otro) => seSolapan(c, otro))
       if (choque) {
         throw ApiError.badRequest(
           `La red de confianza ${c} se superpone con ${choque}, que ya usa el panel (la subred de las ` +
-          'máquinas o el pool de la VPN). Elegí un rango que no la incluya: si no, el firewall no ' +
+          'máquinas). Elegí un rango que no la incluya: si no, el firewall no ' +
           'distingue entre "mi casa" y "las máquinas", y deja de poder aplicarse entero.'
         )
       }
@@ -352,8 +344,6 @@ router.put('/mode', authorize('network.mode.manage'), validate(modeSchema), asyn
     trusted_cidrs: confianza.length ? confianza.join(',') : null,
     public_port_max: body.public_port_max ?? null,
     reserved_host_ports: networkSettings.listaDeTexto(body.reserved_host_ports).join(',') || null,
-    vpn_endpoint_host: body.vpn_endpoint_host ?? null,
-    vpn_mtu: body.vpn_mtu ?? null,
     updated_at: db.fn.now()
   })
   // Antes del sync, no despues: el generador pide el perfil y con el cache vivo

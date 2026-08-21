@@ -128,43 +128,6 @@ app.get('/api/health', asyncHandler(async (req, res) => {
   return ok(res, { status: 'ok', env: config.env, database: 'up' })
 }))
 
-// Es el unico endpoint de la API que se sirve SIN sesion ademas de
-// `/settings/public` y `/health`, y esta explicado en su propio archivo: un
-// `<img>` no manda el header Authorization. La clave de 128 bits es lo que hace
-// las veces de autorizacion.
-app.use('/api/avatars', require('./routes/avatars'))
-app.use('/api/auth', require('./routes/auth'))
-// Expone /api/roles y /api/permissions; aplica authenticate por ruta para no
-// interceptar las URLs inexistentes bajo /api (ver comentario en el router).
-app.use('/api', require('./routes/roles'))
-app.use('/api/users', require('./routes/users'))
-app.use('/api/templates', require('./routes/templates'))
-app.use('/api/plans', require('./routes/plans'))
-app.use('/api/billing', require('./routes/billing'))
-// Aparte de `/api/billing` aunque comparta el permiso `billing.manage`: es un
-// ABM con su propio ciclo de vida (se listan, se crean, se borran), y colgarlo
-// de la ruta de facturacion lo mezclaria con los endpoints de saldo, que no lo
-// son. El CANJE no vive aca sino en el registro, ver `routes/promoCodes.js`.
-app.use('/api/promo-codes', require('./routes/promoCodes'))
-// Recarga de saldo con pasarela de pago. Aparte de `/api/billing`, que es el
-// saldo YA existente y sus movimientos: aca hay un tercero de por medio, una
-// maquina de estados propia y un webhook publico.
-app.use('/api/payments', require('./routes/payments'))
-app.use('/api/ip-pool', require('./routes/ipPool'))
-// Capacidad del host. Aparte de `/api/settings` aunque los topes sean un ajuste:
-// lo que devuelve es sobre todo estado medido -- cuanto hierro hay y cuanto esta
-// comprometido--, y lo consulta el asistente de alta con `vms.create`, no el
-// superadmin. Meterlo en settings obligaria a abrirle ese router a todos.
-app.use('/api/host', require('./routes/host'))
-app.use('/api/vms', require('./routes/vms'))
-app.use('/api/network/bridges', require('./routes/networkBridges'))
-app.use('/api/network', require('./routes/network'))
-app.use('/api/vpn', require('./routes/vpn'))
-// Aparte de `/api/vpn` aunque se le parezca en la forma: la VPN deja entrar a
-// una PERSONA desde afuera y esto deja que dos MAQUINAS del panel se hablen
-// entre ellas. Montarlas juntas invitaria a compartir permisos y validaciones
-// que no significan lo mismo.
-app.use('/api/vpc', require('./routes/vpc'))
 app.use('/api/support', require('./routes/support'))
 app.use('/api/audit', require('./routes/audit'))
 // `settings` monta su propia autenticacion adentro: `GET /settings/public` es

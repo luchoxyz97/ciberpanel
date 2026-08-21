@@ -53,10 +53,10 @@ const UPLINK_POR_DEFECTO_PROVEEDOR = 'wg0'
  * la MISMA direccion, la del host en la LAN, asi que un forward al 443 se lo
  * roba a nginx y el panel deja de cargar.
  *
- * Salen de la configuracion viva y no de una lista fija: el puerto de la API y
- * el UDP de la VPN son configurables, y una lista escrita a mano se
- * desincronizaria en silencio -- justo el tipo de error que se paga con el
- * panel caido y sin forma de entrar a arreglarlo.
+ * Salen de la configuracion viva y no de una lista fija: el puerto de la API es
+ * configurable, y una lista escrita a mano se desincronizaria en silencio --
+ * justo el tipo de error que se paga con el panel caido y sin forma de entrar a
+ * arreglarlo.
  */
 function puertosDelPanel () {
   return [
@@ -66,10 +66,7 @@ function puertosDelPanel () {
     80,
     443,
     // El backend, que puede estar en cualquier puerto.
-    Number(config.server.port),
-    // El UDP de WireGuard. Colisiona de verdad: el sorteo de puertos ofuscados
-    // trabaja en el mismo rango alto.
-    Number(config.network.vpn.listenPort)
+    Number(config.server.port)
   ].filter((p) => Number.isInteger(p) && p > 0)
 }
 
@@ -171,11 +168,6 @@ function perfilDesde (s) {
         .filter((p) => Number.isInteger(p) && p > 0 && p < 65536)
         .sort((a, b) => a - b)
       : [],
-
-    vpnEndpointHost: s.vpn_endpoint_host || config.network.vpn.endpointHost,
-    // 1420 en laboratorio: los 1340 del `.env` son 1400 (MTU de wg0) - 60, y sin
-    // wg0 debajo el tunel del cliente viaja sobre una Ethernet de 1500.
-    vpnMtu: Number(s.vpn_mtu) || (laboratorio ? 1420 : config.network.vpn.mtu),
 
     /**
      * Si el panel ofrece direcciones propias por VM.

@@ -13,8 +13,6 @@ import PublicIcon from '@mui/icons-material/PublicOutlined'
 import HistoryIcon from '@mui/icons-material/HistoryOutlined'
 import HubIcon from '@mui/icons-material/HubOutlined'
 import AddCardIcon from '@mui/icons-material/AddCardOutlined'
-import VpnKeyIcon from '@mui/icons-material/VpnKeyOutlined'
-import LanIcon from '@mui/icons-material/LanOutlined'
 import PaymentsIcon from '@mui/icons-material/PaymentsOutlined'
 import SupportIcon from '@mui/icons-material/SupportAgentOutlined'
 import RedeemIcon from '@mui/icons-material/RedeemOutlined'
@@ -80,14 +78,6 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { label: 'common.nav.dashboard', icon: <DashboardIcon />, path: '/' },
       { label: 'common.nav.vms', icon: <DnsIcon />, path: '/vms' },
-      // En «Recursos» y no en «Administración»: una VPN la arma el propio
-      // usuario para llegar a sus VMs, igual que abre un puerto. No es
-      // infraestructura del host.
-      { label: 'common.nav.vpn', icon: <VpnKeyIcon />, path: '/vpn', perm: 'vpn.read.own' },
-      // Justo al lado de la VPN y por el mismo criterio, aunque resuelvan cosas
-      // distintas: la VPN deja entrar a una persona desde afuera, la red interna
-      // deja que dos máquinas del panel se hablen. Las dos las arma el usuario.
-      { label: 'common.nav.vpc', icon: <LanIcon />, path: '/redes-internas', perm: 'vpc.read.own' },
       // Todo usuario tiene `support.read.own`: abrir un ticket es lo mínimo que
       // tiene que poder hacer cualquiera.
       // En «Recursos» y no en «Administración»: cotizar es algo que hace el

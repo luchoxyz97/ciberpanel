@@ -48,12 +48,8 @@ const VmDetailPage = lazy(() => import('./features/vms/VmDetailPage').then((m) =
 const VmWizardPage = lazy(() => import('./features/vms/VmWizardPage').then((m) => ({ default: m.VmWizardPage })))
 const ConsolePage = lazy(() => import('./features/console/ConsolePage').then((m) => ({ default: m.ConsolePage })))
 const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((m) => ({ default: m.ProfilePage })))
-const VpnPage = lazy(() => import('./features/vpn/VpnPage').then((m) => ({ default: m.VpnPage })))
 const TopUpPage = lazy(() => import('./features/billing/TopUpPage').then((m) => ({ default: m.TopUpPage })))
 const PaymentResultPage = lazy(() => import('./features/billing/PaymentResultPage').then((m) => ({ default: m.PaymentResultPage })))
-const VpnNetworkPage = lazy(() => import('./features/vpn/VpnNetworkPage').then((m) => ({ default: m.VpnNetworkPage })))
-const VpcPage = lazy(() => import('./features/vpc/VpcPage').then((m) => ({ default: m.VpcPage })))
-const VpcNetworkPage = lazy(() => import('./features/vpc/VpcNetworkPage').then((m) => ({ default: m.VpcNetworkPage })))
 const UsersPage = lazy(() => import('./features/admin/users/UsersPage').then((m) => ({ default: m.UsersPage })))
 const TemplatesPage = lazy(() => import('./features/admin/templates/TemplatesPage').then((m) => ({ default: m.TemplatesPage })))
 const IpPoolPage = lazy(() => import('./features/admin/ippool/IpPoolPage').then((m) => ({ default: m.IpPoolPage })))
@@ -104,15 +100,6 @@ export function App () {
                 pantalla. */}
             <Route path="soporte" element={<PermissionGuard perm="support.read.own"><SupportListPage /></PermissionGuard>} />
             <Route path="soporte/:id" element={<PermissionGuard perm="support.read.own"><SupportTicketPage /></PermissionGuard>} />
-            {/* `vpn.read.own` y no `.all`: la pantalla lista lo propio de quien
-                entra, y el backend acota la consulta por dueño. Un admin con
-                `.all` tiene el permiso igual por herencia del rol Usuario. */}
-            <Route path="vpn" element={<PermissionGuard perm="vpn.read.own"><VpnPage /></PermissionGuard>} />
-            <Route path="vpn/:id" element={<PermissionGuard perm="vpn.read.own"><VpnNetworkPage /></PermissionGuard>} />
-            {/* `vpc.read.own` y no `.all`, mismo criterio que la VPN: la pantalla
-                lista lo propio de quien entra. */}
-            <Route path="redes-internas" element={<PermissionGuard perm="vpc.read.own"><VpcPage /></PermissionGuard>} />
-            <Route path="redes-internas/:id" element={<PermissionGuard perm="vpc.read.own"><VpcNetworkPage /></PermissionGuard>} />
             {/* `payments.create` y no `credits.read.own`: la pantalla es para
                 cargar saldo, y quien solo puede MIRAR el suyo no tiene nada que
                 hacer ahí. El canje de códigos vive en la misma pantalla porque

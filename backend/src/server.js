@@ -14,10 +14,6 @@ const serialConsole = require('./services/serialConsole')
 const billing = require('./services/billing')
 const libvirtDomain = require('./services/libvirtDomain')
 const networkEngine = require('./services/networkEngine')
-const wgEngine = require('./services/wgEngine')
-const vpnEligibility = require('./services/vpnEligibility')
-const vpnNetworks = require('./services/vpnNetworks')
-const vpcNetworks = require('./services/vpcNetworks')
 const mailer = require('./services/mailer')
 const mailQueue = require('./services/mailQueue')
 const authTokens = require('./services/authTokens')
@@ -264,33 +260,13 @@ async function runBillingCycle () {
       }
     }
 
-    // La regla de la VPN se evalua DESPUES de suspender las VMs, y el orden no
-    // es casual: suspender la ultima maquina privada de alguien es justo lo que
-    // deja a su red sin destino, y con el orden invertido esa red seguiria viva
-    // un ciclo entero de mas.
-    const vpn = await vpnEligibility.reconciliarSuspensiones()
-    for (const red of vpn.suspendidas) {
-      console.warn(`[vpn] red "${red.name}" suspendida: su dueno no tiene maquinas privadas activas`)
-    }
-    for (const red of vpn.reetiquetadas) {
-      // No es una suspension nueva -- la red ya estaba abajo-- pero si un cambio
-      // de estado que importa: a partir de aca una recarga ya no la levanta,
-      // porque lo que le falta no se arregla pagando.
-      console.warn(`[vpn] red "${red.name}": el motivo de la suspension pasa a "${billing.SUSPEND_REASON_VPN_SIN_VM}"`)
-    }
-    for (const red of vpn.reanudadas) {
-      console.log(`[vpn] red "${red.name}" reanudada: su dueno volvio a tener una maquina privada activa`)
-    }
-
-    // Marcar la fila no corta nada por si solo: el peer sigue en el kernel y las
-    // reglas siguen en nftables hasta que alguien reconcilia. Es el mismo perfil
-    // de fallo que dejar los sets vivos tras un `nft flush` -- nada falla, el
-    // estado queda mal en silencio y el acceso sobrevive a su propia baja.
-    if (suspendedNetworks.length || vpn.suspendidas.length || vpn.reanudadas.length) {
-      await wgEngine.syncAllPeers().catch(err =>
-        console.error(`[vpn] no se pudieron reconciliar los peers tras el ciclo de cobro: ${err.message}`))
+    // Marcar la fila no corta nada por si solo: las reglas siguen en nftables
+    // hasta que alguien reconcilia. Es el mismo perfil de fallo que dejar los
+    // sets vivos tras un `nft flush` -- nada falla, el estado queda mal en
+    // silencio y el acceso sobrevive a su propia baja.
+    if (suspendedNetworks.length) {
       await networkEngine.syncAllRules().catch(err =>
-        console.error(`[vpn] no se pudo reconciliar el firewall tras el ciclo de cobro: ${err.message}`))
+        console.error(`[network] no se pudo reconciliar el firewall tras el ciclo de cobro: ${err.message}`))
     }
   } catch (err) {
     // Un ciclo que falla no debe tumbar el proceso: se reintenta en el
@@ -328,46 +304,12 @@ async function runNetworkReconcile () {
     console.error(`[network] el reconcile periodico fallo: ${err.message}`)
   }
 
-  // Los peers de la VPN van en su propio try: que falle el firewall no debe
-  // dejar de reconciliar los tuneles, ni al reves. Son dos estados distintos del
-  // host y cada uno se cura solo.
-  try {
-    const r = await wgEngine.syncAllPeers()
-    if (r.skipped) {
-      // No es un error: la interfaz puede no existir todavia. Se dice una vez
-      // por ciclo para que no pase inadvertido que la VPN no esta operativa.
-      console.warn(`[vpn] reconcile omitido: ${r.reason}`)
-    } else if (r.agregados.length || r.quitados.length) {
-      // Un sync que corrige es una senal, no una operacion de rutina: en
-      // regimen no deberia mover nada.
-      console.warn(`[vpn] reconcile: +${r.agregados.length} peers, -${r.quitados.length} peers (esperados: ${r.esperados})`)
-    }
-    await wgEngine.refreshHandshakes()
-  } catch (err) {
-    console.error(`[vpn] el reconcile de peers fallo: ${err.message}`)
-  }
-
   networkTimer = setTimeout(runNetworkReconcile, config.network.reconcileIntervalMs)
 }
 
 if (config.network.reconcileIntervalMs > 0) {
   networkTimer = setTimeout(runNetworkReconcile, config.network.reconcileIntervalMs)
 }
-
-/**
- * Reposicion de los peers de la VPN al arrancar.
- *
- * `wg2.conf` NO lleva peers: los administra el panel y viven en la base. Sin
- * esto, un `wg-quick down/up` -- o un reinicio del host -- dejaria la interfaz
- * levantada y vacia, con todos los integrantes desconectados y sin que nada lo
- * indique. Corre en segundo plano para no demorar el arranque de la API.
- */
-wgEngine.syncAllPeers()
-  .then((r) => {
-    if (r.skipped) console.warn(`[vpn] sin reponer peers al arrancar: ${r.reason}`)
-    else console.log(`[vpn] ${r.esperados} peer(s) sincronizados con el kernel (+${r.agregados.length}, -${r.quitados.length})`)
-  })
-  .catch((err) => console.error(`[vpn] no se pudieron reponer los peers al arrancar: ${err.message}`))
 
 /**
  * Consolas de VM (`/ws/console/:id`, `/ws/serial/:id`): fuera de Express a proposito,
@@ -584,8 +526,6 @@ async function runTrialSweep () {
           details: { name: vm.name, reason: 'trial_expired' }
         })
 
-        await borrarRedesVpnSinDestino(vm)
-        await borrarRedesInternasSinDestino(vm)
         await avisarBorradoDePrueba(vm)
       } catch (err) {
         // Por VM y no por pasada: una que este en pleno alta devuelve 409 desde
@@ -602,87 +542,6 @@ async function runTrialSweep () {
     if (config.trial.sweepIntervalMs > 0) {
       trialSweepTimer = setTimeout(runTrialSweep, config.trial.sweepIntervalMs)
     }
-  }
-}
-
-/**
- * Lo ultimo que le queda a la cuenta cuando el barrido se lleva su ultima VM: la
- * red VPN.
- *
- * El barrido recuperaba todo lo demas -- disco, seed ISO, dominio de libvirt, la
- * IP del pool, las reglas de nftables-- y dejaba la red, que sobrevive porque su
- * unico lazo con la maquina es `vpn_network_vms`, y esa fila se va sola por
- * CASCADE sin que nadie se entere. El resultado era una red sin destino que
- * retiene su bloque del rango para siempre: ninguna regla del sistema la mira
- * despues, porque `vpnEligibility` la SUSPENDE pero nunca la borra, y a una
- * cuenta de prueba que vencio justamente porque nadie la paga no va a volver
- * nadie a borrarla a mano.
- *
- * Las tres condiciones que habilitan el borrado -- y por que son las mas
- * estrictas y no las mas naturales-- estan en `vpnNetworks.redesHuerfanasDeTrial`.
- * El borrado que pide un usuario desde el panel NO pasa por aca y no borra
- * ninguna red: alla la persona sigue teniendo su cuenta y puede crear otra
- * maquina mañana, y llevarse su VPN --con los pares de claves de todos sus
- * integrantes-- seria destruir algo que no pidio.
- *
- * Va DESPUES del borrado de la VM a proposito: la condicion "al dueño no le queda
- * ninguna maquina" recien es cierta cuando la fila ya no esta.
- *
- * Y va con su propio `try`, igual que el aviso, por un motivo que no es de
- * prolijidad: si dejara caer el error en el `catch` por VM de arriba, el log
- * diria "no se pudo borrar la VM de prueba X" sobre una VM que si se borro, se
- * audito y se aviso -- y mandaria a quien lo lea a buscar exactamente al lado del
- * problema.
- */
-async function borrarRedesVpnSinDestino (vm) {
-  try {
-    const redes = await vpnNetworks.redesHuerfanasDeTrial({ userId: vm.owner_user_id })
-    for (const red of redes) {
-      const { peers } = await vpnNetworks.eliminarRed(red)
-      // Mismo formato actor-less que la baja de la VM, y con el mismo `reason`:
-      // sin el, una red que se llevo el barrido se lee igual que una que el
-      // dueño borro desde el panel.
-      await audit.record({}, {
-        action: 'vpn.network.delete',
-        targetType: 'vpn_network',
-        targetId: red.id,
-        details: { name: red.name, peers, reason: 'trial_expired' }
-      })
-      console.log(`[trial] red VPN "${red.name}" borrada: a su dueño no le quedan maquinas`)
-    }
-  } catch (err) {
-    console.error(`[trial] no se pudieron borrar las redes VPN del dueño de ${vm.name}: ${err.message}`)
-  }
-}
-
-/**
- * Lo mismo para las redes internas, y en una funcion APARTE.
- *
- * No es prolijidad: si estuviera dentro de la de la VPN, una falla del lado de
- * la VPN se llevaria puesto el barrido de redes internas y viceversa, cuando no
- * tienen nada que ver entre si. Y con su propio `try` por el mismo motivo que la
- * otra -- un error aca no debe leerse como "no se pudo borrar la VM".
- *
- * El borrado es MENOS grave que el de una VPN: no destruye claves, una red
- * interna es un nombre y una lista de ids. Va igual porque el criterio pedido es
- * que se borren en los mismos casos, y porque una red cuyo dueño se quedo sin
- * maquinas no puede volver a servir para nada.
- */
-async function borrarRedesInternasSinDestino (vm) {
-  try {
-    const redes = await vpcNetworks.redesInternasHuerfanasDeTrial({ userId: vm.owner_user_id })
-    for (const red of redes) {
-      const { vms } = await vpcNetworks.eliminarRed(red)
-      await audit.record({}, {
-        action: 'vpc.network.delete',
-        targetType: 'vpc_network',
-        targetId: red.id,
-        details: { name: red.name, vms, reason: 'trial_expired' }
-      })
-      console.log(`[trial] red interna "${red.name}" borrada: a su dueño no le quedan maquinas`)
-    }
-  } catch (err) {
-    console.error(`[trial] no se pudieron borrar las redes internas del dueño de ${vm.name}: ${err.message}`)
   }
 }
 

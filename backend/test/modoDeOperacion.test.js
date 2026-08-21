@@ -65,9 +65,10 @@ function ruleset (perfil, { bridges, vms, vpcMembersByNetwork, direccionesDelHos
     bridges: bridges || [BRIDGE_NAT],
     vms: vms || [VM_CON_PUBLICA, VM_SIN_PUBLICA],
     portForwards: FORWARDS,
-    internalSources: [config.network.vpn.cidr],
-    vpnCidr: config.network.vpn.cidr,
-    vpnSubnetsByVm: {},
+    // El generador todavia acepta membresias entre VMs aunque `loadState` ya no
+    // se las pase: es lo que queda del modelo de redes internas, y estos dos
+    // tests son los que cubren `sinSolapamientos` hasta que ese mecanismo se
+    // vaya entero con la reescritura del generador.
     vpcMembersByNetwork: vpcMembersByNetwork || {},
     // `undefined` -> el generador cae en `null`, que significa "no se pudo
     // preguntar" y desactiva el filtro. Los tests del laboratorio lo pasan
@@ -117,22 +118,6 @@ test('sin fila, o con la fila de una instalacion vieja, el perfil es el de PROVE
   }
 })
 
-test('en proveedor el endpoint y el MTU de la VPN siguen saliendo del .env', () => {
-  const p = networkSettings.perfilDesde({ operation_mode: 'provider' })
-  assert.equal(p.vpnEndpointHost, config.network.vpn.endpointHost)
-  assert.equal(p.vpnMtu, config.network.vpn.mtu)
-})
-
-test('en laboratorio el MTU de la VPN sube a 1420, porque ya no hay un tunel debajo', () => {
-  // 1340 = 1400 (MTU de wg0) - 60. Sin wg0 ese descuento no corresponde, y
-  // dejarlo puesto no rompe de frente: recorta el MTU de mas y se paga en
-  // rendimiento, que es de las cosas que nadie relaciona con este archivo.
-  assert.equal(LABORATORIO.vpnMtu, 1420)
-  // Pero un valor cargado a mano gana siempre: puede haber un tunel del ISP,
-  // PPPoE, o cualquier otra cosa que coma bytes.
-  assert.equal(networkSettings.perfilDesde({ operation_mode: 'homelab', vpn_mtu: 1280 }).vpnMtu, 1280)
-})
-
 test('en laboratorio el techo de puerto son los 65535 completos', () => {
   // Los 35565 son un limite de LA RED del proveedor -- por encima de eso nada
   // llega a ese host--, no una politica del panel. En una casa no existe.
@@ -146,7 +131,7 @@ test('los puertos del propio panel estan reservados en laboratorio, y NO en prov
   // forma de entrar a deshacerlo. En proveedor cada VM tiene su propia /32 y no
   // hay nada que robar.
   assert.deepEqual(PROVEEDOR.reservedHostPorts, [])
-  for (const p of [22, 80, 443, Number(config.server.port), Number(config.network.vpn.listenPort)]) {
+  for (const p of [22, 80, 443, Number(config.server.port)]) {
     assert.ok(LABORATORIO.reservedHostPorts.includes(p), `falta reservar el ${p}`)
   }
 })
