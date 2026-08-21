@@ -31,7 +31,7 @@ test('informa por separado si la contrasena entro y si la cuenta quedo habilitad
   // login fallar igual. Un unico OK/FALLO no puede nombrar ese caso, que es el
   // que se dio en Windows 10 LTSC.
   const script = buildCredentialScript({ adminUser: 'Administrator', password: 'VpQQ#7' })
-  assert.match(script, /VPSCP pwd=\{0\} enabled=\{1\}/)
+  assert.match(script, /CIBERCP pwd=\{0\} enabled=\{1\}/)
   assert.match(script, /\$pwdOk = \(\$LASTEXITCODE -eq 0\)/)
   assert.match(script, /Get-LocalUser -Name \$u/)
 })

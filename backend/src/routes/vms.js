@@ -955,7 +955,7 @@ router.post('/:id/password/reset', authorizeAny('vms.password.reset.own', 'vms.p
   const familia = vm.template_os_family || vm.os_family
   const esWindows = familia === 'windows'
   const estado = await libvirtDomain.domainState(vm.name).catch(() => null)
-  const usuario = req.body.username || vm.template_default_user || (esWindows ? 'Administrator' : 'vpscp')
+  const usuario = req.body.username || vm.template_default_user || (esWindows ? 'Administrator' : 'cibercp')
 
   const password = esWindows ? cloudInit.generateWindowsPassword() : cloudInit.generateInitialPassword()
 

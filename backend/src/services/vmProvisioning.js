@@ -44,7 +44,7 @@ const { ApiError } = require('../utils/errors')
 
 /** NetBIOS corta en 15 caracteres; un nombre mas largo deja la VM sin renombrar. */
 function windowsHostname (name) {
-  return name.slice(0, 15).replace(/-+$/, '') || 'vpscp'
+  return name.slice(0, 15).replace(/-+$/, '') || 'cibercp'
 }
 
 /**
@@ -95,7 +95,7 @@ async function buildSeed ({ template, vmName, uuid, sshPublicKey, network, force
   const { ipAddress, prefixLen, gatewayIp, mtu, macAddress: mac } = network
 
   if (template.provisioner === 'cloud-init') {
-    const defaultUser = template.default_user || 'vpscp'
+    const defaultUser = template.default_user || 'cibercp'
     let passwordHash = null
     let initialPassword = null
     // Con clave SSH no se genera password: deja la VM sin login por contrasena,
@@ -417,7 +417,7 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
     row,
     initial_password: initialPassword,
     // El usuario sale de la plantilla, no de una constante: cada imagen cloud
-    // trae el suyo (`vpscp` en las nuestras, `Administrator` en Windows).
+    // trae el suyo (`cibercp` en las nuestras, `Administrator` en Windows).
     initial_user: initialUser,
     provisioning_notes: provisioningNotes,
     // El estado de la credencial NO se devuelve aca: ya viaja en la fila, y el

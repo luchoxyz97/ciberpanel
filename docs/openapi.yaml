@@ -49,7 +49,7 @@ info:
     definiran cuando se aborde esa etapa.
 
 servers:
-  - url: http://192.168.15.2:8080/api
+  - url: http://192.168.15.2:8081/api
     description: LAN (unico acceso habilitado)
 
 tags:

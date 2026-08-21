@@ -135,7 +135,7 @@ const SCRIPTS_DIR = '/Windows/Setup/Scripts'
 function cmdWrapper () {
   return [
     '@echo off',
-    'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SystemRoot%\\Setup\\Scripts\\vpscp-firstboot.ps1" >> "%SystemRoot%\\Temp\\vpscp-firstboot.log" 2>&1',
+    'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SystemRoot%\\Setup\\Scripts\\cibercp-firstboot.ps1" >> "%SystemRoot%\\Temp\\cibercp-firstboot.log" 2>&1',
     'exit /b 0',
     ''
   ].join('\r\n')
@@ -165,8 +165,8 @@ function firstBootScript ({ adminUser, password }) {
     '',
     '# Marca para el panel: permite verificar que esto corrio SIN volver a mandar',
     '# la contrasena por ningun lado.',
-    'New-Item -Path \'HKLM:\\SOFTWARE\\VPSCP\' -Force | Out-Null',
-    'Set-ItemProperty \'HKLM:\\SOFTWARE\\VPSCP\' -Name \'FirstBootCreds\' -Value ([int](Get-LocalUser -Name $u).Enabled) -ErrorAction SilentlyContinue',
+    'New-Item -Path \'HKLM:\\SOFTWARE\\CIBERCP\' -Force | Out-Null',
+    'Set-ItemProperty \'HKLM:\\SOFTWARE\\CIBERCP\' -Name \'FirstBootCreds\' -Value ([int](Get-LocalUser -Name $u).Enabled) -ErrorAction SilentlyContinue',
     '',
     '# Se borra a si mismo: la contrasena en claro no puede sobrevivir al arranque.',
     'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue',
@@ -186,11 +186,11 @@ function firstBootScript ({ adminUser, password }) {
 async function injectCredentials (diskPath, { adminUser, password }) {
   // 0700 y dentro del directorio privado del proceso: los dos archivos llevan
   // -- uno de ellos-- la contrasena en claro mientras existen.
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vpscp-firstboot-'))
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cibercp-firstboot-'))
   await fs.chmod(tmpDir, 0o700)
 
   const cmdPath = path.join(tmpDir, 'SetupComplete.cmd')
-  const ps1Path = path.join(tmpDir, 'vpscp-firstboot.ps1')
+  const ps1Path = path.join(tmpDir, 'cibercp-firstboot.ps1')
 
   try {
     await fs.writeFile(cmdPath, cmdWrapper(), { mode: 0o600 })
@@ -201,7 +201,7 @@ async function injectCredentials (diskPath, { adminUser, password }) {
     const guiones = [
       `mkdir-p ${SCRIPTS_DIR}`,
       `upload ${cmdPath} ${SCRIPTS_DIR}/SetupComplete.cmd`,
-      `upload ${ps1Path} ${SCRIPTS_DIR}/vpscp-firstboot.ps1`,
+      `upload ${ps1Path} ${SCRIPTS_DIR}/cibercp-firstboot.ps1`,
       ''
     ].join('\n')
 

@@ -24,7 +24,7 @@
 const guestAgent = require('./guestAgent')
 
 /** Marca de la salida que leen `leerVeredicto` y los dos scripts. */
-const VEREDICTO = /VPSCP ip=([01]) gw=([01]) nh=(\S+)/
+const VEREDICTO = /CIBERCP ip=([01]) gw=([01]) nh=(\S+)/
 
 /**
  * La interfaz que lleva la red del panel. Comun a los dos scripts: el que aplica
@@ -37,7 +37,7 @@ if [ -z "$IF" ]; then echo SIN-ADAPTADOR; exit 1; fi`.trim()
 
 /**
  * Lo que el panel necesita saber del huesped, en una linea:
- * `VPSCP ip=1 gw=0 nh=-`. Mismo formato que en Windows, y por el mismo motivo:
+ * `CIBERCP ip=1 gw=0 nh=-`. Mismo formato que en Windows, y por el mismo motivo:
  * "la IP entro pero la ruta no" es un estado que hay que poder nombrar.
  */
 function bloqueDeVerificacion ({ ipAddress, gatewayIp }) {
@@ -47,7 +47,7 @@ NH=$(ip -4 route show default 2>/dev/null | head -1 | sed -n 's/.* via \\([0-9.]
 ${gatewayIp
     ? `if [ "$NH" = "${gatewayIp}" ]; then GWOK=1; else GWOK=0; fi`
     : 'GWOK=1'}
-echo "VPSCP ip=$IPOK gw=$GWOK nh=\${NH:--}"`.trim()
+echo "CIBERCP ip=$IPOK gw=$GWOK nh=\${NH:--}"`.trim()
 }
 
 /**
@@ -57,7 +57,7 @@ echo "VPSCP ip=$IPOK gw=$GWOK nh=\${NH:--}"`.trim()
  *
  *  1. **Sacarle la red a cloud-init.** Es lo primero y lo que mas importa.
  *     Netplan no PISA archivos, los FUSIONA: dejar el `50-cloud-init.yaml` y
- *     agregar un `99-vpscp.yaml` con otra IP termina con la interfaz teniendo
+ *     agregar un `99-cibercp.yaml` con otra IP termina con la interfaz teniendo
  *     LAS DOS direcciones y DOS rutas por defecto -- comprobado, y el ruteo
  *     queda a merced de cual gane. Por eso se desactiva la configuracion de red
  *     de cloud-init (su forma soportada de ceder el control) y se borra el
@@ -84,7 +84,7 @@ ${BLOQUE_INTERFAZ}
 # proximo arranque vuelve a escribir su archivo y netplan lo FUSIONA con el
 # nuestro: la interfaz termina con dos IPs y dos rutas por defecto.
 mkdir -p /etc/cloud/cloud.cfg.d
-printf 'network: {config: disabled}\\n' > /etc/cloud/cloud.cfg.d/99-vpscp-network.cfg
+printf 'network: {config: disabled}\\n' > /etc/cloud/cloud.cfg.d/99-cibercp-network.cfg
 rm -f /etc/netplan/50-cloud-init.yaml
 
 # --- Inmediato: poner --------------------------------------------------------
@@ -123,11 +123,11 @@ if [ -d /etc/netplan ]; then
   # El set-name conserva el nombre que la placa tiene AHORA, para no romperle al
   # usuario configuraciones que ya la referencien.
   MAC=$(cat /sys/class/net/"$IF"/address)
-  cat > /etc/netplan/99-vpscp.yaml <<'YAML'
+  cat > /etc/netplan/99-cibercp.yaml <<'YAML'
 network:
   version: 2
   ethernets:
-    vpscp0:
+    cibercp0:
       match:
         macaddress: 'MACADDR'
       set-name: ETHNAME
@@ -145,8 +145,8 @@ ${gatewayIp
           on-link: true`
       : ''}
 YAML
-  sed -i "s/ETHNAME/$IF/; s/MACADDR/$MAC/" /etc/netplan/99-vpscp.yaml
-  chmod 600 /etc/netplan/99-vpscp.yaml
+  sed -i "s/ETHNAME/$IF/; s/MACADDR/$MAC/" /etc/netplan/99-cibercp.yaml
+  chmod 600 /etc/netplan/99-cibercp.yaml
   netplan apply 2>/dev/null || true
 elif command -v nmcli >/dev/null 2>&1; then
   CON=$(nmcli -g GENERAL.CONNECTION device show "$IF" 2>/dev/null | head -1)
@@ -181,7 +181,7 @@ ${bloqueDeVerificacion({ ipAddress, gatewayIp })}
 `.trim()
 }
 
-/** `'VPSCP ip=1 gw=0 nh=-'` -> `{ ip: true, gateway: false, gatewayObservado: null }`. */
+/** `'CIBERCP ip=1 gw=0 nh=-'` -> `{ ip: true, gateway: false, gatewayObservado: null }`. */
 function leerVeredicto (out) {
   const m = VEREDICTO.exec(out || '')
   if (!m) return null

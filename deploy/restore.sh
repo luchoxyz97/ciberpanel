@@ -2,7 +2,7 @@
 #
 # Restaura un respaldo hecho con deploy/backup.sh sobre una instalacion nueva.
 #
-#   sudo ./deploy/restore.sh /var/backups/vpscp/20260101-120000
+#   sudo ./deploy/restore.sh /var/backups/cibercp/20260101-120000
 #
 # El orden importa y es este:
 #
@@ -56,7 +56,7 @@ echo "==> Aplicando migraciones pendientes"
 cd "$REPO_DIR/backend" && npx knex migrate:latest
 
 echo "==> Reiniciando el backend"
-systemctl restart vpscp-backend 2>/dev/null || echo "    (el servicio todavia no esta instalado: corre deploy/install.sh)"
+systemctl restart cibercp-backend 2>/dev/null || echo "    (el servicio todavia no esta instalado: corre deploy/install.sh)"
 
 cat <<FIN
 
@@ -79,7 +79,7 @@ cat <<FIN
    systemctl restart wg-quick@wg2   # si usas la VPN de acceso; ver install.sh
                                     # punto 3 para el drop-in que la ordena
  Y reconciliar el firewall del panel:
-   curl -X POST http://<host>:8080/api/network/resync -H 'Authorization: Bearer <token>'
+   curl -X POST http://<host>:8081/api/network/resync -H 'Authorization: Bearer <token>'
 
  Las VMs: si los qcow2 siguen en /var/lib/libvirt/images, se redefinen con
    for f in $SRC/libvirt/*.xml; do virsh define "\$f"; done

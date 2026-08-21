@@ -24,8 +24,8 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FRONTEND_DEST="${FRONTEND_DEST:-/var/www/vpscp-frontend}"
-SERVICE_NAME="vpscp-backend"
+FRONTEND_DEST="${FRONTEND_DEST:-/var/www/cibercp-frontend}"
+SERVICE_NAME="cibercp-backend"
 
 log()  { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[aviso]\033[0m %s\n' "$*"; }
@@ -95,12 +95,12 @@ systemctl enable --now libvirtd mariadb nginx >/dev/null
 # Sin esto el host no rutea nada entre las VMs y el tunel, y las VMs quedan sin
 # salida sin ningun mensaje de error.
 log "Habilitando el reenvio de IPv4"
-echo 'net.ipv4.ip_forward=1' > /etc/sysctl.d/99-vpscp.conf
-sysctl -q -p /etc/sysctl.d/99-vpscp.conf
+echo 'net.ipv4.ip_forward=1' > /etc/sysctl.d/99-cibercp.conf
+sysctl -q -p /etc/sysctl.d/99-cibercp.conf
 
 # --- 3. Base de datos --------------------------------------------------------
-DB_NAME="${DB_NAME:-vpscp}"
-DB_USER="${DB_USER:-vpscp}"
+DB_NAME="${DB_NAME:-cibercp}"
+DB_USER="${DB_USER:-cibercp}"
 
 if mysql -e "USE \`$DB_NAME\`" 2>/dev/null; then
   log "La base '$DB_NAME' ya existe: no se toca"
@@ -193,11 +193,11 @@ rsync -a --delete dist/ "$FRONTEND_DEST/"
 
 # --- 7. Directorios de libvirt ----------------------------------------------
 log "Preparando los directorios de imagenes"
-mkdir -p /var/lib/libvirt/templates /var/lib/libvirt/images/seeds /etc/vpscp
+mkdir -p /var/lib/libvirt/templates /var/lib/libvirt/images/seeds /etc/cibercp
 
 # --- 8. systemd --------------------------------------------------------------
 log "Instalando el servicio"
-sed "s|/opt/vpscp|$REPO_DIR|g" "$REPO_DIR/deploy/$SERVICE_NAME.service" > "/etc/systemd/system/$SERVICE_NAME.service"
+sed "s|/opt/cibercp|$REPO_DIR|g" "$REPO_DIR/deploy/$SERVICE_NAME.service" > "/etc/systemd/system/$SERVICE_NAME.service"
 systemctl daemon-reload
 systemctl enable --now "$SERVICE_NAME"
 sleep 2

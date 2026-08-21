@@ -142,7 +142,7 @@ curl -fL -o almalinux-10-cloud-amd64.qcow2 \
 Registrarlas en el catálogo:
 
 ```bash
-cd /opt/vpscp/backend
+cd /opt/cibercp/backend
 npx knex seed:run --specific=03_os_templates.js
 ```
 
@@ -228,10 +228,10 @@ El **apagado del dominio es la señal de que terminó**: `setup.ps1` cierra con
 
 ```bash
 # 4. Verificar y publicar
-virt-cat -a win2022/win2022.qcow2 /vpscp-setup.log | tail
+virt-cat -a win2022/win2022.qcow2 /cibercp-setup.log | tail
 virt-ls -a win2022/win2022.qcow2 /Windows/System32/Sysprep | grep succeeded
 
-virsh undefine vpscp-build-win2022
+virsh undefine cibercp-build-win2022
 # OJO con el nombre: ver la advertencia de abajo. Publicar SIEMPRE con sufijo de
 # versión y actualizar `image_path`, nunca pisar el archivo anterior.
 mv win2022/win2022.qcow2 /var/lib/libvirt/templates/windows-server-2022-r2.qcow2
@@ -239,7 +239,7 @@ chmod 644 /var/lib/libvirt/templates/windows-server-2022-r2.qcow2
 
 # El seed toma el nombre de archivo de su propia tabla TEMPLATES: actualizalo ahí
 # antes de correrlo, o la próxima corrida revierte el `image_path`.
-cd /opt/vpscp/backend && npx knex seed:run --specific=03_os_templates.js
+cd /opt/cibercp/backend && npx knex seed:run --specific=03_os_templates.js
 ```
 
 > ### ⚠️ Nunca sobrescribas el `.qcow2` de una plantilla publicada
@@ -392,7 +392,7 @@ virsh qemu-agent-command --timeout 10 <vm> '{"execute":"guest-exec","arguments":
   "capture-output":true}}'
 
 # Log del script del panel
-#   C:\vpscp-init.log
+#   C:\cibercp-init.log
 ```
 
 ---

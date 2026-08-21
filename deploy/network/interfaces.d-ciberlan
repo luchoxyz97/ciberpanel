@@ -1,0 +1,28 @@
+# El bridge de las sesiones del ciber. Es el UNICO.
+#
+# Instalar en /etc/network/interfaces.d/ciberlan
+#
+# La direccion 172.21.0.1/24 es el gateway de la red interna. Tiene que coincidir
+# con `network_bridges.gateway_ip` y `subnet_cidr` de la fila `ciberlan` en la
+# base, que siembra `seeds/05_network_bridges.js` desde `config.infra`.
+#
+# No tiene placa fisica detras, y no la necesita: nada entra de afuera. Figura
+# DOWN/NO-CARRIER mientras no haya ninguna VM colgada -- eso es NORMAL, no un
+# problema de configuracion: levanta sola con el primer `vnetX`.
+#
+# Ojo con el MTU: tiene que ser el mismo 1400 del tunel, porque el trafico de
+# estas VMs sale enmascarado por wg0. Con 1500 las conexiones grandes se cuelgan
+# sin decir por que.
+#
+# El aislamiento entre maquinas NO se configura aca: va por VM, con
+# `<port isolated='yes'/>` en su XML (ver services/libvirtXml.js). Ponerlo en el
+# bridge aislaria tambien al host, que es quien tiene que poder rutearlas.
+
+auto ciberlan
+iface ciberlan inet static
+	address 172.21.0.1
+	netmask 255.255.255.0
+	bridge-ports none
+	bridge-stp off
+	bridge-fd 0
+	mtu 1400

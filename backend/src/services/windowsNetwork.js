@@ -54,7 +54,7 @@
 const guestAgent = require('./guestAgent')
 
 /** Marca de la salida que leen `leerVeredicto` y los dos scripts. */
-const VEREDICTO = /VPSCP ip=([01]) gw=([01]) nh=(\S+)/
+const VEREDICTO = /CIBERCP ip=([01]) gw=([01]) nh=(\S+)/
 
 /**
  * Primer adaptador fisico activo. Comun a los dos scripts: el que aplica y el
@@ -68,7 +68,7 @@ $idx = $nic.ifIndex`.trim()
 
 /**
  * Lo que el panel necesita saber del huesped, en una linea:
- * `VPSCP ip=1 gw=0 nh=-` = tiene la IP, no tiene la ruta por defecto esperada, y
+ * `CIBERCP ip=1 gw=0 nh=-` = tiene la IP, no tiene la ruta por defecto esperada, y
  * hoy no hay ninguna default puesta.
  *
  * Son tres hechos y no un OK/FALLO unico a proposito: "la IP entro pero la ruta
@@ -83,7 +83,7 @@ $default = Get-NetRoute -InterfaceIndex $idx -AddressFamily IPv4 -ErrorAction Si
     Where-Object { $_.DestinationPrefix -eq '0.0.0.0/0' } | Select-Object -First 1
 $nh = if ($default) { $default.NextHop } else { '-' }
 $gwOk = ${gatewayIp ? `[bool]($default -and $default.NextHop -eq '${gatewayIp}')` : '$true'}
-Write-Output ('VPSCP ip={0} gw={1} nh={2}' -f [int]$ipOk, [int]$gwOk, $nh)`.trim()
+Write-Output ('CIBERCP ip={0} gw={1} nh={2}' -f [int]$ipOk, [int]$gwOk, $nh)`.trim()
 }
 
 /**
@@ -193,7 +193,7 @@ ${bloqueDeVerificacion({ ipAddress, gatewayIp })}
 `.trim()
 }
 
-/** `'VPSCP ip=1 gw=0 nh=-'` -> `{ ip: true, gateway: false, gatewayObservado: null }`. */
+/** `'CIBERCP ip=1 gw=0 nh=-'` -> `{ ip: true, gateway: false, gatewayObservado: null }`. */
 function leerVeredicto (out) {
   const m = VEREDICTO.exec(out || '')
   if (!m) return null

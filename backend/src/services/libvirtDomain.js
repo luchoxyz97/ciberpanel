@@ -37,7 +37,7 @@ function runVirsh (args, { timeoutMs = config.infra.virshTimeoutMs } = {}) {
  * el archivo, algo que una tuberia no soporta.
  */
 async function defineDomain (xml) {
-  const tmpPath = path.join(os.tmpdir(), `vpscp-domain-${process.pid}-${Date.now()}.xml`)
+  const tmpPath = path.join(os.tmpdir(), `cibercp-domain-${process.pid}-${Date.now()}.xml`)
   await fs.writeFile(tmpPath, xml)
   try {
     await runVirsh(['define', tmpPath])
@@ -61,7 +61,7 @@ async function defineDomain (xml) {
  * todas formas.
  */
 async function updateDevice (name, deviceXml) {
-  const tmpPath = path.join(os.tmpdir(), `vpscp-device-${process.pid}-${Date.now()}.xml`)
+  const tmpPath = path.join(os.tmpdir(), `cibercp-device-${process.pid}-${Date.now()}.xml`)
   await fs.writeFile(tmpPath, deviceXml)
   try {
     await runVirsh(['update-device', name, tmpPath, '--config'])

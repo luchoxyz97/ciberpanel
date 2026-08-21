@@ -25,7 +25,7 @@ const audit = require('./middleware/audit')
 const payments = require('./routes/payments')
 
 const server = app.listen(config.server.port, config.server.bindAddr, () => {
-  console.log(`[vpscp] API escuchando en http://${config.server.bindAddr}:${config.server.port} (${config.env})`)
+  console.log(`[cibercp] API escuchando en http://${config.server.bindAddr}:${config.server.port} (${config.env})`)
 })
 
 /**
@@ -251,9 +251,9 @@ server.on('upgrade', (req, socket, head) => {
 
 wss.on('connection', (ws, claim) => {
   // De quien es esta consola. Es lo que permite cortarla cuando lo suspenden.
-  ws.vpscpUserId = claim.userId
-  ws.vpscpAlive = true
-  ws.on('pong', () => { ws.vpscpAlive = true })
+  ws.cibercpUserId = claim.userId
+  ws.cibercpAlive = true
+  ws.on('pong', () => { ws.cibercpAlive = true })
 
   // Una sola clase de consola: la grafica. Habia una segunda --- la terminal
   // serie sobre el pty del dominio --- y se fue con el ciber: para un cliente
@@ -436,17 +436,17 @@ const consoleSweep = setInterval(async () => {
 
   const porUsuario = new Map()
   for (const ws of wss.clients) {
-    if (ws.vpscpAlive === false) {
+    if (ws.cibercpAlive === false) {
       // No contesto el ping del barrido anterior.
       try { ws.terminate() } catch { /* ya cerrado */ }
       continue
     }
-    ws.vpscpAlive = false
+    ws.cibercpAlive = false
     try { ws.ping() } catch { /* ya cerrado */ }
 
-    if (ws.vpscpUserId) {
-      if (!porUsuario.has(ws.vpscpUserId)) porUsuario.set(ws.vpscpUserId, [])
-      porUsuario.get(ws.vpscpUserId).push(ws)
+    if (ws.cibercpUserId) {
+      if (!porUsuario.has(ws.cibercpUserId)) porUsuario.set(ws.cibercpUserId, [])
+      porUsuario.get(ws.cibercpUserId).push(ws)
     }
   }
 
@@ -485,7 +485,7 @@ const consoleSweep = setInterval(async () => {
 consoleSweep.unref()
 
 async function shutdown (signal) {
-  console.log(`[vpscp] ${signal} recibido, cerrando...`)
+  console.log(`[cibercp] ${signal} recibido, cerrando...`)
 
   // Sin esto, un ciclo agendado mantiene vivo el event loop y el proceso no sale.
   if (networkTimer) clearTimeout(networkTimer)
@@ -523,7 +523,7 @@ async function shutdown (signal) {
   // un timer unref'd no mantiene vivo el proceso y puede no llegar a dispararse,
   // que es justamente lo que hacia falta que ocurriera aca.
   setTimeout(() => {
-    console.log('[vpscp] cierre forzado tras 8s de espera')
+    console.log('[cibercp] cierre forzado tras 8s de espera')
     process.exit(1)
   }, 8_000)
 }
@@ -542,5 +542,5 @@ process.on('SIGINT', () => shutdown('SIGINT'))
 // abajo la API entera y en silencio. No se reusa `shutdown()` a proposito -- cerrar
 // limpio seguiria siendo cerrar, que es justo lo que no queremos que pase.
 process.on('SIGHUP', () => {
-  console.warn('[vpscp] SIGHUP recibido: se ignora (el panel no se cierra por una terminal)')
+  console.warn('[cibercp] SIGHUP recibido: se ignora (el panel no se cierra por una terminal)')
 })

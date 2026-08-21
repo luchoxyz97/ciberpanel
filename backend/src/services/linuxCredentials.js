@@ -65,13 +65,13 @@ cat | chpasswd -e || exit 10
 passwd -u "$U" >/dev/null 2>&1 || true
 
 mkdir -p /etc/ssh/sshd_config.d
-printf 'PasswordAuthentication yes\\nKbdInteractiveAuthentication yes\\n' > /etc/ssh/sshd_config.d/99-vpscp-password-auth.conf
+printf 'PasswordAuthentication yes\\nKbdInteractiveAuthentication yes\\n' > /etc/ssh/sshd_config.d/99-cibercp-password-auth.conf
 systemctl reload sshd 2>/dev/null || systemctl reload ssh 2>/dev/null || true
 
 # Verificacion: el campo 2 de /etc/shadow tiene que ser un hash SHA-512 y no
 # un '!' ni un '*'. Se comprueba el FORMATO, no el valor: comparar el hash
 # obligaria a mandarlo dos veces.
-awk -F: -v u="$U" '$1==u {print ($2 ~ /^\\$6\\$/) ? "VPSCP OK" : "VPSCP FALLO"}' /etc/shadow
+awk -F: -v u="$U" '$1==u {print ($2 ~ /^\\$6\\$/) ? "CIBERCP OK" : "CIBERCP FALLO"}' /etc/shadow
 `.trim()
 }
 
@@ -99,7 +99,7 @@ async function ensureCredentialsOnline (domain, { user, password }, { timeoutMs 
   if (result.gone) return { status: 'fallo', detail: 'la VM dejo de responder mientras se aplicaba' }
 
   const out = (result.out || '').trim()
-  if (out.includes('VPSCP OK')) {
+  if (out.includes('CIBERCP OK')) {
     return { status: 'aplicada', notes: 'Se habilito el login por contrasena en SSH.' }
   }
   return { status: 'fallo', detail: out || result.err || 'no se pudo fijar la contrasena en el huesped' }
@@ -148,7 +148,7 @@ function guestfish (args, entrada, { timeoutMs }) {
  * @returns {Promise<{status:'aplicada'|'fallo', detail?:string, notes?:string}>}
  */
 async function ensureCredentialsOffline (diskPath, { user, password }, { timeoutMs = 60_000 } = {}) {
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vpscp-shadow-'))
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cibercp-shadow-'))
   await fs.chmod(tmpDir, 0o700)
   const local = path.join(tmpDir, 'shadow')
 

@@ -135,7 +135,7 @@ cd backend && npx knex seed:run --specific=03_os_templates.js
 > **Qué hacer**: cuando aparezca el escritorio, dispararlo a mano.
 >
 > ```bash
-> sudo ./templates/type-into-vm.sh vpscp-build-win10ltsc \
+> sudo ./templates/type-into-vm.sh cibercp-build-win10ltsc \
 >   'powershell -ExecutionPolicy Bypass -File D:\payload\setup.ps1'
 > ```
 >
@@ -199,7 +199,7 @@ templates/
 
 Los scripts escriben sus artefactos en `/var/lib/libvirt/build` (no se
 versiona: son GB) y leen el payload de esta misma carpeta. Las dos rutas se
-pueden mover con `VPSCP_BUILD_DIR` y `VPSCP_PAYLOAD_DIR`.
+pueden mover con `CIBERCP_BUILD_DIR` y `CIBERCP_PAYLOAD_DIR`.
 
 **El MSI de cloudbase-init va adentro de `payload/`** cuando corrés
 `fetch-payload.sh`, y está en el `.gitignore`: pesa 62 MB.
@@ -214,7 +214,7 @@ la imagen sin arrancarla, que cuesta segundos:
 ```bash
 D=/var/lib/libvirt/build/<slug>/<slug>.qcow2
 
-virt-cat -a $D /vpscp-setup.log | tail          # '=== VPSCP: SETUP OK, sysprep lanzado ==='
+virt-cat -a $D /cibercp-setup.log | tail          # '=== CIBERCP: SETUP OK, sysprep lanzado ==='
 virt-ls  -a $D /Windows/System32/Sysprep | grep succeeded
 virt-ls  -a $D /Windows/Setup/Scripts           # SetupComplete.cmd (rama cliente)
 virt-win-reg $D 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion' | grep -i EditionID
@@ -227,7 +227,7 @@ Y con la VM ya creada:
 virsh qemu-agent-command <vm> '{"execute":"guest-network-get-interfaces"}'
 
 # Windows — el script del panel dejó su rastro
-#   C:\vpscp-init.log   (si NO existe, el user-data nunca corrió)
+#   C:\cibercp-init.log   (si NO existe, el user-data nunca corrió)
 
 # Y lo que de verdad importa en Windows: que la cuenta esté USABLE, que son DOS
 # hechos —contraseña puesta Y cuenta habilitada—. Lo más corto es mirar el

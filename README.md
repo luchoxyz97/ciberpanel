@@ -249,7 +249,7 @@ visible, solo devuelve el agujero:
 2. **El vhost de la API pisa el `X-Forwarded-For`** con `$remote_addr` en vez de acumularlo con
    `$proxy_add_x_forwarded_for`. Es lo que impide que un cliente inyecte una IP inventada.
 3. **`app.set('trust proxy', ['loopback', BIND_ADDR])`** en `app.js` — decía `'loopback'` a secas,
-   que no matchea nunca porque nginx hace `proxy_pass` a `BIND_ADDR:8080`, no a loopback.
+   que no matchea nunca porque nginx hace `proxy_pass` a `BIND_ADDR:8081`, no a loopback.
 
 Antes de esto, **las 463 filas que tenía `audit_log` estaban todas con `192.168.15.2`** y los 20
 logins por 15 minutos eran un cupo global: veinte intentos fallidos dejaban afuera a todos.
@@ -324,9 +324,133 @@ y la dirección entra en una **cola de enfriamiento** de 120 s
 cortas, un enfriamiento largo agota las direcciones antes que las sesiones, y
 quedarse sin direcciones es peor que el riesgo que evita.
 
+## El ciclo de una sesión
+
+Una sesión es **una VM entregada más un reloj**. Se crea al vuelo con
+`vmProvisioning.createVm` —la misma función que usa el panel— y se destruye
+cuando el tiempo se acaba. No hay pileta de máquinas precalentadas, y conviene
+decir por qué se descartó porque parecía buena idea: una VM tibia esperando
+ocupa RAM **del mismo presupuesto que se está repartiendo**. Tres escritorios
+Linux calientes son 6 GB que podrían ser tres sesiones más. Y como el sistema ya
+tiene cola, el arranque de 30-40 s cae adentro de una espera que el usuario ya
+está aceptando: no es tiempo nuevo, es tiempo que ya estaba.
+
+### Hay dos formas de que termine, y son distintas a propósito
+
+| | Qué pasa con la VM | Qué pasa con los minutos |
+|---|---|---|
+| **Terminar la sesión** (el botón) | Se destruye en el acto | Los **pagos** que sobran vuelven al banco |
+| **Cerrar la pestaña** | Se guarda, con sus archivos y su contraseña | El reloj **sigue corriendo**: está ocupando hierro real |
+
+La segunda es la única parte del modelo que puede sorprender a alguien, así que
+**está dicha en la pantalla, antes y no después**. Y el incentivo está alineado
+sin que haya que forzar nada: la salida que le conviene al usuario —terminar y
+guardarse el sobrante— es justo la que nos conviene a nosotros, porque libera
+hierro.
+
+Una sesión **gratis** no tiene banco: al terminarla no se acredita nada. Y si se
+queda sin latido, hay una gracia corta y se recoge, porque hay alguien en la cola
+esperando ese lugar.
+
+### El barrido
+
+Corre **cada minuto**, no cada quince: el reloj de una sesión es lo que el
+cliente está mirando, y una máquina viva cinco minutos después de la hora es
+hierro que le estamos negando al que espera. Va encadenado con `setTimeout` y no
+`setInterval`, porque destruir varias VMs tarda y `setInterval` largaría el
+siguiente encima.
+
+Del mismo ciclo cuelga el vencimiento de las máquinas del panel, que **apaga en
+vez de destruir** —ver «El reloj de una máquina»— y la purga de la cola de
+enfriamiento de direcciones.
+
+## El presupuesto por clase
+
+Es la pieza que ordena a todas las demás. El host tiene una cantidad fija de RAM
+y de núcleos, y **se reparte explícitamente entre las clases**: gratis chico,
+pago holgado, y un margen sin asignar para que el host respire.
+
+Tres consecuencias que no son obvias:
+
+- **La cola no se diseña, se deduce.** El largo de cada fila es el resultado del
+  presupuesto y de la demanda. Si la cola paga se alarga, la respuesta no es
+  cambiar la cola: es correr la línea, o comprar hierro.
+- **Las clases no se prestan hierro.** Si sobra lugar en el presupuesto pago, la
+  clase gratis **no** lo toma. Suena a desperdicio y es lo que hace que la
+  promesa paga sea una promesa: el que paga no espera a que se desocupe alguien
+  que no pagó.
+- **El presupuesto no reserva máquinas: reserva lugar para ellas.** Cada VM se
+  crea cuando le toca al usuario.
+
+Se administra en **Ajustes → Reparto del hierro**, y como todo lo demás, desde el
+teléfono. Se apoya en `hostCapacity`, que ya separaba «¿puedo seguir
+prometiendo?» de «¿queda lugar de verdad?»; lo que se agregó es que la pregunta
+se haga **por clase** y no sólo global.
+
+### La estimación de la cola es real, no inventada
+
+Cada sesión activa tiene un vencimiento duro conocido, así que el «faltan 9
+minutos» se calcula. Un tiempo falso es la forma más rápida de perder la
+confianza del que espera.
+
+Y la cuenta **suma el arranque**: cuando se libera lugar, la VM siguiente todavía
+tarda sus 30-40 s en estar lista (`SEGUNDOS_DE_ARRANQUE`). Sin eso el reloj
+miente al final, que es justo cuando más se mira. Cuando no se puede saber,
+`cola.estimar` devuelve `null` y la pantalla no dice nada — que es mejor que
+decir un número inventado.
+
+## El reloj de una máquina
+
+Distinto del de las sesiones, y a propósito. Vive en dos columnas de `vms`:
+
+| | |
+|---|---|
+| `expira_at` | Cuándo deja de andar. `NULL` = no vence, que es lo normal en una máquina de trabajo |
+| `sin_cargo` | El vencimiento **no se aplica**. La fecha sigue guardada abajo |
+
+**Al vencer se apaga, no se borra.** Una sesión del ciber sí se destruye —es
+efímera por definición y hay alguien en la cola esperando ese lugar—, pero una
+máquina del panel tiene el trabajo de alguien adentro, y borrarla sola, en una
+fecha, sin nadie mirando, es irreversible. Borrarla sigue siendo un acto
+explícito, con el nombre tipeado.
+
+**Por qué son dos columnas y no una.** Poner `expira_at` en `NULL` para regalar
+tiempo era una línea menos y hacía lo mismo… hasta que hubiera que sacar el
+beneficio: la fecha original ya no existe y habría que inventar una. Con las dos,
+quitar el regalo devuelve exactamente lo que había — incluido que la máquina se
+apague en el acto si esa fecha ya pasó, cosa que la pantalla avisa **antes**.
+
+Se edita en caliente desde «Editar». Es la única parte de ese diálogo que no
+exige la VM apagada, y también es a propósito: son dos columnas —no tocan el
+XML, ni el disco, ni la red— y el momento en que uno quiere regalar tiempo es
+mientras la persona está usando la máquina.
+
+## La contraseña se tipea con el pulgar
+
+`crypto.randomBytes(9).toString('base64url')` es impracticable en un teclado en
+pantalla adentro de una VM. Las contraseñas del ciber son dos palabras españolas
+y dos dígitos: `PerroMesa47`.
+
+- **378 palabras sin tildes ni ñ.** Una `ñ` produce una contraseña que no se
+  puede tipear desde un teclado que no la tiene, así que `palabrasFaciles.js`
+  **valida la lista al cargar el módulo** y no en un test: un test se puede no
+  correr, y el módulo se carga siempre.
+- **23,8 bits**, que sería poco contra internet. Pero el ciber no publica ningún
+  puerto: esta contraseña sólo se alcanza desde la consola, donde ya entró
+  alguien autenticado, y lo único que cuida es el `sudo`, el UAC y la pantalla de
+  bloqueo. Ahí sobran, y la facilidad de tipeo vale más.
+- **La mayúscula inicial y los dos dígitos no son decorativos**: hacen que cumpla
+  la política de Windows de 3 de 4 categorías sin tener que relajarla dentro de
+  la imagen dorada.
+- Se elige con `crypto.randomInt`, nunca con `Math.random`.
+
+Además del botón de copiar, la consola tiene **«escribir la contraseña»**, que
+usa `vmTyping` para tipearla adentro del huésped: en un teléfono, no tener que
+copiarla a mano es la diferencia entre que la máquina se use y que no.
+
 ## Interfaz: el lenguaje visual de Google Cloud
 
-La spec (`/root/vpscp.md`) pide "simular el estilo visual y experiencia de Google Cloud Platform".
+La spec (`/root/cibercp.md`) pide "simular el estilo visual y experiencia de Google Cloud Platform".
 Eso vive casi todo en **`frontend/src/theme/theme.ts`**, y ahí es donde hay que tocarlo: los
 colores (`#1A73E8`, `#202124`, `#5F6368`, `#DADCE0`), la densidad y los defaults por componente
 son del tema, no de las páginas. Un gris escrito a mano en una página es un lugar donde el
@@ -358,7 +482,7 @@ el mismo fallback de la SPA que ya había roto el favicon. La imagen falla al *d
 descargar.
 
 El cajón se contrae a modo mini (solo iconos) y la elección se guarda en `localStorage`
-(`vpscp_nav_collapsed`), igual que el teclado en pantalla guarda su altura.
+(`cibercp_nav_collapsed`), igual que el teclado en pantalla guarda su altura.
 
 ### Buscador global
 
@@ -387,7 +511,7 @@ esperar a la API.
 Ese nombre cacheado es justamente lo que hay que sostener a mano, porque la lista no se entera de
 nada por su cuenta:
 
-- **La clave es por usuario** (`vpscp_recent_vms:<id>`). `localStorage` es del navegador, no de la
+- **La clave es por usuario** (`cibercp_recent_vms:<id>`). `localStorage` es del navegador, no de la
   sesión: con una sola clave, quien iniciaba sesión después veía los nombres de las VMs del
   anterior y, al hacer clic, un 404.
 - **Borrar una VM la borra de acá**, en los dos caminos (detalle y listado). Invalidar la caché de
@@ -481,7 +605,7 @@ token.
 
 El panel, en cambio, guardaba el usuario al iniciar sesión (`sessionStorage`) y **no lo revisaba
 nunca más**: el `AuthGuard` solo consultaba `/auth/me` si la copia guardada estaba rota. Un
-administrador podía cambiar un nombre, cargar créditos o suspender una cuenta, y el afectado seguía
+administrador podía cambiar un nombre, ajustar el tiempo o suspender una cuenta, y el afectado seguía
 viendo lo de antes aunque apretara F5.
 
 Ahora la fuente de verdad es la consulta `['auth','me']` (`frontend/src/auth/useAuthMe.ts`) y el
@@ -633,8 +757,7 @@ una combinación incoherente con los drivers virtio.
 hace falta borrar la máquina para tener un sistema limpio, que es lo que decía este README hasta el
 2026-08-09.
 
-Lo que **se conserva**: el nombre, el UUID, la MAC, la IP privada, la IP pública, los puertos
-publicados, las autorizaciones de VPN, el plan, la tarifa y el ciclo de cobro. Lo que **se pierde**:
+Lo que **se conserva**: el nombre, el UUID, la MAC y la IP privada. Lo que **se pierde**:
 todo el contenido del disco. Por eso pide la misma confirmación que el borrado —tipear el nombre— y
 el **servidor la exige**, no solo el diálogo.
 
@@ -854,7 +977,7 @@ corre en **cada** arranque, no solo tras un cambio: eso además tapa el hueco de
 cambiaba la IP en la base y en el firewall y dejaba la VM sin red sin avisar.
 
 **En Linux hay que sacarle la red a cloud-init, no taparla.** Netplan no pisa archivos, los
-*fusiona*: dejar el `50-cloud-init.yaml` y agregar un `99-vpscp.yaml` con otra IP deja la interfaz
+*fusiona*: dejar el `50-cloud-init.yaml` y agregar un `99-cibercp.yaml` con otra IP deja la interfaz
 con **las dos** direcciones y **dos rutas por defecto** — comprobado. El script desactiva la
 configuración de red de cloud-init (su forma soportada de ceder el control), borra su archivo y
 escribe el propio **matcheando por MAC**: el nombre de la interfaz no es estable, porque era ese
@@ -933,14 +1056,22 @@ el caso a reparar. Es idempotente: si la IP ya está puesta, no toca nada.
 - **Automático:** al crear una VM Windows, en segundo plano (el alta no espera a que Windows arranque).
 - **Manual:** botón *Reparar red* en la pestaña Red, o `POST /api/vms/:id/network/reapply`.
 
-## La consola del panel
+## La consola
 
-Dos vías, las dos **out-of-band**: funcionan aunque la red del huésped esté rota, porque no pasan por
-ella. En pantalla se llaman **«Consola local»** —la gráfica— y **«Terminal del panel»** —la de texto,
-que es la consola serie de libvirt y no un cliente SSH, aunque cuando la VM tiene una vía externa la
-etiqueta pase a decir SSH.
+**En el ciber la consola no es una herramienta: es el producto.** En el panel de
+hosting era el camino de rescate cuando el SSH o el RDP no respondían. Acá no hay
+SSH ni RDP —no se publica un solo puerto—, así que un bug en la consola es el
+producto que no funciona, y la portabilidad al teléfono no es comodidad sino el
+mercado entero. Cualquier regresión acá es prioridad máxima.
 
-La gráfica va sobre **SPICE**. El navegador no habla SPICE ni TCP, así que
+**Hay una sola.** Había dos —la gráfica y una terminal serie sobre el pty del
+dominio— y la segunda se fue: para alguien que viene a usar un escritorio, una
+terminal en negro no es un rescate, es una pantalla que no entiende. Para
+administrar están `virsh console` y virt-manager, que además no dependen de que
+el panel esté vivo. Con ella se fueron xterm y sus 331 kB de bundle.
+
+Es **out-of-band**: funciona aunque la red del huésped esté rota, porque no pasa
+por ella. Va sobre **SPICE**. El navegador no habla SPICE ni TCP, así que
 `services/spiceProxy.js` empalma cada WebSocket con el puerto que libvirt deja en `127.0.0.1` —el
 puerto nunca sale del host y se averigua en vivo, porque `autoport` lo reasigna en cada arranque—.
 
@@ -1047,7 +1178,7 @@ tipografías incluidas.
 
 Doble toque en la barra (o `Home` con foco) vuelve al tamaño automático; también hay un botón
 «tamaño automático» en la barra de utilidades. La elección se guarda en `localStorage`
-(`vpscp_kbd_kh`) y, mientras haya una manual, deja de seguir al ancho de la ventana.
+(`cibercp_kbd_kh`) y, mientras haya una manual, deja de seguir al ancho de la ventana.
 
 El rango manual (18–56 px) es más amplio que el automático (26–38 px) a propósito: el piso automático
 existe para que el teclado no se vuelva ilegible **solo**, pero si el usuario lo achica a mano es
@@ -1222,7 +1353,7 @@ virsh qemu-agent-command --timeout 5 <vm> '{"execute":"guest-get-osinfo"}'
 ```
 
 Si responde, la VM tuvo red funcionando (el agente se instala por `apt`/`msiexec` en el primer
-arranque). El motor de red del panel solo administra la tabla `inet vpscp` y **nunca** escribe en
+arranque). El motor de red del panel solo administra la tabla `inet cibercp` y **nunca** escribe en
 `ip filter`/`ip mangle`.
 
 ## Cuentas: alta, verificación y contraseñas
@@ -1245,7 +1376,7 @@ explique.
 
 Una cuenta sin verificar queda en `status = 'pending'`, y ese solo valor hace que los cinco lugares
 que ya exigían `active` la rechacen sin tocar una línea: el middleware, el login, el refresh, el
-corte de consolas y los dos reconciliadores de VPN.
+corte de consolas y el barrido de sesiones.
 
 ### Los correos que salen
 
@@ -1342,7 +1473,7 @@ el anterior nunca haya elegido nada, y entonces no dejó ninguna clave y el que 
 **su** sistema operativo.
 
 El destello se ataja antes de que baje el JavaScript con un `<script>` en `index.html` que pinta el
-fondo. Lee el color ya resuelto (`vpscp_theme_bg`) para no tener que conocer el catálogo, y si no
+fondo. Lee el color ya resuelto (`cibercp_theme_bg`) para no tener que conocer el catálogo, y si no
 hay ninguno consulta `prefers-color-scheme` y elige entre los fondos de los dos temas por defecto.
 Esos dos hex son la única cosa del catálogo duplicada en el HTML, y siguen siendo dos aunque los
 temas lleguen a veinte: `theme/catalog.ts` lo avisa al lado de cada valor.
@@ -1375,16 +1506,13 @@ Esas dos rutas son las únicas de la API que aceptan un cuerpo de 8 MB en vez de
 acompañarlo con `client_max_body_size` en el vhost de la API (ver `deploy/nginx/api.conf.example`).
 Si el que corta es nginx, la respuesta es HTML y el panel la muestra como "UNKNOWN".
 
-## Capacidad del host: el saldo dice si podés pagarlo, no si el server lo aguanta
+## Capacidad del host: el tope de la clase no es el tope del servidor
 
-`20260807000007_billing.js` borró `user_quotas` y dejó escrito que «lo que limitaba a un usuario
-era `user_quotas`; ahora lo que lo limita es su saldo». Sigue siendo cierto **para el usuario**, y
-era falso **para el servidor**: con saldo suficiente se podían vender 400 vCPU y 900 GB de RAM
-sobre un host que tiene 32 y 186.
-
-Ahora hay dos condiciones para crear una VM, y son preguntas distintas: `billing.assertCanAfford`
-(¿puede pagarlo?) y `hostCapacity.assertCabe` (¿el host lo sostiene?). Ninguna implica a la otra.
-Van juntas, en ese orden, dentro de la transacción del alta.
+Son dos preguntas distintas y hacen falta las dos: `presupuesto.evaluar` (¿le
+queda lugar a ESTA clase?) y `hostCapacity.assertCabe` (¿el host lo sostiene?).
+Ninguna implica a la otra — un presupuesto mal puesto puede prometer más hierro
+del que hay, y el host es el que tiene la última palabra. Van juntas, en ese
+orden, dentro de la transacción del alta.
 
 Los topes viven en `capacity_settings` (fila única) y se editan en **Ajustes → Capacidad**, con el
 valor real del host al lado de cada campo. Los valores iniciales salen del hierro medido el
@@ -1465,34 +1593,18 @@ el otro lado.
 ## Próximos pasos
 
 - **`docs/openapi.yaml` sigue congelado en la Fase 1 y ya le faltan tres subsistemas enteros**
-  (presupuestos, capacidad y pagos). El archivo lo avisa arriba de todo y no se lo parchea de a
+  (capacidad y pagos). El archivo lo avisa arriba de todo y no se lo parchea de a
   pedazos a propósito: media spec al día y media mintiendo es peor que una que dice que no hay que
   creerle. La referencia viva es `docs/api.md`. Rehacerlo es un trabajo propio.
 - **Nadie mira la capacidad del host salvo quien entre a Ajustes.** El día que el disco real se
   acerque a `min_free_disk_gb`, el primer aviso va a ser un alta rechazada. Un correo al superadmin
   al cruzar un umbral es media hora de trabajo y evita enterarse por un cliente.
-- **Un pago devuelto (`refunded`) no descuenta el saldo.** Se marca en `payments` y ahí queda: sacar
-  créditos automáticamente podría dejar a alguien en rojo con VMs corriendo, y eso se decide
-  mirando. Hoy lo ajusta un administrador a mano desde la pantalla de usuarios.
 - **Los pagos que quedan `pending` para siempre no se limpian solos.** Si alguien abandona el
   checkout, la fila queda ahí. No molesta —el historial es del usuario y dice «pendiente»— pero
   falta un barrido que los pase a `expired` a los N días, como hace la poda de `mail_queue`.
-- **La compra es de monto libre y no hay paquetes.** Fue la decisión tomada; si algún día conviene
-  ofrecer «500 / 1000 / 5000» con descuento por volumen, hace falta una tabla propia: `credit_price`
-  es un solo número y no puede expresar un precio escalonado.
 - **El captcha no cubre los formularios con sesión.** Los tickets de soporte tienen sólo el límite
   por IP que se les agregó. Alcanza mientras el registro esté frenado; si alguna vez se abre el alta
   sin verificación, hay que revisarlo.
-- El cutover a deny-by-default no tiene botón en el panel, y ya **tampoco** está expuesto en
-  `endpoints.ts`: se borró junto con el resto del código muerto, porque una operación irreversible a
-  un import de distancia de un botón es un riesgo, no una comodidad. Se ejecuta con `curl` según el
-  runbook. **Y sigue pendiente en este host**: verificado el 2026-08-13, `cutover_active = 0` y no
-  hay ninguna entrada `network.cutover` en la auditoría, así que los puertos de las dos VMs de IP
-  dedicada siguen sin filtro entrante. El runbook afirmaba que estaba hecho desde su primera
-  versión; ya está corregido ahí también.
-- Una VM no puede publicar el mismo puerto interno en dos puertos públicos: la tabla tiene un
-  `unique(vm_id, private_port, protocol)`. No molestó hasta ahora, pero es una limitación real
-  (por ejemplo, exponer el 443 en dos puertos distintos).
 - **El build de plantillas de la rama cliente de Windows no termina solo.** Llega al escritorio y
   hay que disparar `setup.ps1` a mano con `type-into-vm.sh`. Se probaron los dos mecanismos que
   Windows ofrece (`FirstLogonCommands` y `SetupComplete.cmd`) y ninguno se ejecuta en una
@@ -1500,8 +1612,8 @@ el otro lado.
   plantillas se arman una vez— pero es el paso manual que queda en todo el sistema.
 - **La reinstalación usa siempre la misma plantilla.** Cambiar de sistema operativo sigue
   requiriendo borrar la VM y crearla de nuevo. Permitir elegir otra plantilla implica revalidar
-  `min_disk_gb`/`min_memory_mb`, actualizar `os_family` y rotar el puerto publicado 22↔3389 si
-  cambia de familia; nada de eso es difícil, pero es trabajo propio y no hacía falta todavía.
+  `min_disk_gb`/`min_memory_mb` y actualizar `os_family`; nada de eso es difícil, pero es trabajo
+  propio y no hacía falta todavía.
 - **En Windows la contraseña sólo se puede restablecer con la VM encendida.** Es una limitación
   de Windows, no del panel (ver la sección «Restablecer la contraseña de una VM»). Si alguna vez
   hace falta cubrir la VM apagada, la única vía sin dejar una puerta trasera permanente sería

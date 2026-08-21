@@ -3,7 +3,7 @@
 /**
  * Usuarios, sus cuotas de recursos y los refresh tokens de sesion.
  * `credits` queda preparado para el modelo pay-as-you-go de iteraciones futuras
- * (seccion 4.2 de vpscp.md); hoy no se consume.
+ * (seccion 4.2 de cibercp.md); hoy no se consume.
  */
 
 const CHARSET = 'utf8mb4'

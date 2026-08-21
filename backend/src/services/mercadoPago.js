@@ -151,7 +151,7 @@ async function crearPreferencia ({ payment, user, panelName, notificationUrl }) 
 
   const pref = await pedir('/checkout/preferences', {
     method: 'POST',
-    idempotencyKey: `vpscp-payment-${payment.id}`,
+    idempotencyKey: `cibercp-payment-${payment.id}`,
     body: {
       items: [{
         id: `tiempo-${payment.id}`,

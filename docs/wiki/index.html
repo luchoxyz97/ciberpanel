@@ -343,11 +343,10 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
       <a href="#vms">Máquinas virtuales</a>
       <a href="#vacias">Máquina vacía e ISOs</a>
       <a href="#consola">Consola y acceso</a>
-      <a href="#soporte">Soporte y presupuestos</a>
+      <a href="#soporte">Soporte</a>
     </details>
     <details class="book" open><summary>Red del host</summary>
       <a href="#modelo">Modelo de red</a>
-      <a href="#salida">Salida a internet</a>
       <a href="#ruteo">Lo que no administra</a>
       <a href="#exposicion">Los dos firewalls</a>
       <a href="#ssh">Acceso SSH al servidor</a>
@@ -464,67 +463,73 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   <span class="eyebrow">Uso diario</span>
   <h2>Máquinas virtuales</h2>
 
-  <figure>
-    <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>El ciber</b><span class="grow"></span><span class="s-chip">$ 1.284,50</span><span class="s-avatar">L</span></div>
-      <div class="s-body">
-        <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i class="on">Máquinas</i><i>VPN</i><i>Cargar saldo</i><i>Soporte</i></div>
-        <div class="s-main">
-          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
-            <div class="s-h" style="margin:0">Máquinas</div><span style="flex:1"></span><span class="s-btn">Crear máquina</span>
-          </div>
-          <table class="s-tbl">
-            <tr><th>Nombre</th><th>Plan</th><th>Estado</th><th>Dirección</th></tr>
-            <tr><td>web-1</td><td>Estándar</td><td><span class="s-pill ok">encendida</span></td><td>38.180.185.99</td></tr>
-            <tr><td>correo</td><td>Avanzado</td><td><span class="s-pill ok">encendida</span></td><td>38.180.186.12</td></tr>
-            <tr><td>respaldo</td><td>Básico</td><td><span class="s-pill nu">apagada</span></td><td>172.20.0.7 <span class="s-mini">(privada)</span></td></tr>
-          </table>
-        </div>
-      </div>
-    </div>
-    <figcaption>Listado de máquinas. Una VM sin IP pública muestra su dirección privada: sigue siendo alcanzable por consola y por VPN.</figcaption>
-  </figure>
-
-  <h3>Crear una</h3>
-  <ol class="steps">
-    <li><strong>Máquinas → Crear.</strong> Elegís plan o recursos a medida.</li>
-    <li><strong>Sistema operativo</strong> del catálogo de plantillas.</li>
-    <li><strong>Red</strong>: privada (NAT compartida) siempre, y opcionalmente IP pública dedicada, que se cobra aparte.</li>
-    <li>El alta muestra el <strong>progreso y las credenciales en una sola vista</strong>. La contraseña se ve una vez.</li>
-  </ol>
-  <p>Para crear hace falta saldo para <strong>un ciclo de cobro</strong> (un minuto), no para una hora. El panel además comprueba que el servidor tenga lugar — ver <a href="#capacidad">Capacidad</a>.</p>
+  <div class="note info"><span class="t">Esta pantalla es tuya, no del cliente</span>
+    <p>El cliente del ciber nunca la ve: él tiene <code>/ciber</code>, que es un botón y un reloj. Acá se arman las máquinas de trabajo, se preparan las plantillas y se administran las que están corriendo.</p>
+  </div>
 
   <figure>
     <div class="shot">
       <div class="s-bar"><span class="burger"></span><b>El ciber</b><span class="grow"></span><span class="s-avatar">L</span></div>
       <div class="s-body">
-        <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i class="on">Máquinas</i><i>VPN</i></div>
+        <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i class="on">Máquinas</i><i>Soporte</i><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Plantillas</i><i>Ajustes</i></div>
         <div class="s-main">
-          <div class="s-h">Crear máquina</div>
-          <div class="s-banner"><b>Credenciales</b> — se muestran una sola vez.<br>
-            <span class="s-mini">usuario <b>debian</b> · contraseña <b>••••••••••••</b></span></div>
-          <div class="s-card"><div class="t">Red</div>
-            <div class="s-mini" style="margin-bottom:6px">☑ IP privada (siempre) &nbsp;·&nbsp; ☐ IP pública dedicada — 8 créditos/mes</div>
-            <div class="s-mini">Quedan 15 direcciones libres en el pool.</div></div>
-          <div class="s-row"><div class="s-field">Plan: Estándar — 2 vCPU / 4 GB / 40 GB</div><div class="s-field">Sistema: Debian 13</div></div>
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+            <div class="s-h" style="margin:0">Máquinas</div><span style="flex:1"></span><span class="s-btn">Crear máquina</span>
+          </div>
+          <table class="s-tbl">
+            <tr><th>Nombre</th><th>Tamaño</th><th>Estado</th><th>Dirección</th></tr>
+            <tr><td>luchoxyz97</td><td>4 vCPU / 8 GB</td><td><span class="s-pill ok">encendida</span></td><td>—</td></tr>
+            <tr><td>cb-184</td><td>2 vCPU / 2 GB</td><td><span class="s-pill ok">encendida</span></td><td>172.21.0.7</td></tr>
+            <tr><td>plantilla-xfce</td><td>2 vCPU / 4 GB</td><td><span class="s-pill nu">apagada</span></td><td>172.21.0.3</td></tr>
+          </table>
         </div>
       </div>
     </div>
-    <figcaption>Alta de máquina. La franja ámbar es el único momento en que se ve la contraseña.</figcaption>
+    <figcaption>Listado de máquinas. Las que empiezan con <code>cb-</code> son sesiones del ciber: nacen y mueren solas. El resto son de trabajo.</figcaption>
   </figure>
+
+  <h3>Crear una</h3>
+  <ol class="steps">
+    <li><strong>Máquinas → Crear.</strong> El tamaño se escribe a mano: vCPU, memoria y disco. No hay catálogo de planes — el tamaño de una sesión lo fija su clase de servicio, y esta pantalla es la del administrador.</li>
+    <li><strong>Sistema operativo</strong> del catálogo de plantillas, o <strong>máquina vacía</strong> para instalar a mano desde un ISO.</li>
+    <li>El alta muestra el <strong>progreso y las credenciales en una sola vista</strong>. La contraseña se ve una vez.</li>
+  </ol>
+  <p>La red es siempre la misma: privada, con salida NAT y sin recibir nada de afuera. No hay nada que elegir. El panel comprueba que el servidor tenga lugar — ver <a href="#capacidad">Capacidad</a>.</p>
 
   <h3>Operaciones</h3>
   <div class="tw"><table>
     <tr><th>Acción</th><th>Qué hace</th><th>Ojo</th></tr>
-    <tr><td>Encender / apagar</td><td>Apagado ordenado con espera; forzado si no responde</td><td>Apagada sigue cobrando el disco</td></tr>
-    <tr><td>Editar</td><td>Cambia vCPU, memoria y disco</td><td>El disco <strong>no se puede achicar</strong></td></tr>
+    <tr><td>Encender / apagar</td><td>Apagado ordenado con espera; forzado si no responde</td><td>Reiniciar desde la barra es un reset dentro del mismo QEMU: <strong>no relee la configuración</strong></td></tr>
+    <tr><td>Editar</td><td>vCPU, memoria, disco y nombre</td><td>Exige la VM apagada. El disco <strong>no se puede achicar</strong></td></tr>
+    <tr><td>Vencimiento</td><td>Cuándo deja de andar, y si eso se aplica</td><td>Se aplica <strong>en caliente</strong>. Ver abajo</td></tr>
+    <tr><td>Montar ISO</td><td>Inserta un ISO en la bandeja</td><td>Entra en caliente. Arrancar <em>del</em> ISO exige apagar y encender</td></tr>
+    <tr><td>Complementos</td><td>Monta el CD virtio-win en su propia bandeja</td><td>Agregar una unidad <strong>no</strong> entra en caliente</td></tr>
     <tr><td>Reinstalar</td><td>Recrea el disco desde la plantilla</td><td>Destruye todo lo que había adentro</td></tr>
-    <tr><td>Restablecer contraseña</td><td>Cambia la del usuario administrativo</td><td>Requiere la VM encendida y el guest agent</td></tr>
-    <tr><td>Borrar</td><td>Destruye el dominio y el disco</td><td>Devuelve la IP pública al pool</td></tr>
+    <tr><td>Restablecer contraseña</td><td>Cambia la del usuario administrativo</td><td>En Windows requiere la VM encendida y el guest agent</td></tr>
+    <tr><td>Borrar</td><td>Destruye el dominio, el disco y el seed</td><td>Libera la dirección privada, con limpieza de conntrack</td></tr>
   </table></div>
 
-  <h3>Salida a internet</h3>
-  <p>Cada VM tiene un interruptor de <strong>salida a internet</strong>. Apagarlo la deja sin llegar a internet, pero <strong>no la aísla de sus pares</strong> ni de la VPN: el vecino de al lado no es internet, y el interruptor dice «internet».</p>
+  <h3>El vencimiento, y el «sin cargo»</h3>
+  <p>Cada máquina puede tener una <strong>fecha de vencimiento</strong>. Vacía —que es lo normal— significa que no vence nunca. Con fecha, al llegar el día la máquina <strong>se apaga</strong>.</p>
+
+  <div class="note info"><span class="t">Se apaga, no se borra</span>
+    <p>Una sesión del ciber sí se destruye al vencer: es efímera por definición y hay alguien en la cola esperando ese lugar. Una máquina del panel tiene el trabajo de alguien adentro, y borrarla sola, en una fecha, sin nadie mirando, es irreversible. Borrarla sigue siendo un acto explícito, con el nombre tipeado.</p>
+  </div>
+
+  <p>Al lado hay un interruptor: <strong>sin cargo</strong>. Congela el vencimiento <strong>sin borrarlo</strong>. Sirve para regalar tiempo indefinido —a alguien que trae gente, para una prueba larga, por un acuerdo— y poder deshacerlo después.</p>
+
+  <div class="note warn"><span class="t">Sacarlo sobre una fecha pasada apaga en el acto</span>
+    <p>Es el punto de que sean dos cosas y no una: la fecha original sigue guardada abajo del beneficio, así que quitarlo devuelve exactamente lo que había. Si esa fecha ya pasó, la máquina se apaga inmediatamente —no en el próximo barrido—. La pantalla lo avisa <em>antes</em> de que lo hagas.</p>
+    <p>Pedir un motivo al conceder tampoco es burocracia: en dos meses es la única respuesta a «¿por qué esta cuenta no vencía?».</p>
+  </div>
+
+  <h3>Las máquinas importadas del host</h3>
+  <p>Las que ya estaban antes del panel se administran igual —prender, apagar, consola, editar— pero con el <strong>XML afuera</strong>. Eso cambia tres cosas:</p>
+  <ul>
+    <li><strong>La red se muestra, no se administra.</strong> Su conexión viene de <code>wg0.conf</code> y de adentro del huésped, y vive en el XML. «Reparar red» está apagado y el servidor lo rechaza aunque se lo llame a mano.</li>
+    <li><strong>El ISO entra igual</strong>, pero el panel no le fija el orden de arranque. Para arrancar del ISO hay que entrar al menú de arranque del huésped (F12 o Esc apenas enciende).</li>
+    <li><strong>Los complementos no se pueden montar</strong> desde acá: agregar una unidad es cambiar el XML. El camino es montar el <code>virtio-win</code> como ISO común.</li>
+  </ul>
 </section>
 
 <section id="vacias">
@@ -569,15 +574,15 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
 
 <section id="consola">
   <span class="eyebrow">Uso diario</span>
-  <h2>Consola y acceso</h2>
-  <div class="cards">
-    <div class="card"><b>Consola local</b><span>En el navegador, con <strong>sonido</strong> y teclado en pantalla. Funciona aunque la VM no tenga red, y la pantalla acompaña el tamaño de la ventana.</span></div>
-    <div class="card"><b>Consola serie</b><span>Para cuando el gráfico no sirve. Usa un pty propio del panel.</span></div>
-    <div class="card"><b>SSH / RDP</b><span>Sobre la IP pública, en puertos ofuscados sorteados entre 30000 y 35565.</span></div>
+  <h2>La consola</h2>
+
+  <div class="note info"><span class="t">Acá la consola no es una herramienta: es el producto</span>
+    <p>En un panel de hosting la consola es el camino de rescate cuando el SSH o el RDP no responden. En el ciber <strong>no hay SSH ni RDP</strong> —no se publica un solo puerto—, así que un bug en la consola es el producto que no funciona. La portabilidad al teléfono no es comodidad: es el mercado entero.</p>
   </div>
 
-  <h3>La consola local</h3>
-  <p>Se abre en su propia ventana y funciona <strong>aunque la VM no tenga red</strong>: no pasa por la IP de la máquina, pasa por el hipervisor. Es la única vía mientras una máquina no tenga sistema operativo instalado.</p>
+  <p><strong>Hay una sola.</strong> Había también una terminal serie y se fue: para alguien que viene a usar un escritorio, una terminal en negro no es un rescate, es una pantalla que no entiende. Para administrar están <code>virsh console</code> y virt-manager, que además no dependen de que el panel esté vivo.</p>
+
+  <p>Funciona <strong>aunque la VM no tenga red</strong>: no pasa por la IP de la máquina, pasa por el hipervisor. Es la única vía mientras una máquina no tenga sistema operativo instalado. Mientras conecta, una capa opaca dice «conectando» de lado a lado — un spinner chico sobre un rectángulo negro se lee como una pantalla rota.</p>
 
   <div class="note info"><span class="t">El sonido arranca apagado, y no es un descuido</span>
     <p>Ningún navegador deja que una página empiece a sonar sola. Por eso hay un botón de <strong>sonido</strong> en la barra: apretarlo una vez es lo que le da permiso. Desde ahí la VM suena.</p>
@@ -611,21 +616,25 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
       </div>
       <div style="background:var(--p-paper);border-top:1px solid var(--p-div);padding:8px 12px;display:flex;gap:7px;align-items:center">
         <span class="s-btn gh">Ctrl+Alt+Supr</span><span class="s-btn gh">Teclado en pantalla</span>
-        <span style="flex:1"></span><span class="s-mini">local · serie</span>
+        <span style="flex:1"></span><span class="s-mini">Terminar</span>
       </div>
     </div>
-    <figcaption>La consola, en el navegador. Es el camino que queda cuando la VM perdió la red o el firewall de adentro se cerró sobre sí mismo.</figcaption>
+    <figcaption>La consola, en el navegador. Para el cliente ocupa la pestaña entera, con un botón de volver y uno rojo de terminar la sesión.</figcaption>
   </figure>
 
+  <h3>Para el cliente, es la pestaña entera</h3>
+  <p>Sin barra del panel: ocupa todo, con un <strong>reloj</strong> que dice cuánto queda —en rojo bajo los dos minutos—, un botón de <strong>volver</strong> y uno rojo de <strong>terminar la sesión</strong>, que pide confirmación y aclara que los minutos sobrantes vuelven a la cuenta.</p>
+  <p>Cuando el tiempo se acaba la consola <strong>se pone negra</strong> y dice «se te acabó el tiempo», con un botón para volver. Sin eso, la pantalla queda mostrando el último cuadro congelado y se lee como que se cortó internet.</p>
+
   <div class="note info"><span class="t">Diagnóstico</span>
-    <p>Un <code>ping</code> desde el host a una VM <strong>siempre falla</strong>, y no indica un problema: la regla <code>-i wanip -j DROP</code> descarta la respuesta. Para verificar conectividad, usá el guest agent:</p>
+    <p>Un <code>ping</code> desde el host a una VM <strong>siempre falla</strong>, y no indica un problema: la regla del bridge descarta la respuesta. Para verificar conectividad, usá el guest agent:</p>
     <pre><code>virsh qemu-agent-command --timeout 5 &lt;vm&gt; '{"execute":"guest-get-osinfo"}'</code></pre>
   </div>
 </section>
 
 <section id="soporte">
   <span class="eyebrow">Uso diario</span>
-  <h2>Soporte y presupuestos</h2>
+  <h2>Soporte</h2>
   <p><strong>Tickets</strong> con categorías (general, facturación, red, VM, abuso, otros), prioridad, adjuntos e hilo de mensajes. Quien tiene permiso de lectura global ve los de todos en la misma pantalla.</p>
   <p>Cuando entra un ticket, el panel avisa por correo a la dirección de <strong>Ajustes → correo de soporte</strong>. Si esa dirección está vacía, no manda nada — no adivina destinatario.</p>
   <figure>
@@ -647,154 +656,46 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
     <figcaption>Un ticket. La categoría y la prioridad son del cliente; quien atiende ve los de todos en la misma bandeja.</figcaption>
   </figure>
 
-  <h3>Presupuestos</h3>
-  <p>Armás una canasta de recursos y el panel calcula el total. <strong>No crea ni reserva nada</strong>: es una cuenta, no un pedido.</p>
-
-  <figure>
-    <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>El ciber</b><span class="grow"></span><span class="s-chip">$ 1.284,50</span><span class="s-avatar">L</span></div>
-      <div class="s-body">
-        <div class="s-nav"><div class="grp">RECURSOS</div><i>Panel</i><i>Máquinas</i><i>VPN</i><i class="on">Presupuestos</i></div>
-        <div class="s-main">
-          <div class="s-h">Armar un presupuesto</div>
-          <div class="s-mini" style="margin-bottom:10px">Agregá lo que pensás contratar y mirá el total. No se crea ni se reserva nada.</div>
-          <div style="display:flex;gap:10px;align-items:flex-start">
-            <div style="flex:1 1 0;min-width:0">
-              <div class="s-card"><div class="t">¿Por cuánto tiempo?</div>
-                <div class="s-row"><div class="s-field">6</div><div class="s-field">meses</div></div></div>
-              <div class="s-card"><div class="t">¿Qué necesitás?</div>
-                <table class="s-tbl">
-                  <tr><th>Nombre</th><th>Concepto</th><th>Cant.</th></tr>
-                  <tr><td>web</td><td>VM Estándar + IP pública</td><td>2</td></tr>
-                  <tr><td>base de datos</td><td>VM Avanzado</td><td>1</td></tr>
-                  <tr><td>oficina</td><td>Red VPN</td><td>1</td></tr>
-                </table>
-                <div style="margin-top:9px"><span class="s-btn gh">Agregar</span></div></div>
-            </div>
-            <div style="flex:0 0 172px">
-              <div class="s-card" style="margin:0">
-                <div class="t"><b>Informe</b></div>
-                <div class="s-mini" style="display:flex;justify-content:space-between"><span>Total por hora</span><b>0,0740</b></div>
-                <div class="s-mini" style="display:flex;justify-content:space-between;margin-bottom:6px"><span>Total por 6 meses</span><b>324,00</b></div>
-                <div style="border-top:1px solid var(--p-div);padding-top:6px" class="s-mini">
-                  <div style="display:flex;justify-content:space-between"><span>Saldo actual</span><span>1.284,50</span></div>
-                  <div style="display:flex;justify-content:space-between;color:var(--p-ok)"><span>Créditos a cargar</span><b>0</b></div>
-                </div>
-                <div class="s-pill ok" style="margin-top:7px">Te alcanza con el saldo que tenés</div>
-                <div class="s-mini" style="margin-top:8px">El mismo pedido, en otros períodos:<br>1 mes 54,00 · 1 año 648,00</div>
-                <div class="s-mini" style="margin-top:7px;font-style:italic">La red VPN se cobra una sola vez, llegue a las máquinas que llegue.</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-    <figcaption>El armador de presupuestos. El informe de la derecha se recalcula con cada cambio y dice lo que importa de verdad: cuántos créditos hay que cargar contando el saldo que ya hay.</figcaption>
-  </figure>
-
-  <p>Un presupuesto se guarda con número, se duplica y se baja en PDF. Y <strong>congela los precios</strong> usados: reabrirlo dentro de un año muestra lo que se cotizó, no lo que vale hoy — si no, un presupuesto que mandaste por correo cambiaría de total a tus espaldas.</p>
-  <div class="note info"><span class="t">Lo que un presupuesto no hace</span>
-    <p>No reserva recursos ni compromete disponibilidad. Que el presupuesto diga «2 IPs públicas» no aparta dos IPs del pool.</p>
-  </div>
+  <h3>El cliente lo tiene a mano</h3>
+  <p>El soporte cuelga también de <code>/ciber</code>, con la misma pantalla y otro marco. No es un detalle: si alguien no puede usar su máquina, el ticket es su único canal — y mandarlo al panel, donde no tiene permisos, lo deja sin ninguno.</p>
+  <p>Entrando por ahí ve <strong>sus</strong> tickets, aunque sea administrador. El marco desempata, no el permiso: un superadmin mirando su compu está de cliente en ese momento, y encontrarse la bandeja de todo el mundo es cambiar de producto sin avisar.</p>
 </section>
 
 <section id="modelo">
   <span class="eyebrow">Red del host</span>
   <h2>Modelo de red</h2>
-  <p><strong>Administración → Bridges de red.</strong> Acá se declara qué redes existen en el servidor y <strong>qué modo implementa cada una</strong>. Es la pantalla de infraestructura: solo Super Administrador.</p>
 
-  <div class="note warn"><span class="t">El panel no crea la interfaz</span>
-    <p>Declararla acá le dice al panel que existe y cómo usarla. Crearla de verdad es tarea del operador, en <code>/etc/network/interfaces.d/</code> y con <code>ifup</code>. La tarjeta lo marca: si la interfaz no está en el sistema, aparece <span class="pill off">sin interfaz</span> en vez de <span class="pill on">activo</span>.</p>
-  </div>
+  <p>Una PC del ciber tiene exactamente <strong>dos permisos</strong>: salir a internet, y hablar con nadie más. No hay nada que configurar — la pantalla de bridges se fue con el resto de la red configurable, porque un bridge que no se elige no es una decisión de producto sino topología del host.</p>
 
   <div class="tw"><table>
-    <tr><th>Modo</th><th>Qué hace</th><th>Dónde vive la IP pública</th></tr>
-    <tr><td><strong>NAT compartida</strong> (<code>nat_shared</code>)</td><td>El modo de toda máquina nueva. IP privada fija, salida por NAT, y la pública —si tiene— se publica desde el servidor.</td><td>En el servidor, como reglas</td></tr>
-    <tr><td><strong>IP dedicada</strong> (<code>dedicated_ip</code>)</td><td>El modo anterior, de las máquinas que existían antes del panel. No se crean más.</td><td><strong>Adentro del huésped</strong></td></tr>
+    <tr><th>Qué</th><th>Cómo</th></tr>
+    <tr><td>Salir a internet</td><td>NAT sobre <code>ciberlan</code>, y de ahí al túnel <code>wg0</code></td></tr>
+    <tr><td>Recibir de internet</td><td><strong>Nada.</strong> No hay un solo puerto publicado ni ninguna dirección pública asignada a una VM</td></tr>
+    <tr><td>Alcanzar a otra VM</td><td><strong>Nada.</strong> Ni siquiera por ARP</td></tr>
   </table></div>
 
-  <figure>
-    <div class="shot">
-      <div class="s-bar"><span class="burger"></span><b>El ciber</b><span class="grow"></span><span class="s-avatar">L</span></div>
-      <div class="s-body">
-        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i>Pool de IPs</i><i class="on">Bridges de red</i><i>Auditoría</i></div>
-        <div class="s-main">
-          <div class="s-h">Redes</div>
-          <div class="s-mini" style="margin-bottom:9px">Bridges del host y el modo de red que implementa cada uno.</div>
-          <div style="margin-bottom:9px"><span class="s-btn gh">Regenerar reglas</span> <span class="s-btn">Nuevo bridge</span></div>
-          <div class="s-row">
-            <div class="s-card"><div class="t">vmlan <span class="s-pill ok">por defecto</span> <span class="s-pill nu">NAT compartida</span> <span class="s-pill ok">activo</span></div>
-              <table class="s-tbl">
-                <tr><td>Subred</td><td>172.20.0.0/24</td></tr>
-                <tr><td>Puerta de enlace</td><td>172.20.0.1</td></tr>
-                <tr><td>MTU</td><td>1400</td></tr>
-                <tr><td>IP de salida NAT</td><td>38.244.199.186</td></tr>
-              </table></div>
-            <div class="s-card"><div class="t">wanip <span class="s-pill nu">IP dedicada</span> <span class="s-pill ok">activo</span></div>
-              <table class="s-tbl">
-                <tr><td>Subred</td><td>—</td></tr>
-                <tr><td>Puerta de enlace</td><td>10.0.0.3</td></tr>
-                <tr><td>MTU</td><td>1400</td></tr>
-              </table></div>
-          </div>
-        </div>
-      </div>
-    </div>
-    <figcaption>La pantalla de redes. La etiqueta verde de cada tarjeta compara lo que dice el panel contra lo que dice el sistema: «sin interfaz» significa que falta el <code>ifup</code>.</figcaption>
-  </figure>
-
-  <h3>La regla que sostiene todo el modelo</h3>
-  <p><strong>Adentro del sistema operativo va siempre la IP privada</strong>, tenga la máquina una dirección pública o no. La pública nunca se le configura al huésped: vive en el servidor y es únicamente una regla de firewall. De ahí salen tres propiedades:</p>
+  <h3>El aislamiento se sostiene en dos capas, y hacen falta las dos</h3>
   <ol class="steps">
-    <li><strong>Agregar o sacar la IP pública no toca la red de adentro.</strong> Es cambiar reglas, así que es instantáneo, no reinicia nada y no invalida los archivos de VPN ya repartidos.</li>
-    <li><strong>El acceso por la dirección privada nunca se corta</strong> en ninguna de las dos direcciones del cambio.</li>
-    <li><strong>El SSH y el escritorio remoto se publican en un puerto sorteado</strong>, nunca en el 22 o el 3389 reales.</li>
+    <li><strong><code>&lt;port isolated='yes'/&gt;</code> en el XML del dominio.</strong> Es la real: el bridge no reenvía un solo cuadro entre puertos aislados, así que dos sesiones no se ven de ninguna forma.</li>
+    <li><strong>Un <code>drop</code> en la cadena <code>forward</code></strong> de la tabla <code>cibercp</code>. Es el respaldo, y está para el día en que alguien defina un dominio a mano sin la primera.</li>
   </ol>
-  <div class="note danger"><span class="t">Por qué está escrito tan grande</span>
-    <p>Escribirle la pública al huésped lo deja sin red de la peor manera: responde por una dirección que el servidor rutea a otro lado, nadie contesta por la privada, y el panel sigue mostrando todo bien. Ya pasó una vez.</p>
+
+  <div class="note info"><span class="t">El ruleset es de tamaño constante</span>
+    <p>Antes crecía con cada máquina y cada puerto publicado. Ahora <code>nftGenerator</code> toma el bridge y el perfil, no la lista de VMs: cien sesiones generan exactamente las mismas reglas que una. Pasó de 713 líneas a 164.</p>
   </div>
 
-  <div class="tw"><table>
-    <tr><th></th><th>Sin IP pública</th><th>Con IP pública</th></tr>
-    <tr><td>IP adentro del huésped</td><td>la privada</td><td><strong>la misma privada</strong></td></tr>
-    <tr><td>Desde internet</td><td>inalcanzable, sin excepción</td><td>los puertos publicados</td></tr>
-    <tr><td>Desde la red interna</td><td>las otras máquinas del dueño y las VPN que la autoricen</td><td>igual</td></tr>
-    <tr><td>Acceso del dueño</td><td>consola del panel y VPN</td><td>+ SSH/escritorio remoto en el puerto sorteado</td></tr>
-    <tr><td>Costo</td><td>solo el plan</td><td>plan <strong>+ IP</strong></td></tr>
-  </table></div>
-  <p>En <a href="#modo">modo laboratorio</a> la columna de la derecha no existe: hay un solo modo de red, NAT compartida, y lo que cambia es dónde se publican los puertos.</p>
+  <div class="note warn"><span class="t">El nombre de la tabla es lo primero que se cambia al forkear</span>
+    <p><code>nftApply</code> no agrega reglas: hace <code>delete table</code> y vuelve a definir el ruleset completo. Dos paneles apuntando al mismo <code>NFT_TABLE_NAME</code> se borran las reglas mutuamente, y el que pierde deja a sus máquinas sin salida. Es el error más caro posible y el más fácil de cometer —basta con copiar el <code>.env</code>—, por eso el valor por defecto vive en <code>config/index.js</code> y no se confía en el archivo.</p>
+  </div>
+
+  <h3>Rotación de direcciones</h3>
+  <p>Las sesiones se reciclan cada pocos minutos, así que una dirección privada vuelve a entregarse enseguida y el inquilino nuevo heredaría los flujos del anterior. Al liberarla se hace <code>conntrack -D</code> por origen y por destino, y la dirección entra en una <strong>cola de enfriamiento</strong> de 120 segundos.</p>
+  <p>Dos minutos y no dos horas: con un <code>/24</code> y sesiones cortas, un enfriamiento largo agota las direcciones antes que las sesiones — y quedarse sin direcciones es peor que el riesgo que evita.</p>
 
   <h3>Regenerar reglas</h3>
-  <p>El botón de la barra reescribe el firewall del panel entero desde la base. No hace falta en la operación normal —cada cambio lo dispara solo, y además se reconcilia cada 15 minutos— pero es lo primero que se prueba cuando algo de red no coincide con lo que muestra la pantalla.</p>
+  <p><code>POST /api/network/resync</code> vuelve a escribir la tabla entera desde cero. Antes de aplicar corre <code>nft -c -f</code>: un ruleset que no compila no llega nunca al kernel, que es lo que evita dejar el host sin red por un error de sintaxis.</p>
 </section>
-<section id="salida">
-  <span class="eyebrow">Red del host</span>
-  <h2>Salida a internet</h2>
-  <p>No hay una pantalla de políticas de salida: el panel la deriva del <a href="#modo">modo de operación</a> y del bridge. Lo que sí se opera, máquina por máquina, es el <strong>interruptor de salida a internet</strong>, en el detalle de cada VM.</p>
 
-  <h3>Cómo sale cada máquina</h3>
-  <div class="tw"><table>
-    <tr><th>Caso</th><th>Sale con</th></tr>
-    <tr><td>Máquina con IP pública</td><td><strong>Su propia dirección.</strong> Entra y sale por la misma, que es lo que hace que un servidor de correo pueda construir reputación (SPF, rDNS).</td></tr>
-    <tr><td>Máquina sin IP pública (modo proveedor)</td><td>La dirección de salida compartida del bridge.</td></tr>
-    <tr><td>Cualquier máquina (modo laboratorio)</td><td>La dirección que tenga el servidor en ese momento, tomada de la placa de red. No se fija ninguna: en una casa la cambia el proveedor de internet cuando quiere.</td></tr>
-    <tr><td>Integrantes de una VPN</td><td><strong>No salen.</strong> La VPN es un túnel partido: sirve para llegar a las máquinas, no para navegar.</td></tr>
-  </table></div>
-
-  <h3>El interruptor, y qué corta exactamente</h3>
-  <p>Apagarle la salida a una máquina no corta lo mismo de los dos lados, y la diferencia es lo que la hace útil:</p>
-  <div class="tw"><table>
-    <tr><th>Por su IP pública</th><th>Por su IP privada</th></tr>
-    <tr><td><strong>Muere entera</strong>, en los dos sentidos. Ni sale ni entra nada.</td><td>Queda <strong>sólo lo entrante</strong>: la máquina no inicia nada, ni siquiera hacia sus vecinas, pero se la sigue alcanzando desde los orígenes de confianza del dueño.</td></tr>
-  </table></div>
-  <div class="note info"><span class="t">Por qué la privada conserva lo entrante</span>
-    <p>Porque el caso en que se apaga la salida es el de una máquina en la que ya no se confía — y hay que poder entrar a arreglarla. Si se cortara todo, la única vía restante sería la consola.</p>
-  </div>
-  <div class="note warn"><span class="t">El corte se nota en el acto, y eso hubo que resolverlo</span>
-    <p>Una regla de firewall sólo decide sobre conexiones <strong>nuevas</strong>. Sin un paso extra, una descarga en curso o una sesión abierta seguían andando y el interruptor «parecía no hacer nada». Al apagarlo, el panel además corta los flujos ya establecidos.</p>
-  </div>
-  <p>Volver a encenderlo restablece todo sin tocar la máquina. El estado queda en la auditoría como <code>network.egress.toggle</code>.</p>
-</section>
 <section id="ruteo">
   <span class="eyebrow">Red del host</span>
   <h2>Lo que el panel no administra</h2>
@@ -803,8 +704,9 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   <div class="tw"><table>
     <tr><th>Pieza</th><th>Quién la administra</th><th>Dónde vive</th></tr>
     <tr><td>El túnel al proveedor</td><td>El operador, a mano</td><td><code>/etc/wireguard/wg0.conf</code></td></tr>
+    <tr><td>La red de las dos máquinas importadas</td><td>El operador, a mano</td><td>El <code>PostUp</code> del túnel y adentro del huésped</td></tr>
     <tr><td>Las rutas y el ruteo por marca</td><td>El operador, a mano</td><td><code>ip route</code>, <code>ip rule</code>, los <code>PostUp</code> del túnel</td></tr>
-    <tr><td>El firewall del propio servidor</td><td>El operador, a mano</td><td><code>iptables</code> (ver <a href="#exposicion">Exposición</a>)</td></tr>
+    <tr><td>El firewall del propio servidor</td><td>El operador, a mano</td><td><code>iptables</code> (ver <a href="#exposicion">Los dos firewalls</a>)</td></tr>
     <tr><td>El router de tu casa o tu oficina</td><td>Vos</td><td>Su propia interfaz web</td></tr>
   </table></div>
 
@@ -812,11 +714,8 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
     <p>Si el túnel que trae las direcciones públicas dependiera de que el panel arranque, un fallo del panel se llevaría puesto el servicio entero — y encima dejaría sin forma de arreglarlo. Lo mismo con la ruta por defecto del servidor: un reconciliador que «limpia lo que sobra» la borraría, y ahí no se cae el panel, <strong>se cae el servidor</strong>.</p>
   </div>
 
-  <h3>La única excepción</h3>
-  <p>Dar de alta una dirección en el <a href="#ips">pool</a> agrega su ruta <strong>en caliente</strong>, para que sirva enseguida. Esa ruta <strong>no sobrevive a un reinicio del túnel</strong>, y el panel te lo dice en la misma pantalla, con las dos líneas listas para pegar en la configuración del túnel. No es un olvido: reescribir ese archivo desde el backend es un riesgo que no paga lo que ahorra.</p>
-
-  <div class="note ok"><span class="t">En modo laboratorio no hay nada de esto</span>
-    <p>Ni túnel, ni rutas <code>/32</code>, ni tabla de ruteo aparte: el servidor tiene una sola ruta por defecto, la de tu router, y es la correcta. Lo único que puede hacer falta es una <strong>ruta estática en el router</strong> si querés llegar a las máquinas por su dirección privada — ver <a href="#modo">Modo de operación</a>.</p>
+  <div class="note info"><span class="t">Y ya no hay excepciones</span>
+    <p>Antes había una: dar de alta una dirección en el pool de IPs públicas agregaba su ruta en caliente. El pool se fue con el fork —ninguna máquina del ciber recibe una dirección pública—, así que la separación es ahora total: el panel escribe <strong>su</strong> tabla de nftables y nada más.</p>
   </div>
 </section>
 <section id="exposicion">
@@ -826,9 +725,9 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
 
   <div class="tw"><table>
     <tr><th></th><th>El del panel</th><th>El del servidor</th></tr>
-    <tr><td>Dónde</td><td>Tabla <code>inet vpscp</code> de nftables</td><td><code>ip filter</code> / <code>ip mangle</code>, vía <code>iptables</code></td></tr>
+    <tr><td>Dónde</td><td>Tabla <code>inet cibercp</code> de nftables</td><td><code>ip filter</code> / <code>ip mangle</code>, vía <code>iptables</code></td></tr>
     <tr><td>Quién lo escribe</td><td>El panel, entero y de una vez</td><td>El operador, a mano</td></tr>
-    <tr><td>Qué gobierna</td><td>La red de las <strong>máquinas</strong>: NAT, puertos publicados, quién llega a cada una, la salida a internet</td><td>Quién llega al <strong>servidor</strong>: el panel, la API, el SSH, el puerto de la VPN</td></tr>
+    <tr><td>Qué gobierna</td><td>La red de las <strong>máquinas</strong>: el NAT de salida y el aislamiento entre ellas</td><td>Quién llega al <strong>servidor</strong>: el panel, la API, el SSH</td></tr>
     <tr><td>Se puede borrar</td><td>Sí, y es el botón de pánico</td><td>Sólo a mano, y hay que saber lo que se hace</td></tr>
   </table></div>
 
@@ -837,38 +736,30 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   </div>
 
   <h3>Lo que hace el firewall del panel</h3>
+  <p>Muy poco, y ese es el punto. Tres reglas en <code>forward</code> y un masquerade:</p>
   <ul>
-    <li><strong>Aísla las máquinas entre sí.</strong> Cada una confía sólo en las otras del <em>mismo dueño</em> y en las redes VPN que la autoricen. Se arma con las direcciones exactas de cada máquina, nunca con la subred entera —que es compartida por todos los clientes.</li>
-    <li><strong>Publica lo que se publicó, y nada más.</strong> Todo lo demás hacia una máquina se descarta, contra cualquier origen.</li>
-    <li><strong>Deja pasar el ping</strong> explícitamente: sin eso se pierde la herramienta más básica de diagnóstico.</li>
-    <li><strong>Corta la salida</strong> de las máquinas que la tengan apagada, y descarta lo que conntrack no puede asociar a ninguna conexión conocida.</li>
-    <li><strong>La VPN no da salida a internet</strong>, y sus integrantes no se ven entre sí ni dentro de la misma red.</li>
+    <li><strong>Deja pasar lo establecido</strong> (<code>established,related accept</code>).</li>
+    <li><strong>Deja salir a internet</strong> desde el bridge de las sesiones.</li>
+    <li><strong>Descarta todo lo demás</strong>, incluido cualquier intento de una máquina hacia otra o hacia el servidor.</li>
   </ul>
-
-  <h3>El corte a «todo cerrado salvo lo publicado»</h3>
-  <p>Las máquinas del modo anterior —las que existían antes del panel, con la IP pública adentro— estuvieron años expuestas sin filtro. Aplicarles el cierre por defecto es una operación deliberada y de una sola vez, que <strong>no</strong> corre sola al desplegar: rompería servicios que hoy funcionan.</p>
-  <div class="note warn"><span class="t">En este servidor todavía no se ejecutó</span>
-    <p>Se comprueba con <code>nft list chain inet vpscp forward | grep default-deny</code>: si no aparece nada para las máquinas de IP dedicada, el corte está pendiente. Las máquinas en NAT compartida <strong>no</strong> dependen de eso — su cierre por defecto rige desde la primera, porque ahí no hay nada heredado que romper. El procedimiento está en <code>docs/runbook-network.md</code>.</p>
-  </div>
+  <p>Ya no hay sets por máquina, ni puertos publicados, ni autorizaciones de VPN: el aislamiento pasó a ser <strong>total y sin excepciones</strong>, que es bastante más fácil de sostener que el modelo anterior. Y el ruleset dejó de crecer con la cantidad de máquinas.</p>
 
   <h3>Quién llega al servidor</h3>
-  <p>Eso lo decide el firewall del servidor, no el panel. En la instalación de referencia, la dirección pública del panel acepta <strong>únicamente</strong> los puertos 80 y 443; ningún otro puerto del servidor —el SSH incluido— se expone por ahí. Y hay una regla que impide que las máquinas le hablen al servidor a través de su puerta de enlace.</p>
+  <p>Eso lo decide el firewall del servidor, no el panel. La dirección pública acepta <strong>únicamente</strong> los puertos 80 y 443; ningún otro puerto del servidor —el SSH incluido— se expone por ahí. Y hay una regla que impide que las máquinas le hablen al servidor a través de su puerta de enlace.</p>
   <div class="note danger"><span class="t">La consecuencia que confunde a todo el mundo</span>
     <p>Con esa regla puesta, <strong>cualquier conexión iniciada en el servidor hacia una máquina falla</strong> —ping, curl, ssh— porque la respuesta vuelve por el bridge y se descarta. Es facilísimo confundirlo con «la máquina no tiene red» y salir a corregir un problema que no existe. Para saber si una máquina está viva se usa el agente invitado o los contadores del firewall, nunca un ping desde el servidor.</p>
   </div>
-  <p>En <a href="#modo">modo laboratorio</a> esa regla no viene puesta y las máquinas alcanzan los servicios del servidor. Para un laboratorio propio suele estar bien; si vas a darle máquinas a otra gente, la guía de instalación trae la regla lista, en el paso 3L.4c.</p>
 </section>
 <section id="ssh">
   <span class="eyebrow">Red del host</span>
   <h2>Acceso SSH al servidor</h2>
   <p>No hay pantalla para esto, y es a propósito: el SSH del servidor es la puerta de servicio del que administra el hierro, no un recurso del panel. Si el panel pudiera abrirlo, un cambio de configuración del producto podría abrir de paso el acceso a la máquina que lo aloja.</p>
 
-  <p>No confundirlo con el <strong>SSH de una máquina virtual</strong>, que sí administra el panel y sale publicado en un puerto sorteado — eso está en <a href="#puertos">Puertos publicados</a>.</p>
+  <p>No confundirlo con el acceso a una <strong>máquina virtual</strong>: a esas no se entra por SSH, porque el ciber no publica un solo puerto. Se entra por la <a href="#consola">consola</a>, que es la única vía.</p>
 
   <div class="tw"><table>
     <tr><th>Cómo entrar al servidor</th><th>Cuándo</th></tr>
     <tr><td>Desde la red interna</td><td><strong>El camino normal.</strong> No hay nada que abrir: el SSH escucha ahí.</td></tr>
-    <tr><td>Por la VPN de acceso</td><td>Desde afuera, sin exponer el puerto.</td></tr>
     <tr><td>Publicado en internet</td><td>Sólo si lo abrís a mano en el firewall del servidor, y conviene no hacerlo.</td></tr>
   </table></div>
 
@@ -878,13 +769,18 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   </div>
 
   <div class="note info"><span class="t">Detrás de un router hogareño</span>
-    <p>En <a href="#modo">modo laboratorio</a> no hay nada que abrir: el SSH entra por la red de tu casa. Que llegue desde internet lo decide el reenvío de puertos de tu router, igual que con los puertos de las máquinas.</p>
+    <p>Desde la red interna el SSH entra directo por <code>192.168.15.2</code>: eso no depende del túnel ni del panel, y es el camino que queda cuando lo demás se rompió.</p>
   </div>
 </section>
 <section id="capacidad">
   <span class="eyebrow">Operación</span>
   <h2>Capacidad y plantillas</h2>
   <p><strong>Ajustes → Capacidad.</strong> Topes que el panel comprueba antes de crear una VM, con el valor real del servidor al lado.</p>
+
+  <div class="note info"><span class="t">Son dos preguntas distintas, y hacen falta las dos</span>
+    <p><strong>El tope de la clase</strong> dice si le queda lugar a esa clase (ver <a href="#que-es">el reparto del hierro</a>); <strong>el tope del host</strong> dice si el servidor lo sostiene. Ninguna implica a la otra: un presupuesto mal puesto puede prometer más hierro del que hay, y el host es el que tiene la última palabra.</p>
+    <p>Y se cuentan <strong>todas</strong> las máquinas del servidor, también las dos importadas que el panel no creó: ocupan hierro real, así que descuentan del presupuesto aunque no sean sesiones.</p>
+  </div>
   <div class="tw"><table>
     <tr><th>Recurso</th><th>Real</th><th>Tope</th></tr>
     <tr><td>vCPU</td><td class="num">32 hilos</td><td class="num">48</td></tr>
@@ -896,7 +792,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
     <div class="shot">
       <div class="s-bar"><span class="burger"></span><b>El ciber</b><span class="grow"></span><span class="s-avatar">L</span></div>
       <div class="s-body">
-        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i>Bridges de red</i><i class="on">Ajustes</i></div>
+        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Plantillas</i><i>Auditoría</i><i class="on">Ajustes</i></div>
         <div class="s-main"><div class="s-h">Capacidad del servidor</div>
           <div class="s-card"><div class="t">vCPU <span class="s-mini">· 6 de 48 comprometidas</span></div>
             <div style="height:6px;background:#E8EAED;border-radius:3px;overflow:hidden"><div style="width:13%;height:100%;background:var(--p-ok)"></div></div>
@@ -980,30 +876,38 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   <span class="eyebrow">Operación</span>
   <h2>Ajustes y auditoría</h2>
   <div class="cards">
-    <div class="card"><b>Modo de operación</b><span>La primera pestaña: <a href="#modo">proveedor o laboratorio</a>, y la configuración de red que va con cada uno.</span></div>
+    <div class="card"><b>Reparto del hierro</b><span>Cuánto le toca a cada clase, gratis y paga. De acá sale el largo de cada cola.</span></div>
+    <div class="card"><b>Paquetes de tiempo</b><span>Lo que se vende: nombre, minutos y precio, con el precio por minuto al lado.</span></div>
+    <div class="card"><b>Cómo se cobra</b><span>Mercado Pago o a mano, y las dos monedas —la real y la etiqueta.</span></div>
     <div class="card"><b>Identidad</b><span>Nombre del panel, isotipo y correo de soporte.</span></div>
     <div class="card"><b>Registro</b><span>Alta pública on/off y dominios de correo permitidos.</span></div>
     <div class="card"><b>Anti-bots</b><span>reCAPTCHA v3 en entrar, crear cuenta y recuperar contraseña.</span></div>
     <div class="card"><b>Plantillas de correo</b><span>Editables, con vista previa, en español e inglés.</span></div>
     <div class="card"><b>Capacidad</b><span>Topes de vCPU, memoria y disco, con el valor real del servidor al lado.</span></div>
-    <div class="card"><b>Cuentas de prueba</b><span>Cuántas máquinas puede tener una, y cuánto sobreviven sin saldo.</span></div>
   </div>
-  <p>El <strong>modo de operación</strong> sí está acá, en la primera pestaña: se decide una vez, al instalar, y va junto a lo demás que se configura al principio. Los bridges viven en <strong>Bridges de red</strong> y las direcciones públicas en <strong>Pool de IPs</strong>.</p>
-  <p>Mientras nadie haya elegido el modo ni una vez, el <strong>Panel</strong> muestra un aviso al superadministrador. Se apaga al guardar cualquiera de los dos —lo que faltaba era la decisión, no un valor en particular.</p>
+
+  <div class="note warn"><span class="t">Apagá la pasarela acá, no borrando el token</span>
+    <p>Parece lo mismo y no lo es: sin <code>MP_ACCESS_TOKEN</code>, el barrido de pagos pendientes deja de funcionar, así que un pago hecho un minuto antes del apagado <strong>no se acredita nunca</strong> — plata cobrada y tiempo no entregado. Con el interruptor, la pasarela deja de ofrecerse pero lo que ya está en vuelo termina de conciliarse solo.</p>
+    <p>Al lado del selector hay un chip que dice si hay token cargado. «Encendida» y «puede cobrar» son dos cosas distintas, y sin ese chip la diferencia no se ve.</p>
+  </div>
+
+  <div class="note info"><span class="t">Los paquetes no se borran: se apagan</span>
+    <p><code>payments.bloque_id</code> apunta a esas filas, y borrar una dejaría pagos históricos sin poder decir qué se vendió. Apagado desaparece del catálogo del cliente —que es todo lo que se pretende al «borrarlo»— y el historial sigue siendo legible.</p>
+  </div>
   <p>La <strong>auditoría</strong> registra toda acción administrativa con actor, objetivo y detalle, filtrable por acción y por objetivo. Las contraseñas y tokens se enmascaran antes de guardarse.</p>
   <figure>
     <div class="shot">
       <div class="s-bar"><span class="burger"></span><b>El ciber</b><span class="grow"></span><span class="s-avatar">L</span></div>
       <div class="s-body">
-        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Planes</i><i>Bridges de red</i><i class="on">Auditoría</i></div>
+        <div class="s-nav"><div class="grp">ADMINISTRACIÓN</div><i>Usuarios</i><i>Plantillas</i><i>Ajustes</i><i class="on">Auditoría</i></div>
         <div class="s-main"><div class="s-h">Auditoría</div>
           <div class="s-row" style="margin-bottom:9px"><div class="s-field">Acción: todas</div><div class="s-field">Objetivo…</div></div>
           <table class="s-tbl">
             <tr><th>Cuándo</th><th>Quién</th><th>Acción</th><th>Sobre</th></tr>
-            <tr><td>10:42</td><td>lucho@…</td><td><span class="s-pill wrn">network.mode.update</span></td><td>proveedor → laboratorio</td></tr>
-            <tr><td>10:20</td><td>lucho@…</td><td><span class="s-pill nu">ippool.update</span></td><td>38.180.185.97 → reservada</td></tr>
-            <tr><td>09:58</td><td>admin@…</td><td><span class="s-pill nu">credits.adjust</span></td><td>cliente@… +100</td></tr>
-            <tr><td>09:31</td><td>sistema</td><td><span class="s-pill nu">vm.suspend</span></td><td>respaldo · sin saldo</td></tr>
+            <tr><td>10:42</td><td>lucho@…</td><td><span class="s-pill wrn">vm.vencimiento</span></td><td>web-1 · sin cargo, «trae gente»</td></tr>
+            <tr><td>10:20</td><td>lucho@…</td><td><span class="s-pill nu">bloque.update</span></td><td>1 hora · $900 → $1100</td></tr>
+            <tr><td>09:58</td><td>admin@…</td><td><span class="s-pill nu">user.minutos.ajuste</span></td><td>cliente@… +2 h</td></tr>
+            <tr><td>09:31</td><td>sistema</td><td><span class="s-pill nu">sesion.terminar</span></td><td>cb-184 · sin tiempo</td></tr>
           </table></div>
       </div>
     </div>
@@ -1026,7 +930,7 @@ certbot renew --dry-run               <span class="c"># ensaya la renovación si
     <p>Certbot valida a través de nginx, así que ese puerto tiene que quedar alcanzable desde internet. Si algún día se cierra, la renovación falla <strong>en silencio</strong> y uno se entera al vencer el certificado, con el panel dando advertencia de seguridad para todos los clientes. El aviso de vencimiento por correo llega a la dirección con la que se registró la cuenta de Let’s Encrypt.</p>
   </div>
   <div class="note warn"><span class="t">En una red privada esto no funciona</span>
-    <p>La validación por puerto 80 necesita que el mundo llegue al servidor, que es justo lo que <a href="#modo">modo laboratorio</a> no hace. Ahí hay tres caminos: quedarse en HTTP dentro de la red, sacar el certificado por validación de DNS (sirve para un dominio que apunte a una dirección privada), o usar una autoridad propia instalada en los equipos de la casa. Está desarrollado en la guía de instalación, paso 3L.6.</p>
+    <p>La validación por puerto 80 necesita que el mundo llegue al servidor. Si alguna vez el ciber corre en una red sin dirección pública, el camino es sacar el certificado por validación de DNS, que sirve igual para un dominio que apunte a una dirección privada.</p>
   </div>
 </section>
 <section id="emergencias">
@@ -1041,7 +945,7 @@ journalctl -u vpscp-backend -n 50     <span class="c"># casi siempre dice exacta
 
   <h3>Las máquinas perdieron la red, o el firewall no coincide con la pantalla</h3>
   <p>Lo primero es regenerar las reglas desde la base, que es lo mismo que hace el botón <strong>Regenerar reglas</strong>:</p>
-  <pre><code>curl -X POST http://&lt;ip-lan&gt;:8080/api/network/resync -H "Authorization: Bearer &lt;token&gt;"
+  <pre><code>curl -X POST http://&lt;ip-lan&gt;:8081/api/network/resync -H "Authorization: Bearer &lt;token&gt;"
 nft list table inet vpscp             <span class="c"># qué quedó aplicado</span></code></pre>
   <p>Si no coincide con lo que muestra el panel, el ruleset no se llegó a aplicar: la base es la verdad y el reconciliador vuelve a intentarlo cada 15 minutos.</p>
 
@@ -1084,7 +988,6 @@ virsh list --all                     <span class="c"># qué máquinas hay y en q
       </table></div>
     </li>
     <li><strong>Declarar los bridges en el panel</strong> (Administración → Bridges de red), con la misma subred, puerta de enlace y MTU que quedaron en el sistema.</li>
-    <li><strong>Elegir el modo de operación</strong> si vas a laboratorio: es el paso que reescribe el firewall y apaga el pool. Ver <a href="#modo">Modo de operación</a>.</li>
     <li><strong>El primer superadministrador</strong>, con <code>scripts/create-admin.js</code>.</li>
     <li><strong>Cargar el pool</strong> (sólo en proveedor), los planes y las plantillas.</li>
   </ol>
@@ -1104,7 +1007,7 @@ virsh list --all                     <span class="c"># qué máquinas hay y en q
     <tr><td><code>/opt/vpscp</code></td><td>El proyecto</td></tr>
     <tr><td><code>backend/.env</code></td><td>Credenciales y semillas. <strong>No se versiona</strong></td></tr>
     <tr><td><code>/etc/vpscp/rules.nft</code></td><td>Último ruleset del panel que se aplicó</td></tr>
-    <tr><td><code>/etc/wireguard/</code></td><td>Túneles. El panel escribe los peers de la VPN de acceso; los archivos <code>.conf</code> son del operador</td></tr>
+    <tr><td><code>/etc/wireguard/</code></td><td>El túnel de salida. Es enteramente del operador: el panel no lo lee ni lo escribe</td></tr>
     <tr><td><code>/var/www/vpscp-frontend</code></td><td>Panel compilado que sirve nginx</td></tr>
   </table></div>
 
@@ -1217,54 +1120,52 @@ cd /opt/vpscp/backend &amp;&amp; node --test "test/*.test.js"</code></pre>
      "masquerade", "mojibake" y "sin saldo" son cosas que la gente busca. Una
      lista de titulos automatica no es un indice, es la tabla de contenidos
      otra vez. */
+  /**
+   * El índice de términos: palabra → sección.
+   *
+   * Va a mano y no derivado del texto a propósito: lo que la gente busca no es
+   * el título de la sección, es la palabra con la que piensa el problema —
+   * «se me acabó el tiempo», «no arranca del ISO», «regalar tiempo». Un índice
+   * automático sólo encuentra los títulos.
+   *
+   * OJO: cada `id` de acá tiene que existir como `<section id="...">`. Uno que
+   * no exista no rompe nada visible: el término aparece y el clic no va a
+   * ningún lado, que es peor que no tenerlo.
+   */
   var INDICE = [
-    ['ajustes', 'ajustes'],
-    ['alta de máquina', 'vms'], ['API', 'entrar'],
-    ['bandeja de CD', 'vacias'], ['drivers virtio', 'vacias'], ['auditoría', 'ajustes'],
-    ['borrar una VM', 'vms'], ['bridge de VMs', 'modelo'],
-    ['capacidad', 'capacidad'], ['certificado', 'certificado'], ['ciclo de cobro', 'creditos'],
-    ['códigos promocionales', 'recarga'], ['cutover', 'exposicion'],
-    ['consola serie', 'consola'], ['consola local', 'consola'], ['contraseña de una VM', 'vms'],
-    ['correo (SMTP)', 'ajustes'], ['créditos', 'creditos'],
-    ['DDNS', 'modo'], ['disco', 'capacidad'],
-    ['dos firewalls', 'exposicion'],
-    ['exposición del servidor', 'exposicion'],
-    ['guest agent', 'consola'],
-    ['instalar en otro servidor', 'instalar'], ['interruptor de internet', 'salida'],
-    ['IP pública', 'ips'], ['IPs libres', 'ips'], ['IP reservada', 'ips'],
-    ['salida NAT (elegir la IP)', 'ips'], ['con qué IP salen las VMs', 'ips'],
-    ['libvirt / KVM', 'que-es'],
-    ['masquerade', 'salida'], ['memoria', 'capacidad'], ['Mercado Pago', 'recarga'],
-    ['modo de operación', 'modo'], ['modo laboratorio', 'modo'], ['modo proveedor', 'modo'],
-    ['homelab', 'modo'], ['red privada', 'modo'], ['sin IPs públicas', 'modo'],
-    ['dirección de publicación', 'modo'], ['redes de confianza', 'modo'],
-    ['reenviar un puerto en el router', 'modo'], ['ruta estática en el router', 'modo'],
-    ['modo de recarga', 'recarga'],
-    ['NAT compartida', 'salida'], ['nftables', 'exposicion'], ['no lo administra el panel', 'ruteo'],
-    ['pánico (botones de)', 'emergencias'], ['pasarela apagada', 'recarga'],
-    ['permisos', 'roles'], ['ping a una VM', 'consola'], ['plan', 'creditos'],
-    ['plantillas', 'capacidad'], ['policy routing', 'ruteo'], ['puerto 80 (certbot)', 'certificado'],
-    ['precio del crédito', 'recarga'], ['presupuestos', 'soporte'],
-    ['unidad de precio', 'creditos'], ['vender por hora', 'creditos'],
-    ['dominio', 'modo'], ['desde internet', 'modo'],
-    ['DNS dinamico', 'modo'], ['reenvio de puertos', 'modo'],
-    ['direccion de la LAN', 'modo'], ['IP duplicada', 'modo'],
-    ['vender por minuto', 'creditos'], ['cobrar por hora', 'creditos'],
-    ['puertos publicados', 'puertos'], ['puertos ofuscados', 'puertos'],
-    ['quedarse afuera', 'emergencias'], ['QR de VPN', 'vpn'],
-    ['recarga manual', 'recarga'], ['recuperación (accesos de)', 'entrar'],
-    ['redes internas', 'redes-internas'], ['VPC', 'redes-internas'],
-    ['máquinas que no se ven', 'redes-internas'], ['aislamiento entre VMs', 'redes-internas'],
-    ['red interna', 'redes-internas'], ['formatear', 'vacias'], ['ISO', 'vacias'], ['maquina vacia', 'vacias'],
-    ['montar ISO', 'vacias'], ['reinstalar', 'vms'], ['sin sistema operativo', 'vacias'], ['reservar una IP', 'ips'],
-    ['regenerar reglas', 'modelo'], ['roles', 'roles'], ['ruteo', 'ruteo'],
-    ['salida a internet', 'salida'], ['saldo agotado', 'creditos'],
-    ['seeds de permisos', 'roles'], ['SNAT', 'salida'], ['soporte', 'soporte'],
-    ['SSH', 'ssh'], ['suspensión', 'creditos'], ['swap', 'capacidad'],
-    ['tickets', 'soporte'], ['topología', 'que-es'], ['trial', 'trial'],
-    ['uplink', 'modo'], ['usuarios', 'roles'],
-    ['vCPU', 'capacidad'], ['VPN de acceso', 'vpn'],
-    ['WireGuard', 'ruteo']
+    ['ajustes', 'ajustes'], ['alta de máquina', 'vms'], ['API', 'entrar'],
+    ['aislamiento entre VMs', 'modelo'], ['auditoría', 'ajustes'],
+    ['bandeja de CD', 'vacias'], ['borrar una VM', 'vms'], ['bridge', 'modelo'],
+    ['banco de minutos', 'que-es'],
+    ['capacidad', 'capacidad'], ['certificado', 'certificado'],
+    ['ciber (la cara del cliente)', 'que-es'], ['clases de servicio', 'que-es'],
+    ['cola', 'que-es'], ['complementos del huésped', 'vms'],
+    ['consola', 'consola'], ['contraseña de una VM', 'vms'],
+    ['contraseña fácil', 'consola'], ['correo (SMTP)', 'ajustes'],
+    ['cómo se cobra', 'ajustes'], ['disco', 'capacidad'],
+    ['dos firewalls', 'exposicion'], ['drivers virtio', 'vms'],
+    ['expira / vencimiento', 'vms'], ['exposición del servidor', 'exposicion'],
+    ['formatear', 'vacias'], ['gratis (sesión)', 'que-es'],
+    ['guest additions', 'vms'], ['guest agent', 'consola'],
+    ['instalar en otro servidor', 'instalar'], ['ISO', 'vacias'],
+    ['libvirt / KVM', 'que-es'], ['máquina vacía', 'vacias'],
+    ['máquinas importadas', 'vms'], ['memoria', 'capacidad'],
+    ['Mercado Pago', 'ajustes'], ['minutos', 'que-es'], ['montar ISO', 'vms'],
+    ['nftables', 'exposicion'], ['no lo administra el panel', 'ruteo'],
+    ['no vence (sin cargo)', 'vms'], ['orden de arranque', 'vms'],
+    ['paquetes de tiempo', 'ajustes'], ['pánico (botones de)', 'emergencias'],
+    ['permisos', 'roles'], ['ping a una VM', 'consola'], ['plantillas', 'capacidad'],
+    ['armar una plantilla', 'armar-plantillas'], ['policy routing', 'ruteo'],
+    ['presupuesto por clase', 'que-es'], ['puerto 80 (certbot)', 'certificado'],
+    ['quedarse afuera', 'emergencias'], ['recuperación (accesos de)', 'entrar'],
+    ['regenerar reglas', 'modelo'], ['reinstalar', 'vms'],
+    ['reparto del hierro', 'ajustes'], ['roles', 'roles'], ['ruteo', 'ruteo'],
+    ['seeds de permisos', 'roles'], ['sesión', 'que-es'],
+    ['sin cargo', 'vms'], ['sin sistema operativo', 'vacias'], ['SNAT', 'modelo'],
+    ['soporte', 'soporte'], ['SSH al servidor', 'ssh'], ['swap', 'capacidad'],
+    ['teléfono (usar desde el)', 'consola'], ['tickets', 'soporte'],
+    ['tiempo (saldo)', 'que-es'], ['topología', 'que-es'], ['usuarios', 'roles'],
+    ['vCPU', 'capacidad'], ['virtio-win', 'vms'], ['WireGuard', 'ruteo']
   ];
   var TITULOS = {};
   secciones.forEach(function (s) {

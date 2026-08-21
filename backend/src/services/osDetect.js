@@ -38,7 +38,7 @@
  *     contraejemplo a mano: es Linux y su 22 da "connection refused".
  *   - Lo que filtra es el firewall DE ADENTRO del huesped, no el del panel (el
  *     trafico que origina el host va por OUTPUT al bridge y ni toca la cadena
- *     forward de `inet vpscp`). Un huesped con default-deny se ve identico a uno
+ *     forward de `inet cibercp`). Un huesped con default-deny se ve identico a uno
  *     con otro SO, o sea que un negativo no informa nada.
  *
  * Para saber si un servicio de una VM esta arriba, preguntarle al guest agent o

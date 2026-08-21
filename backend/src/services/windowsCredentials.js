@@ -150,7 +150,7 @@ net user $u /active:yes | Out-Null
 Set-LocalUser -Name $u -PasswordNeverExpires $true -ErrorAction SilentlyContinue
 
 $enabled = [bool](Get-LocalUser -Name $u -ErrorAction SilentlyContinue).Enabled
-Write-Output ("VPSCP pwd={0} enabled={1}" -f [int]$pwdOk, [int]$enabled)
+Write-Output ("CIBERCP pwd={0} enabled={1}" -f [int]$pwdOk, [int]$enabled)
 `.trim()
 }
 
@@ -183,7 +183,7 @@ async function ensureCredentials (domain, { adminUser, password }, { timeoutMs =
   if (result.gone) return { status: 'fallo', detail: 'la VM dejo de responder mientras se aplicaba' }
 
   const out = (result.out || '').trim()
-  const marca = out.match(/VPSCP pwd=(\d) enabled=(\d)/)
+  const marca = out.match(/CIBERCP pwd=(\d) enabled=(\d)/)
   if (!marca) return { status: 'fallo', detail: out || result.err || 'salida inesperada' }
 
   const [, pwdOk, enabled] = marca

@@ -23,7 +23,7 @@ server {
     client_max_body_size 1m;
 
     location / {
-        proxy_pass http://192.168.15.2:8080;
+        proxy_pass http://192.168.15.2:8081;
         proxy_http_version 1.1;
 
         proxy_set_header Host $host;
@@ -49,7 +49,7 @@ server {
     location ~ ^/api/support/tickets(/[0-9]+/messages)?/?$ {
         client_max_body_size 8m;
 
-        proxy_pass http://192.168.15.2:8080;
+        proxy_pass http://192.168.15.2:8081;
         proxy_http_version 1.1;
 
         proxy_set_header Host $host;
@@ -63,7 +63,7 @@ server {
     # defecto (60 s) nginx corta la consola sola al minuto, y el sintoma -- "se
     # me cierra la consola" -- no apunta para nada a nginx.
     location /ws/ {
-        proxy_pass http://192.168.15.2:8080;
+        proxy_pass http://192.168.15.2:8081;
         proxy_http_version 1.1;
 
         proxy_set_header Host $host;

@@ -23,7 +23,7 @@ test('el .cmd va con CRLF, que es lo que cmd.exe sabe leer', () => {
 test('el .cmd invoca al .ps1 por una ruta que no depende de la letra de unidad', () => {
   // %SystemRoot% y no C:\ pelado: la letra puede no ser C en un clon.
   const cmd = cmdWrapper()
-  assert.match(cmd, /%SystemRoot%\\Setup\\Scripts\\vpscp-firstboot\.ps1/)
+  assert.match(cmd, /%SystemRoot%\\Setup\\Scripts\\cibercp-firstboot\.ps1/)
   assert.match(cmd, /-ExecutionPolicy Bypass/)
 })
 
@@ -50,7 +50,7 @@ test('el script se borra a si mismo: la contrasena en claro no sobrevive al arra
 
 test('deja una marca en el registro que permite verificar sin mandar la contrasena', () => {
   const ps1 = firstBootScript({ adminUser: 'Administrator', password: 'VpWW#7' })
-  assert.match(ps1, /HKLM:\\SOFTWARE\\VPSCP/)
+  assert.match(ps1, /HKLM:\\SOFTWARE\\CIBERCP/)
   assert.match(ps1, /FirstBootCreds/)
 })
 

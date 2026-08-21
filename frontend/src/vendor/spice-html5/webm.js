@@ -153,7 +153,7 @@ function EBML_write_u64_data_len(len, dv, at) {
 }
 
 function EBML_write_array(arr, dv, at) {
-    /* VPSCP: byte por byte. Estaba como `dv.setUint8(at, ...arr)`, y
+    /* CIBERCP: byte por byte. Estaba como `dv.setUint8(at, ...arr)`, y
        `setUint8` toma DOS argumentos: escribia solo el PRIMER byte del arreglo y
        descartaba el resto. Como esta funcion escribe el identificador de TODOS
        los elementos EBML, cada estructura que producia este muxer salia
@@ -228,7 +228,7 @@ EBMLHeader.prototype = {
         return fixedSize + headerLength;
     },
 
-    /* VPSCP: los nombres que usa TODO el resto de este archivo.
+    /* CIBERCP: los nombres que usa TODO el resto de este archivo.
        Esta clase quedo con los suyos en camelCase mientras `webm_Header` la
        llama como `to_buffer` / `buffer_size`, igual que a los demas nodos: el
        resultado era «this.ebml.buffer_size is not a function» y la cabecera del
@@ -672,7 +672,7 @@ webm_SimpleBlock.prototype = {
 };
 
 function webm_Header() {
-    /* VPSCP: las dos medidas se toman DESPUES de crear los objetos.
+    /* CIBERCP: las dos medidas se toman DESPUES de crear los objetos.
        Estaban antes, leyendo `this.segment` y `this.seek_head` cuando todavia
        valian `undefined`: el constructor tiraba
        «Cannot read properties of undefined (reading 'buffer_size')» en su

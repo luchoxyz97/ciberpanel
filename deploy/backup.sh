@@ -2,7 +2,7 @@
 #
 # Respaldo del ESTADO del panel: base de datos + configuracion del host.
 #
-#   sudo ./deploy/backup.sh [destino]      # por defecto /var/backups/vpscp
+#   sudo ./deploy/backup.sh [destino]      # por defecto /var/backups/cibercp
 #
 # Que respalda y por que:
 #
@@ -21,7 +21,7 @@
 
 set -euo pipefail
 
-DEST="${1:-/var/backups/vpscp}"
+DEST="${1:-/var/backups/cibercp}"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 OUT="$DEST/$STAMP"

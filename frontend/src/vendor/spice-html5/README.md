@@ -25,7 +25,7 @@ autenticación por contraseña de SPICE, y `simulatecursor.js` importa `sha1`.
 
 ## Qué se modificó
 
-Todo lo tocado está marcado con `VPSCP:` en el archivo. Se busca así.
+Todo lo tocado está marcado con `CIBERCP:` en el archivo. Se busca así.
 
 **Los tres son bugs del fork, no adaptaciones al panel.** El camino de audio de
 esta versión no funcionaba: son fallos que aparecen en la PRIMERA llamada, así

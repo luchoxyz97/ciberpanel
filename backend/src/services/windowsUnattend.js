@@ -58,7 +58,7 @@ const exec = promisify(execFile)
  * que necesita el archivo. El montaje lo deja leerlo en su lugar.
  */
 async function conIsoMontado (isoPath, fn) {
-  const punto = await fs.mkdtemp(path.join(os.tmpdir(), 'vpscp-iso-'))
+  const punto = await fs.mkdtemp(path.join(os.tmpdir(), 'cibercp-iso-'))
   try {
     await exec('mount', ['-o', 'loop,ro', isoPath, punto], { timeout: 60_000 })
   } catch (err) {
@@ -304,7 +304,7 @@ function rutasDeDrivers (carpetaVirtio) {
  * Genera el `autounattend.xml`. Equivalente al de `make-unattend.sh`; toda
  * diferencia esta comentada donde ocurre.
  */
-function construirAutounattend ({ imagen, productKey, carpetaVirtio: carpeta, computerName = 'VPSCP-TMPL' }) {
+function construirAutounattend ({ imagen, productKey, carpetaVirtio: carpeta, computerName = 'CIBERCP-TMPL' }) {
   const rama = ramaDe(imagen)
   assertCruceValido(carpeta, rama)
 
@@ -322,7 +322,7 @@ function construirAutounattend ({ imagen, productKey, carpetaVirtio: carpeta, co
 
   return `<?xml version="1.0" encoding="utf-8"?>
 <!--
-  VPSCP - instalacion desatendida generada por el panel. No editar a mano.
+  CIBERCP - instalacion desatendida generada por el panel. No editar a mano.
 
   Edicion: ${escaparXml(imagen.displayName || imagen.name)} (indice ${imagen.index})
   Rama: ${rama}   (drivers virtio: ${escaparXml(carpeta)}, build ${imagen.build || '?'})
@@ -391,8 +391,8 @@ ${rutasDeDrivers(carpeta)}
 
       <UserData>
         <AcceptEula>true</AcceptEula>
-        <FullName>VPSCP</FullName>
-        <Organization>VPSCP</Organization>
+        <FullName>CIBERCP</FullName>
+        <Organization>CIBERCP</Organization>
         <ProductKey>
           <Key>${escaparXml(productKey)}</Key>
           <WillShowUI>Never</WillShowUI>
@@ -406,14 +406,14 @@ ${rutasDeDrivers(carpeta)}
       <RunSynchronous>
         <RunSynchronousCommand wcm:action="add">
           <Order>1</Order>
-          <Description>VPSCP: instalar SetupComplete.cmd</Description>
+          <Description>CIBERCP: instalar SetupComplete.cmd</Description>
           <Path>cmd.exe /c md C:\\Windows\\Setup\\Scripts</Path>
           <WillReboot>Never</WillReboot>
         </RunSynchronousCommand>
         <RunSynchronousCommand wcm:action="add">
           <Order>2</Order>
-          <Description>VPSCP: copiar SetupComplete.cmd desde el payload</Description>
-          <Path>cmd.exe /c for %d in (D E F G H I) do @if exist %d:\\payload\\VPSCP_PAYLOAD copy /y %d:\\payload\\SetupComplete.cmd C:\\Windows\\Setup\\Scripts\\SetupComplete.cmd</Path>
+          <Description>CIBERCP: copiar SetupComplete.cmd desde el payload</Description>
+          <Path>cmd.exe /c for %d in (D E F G H I) do @if exist %d:\\payload\\CIBERCP_PAYLOAD copy /y %d:\\payload\\SetupComplete.cmd C:\\Windows\\Setup\\Scripts\\SetupComplete.cmd</Path>
           <WillReboot>Never</WillReboot>
         </RunSynchronousCommand>
       </RunSynchronous>
@@ -473,7 +473,7 @@ ${rutasDeDrivers(carpeta)}
       <FirstLogonCommands>
         <SynchronousCommand wcm:action="add">
           <Order>1</Order>
-          <Description>VPSCP post-install</Description>
+          <Description>CIBERCP post-install</Description>
           <CommandLine>powershell.exe -ExecutionPolicy Bypass -NoProfile -Command "$p = (Get-PSDrive -PSProvider FileSystem | ForEach-Object { Join-Path $_.Root 'payload\\setup.ps1' } | Where-Object { Test-Path $_ } | Select-Object -First 1); if ($p) { &amp; $p } else { Write-Host 'PAYLOAD NO ENCONTRADO'; Start-Sleep 86400 }"</CommandLine>
           <RequiresUserInput>false</RequiresUserInput>
         </SynchronousCommand>

@@ -1,5 +1,5 @@
 ﻿# ============================================================================
-#  VPSCP - Post-instalacion de la plantilla Windows (corre una sola vez,
+#  CIBERCP - Post-instalacion de la plantilla Windows (corre una sola vez,
 #  disparado por FirstLogonCommands de autounattend.xml).
 #
 #  Deja la imagen lista para clonar: drivers virtio, qemu-guest-agent, el
@@ -10,7 +10,7 @@
 # ============================================================================
 
 $ErrorActionPreference = 'Stop'
-$log = 'C:\vpscp-setup.log'
+$log = 'C:\cibercp-setup.log'
 function Log($m) {
     $line = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m
     Write-Host $line
@@ -35,7 +35,7 @@ if (Test-Path $log) {
     exit 0
 }
 
-Log '=== VPSCP: post-instalacion iniciada ==='
+Log '=== CIBERCP: post-instalacion iniciada ==='
 
 # --- Ubicar los medios por marcador, no por letra de unidad -----------------
 # Las letras bailan segun el orden en que Windows monta los cdrom; buscar el
@@ -44,10 +44,10 @@ $payload = $null
 $virtio  = $null
 foreach ($d in (Get-PSDrive -PSProvider FileSystem)) {
     $root = $d.Root
-    if (-not $payload -and (Test-Path (Join-Path $root 'payload\VPSCP_PAYLOAD'))) { $payload = Join-Path $root 'payload' }
+    if (-not $payload -and (Test-Path (Join-Path $root 'payload\CIBERCP_PAYLOAD'))) { $payload = Join-Path $root 'payload' }
     if (-not $virtio  -and (Test-Path (Join-Path $root 'virtio-win-gt-x64.msi')))  { $virtio  = $root }
 }
-if (-not $payload) { throw 'No se encontro el medio de payload (marcador VPSCP_PAYLOAD)' }
+if (-not $payload) { throw 'No se encontro el medio de payload (marcador CIBERCP_PAYLOAD)' }
 Log "payload = $payload"
 Log "virtio  = $virtio"
 
@@ -102,7 +102,7 @@ Log 'Instalando cloudbase-init...'
 $p = Start-Process msiexec.exe -ArgumentList @(
     '/i', "`"$cbi`"", '/qn', '/norestart',
     'RUN_SERVICE_AS_LOCAL_SYSTEM=1',
-    '/l*v', 'C:\vpscp-cloudbase-init-msi.log'
+    '/l*v', 'C:\cibercp-cloudbase-init-msi.log'
 ) -Wait -PassThru
 Log "  cloudbase-init exit=$($p.ExitCode)"
 if ($p.ExitCode -ne 0) { throw "El MSI de cloudbase-init fallo con codigo $($p.ExitCode)" }
@@ -123,10 +123,10 @@ Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' 
 # credenciales, asi que no molesta al usuario.
 Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name 'UserAuthentication' -Value 1
 Enable-NetFirewallRule -DisplayGroup 'Remote Desktop' -ErrorAction SilentlyContinue
-New-NetFirewallRule -DisplayName 'VPSCP RDP 3389' -Direction Inbound -Protocol TCP -LocalPort 3389 -Action Allow -ErrorAction SilentlyContinue | Out-Null
+New-NetFirewallRule -DisplayName 'CIBERCP RDP 3389' -Direction Inbound -Protocol TCP -LocalPort 3389 -Action Allow -ErrorAction SilentlyContinue | Out-Null
 
 # Responder al ping: el panel lo usa como chequeo de vida basico.
-New-NetFirewallRule -DisplayName 'VPSCP ICMP in' -Direction Inbound -Protocol ICMPv4 -IcmpType 8 -Action Allow -ErrorAction SilentlyContinue | Out-Null
+New-NetFirewallRule -DisplayName 'CIBERCP ICMP in' -Direction Inbound -Protocol ICMPv4 -IcmpType 8 -Action Allow -ErrorAction SilentlyContinue | Out-Null
 
 # --- Ajustes de plantilla ----------------------------------------------------
 Log 'Aplicando ajustes de plantilla...'
@@ -175,7 +175,7 @@ if ($esCliente) {
     $lineas = @(
         '@echo off',
         'net user Administrator /active:yes',
-        'if exist "%SystemRoot%\Setup\Scripts\vpscp-firstboot.ps1" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SystemRoot%\Setup\Scripts\vpscp-firstboot.ps1" >> "%SystemRoot%\Temp\vpscp-firstboot.log" 2>&1',
+        'if exist "%SystemRoot%\Setup\Scripts\cibercp-firstboot.ps1" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SystemRoot%\Setup\Scripts\cibercp-firstboot.ps1" >> "%SystemRoot%\Temp\cibercp-firstboot.log" 2>&1',
         'exit /b 0'
     )
     [System.IO.File]::WriteAllText("$scriptsDir\SetupComplete.cmd", ($lineas -join "`r`n") + "`r`n", [System.Text.Encoding]::ASCII)
@@ -193,7 +193,7 @@ Remove-Item "$env:TEMP\*"       -Recurse -Force -ErrorAction SilentlyContinue
 # El unattend de cloudbase-init es el que hace que el servicio arranque en el
 # primer boot del clon y lea el seed NoCloud.
 Log 'Ejecutando sysprep /generalize /oobe /shutdown ...'
-Add-Content -Path $log -Value '=== VPSCP: SETUP OK, sysprep lanzado ==='
+Add-Content -Path $log -Value '=== CIBERCP: SETUP OK, sysprep lanzado ==='
 & 'C:\Windows\System32\Sysprep\Sysprep.exe' `
     /generalize /oobe /shutdown `
     /unattend:"$cbiDir\conf\Unattend.xml"

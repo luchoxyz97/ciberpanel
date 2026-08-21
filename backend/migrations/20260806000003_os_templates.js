@@ -1,7 +1,7 @@
 'use strict'
 
 /**
- * Catalogo de plantillas .qcow2 (ABM de la seccion 3.1 de vpscp.md).
+ * Catalogo de plantillas .qcow2 (ABM de la seccion 3.1 de cibercp.md).
  * En esta fase la tabla arranca vacia: /var/lib/libvirt/templates existe pero
  * todavia no se descargo ninguna imagen base.
  *

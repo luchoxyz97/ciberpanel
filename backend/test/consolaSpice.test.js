@@ -277,7 +277,7 @@ test('el XML generado esta bien formado', (t) => {
     const xml = libvirtXml.buildDomainXml({
       ...BASE, osFamily, installIsoPath: '/i.iso', driversIsoPath: '/v.iso', kitIsoPath: '/k.iso'
     })
-    const tmp = path.join(os.tmpdir(), `vpscp-dom-${osFamily}.xml`)
+    const tmp = path.join(os.tmpdir(), `cibercp-dom-${osFamily}.xml`)
     fs.writeFileSync(tmp, xml)
     try {
       execFileSync('xmllint', ['--noout', tmp], { stdio: 'pipe' })

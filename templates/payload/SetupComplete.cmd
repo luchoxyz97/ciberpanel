@@ -1,6 +1,6 @@
 ﻿@echo off
 REM ===========================================================================
-REM  VPSCP - disparador de la post-instalacion de la PLANTILLA.
+REM  CIBERCP - disparador de la post-instalacion de la PLANTILLA.
 REM
 REM  Lo copia el pase `specialize` del autounattend a
 REM  C:\Windows\Setup\Scripts\SetupComplete.cmd, y Windows lo ejecuta como
@@ -19,14 +19,14 @@ REM ===========================================================================
 setlocal
 
 for %%d in (D E F G H I) do (
-  if exist %%d:\payload\VPSCP_PAYLOAD (
-    echo [vpscp] payload en %%d:\payload
+  if exist %%d:\payload\CIBERCP_PAYLOAD (
+    echo [cibercp] payload en %%d:\payload
     powershell.exe -ExecutionPolicy Bypass -NoProfile -File %%d:\payload\setup.ps1
     goto :fin
   )
 )
 
-echo [vpscp] PAYLOAD NO ENCONTRADO
+echo [cibercp] PAYLOAD NO ENCONTRADO
 REM Sin payload no hay nada que hacer y la imagen queda a medio armar: se deja la
 REM VM encendida para poder diagnosticarla por la consola, igual que setup.ps1.
 timeout /t 86400 /nobreak

@@ -10,7 +10,7 @@
  * `NoCloudConfigDriveService` justamente para poder compartir esta ruta.
  *
  * La IP siempre es estatica: no hay DHCP en esta infraestructura (ver
- * vpscp.md 3.1) y el MTU se fuerza a 1400 porque el egress sale por el tunel
+ * cibercp.md 3.1) y el MTU se fuerza a 1400 porque el egress sale por el tunel
  * WireGuard `wg0`.
  */
 
@@ -98,7 +98,7 @@ function buildMetaData ({ instanceId, hostname }) {
  * despues le permite al panel detectar el SO y leer los adaptadores de red
  * desde adentro del huesped (ver services/osDetect.js).
  */
-function buildUserData ({ hostname, defaultUser = 'vpscp', sshPublicKey, passwordHash }) {
+function buildUserData ({ hostname, defaultUser = 'cibercp', sshPublicKey, passwordHash }) {
   const lines = [
     '#cloud-config',
     `hostname: ${hostname}`,
@@ -222,9 +222,9 @@ function buildWindowsUserData ({
   const dnsList = dnsServers.map((d) => `'${d}'`).join(',')
 
   return `#ps1_sysnative
-# Generado por VPSCP -- configuracion inicial de la VM Windows.
+# Generado por CIBERCP -- configuracion inicial de la VM Windows.
 $ErrorActionPreference = 'Continue'
-Start-Transcript -Path 'C:\\vpscp-init.log' -Append
+Start-Transcript -Path 'C:\\cibercp-init.log' -Append
 
 # --- Credenciales -----------------------------------------------------------
 # El /active:yes NO es defensa en profundidad: en los SKU CLIENTE de Windows
@@ -256,15 +256,15 @@ for ($try = 1; $try -le 30; $try++) {
     $nic = Get-NetAdapter -Physical -ErrorAction SilentlyContinue |
            Where-Object { $_.Status -eq 'Up' } | Select-Object -First 1
     if ($nic) { break }
-    Write-Output "[vpscp] esperando adaptador de red... intento $try"
+    Write-Output "[cibercp] esperando adaptador de red... intento $try"
     Start-Sleep -Seconds 3
 }
 
 if (-not $nic) {
-    Write-Output '[vpscp] ERROR: no apareci\u00f3 ning\u00fan adaptador de red'
+    Write-Output '[cibercp] ERROR: no apareci\u00f3 ning\u00fan adaptador de red'
 } else {
     $idx = $nic.ifIndex
-    Write-Output "[vpscp] adaptador: $($nic.Name) (ifIndex=$idx)"
+    Write-Output "[cibercp] adaptador: $($nic.Name) (ifIndex=$idx)"
 
     # PONER primero, SACAR despues. Este script corre en el primer arranque, que
     # es justo cuando Windows se reinicia solo (el Rename-Computer de arriba, mas
@@ -314,18 +314,18 @@ ${gatewayIp
         Where-Object { $_.DestinationPrefix -eq '0.0.0.0/0' } | Select-Object -First 1
     $gwOk = ${gatewayIp ? `[bool]($default -and $default.NextHop -eq '${gatewayIp}')` : '$true'}
     if (-not $ipOk) {
-        Write-Output '[vpscp] la IP no quedo aplicada, reintentando'
+        Write-Output '[cibercp] la IP no quedo aplicada, reintentando'
         Start-Sleep -Seconds 5
         New-NetIPAddress -InterfaceIndex $idx -IPAddress '${ipAddress}' -PrefixLength ${prefixLen} -ErrorAction SilentlyContinue | Out-Null
     }
 ${gatewayIp
     ? `    if (-not $gwOk) {
-        Write-Output '[vpscp] la ruta por defecto no quedo aplicada, reintentando'
+        Write-Output '[cibercp] la ruta por defecto no quedo aplicada, reintentando'
         Start-Sleep -Seconds 5
 ${sangrar(windowsNetwork.bloqueDeRutas(gatewayIp, prefixLen), 8)}
     }`
     : ''}
-    Write-Output '[vpscp] configuracion de red aplicada:'
+    Write-Output '[cibercp] configuracion de red aplicada:'
     Get-NetIPAddress -InterfaceIndex $idx -AddressFamily IPv4 | Format-Table IPAddress,PrefixLength -AutoSize | Out-String
     Get-NetRoute -InterfaceIndex $idx -AddressFamily IPv4 | Where-Object { $_.DestinationPrefix -eq '0.0.0.0/0' } |
         Format-Table DestinationPrefix,NextHop -AutoSize | Out-String
@@ -378,7 +378,7 @@ function seedIsoTempPathFor (vmName) {
 async function generateSeedIso ({ vmName, userData, metaData, networkConfig, destPath: destino }) {
   await fs.mkdir(config.infra.seedIsoPath, { recursive: true })
 
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vpscp-seed-'))
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cibercp-seed-'))
   const userDataPath = path.join(tmpDir, 'user-data')
   const metaDataPath = path.join(tmpDir, 'meta-data')
   const networkConfigPath = path.join(tmpDir, 'network-config')

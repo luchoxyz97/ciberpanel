@@ -234,7 +234,7 @@ test('el answer file generado es XML bien formado', () => {
   const { execFileSync } = require('node:child_process')
   const os = require('node:os')
   for (const f of ['wimlib-win10-ltsc.txt', 'wimlib-server-2012r2.txt']) {
-    const tmp = path.join(os.tmpdir(), `vpscp-test-unattend-${f}.xml`)
+    const tmp = path.join(os.tmpdir(), `cibercp-test-unattend-${f}.xml`)
     fs.writeFileSync(tmp, autounattendDe(f))
     execFileSync('xmllint', ['--noout', tmp])
     fs.unlinkSync(tmp)

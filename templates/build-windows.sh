@@ -12,13 +12,13 @@
 set -euo pipefail
 
 SLUG="$1"; INSTALL_ISO="$2"
-BUILD="${VPSCP_BUILD_DIR:-/var/lib/libvirt/build}"
+BUILD="${CIBERCP_BUILD_DIR:-/var/lib/libvirt/build}"
 # Se toma la ISO de virtio mas nueva que haya en vez de fijar una version: al
 # actualizarla, el build seguia usando la vieja sin decir nada.
 VIRTIO_ISO="${VIRTIO_ISO:-$(ls -1 /var/lib/libvirt/isos/virtio-win*.iso 2>/dev/null | sort -V | tail -1)}"
 [ -n "$VIRTIO_ISO" ] && [ -f "$VIRTIO_ISO" ] || { echo "No encuentro ninguna ISO virtio-win en /var/lib/libvirt/isos/. Corre templates/fetch-payload.sh" >&2; exit 1; }
 DISK="$BUILD/$SLUG/$SLUG.qcow2"
-DOMAIN="vpscp-build-$SLUG"
+DOMAIN="cibercp-build-$SLUG"
 DISK_GB=40
 
 [ -f "$INSTALL_ISO" ] || { echo "No existe la ISO: $INSTALL_ISO" >&2; exit 1; }

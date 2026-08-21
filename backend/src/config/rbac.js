@@ -1,7 +1,7 @@
 'use strict'
 
 /**
- * Catalogo de permisos y su asignacion por rol (seccion 4.1 de vpscp.md).
+ * Catalogo de permisos y su asignacion por rol (seccion 4.1 de cibercp.md).
  *
  * Los permisos con sufijo `.own` aplican solo sobre recursos propios del
  * usuario; los `.all` habilitan operar sobre los de cualquiera. La distincion

@@ -72,7 +72,7 @@ async function applyRuleset (text) {
  * silencio y eso seria peor que el problema que resuelve.
  */
 function dryRun () {
-  return process.env.VPSCP_NFT_DRY_RUN === '1'
+  return process.env.CIBERCP_NFT_DRY_RUN === '1'
 }
 
 module.exports = { applyRuleset }

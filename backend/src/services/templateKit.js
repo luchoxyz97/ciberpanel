@@ -56,7 +56,7 @@ const exec = promisify(execFile)
  */
 
 /** Donde vive el payload versionado del repo (`templates/payload`). */
-const PAYLOAD_DIR = process.env.VPSCP_PAYLOAD_DIR ||
+const PAYLOAD_DIR = process.env.CIBERCP_PAYLOAD_DIR ||
   path.resolve(__dirname, '../../../templates/payload')
 
 /**
@@ -105,7 +105,7 @@ const PAYLOAD_WINDOWS_OPCIONAL = ['spice-guest-tools.exe']
  */
 const SETUP_SH = `#!/bin/sh
 # ============================================================================
-#  VPSCP - Kit de aprovisionamiento para una plantilla Linux armada a mano.
+#  CIBERCP - Kit de aprovisionamiento para una plantilla Linux armada a mano.
 #  Deja adentro lo que el panel necesita: cloud-init (para recibir IP y clave),
 #  el agente de QEMU (para que el panel pueda mirar adentro) y el agente de
 #  SPICE (para que la pantalla siga el tamano de la ventana).
@@ -114,7 +114,7 @@ const SETUP_SH = `#!/bin/sh
 # ============================================================================
 set -eu
 
-log() { echo "[vpscp] $*"; }
+log() { echo "[cibercp] $*"; }
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "Hay que correrlo como root: sudo sh setup.sh" >&2
@@ -137,7 +137,7 @@ fi
 
 log 'fijando el datasource NoCloud...'
 mkdir -p /etc/cloud/cloud.cfg.d
-cat > /etc/cloud/cloud.cfg.d/99_vpscp.cfg <<'CFG'
+cat > /etc/cloud/cloud.cfg.d/99_cibercp.cfg <<'CFG'
 # El panel entrega la configuracion en un CD con etiqueta \`cidata\`. Declararlo
 # evita que cloud-init salga a buscar datasources por la red en cada arranque.
 datasource_list: [ NoCloud, None ]
@@ -188,7 +188,7 @@ function kitIsoPathFor (vmName) {
 /**
  * Arma el ISO del kit para una VM y devuelve su ruta.
  *
- * La etiqueta y el marcador `payload/VPSCP_PAYLOAD` reproducen lo que
+ * La etiqueta y el marcador `payload/CIBERCP_PAYLOAD` reproducen lo que
  * `make-unattend.sh` ya deja en su ISO de respuestas, porque `setup.ps1` ubica
  * los medios POR MARCADOR y no por letra de unidad: las letras bailan segun el
  * orden en que Windows monto los cdrom.
@@ -202,7 +202,7 @@ function kitIsoPathFor (vmName) {
 async function buildKitIso (vmName, osFamily, { autounattendXml = null } = {}) {
   await fs.mkdir(config.infra.seedIsoPath, { recursive: true })
   const destPath = kitIsoPathFor(vmName)
-  const stage = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'vpscp-kit-'))
+  const stage = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'cibercp-kit-'))
 
   try {
     if (osFamily === 'windows') {
@@ -225,7 +225,7 @@ async function buildKitIso (vmName, osFamily, { autounattendXml = null } = {}) {
           .catch(() => console.warn(`[plantilla] falta ${archivo} en ${PAYLOAD_DIR}: la plantilla va a salir sin escalado de pantalla. Corré \`sudo ./templates/fetch-payload.sh\`.`))
       }
 
-      await fs.writeFile(path.join(payloadDir, 'VPSCP_PAYLOAD'), '')
+      await fs.writeFile(path.join(payloadDir, 'CIBERCP_PAYLOAD'), '')
 
       if (autounattendXml) {
         // Windows Setup busca `autounattend.xml` en la RAIZ de cualquier medio
@@ -244,7 +244,7 @@ async function buildKitIso (vmName, osFamily, { autounattendXml = null } = {}) {
       await fs.writeFile(path.join(stage, 'setup.sh'), SETUP_SH, { mode: 0o755 })
     }
 
-    const etiqueta = autounattendXml ? 'VPSCPUNATT' : 'VPSCPKIT'
+    const etiqueta = autounattendXml ? 'CIBERCPUNATT' : 'CIBERCPKIT'
     await exec('genisoimage', ['-quiet', '-J', '-r', '-V', etiqueta, '-o', destPath, stage])
     return destPath
   } finally {

@@ -107,14 +107,14 @@ test('el veredicto informa la IP y la puerta de enlace por separado', () => {
   // Un OK/FALLO unico no puede nombrar "la IP entro pero la ruta no", que es
   // justo el estado que hay que detectar.
   for (const s of [windowsNetwork.buildConfigScript(PARAMS), windowsNetwork.buildProbeScript(PARAMS)]) {
-    assert.match(s, /VPSCP ip=\{0\} gw=\{1\} nh=\{2\}/)
+    assert.match(s, /CIBERCP ip=\{0\} gw=\{1\} nh=\{2\}/)
   }
   assert.deepEqual(
-    windowsNetwork.leerVeredicto('VPSCP ip=1 gw=0 nh=-'),
+    windowsNetwork.leerVeredicto('CIBERCP ip=1 gw=0 nh=-'),
     { ip: true, gateway: false, gatewayObservado: null }
   )
   assert.deepEqual(
-    windowsNetwork.leerVeredicto('VPSCP ip=1 gw=1 nh=172.20.0.1'),
+    windowsNetwork.leerVeredicto('CIBERCP ip=1 gw=1 nh=172.20.0.1'),
     { ip: true, gateway: true, gatewayObservado: '172.20.0.1' }
   )
   assert.equal(windowsNetwork.leerVeredicto('cualquier cosa'), null)
@@ -151,7 +151,7 @@ test('con la IP puesta pero sin ruta por defecto NO dice que esta todo bien', as
   // sin puerta de enlace contestaba `ok` para siempre -- y el boton «Reparar red»
   // tambien, sin tocar nada.
   const { corridos, restaurar } = conAgente({
-    respuestas: ['VPSCP ip=1 gw=0 nh=-', 'VPSCP ip=1 gw=1 nh=172.20.0.1']
+    respuestas: ['CIBERCP ip=1 gw=0 nh=-', 'CIBERCP ip=1 gw=1 nh=172.20.0.1']
   })
   try {
     const r = await windowsNetwork.ensureNetwork('vm', PARAMS, { timeoutMs: 30_000 })
@@ -163,7 +163,7 @@ test('con la IP puesta pero sin ruta por defecto NO dice que esta todo bien', as
 })
 
 test('si ya esta todo puesto no se toca la VM', async () => {
-  const { corridos, restaurar } = conAgente({ respuestas: ['VPSCP ip=1 gw=1 nh=172.20.0.1'] })
+  const { corridos, restaurar } = conAgente({ respuestas: ['CIBERCP ip=1 gw=1 nh=172.20.0.1'] })
   try {
     const r = await windowsNetwork.ensureNetwork('vm', PARAMS, { timeoutMs: 30_000 })
     assert.equal(r.status, 'ok')
@@ -174,7 +174,7 @@ test('si ya esta todo puesto no se toca la VM', async () => {
 })
 
 test('si el script deja la IP y no la ruta, el fallo lo dice con esas palabras', async () => {
-  const { restaurar } = conAgente({ respuestas: ['VPSCP ip=1 gw=0 nh=-', 'VPSCP ip=1 gw=0 nh=-'] })
+  const { restaurar } = conAgente({ respuestas: ['CIBERCP ip=1 gw=0 nh=-', 'CIBERCP ip=1 gw=0 nh=-'] })
   try {
     const r = await windowsNetwork.ensureNetwork('vm', PARAMS, { timeoutMs: 30_000 })
     assert.equal(r.status, 'fallo')
@@ -191,10 +191,10 @@ test('una pasada buena no cierra el caso: se confirma del otro lado del reinicio
   // diciendo "red en orden" sobre una VM sin internet.
   const { corridos, restaurar } = conAgente({
     respuestas: [
-      'VPSCP ip=1 gw=1 nh=172.20.0.1', // sondeo: todo bien
-      'VPSCP ip=1 gw=0 nh=-', //          sondeo tras el reinicio: falta la ruta
-      'VPSCP ip=1 gw=1 nh=172.20.0.1', // se aplica
-      'VPSCP ip=1 gw=1 nh=172.20.0.1' //  y ahora si, confirmada
+      'CIBERCP ip=1 gw=1 nh=172.20.0.1', // sondeo: todo bien
+      'CIBERCP ip=1 gw=0 nh=-', //          sondeo tras el reinicio: falta la ruta
+      'CIBERCP ip=1 gw=1 nh=172.20.0.1', // se aplica
+      'CIBERCP ip=1 gw=1 nh=172.20.0.1' //  y ahora si, confirmada
     ]
   })
   try {
@@ -235,7 +235,7 @@ test('en Linux vale lo mismo: poner antes de sacar, y verificar la ruta', () => 
 
   assert.ok(s.indexOf('ip addr replace') < s.indexOf('ip addr del'))
   assert.ok(s.indexOf('ip route replace default') < s.indexOf('ip route del'))
-  assert.match(s, /VPSCP ip=\$IPOK gw=\$GWOK/)
+  assert.match(s, /CIBERCP ip=\$IPOK gw=\$GWOK/)
   assert.doesNotMatch(s, /ip addr flush/)
   assert.doesNotMatch(s, /ip route flush/)
 

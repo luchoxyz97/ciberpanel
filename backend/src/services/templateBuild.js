@@ -123,7 +123,7 @@ async function iniciarBuildWindows ({ actorId, isoFilename, index, productKey, n
     imagen,
     productKey: clave,
     carpetaVirtio: descripcion.virtio_dir,
-    computerName: 'VPSCP-TMPL'
+    computerName: 'CIBERCP-TMPL'
   })
 
   // La VM se crea VACIA y sin cargo. Vacia porque el sistema lo instala el

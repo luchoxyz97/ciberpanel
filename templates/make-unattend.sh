@@ -46,10 +46,10 @@ case "$VIRTIO_VER:$BRANCH" in
 esac
 # Directorio de TRABAJO: ahi van los artefactos grandes (qcow2, ISOs), que no
 # se versionan. Sobrescribible por si el disco de imagenes esta en otro lado.
-BUILD="${VPSCP_BUILD_DIR:-/var/lib/libvirt/build}"
+BUILD="${CIBERCP_BUILD_DIR:-/var/lib/libvirt/build}"
 # El payload SI esta versionado, y vive al lado de este script. La excepcion es
 # el MSI de cloudbase-init (62 MB): lo baja templates/fetch-payload.sh.
-PAYLOAD="${VPSCP_PAYLOAD_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/payload" && pwd)}"
+PAYLOAD="${CIBERCP_PAYLOAD_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/payload" && pwd)}"
 OUT="$BUILD/$SLUG"
 # Password solo del build: sysprep /generalize la borra y el panel inyecta la
 # definitiva por cloudbase-init en cada clon.
@@ -74,7 +74,7 @@ driver_paths() {
 cat > "$OUT/autounattend.xml" <<XMLEOF
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  VPSCP - instalacion desatendida de la plantilla Windows "$SLUG".
+  CIBERCP - instalacion desatendida de la plantilla Windows "$SLUG".
   Generado por make-unattend.sh; no editar a mano.
 
   Rama: $BRANCH   (drivers virtio: $VIRTIO_VER, indice WIM: $WIM_INDEX)
@@ -147,8 +147,8 @@ $(driver_paths)
 
       <UserData>
         <AcceptEula>true</AcceptEula>
-        <FullName>VPSCP</FullName>
-        <Organization>VPSCP</Organization>
+        <FullName>CIBERCP</FullName>
+        <Organization>CIBERCP</Organization>
         <!-- GVLK publica de la edicion elegida en /IMAGE/INDEX. Es obligatoria
              aunque el medio sea de volumen: sin <Key> el instalador aborta. -->
         <ProductKey>
@@ -177,20 +177,20 @@ $(driver_paths)
       <RunSynchronous>
         <RunSynchronousCommand wcm:action="add">
           <Order>1</Order>
-          <Description>VPSCP: instalar SetupComplete.cmd</Description>
+          <Description>CIBERCP: instalar SetupComplete.cmd</Description>
           <Path>cmd.exe /c md C:\Windows\Setup\Scripts</Path>
           <WillReboot>Never</WillReboot>
         </RunSynchronousCommand>
         <RunSynchronousCommand wcm:action="add">
           <Order>2</Order>
-          <Description>VPSCP: copiar SetupComplete.cmd desde el payload</Description>
-          <Path>cmd.exe /c for %d in (D E F G H I) do @if exist %d:\payload\VPSCP_PAYLOAD copy /y %d:\payload\SetupComplete.cmd C:\Windows\Setup\Scripts\SetupComplete.cmd</Path>
+          <Description>CIBERCP: copiar SetupComplete.cmd desde el payload</Description>
+          <Path>cmd.exe /c for %d in (D E F G H I) do @if exist %d:\payload\CIBERCP_PAYLOAD copy /y %d:\payload\SetupComplete.cmd C:\Windows\Setup\Scripts\SetupComplete.cmd</Path>
           <WillReboot>Never</WillReboot>
         </RunSynchronousCommand>
       </RunSynchronous>
     </component>
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <ComputerName>VPSCP-TMPL</ComputerName>
+      <ComputerName>CIBERCP-TMPL</ComputerName>
       <TimeZone>Argentina Standard Time</TimeZone>
     </component>
     <component name="Microsoft-Windows-TerminalServices-LocalSessionManager" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
@@ -270,7 +270,7 @@ $(driver_paths)
       <FirstLogonCommands>
         <SynchronousCommand wcm:action="add">
           <Order>1</Order>
-          <Description>VPSCP post-install</Description>
+          <Description>CIBERCP post-install</Description>
           <CommandLine>powershell.exe -ExecutionPolicy Bypass -NoProfile -Command "\$p = (Get-PSDrive -PSProvider FileSystem | ForEach-Object { Join-Path \$_.Root 'payload\setup.ps1' } | Where-Object { Test-Path \$_ } | Select-Object -First 1); if (\$p) { &amp; \$p } else { Write-Host 'PAYLOAD NO ENCONTRADO'; Start-Sleep 86400 }"</CommandLine>
           <RequiresUserInput>false</RequiresUserInput>
         </SynchronousCommand>
@@ -306,9 +306,9 @@ cp "$PAYLOAD/SetupComplete.cmd"              "$STAGE/payload/"
 cp "$PAYLOAD/cloudbase-init.conf"            "$STAGE/payload/"
 cp "$PAYLOAD/cloudbase-init-unattend.conf"   "$STAGE/payload/"
 cp "$PAYLOAD/CloudbaseInitSetup_x64.msi"     "$STAGE/payload/"
-touch "$STAGE/payload/VPSCP_PAYLOAD"
+touch "$STAGE/payload/CIBERCP_PAYLOAD"
 
-genisoimage -quiet -J -r -V VPSCPUNATT -o "$OUT/unattend.iso" "$STAGE"
+genisoimage -quiet -J -r -V CIBERCPUNATT -o "$OUT/unattend.iso" "$STAGE"
 rm -rf "$STAGE"
 
 echo "[ok] $OUT/unattend.iso  (wim index=$WIM_INDEX, virtio=$VIRTIO_VER)"
