@@ -47,8 +47,14 @@ const VISTA_INICIAL: Vista = { escala: 1, x: 0, y: 0 }
  *
  * O sea: una función no implementada disfrazada de error. Va al mismo cajón que
  * las advertencias, y se filtra acá y no en la biblioteca.
+ *
+ * El otro es «Channel type 6 not implemented». El 6 es el canal de MICROFONO,
+ * que el servidor ofrece por tener placa de sonido y que el cliente no
+ * implementa. Mandar audio desde el navegador hacia la VM nunca estuvo en el
+ * alcance, así que tampoco es una falta: es una función que no existe avisando
+ * de sí misma, una vez por conexión.
  */
-const RUIDO_DEL_CLIENTE = /No message handlers for this channel/
+const RUIDO_DEL_CLIENTE = /No message handlers for this channel|Channel type \d+ not implemented/
 
 /**
  * En una pantalla chica el huésped NO se achica al tamaño del teléfono.

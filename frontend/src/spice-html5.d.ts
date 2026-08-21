@@ -35,6 +35,20 @@ declare module '*/vendor/spice-html5/main.js' {
   export function handle_resize (): void
 }
 
+declare module '*/vendor/spice-html5/playback.js' {
+  /**
+   * El canal de reproducción.
+   *
+   * Se declara solo la clase, y solo para poder envolver su
+   * `process_channel_message` desde afuera: es como el panel se entera del
+   * volumen del huésped sin modificar la biblioteca (ver `spiceClient.ts`).
+   */
+  export class SpicePlaybackConn {
+    constructor (options: unknown)
+    process_channel_message (msg: unknown): boolean
+  }
+}
+
 declare module '*/vendor/spice-html5/spicemsg.js' {
   export class SpiceMsgcKeyDown { code: number }
   export class SpiceMsgcKeyUp { code: number }

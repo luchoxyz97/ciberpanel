@@ -1,6 +1,8 @@
 import { SpiceMainConn, sendCtrlAltDel } from '../../vendor/spice-html5/main.js'
 import * as Messages from '../../vendor/spice-html5/spicemsg.js'
 import { Constants } from '../../vendor/spice-html5/enums.js'
+import { SpicePlaybackConn } from '../../vendor/spice-html5/playback.js'
+import { objetivoAlVivo, volumenDeMensaje, silencioDeMensaje } from './audioConsola'
 
 /**
  * Envoltorio del cliente de consola.
@@ -55,6 +57,60 @@ export interface OpcionesDeConexion {
   onSonidoBloqueado: () => void
 }
 
+/** Lo que el huésped dice sobre su propia salida de sonido. */
+interface EstadoDeSonidoDelHuesped {
+  volumen?: number
+  silencio?: boolean
+}
+
+/**
+ * Quién escucha los cambios de volumen, por `id` del div de montaje.
+ *
+ * Hace falta un registro porque el parche de abajo vive en el prototipo, que es
+ * compartido: la única forma de saber a qué consola pertenece la conexión que
+ * recibió el mensaje es preguntarle de qué pantalla cuelga.
+ */
+const oyentesDeSonido = new Map<string, (estado: EstadoDeSonidoDelHuesped) => void>()
+
+let prototipoParcheado = false
+
+/**
+ * Hace que el volumen del huésped llegue a alguna parte.
+ *
+ * La biblioteca recibe `PLAYBACK_VOLUME` y `PLAYBACK_MUTE` y los descarta como
+ * «sin implementar». Como QEMU le DELEGA el volumen al cliente en vez de
+ * aplicarlo a las muestras, descartarlos significa que bajar o silenciar los
+ * parlantes adentro de la VM no hacía absolutamente nada.
+ *
+ * Se resuelve envolviendo el método del prototipo. Es lo mismo que modificar la
+ * biblioteca en efecto, pero no en la práctica: sus archivos quedan intactos y
+ * reemplazables, que es lo que pide su licencia. Se puede hacer justamente
+ * porque acá sí hay algo público que agarrar -- un método de una clase
+ * exportada -- al revés de lo que pasaba con el muxer de WebM, donde las
+ * funciones rotas eran privadas del módulo y no quedó otra que tocarlas.
+ */
+function engancharVolumenDelHuesped () {
+  if (prototipoParcheado) return
+  prototipoParcheado = true
+
+  const original = (SpicePlaybackConn as any).prototype.process_channel_message
+  ;(SpicePlaybackConn as any).prototype.process_channel_message = function (msg: any) {
+    const avisar = oyentesDeSonido.get(this?.parent?.screen_id)
+
+    if (avisar && msg?.type === Constants.SPICE_MSG_PLAYBACK_VOLUME) {
+      const volumen = volumenDeMensaje(msg.data)
+      if (volumen !== null) { avisar({ volumen }); return true }
+    }
+
+    if (avisar && msg?.type === Constants.SPICE_MSG_PLAYBACK_MUTE) {
+      const silencio = silencioDeMensaje(msg.data)
+      if (silencio !== null) { avisar({ silencio }); return true }
+    }
+
+    return original.call(this, msg)
+  }
+}
+
 /** El release se marca poniendo el bit alto del scancode. */
 function scancodeDeSoltar (scancode: number): number {
   return scancode | (scancode < 0x100 ? 0x80 : 0x8000)
@@ -70,6 +126,13 @@ export class ConsolaRemota {
   }
 
   connect () {
+    engancharVolumenDelHuesped()
+    oyentesDeSonido.set(this.mountId, (estado) => {
+      if (estado.volumen !== undefined) this.volumenDelHuesped = estado.volumen
+      if (estado.silencio !== undefined) this.silencioDelHuesped = estado.silencio
+      this.aplicarSonido()
+    })
+
     this.sc = new SpiceMainConn({
       uri: this.opciones.uri,
       screen_id: this.mountId,
@@ -90,6 +153,7 @@ export class ConsolaRemota {
   }
 
   stop () {
+    oyentesDeSonido.delete(this.mountId)
     this.observador?.disconnect()
     this.observador = null
     this.sonidoDeseado = false
@@ -169,6 +233,14 @@ export class ConsolaRemota {
    * elemento.
    */
   private sonidoDeseado = false
+  /**
+   * Lo último que dijo el huésped sobre su propio volumen.
+   *
+   * Arranca en «todo abierto» porque el servidor manda el estado apenas se abre
+   * el canal; hasta que llegue, lo prudente es no atenuar nada.
+   */
+  private volumenDelHuesped = 1
+  private silencioDelHuesped = false
   private observador: MutationObserver | null = null
   /**
    * El ultimo elemento que se vio, para no repetir trabajo.
@@ -193,20 +265,48 @@ export class ConsolaRemota {
    * Sin silenciarlo, en los navegadores que sí lo permiten el sonido arrancaría
    * sin que nadie lo pidiera.
    */
+  /**
+   * Salta al presente si la reproducción quedó atrás.
+   *
+   * El porqué está en `audioEnVivo.ts`. Acá solo se aplica, y se aplica seguido:
+   * al encender el sonido, al aparecer un elemento nuevo, y con cada
+   * `timeupdate` mientras suena.
+   */
+  private irAlVivo (audio: HTMLAudioElement) {
+    const guardado = audio.buffered
+    if (!guardado.length) return
+    const destino = objetivoAlVivo(guardado.end(guardado.length - 1), audio.currentTime)
+    if (destino === null) return
+    audio.currentTime = destino
+  }
+
   private aplicarSonido () {
     const audio = this.elementoDeAudio
     const esNuevo = audio !== this.ultimoAudio
     this.ultimoAudio = audio
     if (!audio) return
 
-    audio.muted = !this.sonidoDeseado
+    audio.volume = this.volumenDelHuesped
+    // El silencio del huésped gana, pero NO detiene la reproducción: el elemento
+    // sigue andando en silencio y por lo tanto sigue al día. Pausarlo sería
+    // volver a acumular atraso, y al desilenciar el sonido llegaría tarde.
+    audio.muted = !this.sonidoDeseado || this.silencioDelHuesped
     if (!this.sonidoDeseado) return
 
     // Si ya está sonando, no se vuelve a pedir. Llamar `play()` sobre algo que
     // ya está reproduciendo hace que el navegador ABORTE la llamada anterior, y
     // ese rechazo llegaba acá disfrazado de bloqueo: el sonido se apagaba solo a
     // los pocos segundos de encenderlo, sin que nadie tocara nada.
+    if (esNuevo) {
+      // `timeupdate` llega unas cuatro veces por segundo mientras suena, que es
+      // suficiente para corregir el atraso que se acumula en un corte de red y no
+      // tanto como para necesitar un temporizador propio.
+      audio.addEventListener('timeupdate', () => this.irAlVivo(audio))
+    }
+
     if (!audio.paused && !esNuevo) return
+
+    this.irAlVivo(audio)
 
     // Fuera del gesto que lo pidió, pero después de él. Chrome suele aceptarlo
     // porque la activación queda pegada al documento; Firefox la exige por
@@ -255,8 +355,13 @@ export class ConsolaRemota {
     // está en silencio. Queda anotado y se aplica en cuanto suene algo.
     if (!audio) return encendido ? 'en-silencio' : 'apagado'
 
-    audio.muted = !encendido
+    audio.volume = this.volumenDelHuesped
+    audio.muted = !encendido || this.silencioDelHuesped
     if (!encendido) return 'apagado'
+
+    // Al encender se descarta lo que ya paso: interesa lo que la VM esta
+    // emitiendo AHORA, no lo que emitio mientras el sonido estaba apagado.
+    this.irAlVivo(audio)
 
     /*
       NO SE ESPERA EL `play()`, y esto no es descuido.
@@ -280,16 +385,6 @@ export class ConsolaRemota {
     return 'ok'
   }
 
-  /**
-   * Si el navegador puede reproducir el audio de la consola.
-   *
-   * Es la misma comprobación que hace el cliente antes de anunciar la capacidad
-   * de Opus, y la que decide si el servidor abre el canal.
-   *
-   * El caso real que esto separa: **Safari en iPhone no expone `MediaSource`**
-   * (usa `ManagedMediaSource`), así que ahí no hay audio y no es culpa de la VM
-   * ni del panel.
-   */
   /**
    * Si el navegador puede reproducir el audio de la consola.
    *
