@@ -809,13 +809,21 @@ router.post('/:id/reinstall', authorizeAny('vms.reinstall.own', 'vms.reinstall.a
 
   await audit.record(req, { action: 'vm.reinstall', targetType: 'vm', targetId: vm.id, details: { name: vm.name, template_id: vm.template_id } })
 
+  // La fila DESPUES de reinstalar: `vm` es la de antes, y el correo y la
+  // respuesta tienen que llevar la IP y el estado nuevos. Faltaba, y era un
+  // `ReferenceError` --- o sea un 500 DESPUES de haber rehecho el disco: la VM
+  // quedaba reinstalada de verdad y el usuario veia «error interno».
+  const full = await loadVm(vm.id)
+
   await avisarPorCorreo(vm.owner_user_id, ...mailAltaDeVm(full, { initialUser, initialPassword }))
   return ok(res, {
     ...shape(full),
     initial_password: initialPassword,
     initial_user: initialUser,
-    obfuscated_ssh_port: acceso ? acceso.public_port : null,
-    access_port: acceso ? acceso.public_port : null,
+    // Iban tambien `obfuscated_ssh_port` y `access_port`, sacados de un
+    // `networkEngine.accessForward` que se fue con los puertos publicados: en el
+    // ciber no se publica ninguno. La poda se llevo la funcion y dejo los dos
+    // campos leyendo una variable que ya no existia.
     reinstalled: true
   })
 }))
@@ -1396,7 +1404,10 @@ router.post('/:id/network/reapply', authorizeAny('vms.update.own', 'vms.update.a
 router.post('/:id/prepare-template', authorize('templates.write'), asyncHandler(async (req, res) => {
   const vm = await loadVm(Number(req.params.id))
   assertSinOperacionEnCurso(vm)
-  assertPuedeCambiarMedio(vm)
+  // La guarda del XML NO va aca sino adentro de `prepareForTemplate`, que es
+  // donde se reconstruye el dominio. Aca habia una llamada a una funcion que la
+  // poda habia borrado, y era el 500 que veia quien apretaba «Preparar para
+  // plantilla».
 
   const rol = await templatePublish.rolDelDueno(vm.owner_user_id)
   if (!['admin', 'superadmin'].includes(rol)) {

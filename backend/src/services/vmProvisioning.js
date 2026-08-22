@@ -1185,6 +1185,23 @@ async function setAdditions (vm, activo) {
  * instala, asi que en la VM donde hace falta no esta.
  */
 async function prepareForTemplate (vm) {
+  // Montar el kit reconstruye el XML del dominio ENTERO (`redefinirConIso`, unas
+  // lineas mas abajo). Sobre una VM adoptada del host eso le borraria todo lo
+  // que este generador no conoce --- tuneles, rutas, dispositivos puestos a
+  // mano ---, asi que se rechaza en vez de romper.
+  //
+  // Va aca y no en la ruta a proposito: es donde ocurriria el daño, y una
+  // funcion que reescribe el XML de cualquiera es una trampa para el proximo que
+  // la llame desde otro lado. `mountIso` y `ejectIso` resuelven lo mismo
+  // salteando el redefine, pero para esto saltearlo seria peor: dejaria al
+  // usuario esperando un CD que nunca se monto.
+  if (!vm.xml_gestionado_por_panel) {
+    throw ApiError.conflict(
+      'El XML de esta VM no lo escribió el panel (es una máquina adoptada del host): ' +
+      'montarle el kit de plantilla le borraría la configuración hecha a mano.'
+    )
+  }
+
   const familia = vm.os_family === 'windows' ? 'windows' : 'linux'
 
   // Se regenera siempre en vez de reusar el de un intento anterior: el payload
