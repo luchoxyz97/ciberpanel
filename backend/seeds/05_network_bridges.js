@@ -35,9 +35,14 @@ exports.seed = async function seed (knex) {
     subnet_cidr: config.infra.subnet,
     gateway_ip: config.infra.gateway,
     mtu: config.infra.mtu,
+    // Con que direccion sale el ciber. Va en el `merge` a proposito: si el valor
+    // viviera solo en la base, la proxima corrida del seed --- que es parte del
+    // despliegue --- lo dejaria en null y las maquinas se quedarian sin internet
+    // sin que nadie tocara nada. La fuente de verdad es `VM_SALIDA_IP`.
+    nat_gateway_ip: config.infra.salidaIp,
     is_default: true,
     notes: 'La red del ciber. Salida a internet por NAT y nada mas: una PC no alcanza a otra (ver el aislamiento del puerto en libvirtXml).'
-  }).onConflict('name').merge(['mode', 'subnet_cidr', 'gateway_ip', 'mtu', 'is_default', 'notes'])
+  }).onConflict('name').merge(['mode', 'subnet_cidr', 'gateway_ip', 'mtu', 'nat_gateway_ip', 'is_default', 'notes'])
 
   console.log(`[seed] network_bridges: ${nombre} (${config.infra.subnet})`)
 }

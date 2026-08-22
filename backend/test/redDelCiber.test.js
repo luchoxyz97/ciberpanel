@@ -42,6 +42,26 @@ test('una PC sale a internet', () => {
   assert.match(t, /iifname "ciberlan" counter accept/)
 })
 
+test('con direccion de salida declarada se emite snat y no masquerade', () => {
+  // El caso del host que sale por un tunel: `masquerade` tomaria la punta del
+  // /30 de wg0, que el proveedor no rutea de vuelta. Todo se ve sano y ninguna
+  // maquina tiene internet.
+  const t = ruleset({ bridges: [{ ...BRIDGE, nat_gateway_ip: '38.180.185.97' }] })
+  assert.match(t, /ip saddr 172\.21\.0\.0\/24 oifname != "ciberlan" counter snat to 38\.180\.185\.97/)
+  assert.doesNotMatch(t, /masquerade/)
+})
+
+test('una direccion de salida ilegible degrada a masquerade y no rompe el ruleset', () => {
+  // `nft -f` rechaza el ARCHIVO ENTERO ante una sintaxis invalida, asi que un
+  // valor sucio en la columna dejaria al host con el ruleset anterior --- y sin
+  // ninguna pista de por que. Mejor la salida que ya habia.
+  for (const sucia of ['', 'no-es-una-ip', '38.180.185.0/24', null, 12345]) {
+    const t = ruleset({ bridges: [{ ...BRIDGE, nat_gateway_ip: sucia }] })
+    assert.match(t, /counter masquerade/, `deberia degradar con ${JSON.stringify(sucia)}`)
+    assert.doesNotMatch(t, /snat/)
+  }
+})
+
 test('una PC no alcanza a otra, y el drop va ANTES del accept de salida', () => {
   const t = ruleset()
   const drop = t.indexOf('iifname "ciberlan" oifname "ciberlan" counter drop')

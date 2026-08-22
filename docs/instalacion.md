@@ -523,7 +523,7 @@ que incluir el dominio exacto del panel, con esquema y sin barra final.
 **Las VMs no salen a internet.** En orden, de más probable a menos:
 
 ```bash
-nft list table inet cibercp | grep masquerade   # ¿está la regla?
+nft list table inet cibercp | grep 'salida a internet'  # ¿está la regla de NAT?
 ip route show table 100                          # ¿la tabla del túnel tiene default?
 ip rule | grep 'fwmark 0x1'                      # ¿la regla que la usa?
 sysctl net.ipv4.ip_forward                       # tiene que dar 1

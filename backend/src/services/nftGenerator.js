@@ -49,6 +49,29 @@
  *
  * Se emite solo si el perfil declara `usaRuteoPorMarca`. Con salida directa
  * sobra, y una marca de mas rutea por una tabla que no existe.
+ *
+ * ------------------------------------------------------------------------
+ * Y SI LA SALIDA ES UN TUNEL, `masquerade` TAMPOCO ALCANZA
+ * ------------------------------------------------------------------------
+ *
+ * `masquerade` toma la direccion de la interfaz de salida. Cuando esa interfaz
+ * es la NIC de la casa eso es exactamente lo que se quiere. Cuando es un tunel
+ * no: la direccion de `wg0` es la punta de un /30 privado -- en este host,
+ * 10.0.0.2 --, y el proveedor del otro lado rutea de vuelta las publicas que
+ * asigno y NADA MAS. El trafico sale y muere alla.
+ *
+ * Es la falla mas cara de leer que tiene esta tabla, porque todo lo demas se ve
+ * sano: el huesped tiene IP, ruta por defecto y llega a pinguear al bridge, las
+ * reglas de forward cuentan paquetes, el masquerade cuenta flujos. La unica
+ * senal es que en conntrack TODOS los flujos figuran `[UNREPLIED]` traducidos a
+ * una direccion privada. Paso el 2026-08-22 con `win10` y `win11`, y mando a
+ * buscar el problema adentro de Windows, que era el unico lado sano.
+ *
+ * De ahi `nat_gateway_ip`: la direccion con la que sale el ciber, cuando no
+ * puede ser la de la interfaz. Vacia -> `masquerade`, que es lo correcto con
+ * salida directa. Va en la fila del bridge y no en el .env por el mismo motivo
+ * que `uses_mark_routing`: es topologia del host, y cambiarla no puede pedir un
+ * despliegue.
  */
 
 /**
@@ -70,6 +93,25 @@ function rangoDe (elemento) {
   const red = (hostBits === 32 ? 0 : (base & (~0 << hostBits))) >>> 0
   const ultima = (red + 2 ** hostBits - 1) >>> 0
   return [red, ultima]
+}
+
+/**
+ * Con que direccion sale a internet el trafico de un bridge.
+ *
+ * `snat to <la declarada>` si el bridge tiene una; `masquerade` si no. El porque
+ * esta en la cabecera del modulo.
+ *
+ * Se valida con `rangoDe` y no se confia en la columna: `snat to cualquier-cosa`
+ * no llega a aplicarse -- `nft -f` rechaza el archivo entero-- y eso dejaria al
+ * host con el ruleset ANTERIOR y sin ninguna pista de por que. Una direccion
+ * ilegible degrada a `masquerade`, que es el comportamiento que ya habia.
+ */
+function salidaDe (bridge) {
+  const ip = bridge.nat_gateway_ip
+  // Una sola direccion, sin prefijo: `rangoDe` acepta CIDR y `snat to 1.2.3.0/24`
+  // no es sintaxis valida de nft.
+  const valida = typeof ip === 'string' && !ip.includes('/') && Boolean(rangoDe(ip))
+  return valida ? `snat to ${ip}` : 'masquerade'
 }
 
 /**
@@ -105,14 +147,14 @@ function buildRulesetText ({ tableName, bridges = [], perfil = {} }) {
   lines.push('    chain postrouting {')
   lines.push('        type nat hook postrouting priority srcnat; policy accept;')
   for (const b of natBridges) {
-    // `masquerade` y no `snat to <direccion>`: el ciber sale por una sola
-    // direccion que no controla -- se la da el proveedor o el tunel -- y que
-    // puede cambiar sin avisar. Un SNAT fijo se quedaria apuntando a una IP que
-    // el host ya no tiene y cortaria la salida de todas las sesiones a la vez.
+    // `masquerade` mientras la direccion de salida sea la de la interfaz, y
+    // `snat to <la declarada>` cuando no lo es -- el caso del tunel, donde la
+    // interfaz tiene una privada que nadie rutea de vuelta. Ver `salidaDe` y la
+    // cabecera del modulo.
     //
     // `oifname != <bridge>` en vez de nombrar la interfaz de salida: asi la
     // regla vale igual si la salida es la NIC, un tunel o lo que venga despues.
-    lines.push(`        ip saddr ${b.subnet_cidr} oifname != "${b.name}" counter masquerade comment "${b.name}: salida a internet"`)
+    lines.push(`        ip saddr ${b.subnet_cidr} oifname != "${b.name}" counter ${salidaDe(b)} comment "${b.name}: salida a internet"`)
   }
   lines.push('    }')
   lines.push('')
@@ -161,4 +203,4 @@ function buildRulesetText ({ tableName, bridges = [], perfil = {} }) {
   return lines.join('\n')
 }
 
-module.exports = { buildRulesetText, rangoDe }
+module.exports = { buildRulesetText, rangoDe, salidaDe }

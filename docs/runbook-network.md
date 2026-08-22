@@ -19,7 +19,7 @@ Cinco reglas y tres cadenas. Es todo:
 
 | Cadena | Regla | Para qué |
 |---|---|---|
-| `postrouting` | `masquerade` de `172.21.0.0/24` saliendo por otra interfaz | La salida a internet |
+| `postrouting` | `snat`/`masquerade` de `172.21.0.0/24` saliendo por otra interfaz | La salida a internet |
 | `premark` | marca `0x1` a lo que sale del bridge hacia afuera de la subred | Manda ese tráfico a la tabla de ruteo 100, o sea al túnel |
 | `forward` | `ct state invalid drop` | Lo que conntrack no puede asociar a nada |
 | `forward` | `ct state established,related accept` | Las respuestas |
@@ -40,6 +40,29 @@ Sin esa cadena, el tráfico de las VMs sale por la ruta por defecto del host y n
 por el túnel. La marca `fwmark 1` es lo que lo desvía a la tabla 100. Es
 específico de esta instalación —lo impone `/etc/wireguard/wg0.conf`— y por eso
 vive en el *perfil*, no escrito a mano en el generador.
+
+### Y `masquerade` tampoco alcanza en este host
+
+`masquerade` usa la dirección de la interfaz de salida. Acá la salida es `wg0`,
+cuya dirección es la punta de un `/30` privado (`10.0.0.2`), y el proveedor del
+otro lado sólo rutea de vuelta las públicas que asignó. Con `masquerade` las
+máquinas quedan **con NAT, con ruta, con DNS y sin internet**.
+
+Por eso `network_bridges.nat_gateway_ip`: la dirección con la que sale el ciber.
+Hoy es `38.180.185.97`, la pública del host. Vacía, el generador vuelve a
+`masquerade`, que es lo correcto si algún día el host sale derecho por su NIC.
+
+Se siembra desde `VM_SALIDA_IP` (`.env`) y **está en el `merge` del seed**: si
+viviera sólo en la base, el próximo despliegue la dejaría en `null` y las
+máquinas se quedarían sin internet sin que nadie tocara nada.
+
+**Cómo se lee la falla.** Es la más cara de diagnosticar que tiene esta tabla,
+porque todo lo demás se ve sano: el huésped tiene IP, ruta por defecto y pinguea
+al bridge; `forward` cuenta paquetes; el NAT cuenta flujos. La única señal está
+en conntrack —todos los flujos `[UNREPLIED]` traducidos a una dirección
+privada— y en un `tcpdump -ni wg0`, donde se ven los SYN salir con el origen
+equivocado y no volver nunca. Pasó el 2026-08-22 con `win10` y `win11`, y mandó
+a buscar el problema adentro de Windows, que era el único lado sano.
 
 ---
 
@@ -103,7 +126,7 @@ systemctl stop cibercp-backend
 nft delete table inet cibercp
 ```
 
-Después de eso las VMs se quedan sin salida a internet —el masquerade era del
+Después de eso las VMs se quedan sin salida a internet —el NAT era del
 panel—, pero el host sigue andando: nginx, el SSH y el túnel no dependen de esa
 tabla. Para volver, `systemctl start cibercp-backend`: reaplica solo al arrancar.
 
@@ -168,11 +191,15 @@ Si la tabla no está y el backend sí, forzar un `resync`.
 menos:
 
 ```bash
-nft list table inet cibercp | grep masquerade   # ¿está la regla?
+nft list table inet cibercp | grep 'salida a internet'  # ¿está la regla, y con qué dirección?
+conntrack -L -s 172.21.0.0/24 | head             # ¿los flujos vuelven, o son [UNREPLIED]?
 ip route show table 100                          # ¿la tabla del túnel tiene default?
 ip rule | grep 'fwmark 0x1'                      # ¿la regla que la usa?
 wg show wg0                                      # ¿el túnel está vivo?
 ```
+
+Si **todos** los flujos figuran `[UNREPLIED]` y traducidos a una dirección
+privada, el problema es la dirección de salida: ver más abajo.
 
 **«El ping desde el host a una VM falla.»** Es lo esperado y no indica nada: la
 respuesta vuelve por el bridge y se descarta. Para saber si una máquina está

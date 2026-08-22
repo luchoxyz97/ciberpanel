@@ -122,6 +122,13 @@ module.exports = {
     bridge: process.env.VM_BRIDGE || 'ciberlan',
     subnet: process.env.VM_SUBNET || '172.21.0.0/24',
     gateway: process.env.VM_GATEWAY || '172.21.0.1',
+    // Con que direccion sale el ciber a internet, cuando NO puede ser la de la
+    // interfaz de salida. Vacia = `masquerade`, que es lo correcto si el host
+    // sale derecho por su NIC; con un tunel de por medio, `masquerade` toma la
+    // punta del /30 privado y el proveedor no la rutea de vuelta. Ver
+    // `nftGenerator`. Siembra `network_bridges.nat_gateway_ip`, que es de donde
+    // lo lee el generador.
+    salidaIp: process.env.VM_SALIDA_IP || null,
     mtu: Number(process.env.VM_MTU || 1400),
     templatesPath: process.env.TEMPLATES_PATH || '/var/lib/cibercp/templates',
     imagesPath: process.env.IMAGES_PATH || '/var/lib/cibercp/images',
