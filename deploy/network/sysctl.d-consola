@@ -1,0 +1,47 @@
+# Ajustes de TCP para la consola grafica del panel (SPICE sobre WebSocket).
+#
+# El enlace que importa no es la LAN: es host -> tunel wg0 -> proveedor ->
+# Cloudflare -> navegador. Medido sobre una sesion real, ese camino tiene
+# ~170 ms de RTT y un MTU de 1400. Todo lo de aca abajo sale de esa medicion.
+#
+# ---------------------------------------------------------------------------
+# tcp_slow_start_after_idle
+# ---------------------------------------------------------------------------
+#
+# Con el valor por defecto (1), el kernel resetea la ventana de congestion al
+# valor inicial cada vez que una conexion se queda quieta mas de un RTO. Una
+# consola remota es exactamente eso: quieta, rafaga, quieta.
+#
+# El sintoma medido, sobre un socket que ya habia mandado 1,5 MB sin una sola
+# retransmision:
+#
+#     rtt:170ms  cwnd:10  send:633kbps  bytes_sent:1511440  data_segs_out:1425
+#
+# 10 x 1348 B / 0,170 s = 633 kbps, que es exactamente lo que el socket estaba
+# logrando. No lo limitaba el enlace: lo limitaba la ventana, que volvia a cero
+# cada vez que el usuario dejaba de mover el mouse y tenia que trepar de nuevo a
+# 170 ms por escalon.
+#
+# Apagarlo es la practica estandar en servidores; lo recomienda la propia
+# documentacion de nginx para HTTP/2 por el mismo motivo.
+net.ipv4.tcp_slow_start_after_idle = 0
+
+# ---------------------------------------------------------------------------
+# tcp_congestion_control = bbr
+# ---------------------------------------------------------------------------
+#
+# Cubic infiere congestion de la PERDIDA de paquetes, y en un camino largo con
+# buffers grandes eso llega tarde y mal: se llenan las colas intermedias, la
+# latencia sube, y recien ahi baja la ventana. Sobre 170 ms es el peor caso.
+#
+# BBR estima el ancho de banda y el RTT minimo y pacea para no llenar colas. En
+# un stream interactivo la diferencia no es de throughput sino de LATENCIA bajo
+# carga, que es justo lo que se ve como "la consola va lenta".
+#
+# El modulo se carga desde /etc/modules-load.d/tcp_bbr.conf: sin eso esta linea
+# no aplica y el host se queda en cubic sin avisar.
+#
+# Se deja `fq_codel` como qdisc y NO se cambia a `fq`: desde el kernel 4.20 TCP
+# pacea por si mismo y BBR no necesita fq, y cambiar la disciplina de cola es
+# global -- le pega tambien al panel vecino de este host --.
+net.ipv4.tcp_congestion_control = bbr

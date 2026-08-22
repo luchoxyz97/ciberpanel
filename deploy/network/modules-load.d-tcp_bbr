@@ -1,0 +1,4 @@
+# BBR no viene compilado en el kernel: es un modulo, y sin cargarlo
+# `net.ipv4.tcp_congestion_control = bbr` de /etc/sysctl.d/ falla en silencio y
+# el host arranca con cubic sin que nada lo diga. Ver 95-cibercp-consola.conf.
+tcp_bbr

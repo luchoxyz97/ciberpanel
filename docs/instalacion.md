@@ -137,6 +137,39 @@ ifup ciberlan
 Los dos con `bridge-ports none`: no hay placa física detrás, solo las `vnetX` de
 las VMs.
 
+### 3.2.1 TCP para la consola
+
+```bash
+cp deploy/network/modules-load.d-tcp_bbr /etc/modules-load.d/tcp_bbr.conf
+cp deploy/network/sysctl.d-consola       /etc/sysctl.d/95-cibercp-consola.conf
+modprobe tcp_bbr && sysctl --system
+```
+
+Dos ajustes, los dos medidos sobre una sesión de consola real contra este host
+(RTT ~170 ms a través del túnel y Cloudflare):
+
+- **`tcp_slow_start_after_idle = 0`.** Sin esto el kernel resetea la ventana de
+  congestión cada vez que la conexión se queda quieta más de un RTO, y una
+  consola remota es exactamente eso: quieta, ráfaga, quieta. Se midió un socket
+  con **1,5 MB enviados, cero retransmisiones y `cwnd:10`** — o sea 633 kbps
+  sobre un camino que en la misma máquina alcanza los 46 Mbps. No lo limitaba el
+  enlace: lo limitaba la ventana, que volvía a cero entre ráfaga y ráfaga.
+  Aplica **en el acto, también a las conexiones ya abiertas**.
+
+- **`tcp_congestion_control = bbr`.** Cubic infiere congestión de la pérdida, y
+  en un camino largo con buffers grandes eso llega tarde: primero se llenan las
+  colas intermedias — o sea sube la latencia — y recién ahí baja la ventana. En
+  un stream interactivo la ganancia de BBR no es de throughput sino de latencia
+  bajo carga. Aplica sólo a conexiones NUEVAS.
+
+El módulo va aparte y no es opcional: BBR no está compilado en el kernel, y sin
+`modules-load.d` el `sysctl.d` falla en silencio y el host arranca en cubic sin
+que nada lo diga. `systemd-sysctl.service` corre `After=systemd-modules-load.service`,
+así que el orden en el arranque está garantizado.
+
+Para volver atrás: `sysctl -w net.ipv4.tcp_congestion_control=cubic` y borrar el
+archivo. No hay estado que migrar.
+
 > **`ciberlan` va a figurar `DOWN`/`NO-CARRIER` y eso es normal.** Un bridge sin
 > ningún puerto miembro no tiene portadora; levanta solo cuando se le cuelga la
 > primera VM. No hay nada que arreglar.
