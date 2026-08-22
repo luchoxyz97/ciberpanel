@@ -28,6 +28,7 @@ const mailer = require('../services/mailer')
 const mailQueue = require('../services/mailQueue')
 const audit = require('../middleware/audit')
 const sesiones = require('../services/sesiones')
+const vencimientoDeVms = require('../services/vencimientoDeVms')
 const { authenticate, authorize, authorizeAny, hasPermission } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
 const { ApiError } = require('../utils/errors')
@@ -686,6 +687,25 @@ const vencimientoSchema = nonEmptyPatch(z.object({
 router.post('/:id/vencimiento', authorize('billing.manage'), validate(vencimientoSchema), asyncHandler(async (req, res) => {
   const vm = await loadVm(Number(req.params.id))
 
+  // Una VM importada del host NO puede tener fecha, y se rechaza ACA --- donde
+  // la persona esta mirando--- y no salteandola despues en el barrido.
+  //
+  // El motivo es concreto y caro: `deleteVm` busca el disco en la carpeta del
+  // panel, y el de una maquina importada esta donde lo dejo quien la creo. El
+  // borrado le destruiria el dominio y despues **fallaria en silencio** al no
+  // encontrar el qcow2: media maquina borrada, el disco huerfano, y nadie
+  // enterandose. Es exactamente la clase de operacion que no puede correr sola.
+  //
+  // Y se rechaza en vez de ignorarse porque una fecha que se guarda y no hace
+  // nada es peor que un error: quien la puso se queda creyendo que la maquina
+  // vence.
+  if (req.body.expira_at && !vm.xml_gestionado_por_panel) {
+    throw ApiError.conflict(
+      'Esta VM se importó del host: el panel no sabe dónde está su disco, así que no puede borrarla al vencer. ' +
+      'Ponerle fecha sería prometer un borrado que no va a ocurrir.'
+    )
+  }
+
   const patch = { updated_at: db.fn.now() }
   if (req.body.expira_at !== undefined) {
     patch.expira_at = req.body.expira_at ? new Date(req.body.expira_at) : null
@@ -703,32 +723,32 @@ router.post('/:id/vencimiento', authorize('billing.manage'), validate(vencimient
   const fresca = await loadVm(vm.id)
   const yaVencida = Boolean(fresca.expira_at && new Date(fresca.expira_at).getTime() <= Date.now())
 
-  let apagada = false
-  if (yaVencida && !fresca.sin_cargo && fresca.xml_gestionado_por_panel) {
-    if ((await vmState.estadoReal(fresca)) !== 'shut off') {
-      await libvirtDomain.shutdownDomain(fresca.name)
-      await db('vms').where({ id: vm.id }).update({
-        last_known_state: 'shut off', state_synced_at: db.fn.now(), updated_at: db.fn.now()
-      })
-      apagada = true
-    }
-  }
-
+  // La auditoria va ANTES del borrado y no despues: despues, la fila de `vms`
+  // ya no existe y `targetId` apuntaria a la nada. Es el unico registro que
+  // queda de por que esa maquina desaparecio.
   await audit.record(req, {
     action: 'vm.vencimiento',
     targetType: 'vm',
     targetId: vm.id,
     details: {
+      nombre: vm.name,
       expira_at_antes: vm.expira_at,
       expira_at_despues: fresca.expira_at,
       sin_cargo_antes: Boolean(vm.sin_cargo),
       sin_cargo_despues: Boolean(fresca.sin_cargo),
       motivo: req.body.motivo || null,
-      apagada_en_el_acto: apagada
+      borrada_en_el_acto: yaVencida && !fresca.sin_cargo
     }
   })
 
-  return ok(res, { ...shape(await loadVm(vm.id)), ya_vencida: yaVencida, apagada })
+  // Una fecha ya pasada borra EN EL ACTO. No se espera al barrido: ese minuto es
+  // disco ocupado por una maquina que ya se decidio que no existe mas.
+  if (yaVencida && !fresca.sin_cargo) {
+    await vencimientoDeVms.borrarPorVencimiento(fresca)
+    return ok(res, { id: vm.id, name: vm.name, ya_vencida: true, borrada: true })
+  }
+
+  return ok(res, { ...shape(await loadVm(vm.id)), ya_vencida: yaVencida, borrada: false })
 }))
 
 /**

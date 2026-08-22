@@ -501,7 +501,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
     <tr><th>Acción</th><th>Qué hace</th><th>Ojo</th></tr>
     <tr><td>Encender / apagar</td><td>Apagado ordenado con espera; forzado si no responde</td><td>Reiniciar desde la barra es un reset dentro del mismo QEMU: <strong>no relee la configuración</strong></td></tr>
     <tr><td>Editar</td><td>vCPU, memoria, disco y nombre</td><td>Exige la VM apagada. El disco <strong>no se puede achicar</strong></td></tr>
-    <tr><td>Vencimiento</td><td>Cuándo deja de andar, y si eso se aplica</td><td>Se aplica <strong>en caliente</strong>. Ver abajo</td></tr>
+    <tr><td>Vencimiento</td><td>Cuándo se borra, y si eso se aplica</td><td>Se aplica <strong>en caliente</strong>. Ver abajo</td></tr>
     <tr><td>Montar ISO</td><td>Inserta un ISO en la bandeja</td><td>Entra en caliente. Arrancar <em>del</em> ISO exige apagar y encender</td></tr>
     <tr><td>Complementos</td><td>Monta el CD virtio-win en su propia bandeja</td><td>Agregar una unidad <strong>no</strong> entra en caliente</td></tr>
     <tr><td>Reinstalar</td><td>Recrea el disco desde la plantilla</td><td>Destruye todo lo que había adentro</td></tr>
@@ -510,16 +510,21 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   </table></div>
 
   <h3>El vencimiento, y el «sin cargo»</h3>
-  <p>Cada máquina puede tener una <strong>fecha de vencimiento</strong>. Vacía —que es lo normal— significa que no vence nunca. Con fecha, al llegar el día la máquina <strong>se apaga</strong>.</p>
+  <p>Cada máquina puede tener una <strong>fecha de vencimiento</strong>. Vacía —que es lo normal— significa que no vence nunca. Con fecha, al llegar el día la máquina <strong>se borra</strong>.</p>
 
-  <div class="note info"><span class="t">Se apaga, no se borra</span>
-    <p>Una sesión del ciber sí se destruye al vencer: es efímera por definición y hay alguien en la cola esperando ese lugar. Una máquina del panel tiene el trabajo de alguien adentro, y borrarla sola, en una fecha, sin nadie mirando, es irreversible. Borrarla sigue siendo un acto explícito, con el nombre tipeado.</p>
+  <div class="note danger"><span class="t">Al vencer se BORRA, con su disco</span>
+    <p>Sin vuelta atrás. Una máquina apagada que nadie va a volver a prender es disco ocupado por algo que ya no existe — y el disco es el recurso que se termina primero. Peor todavía, es una promesa implícita de que los archivos siguen ahí: esto es un ciber, no un servicio de almacenamiento.</p>
+    <p>El resguardo no está en dudar al ejecutar, está en que <strong>poner la fecha sea una decisión explícita</strong>: vacío es lo normal, y el interruptor de «sin cargo» está ahí justamente para frenarlo sin perder el dato.</p>
+  </div>
+
+  <div class="note info"><span class="t">Una máquina importada no puede tener fecha</span>
+    <p>El panel no sabe dónde está su disco —vive donde lo dejó quien la creó—, así que el borrado le destruiría el dominio y fallaría en silencio al no encontrar el qcow2. Se rechaza al <em>poner</em> la fecha, no salteándola después: una fecha que se guarda y no hace nada deja a quien la puso creyendo que la máquina vence.</p>
   </div>
 
   <p>Al lado hay un interruptor: <strong>sin cargo</strong>. Congela el vencimiento <strong>sin borrarlo</strong>. Sirve para regalar tiempo indefinido —a alguien que trae gente, para una prueba larga, por un acuerdo— y poder deshacerlo después.</p>
 
   <div class="note warn"><span class="t">Sacarlo sobre una fecha pasada apaga en el acto</span>
-    <p>Es el punto de que sean dos cosas y no una: la fecha original sigue guardada abajo del beneficio, así que quitarlo devuelve exactamente lo que había. Si esa fecha ya pasó, la máquina se apaga inmediatamente —no en el próximo barrido—. La pantalla lo avisa <em>antes</em> de que lo hagas.</p>
+    <p>Es el punto de que sean dos cosas y no una: la fecha original sigue guardada abajo del beneficio, así que quitarlo devuelve exactamente lo que había. Si esa fecha ya pasó, la máquina <strong>se borra</strong> inmediatamente —no en el próximo barrido—. La pantalla lo avisa <em>antes</em> de que lo hagas.</p>
     <p>Pedir un motivo al conceder tampoco es burocracia: en dos meses es la única respuesta a «¿por qué esta cuenta no vencía?».</p>
   </div>
 
@@ -878,6 +883,7 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   <div class="cards">
     <div class="card"><b>Reparto del hierro</b><span>Cuánto le toca a cada clase, gratis y paga. De acá sale el largo de cada cola.</span></div>
     <div class="card"><b>Paquetes de tiempo</b><span>Lo que se vende: nombre, minutos y precio, con el precio por minuto al lado.</span></div>
+    <div class="card"><b>Códigos de tiempo</b><span>Lo que se regala: un texto que se canjea por minutos, con tope de usos y vencimiento.</span></div>
     <div class="card"><b>Cómo se cobra</b><span>Mercado Pago o a mano, y las dos monedas —la real y la etiqueta.</span></div>
     <div class="card"><b>Identidad</b><span>Nombre del panel, isotipo y correo de soporte.</span></div>
     <div class="card"><b>Registro</b><span>Alta pública on/off y dominios de correo permitidos.</span></div>
@@ -889,6 +895,11 @@ figcaption { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-he
   <div class="note warn"><span class="t">Apagá la pasarela acá, no borrando el token</span>
     <p>Parece lo mismo y no lo es: sin <code>MP_ACCESS_TOKEN</code>, el barrido de pagos pendientes deja de funcionar, así que un pago hecho un minuto antes del apagado <strong>no se acredita nunca</strong> — plata cobrada y tiempo no entregado. Con el interruptor, la pasarela deja de ofrecerse pero lo que ya está en vuelo termina de conciliarse solo.</p>
     <p>Al lado del selector hay un chip que dice si hay token cargado. «Encendida» y «puede cobrar» son dos cosas distintas, y sin ese chip la diferencia no se ve.</p>
+  </div>
+
+  <div class="note info"><span class="t">El texto de un código no se edita</span>
+    <p>Todo lo demás sí —minutos, topes, vencimiento, activo—, pero el código en sí no. Puede estar impreso en un volante: cambiarlo deja de funcionar sin que nadie se entere, y el síntoma le llega a quien lo canjea, no a quien lo cambió. Para cambiarlo, creá otro y apagá este.</p>
+    <p>Los minutos de un código entran al banco <strong>como los comprados</strong>: se canjean en la próxima máquina, la hacen paga y vuelven si la sesión se termina antes. Lo que nunca acredita es una <em>sesión gratis</em> al terminarse.</p>
   </div>
 
   <div class="note info"><span class="t">Los paquetes no se borran: se apagan</span>
@@ -1153,7 +1164,8 @@ cd /opt/vpscp/backend &amp;&amp; node --test "test/*.test.js"</code></pre>
     ['Mercado Pago', 'ajustes'], ['minutos', 'que-es'], ['montar ISO', 'vms'],
     ['nftables', 'exposicion'], ['no lo administra el panel', 'ruteo'],
     ['no vence (sin cargo)', 'vms'], ['orden de arranque', 'vms'],
-    ['paquetes de tiempo', 'ajustes'], ['pánico (botones de)', 'emergencias'],
+    ['paquetes de tiempo', 'ajustes'], ['códigos de tiempo', 'ajustes'],
+    ['canjear un código', 'que-es'], ['regalar tiempo', 'ajustes'], ['pánico (botones de)', 'emergencias'],
     ['permisos', 'roles'], ['ping a una VM', 'consola'], ['plantillas', 'capacidad'],
     ['armar una plantilla', 'armar-plantillas'], ['policy routing', 'ruteo'],
     ['presupuesto por clase', 'que-es'], ['puerto 80 (certbot)', 'certificado'],

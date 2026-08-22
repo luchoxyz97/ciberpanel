@@ -8,6 +8,7 @@ import { errorMessage } from '../../shared/errorMessage'
 import { Credenciales } from './Credenciales'
 import { EnLaCola } from './EnLaCola'
 import { ComprarTiempo } from './ComprarTiempo'
+import { CanjearCodigo } from './CanjearCodigo'
 import { useT } from '../../i18n/t'
 import { Trans } from '../../i18n/Trans'
 
@@ -168,6 +169,10 @@ function SinSesion ({ minutos, minutosGratis, gratisHabilitada, imagenes, pidien
       )}
 
       <ComprarTiempo minutos={minutos} />
+
+      {/* El canje va DEBAJO de comprar y plegado: quien tiene un código lo está
+          buscando, y quien no lo tiene no debería tener que leerlo. */}
+      <CanjearCodigo />
     </Stack>
   )
 }

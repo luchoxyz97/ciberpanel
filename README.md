@@ -408,11 +408,28 @@ Distinto del de las sesiones, y a propósito. Vive en dos columnas de `vms`:
 | `expira_at` | Cuándo deja de andar. `NULL` = no vence, que es lo normal en una máquina de trabajo |
 | `sin_cargo` | El vencimiento **no se aplica**. La fecha sigue guardada abajo |
 
-**Al vencer se apaga, no se borra.** Una sesión del ciber sí se destruye —es
-efímera por definición y hay alguien en la cola esperando ese lugar—, pero una
-máquina del panel tiene el trabajo de alguien adentro, y borrarla sola, en una
-fecha, sin nadie mirando, es irreversible. Borrarla sigue siendo un acto
-explícito, con el nombre tipeado.
+**Al vencer se borra, con su disco.** La primera versión apagaba, con el
+argumento de que una máquina tiene el trabajo de alguien adentro y borrar solo en
+una fecha es irreversible. Es un buen argumento **para un cloud**, y esto no es
+un cloud: es un ciber.
+
+Una máquina apagada que nadie va a volver a prender es disco ocupado por algo que
+ya no existe — y el disco es el recurso que se termina primero. Peor todavía, es
+una promesa implícita de que los archivos siguen ahí: si mañana alguien la
+prende y encuentra su trabajo, el modelo pasa a incluir un almacenamiento
+persistente que nunca se vendió ni se dimensionó.
+
+El resguardo **no** está en dudar al ejecutar, está en que poner la fecha sea una
+decisión explícita: `expira_at` es `NULL` por defecto, no lo escribe nadie más
+que un administrador, la pantalla dice que al llegar la fecha se borra con su
+disco, y `sin_cargo` está ahí justamente para frenarlo sin perder el dato.
+
+Y hay una máquina que **no puede tener fecha**: la importada del host. El panel
+no sabe dónde está su disco —vive donde lo dejó quien la creó, no en la carpeta
+del panel—, así que el borrado le destruiría el dominio y fallaría en silencio al
+no encontrar el qcow2. Se rechaza al *poner* la fecha, no salteándola después: una
+fecha que se guarda y no hace nada deja a quien la puso creyendo que la máquina
+vence.
 
 **Por qué son dos columnas y no una.** Poner `expira_at` en `NULL` para regalar
 tiempo era una línea menos y hacía lo mismo… hasta que hubiera que sacar el
@@ -424,6 +441,48 @@ Se edita en caliente desde «Editar». Es la única parte de ese diálogo que no
 exige la VM apagada, y también es a propósito: son dos columnas —no tocan el
 XML, ni el disco, ni la red— y el momento en que uno quiere regalar tiempo es
 mientras la persona está usando la máquina.
+
+## Los códigos de tiempo
+
+Un texto que se canjea por minutos: `MESA47QP` y la persona tiene una hora. Se
+administran en **Ajustes → Paquetes de tiempo**, en la misma tarjeta que los
+paquetes — son las dos formas en que entra tiempo a una cuenta, una se vende y la
+otra se regala, y mirarlas juntas es lo que deja ver si la campaña tiene sentido
+contra lo que cobrás.
+
+**Son minutos canjeables, y eso es deliberado.** Entran a `users.minutos`, el
+mismo lugar donde cae lo que alguien compra. O sea que se canjean en la próxima
+máquina, la hacen **paga** —fila paga, presupuesto pago, con extensión— y vuelven
+al banco si la sesión se termina antes.
+
+Eso no rompe la regla del banco. Lo que nunca acredita es una **sesión gratis** al
+terminarse, porque ahí el agujero sería pedir una, cortarla al minuto dos y
+acumular. Un código lo emite un administrador, tiene tope de usos y vence: no hay
+bucle que explotar.
+
+### Tres decisiones que no son obvias
+
+- **El alfabeto no tiene `0`, `O`, `1`, `I` ni `L`.** El código se dicta por
+  teléfono y se copia de un papel, y confundir una O con un cero hace que el
+  canje falle — pero el mensaje que llega es «el código no sirve». Se eligen con
+  `crypto.randomInt`.
+- **El texto no se puede editar.** Todo lo demás sí; el código no. Puede estar
+  impreso en un volante: cambiarlo deja de funcionar sin que nadie se entere, y
+  el síntoma le llega a quien lo canjea, no a quien lo cambió. Para cambiarlo se
+  crea otro y se apaga este.
+- **El tope por cuenta lo hace cumplir la base.** No hay `SELECT COUNT(*)`
+  seguido de `INSERT`: entre los dos hay una ventana, y dos pedidos simultáneos
+  con el mismo código la cruzan — que es exactamente lo que va a pasar cuando el
+  código circule por WhatsApp. Se inserta con el `use_index` que corresponde y se
+  deja que el UNIQUE rechace el duplicado. La carrera la pierde el segundo
+  `INSERT`, no el negocio.
+
+**Se canjea cuando se quiere, no sólo al registrarse.** En el panel de hosting el
+código iba en el formulario de alta. Para un ciber eso es al revés de cómo se
+usa: los códigos se reparten en papel, en el mostrador, y quien lo recibe ya
+tiene cuenta. Así que el canje es una operación suelta, disponible siempre, y
+plegada en la pantalla del cliente — un renglón chico que sólo ve quien lo está
+buscando.
 
 ## La contraseña se tipea con el pulgar
 

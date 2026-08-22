@@ -4,6 +4,7 @@ const express = require('express')
 const { z } = require('zod')
 const db = require('../db/knex')
 const audit = require('../middleware/audit')
+const codigos = require('../services/codigosDeTiempo')
 const { authenticate, authorize } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
 const { nonEmptyPatch } = require('../utils/schemas')
@@ -108,6 +109,105 @@ router.patch('/bloques/:id', authorize('settings.manage'), validate(nonEmptyPatc
 
   const fila = await db('bloques_de_tiempo').where({ id }).first()
   return ok(res, { ...fila, precio: Number(fila.precio), enabled: Boolean(fila.enabled) })
+}))
+
+/* --- Codigos de tiempo --------------------------------------------------- */
+
+/**
+ * Canjear un codigo. Lo puede hacer cualquiera, para si mismo.
+ *
+ * Sin permiso especial y sin `authorize`: es la operacion de un cliente sobre su
+ * propia cuenta, como comprar. El `userId` sale del token y NUNCA del body ---
+ * aceptarlo del cliente seria dejar acreditar minutos en la cuenta de otro.
+ *
+ * Con captcha: un codigo es adivinable a fuerza de intentos, y ocho caracteres
+ * de un alfabeto de 31 aguantan mientras nadie pueda probar mil por segundo. El
+ * limite por IP de `app.js` es la otra mitad.
+ */
+router.post('/codigos/canjear', validate(z.object({
+  codigo: z.string().min(1).max(32)
+})), asyncHandler(async (req, res) => {
+  const r = await codigos.canjear(req.user.id, req.body.codigo)
+  await audit.record(req, {
+    action: 'codigo.canje',
+    targetType: 'user',
+    targetId: req.user.id,
+    details: { codigo: r.codigo, minutos: r.minutos_acreditados }
+  })
+  return ok(res, r)
+}))
+
+/** El catalogo, para administracion. Trae los usos contados y el estado resuelto. */
+router.get('/codigos', authorize('settings.manage'), asyncHandler(async (_req, res) => {
+  return ok(res, await codigos.listar())
+}))
+
+/** Uno nuevo. Sin `codigo` en el body, se sugiere uno tipeable. */
+router.post('/codigos', authorize('settings.manage'), validate(z.object({
+  codigo: z.string().min(3).max(32).optional(),
+  minutos: z.coerce.number().int().min(1).max(100000),
+  descripcion: z.string().max(255).optional(),
+  max_usos: z.coerce.number().int().min(0).max(1000000).optional(),
+  max_usos_por_cuenta: z.coerce.number().int().min(0).max(1000).optional(),
+  vence_at: z.string().datetime({ offset: true }).nullable().optional()
+})), asyncHandler(async (req, res) => {
+  const texto = codigos.normalizar(req.body.codigo || codigos.sugerir())
+  const fila = {
+    codigo: texto,
+    minutos: req.body.minutos,
+    descripcion: req.body.descripcion || null,
+    max_usos: req.body.max_usos ?? 0,
+    max_usos_por_cuenta: req.body.max_usos_por_cuenta ?? 1,
+    vence_at: req.body.vence_at ? new Date(req.body.vence_at) : null
+  }
+  const existe = await db('codigos_de_tiempo').where({ codigo: texto }).first()
+  if (existe) throw ApiError.conflict(`Ya existe el código "${texto}"`)
+
+  const [id] = await db('codigos_de_tiempo').insert(fila)
+  await audit.record(req, { action: 'codigo.create', targetType: 'codigo', targetId: id, details: fila })
+  return created(res, (await codigos.listar()).find((c) => c.id === id))
+}))
+
+/**
+ * Editar uno. **El texto no se cambia**: puede estar impreso en un volante, y
+ * cambiarlo dejaria de funcionar sin que nadie lo sepa. Para eso, se crea otro y
+ * se apaga este.
+ */
+router.patch('/codigos/:id', authorize('settings.manage'), validate(nonEmptyPatch(z.object({
+  minutos: z.coerce.number().int().min(1).max(100000).optional(),
+  descripcion: z.string().max(255).nullable().optional(),
+  max_usos: z.coerce.number().int().min(0).max(1000000).optional(),
+  max_usos_por_cuenta: z.coerce.number().int().min(0).max(1000).optional(),
+  vence_at: z.string().datetime({ offset: true }).nullable().optional(),
+  enabled: z.boolean().optional()
+}))), asyncHandler(async (req, res) => {
+  const id = Number(req.params.id)
+  const antes = await db('codigos_de_tiempo').where({ id }).first()
+  if (!antes) throw ApiError.notFound(`No existe el código ${id}`)
+
+  const cambios = { ...req.body, updated_at: db.fn.now() }
+  if (req.body.vence_at !== undefined) {
+    cambios.vence_at = req.body.vence_at ? new Date(req.body.vence_at) : null
+  }
+  await db('codigos_de_tiempo').where({ id }).update(cambios)
+  await audit.record(req, {
+    action: 'codigo.update',
+    targetType: 'codigo',
+    targetId: id,
+    details: { codigo: antes.codigo, antes: { minutos: antes.minutos, enabled: Boolean(antes.enabled) }, cambios: req.body }
+  })
+  return ok(res, (await codigos.listar()).find((c) => c.id === id))
+}))
+
+/** Quienes lo usaron. La contracara de "¿de dónde salieron estos minutos?". */
+router.get('/codigos/:id/canjes', authorize('settings.manage'), asyncHandler(async (req, res) => {
+  const filas = await db('canjes_de_codigo')
+    .leftJoin('users', 'users.id', 'canjes_de_codigo.user_id')
+    .where('canjes_de_codigo.codigo_id', Number(req.params.id))
+    .orderBy('canjes_de_codigo.id', 'desc')
+    .select('canjes_de_codigo.id', 'canjes_de_codigo.minutos', 'canjes_de_codigo.created_at',
+      'users.email', 'canjes_de_codigo.codigo_texto')
+  return ok(res, filas)
 }))
 
 router.get('/saldo', asyncHandler(async (req, res) => {

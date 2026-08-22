@@ -383,7 +383,7 @@ async function runSesionesSweep () {
   // fallo del barrido de sesiones no se lo lleve puesto.
   try {
     const v = await vencimientoDeVms.barrer()
-    if (v.apagadas) console.log(`[vencimiento] ${v.apagadas} maquina(s) apagada(s) por vencimiento`)
+    if (v.borradas) console.log(`[vencimiento] ${v.borradas} maquina(s) borrada(s) por vencimiento`)
   } catch (err) {
     console.error(`[vencimiento] el barrido fallo: ${err.message}`)
   }

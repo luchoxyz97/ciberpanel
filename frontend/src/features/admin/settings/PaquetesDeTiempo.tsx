@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Alert, Box, Button, Card, CardContent, Chip, IconButton, Stack, Switch,
+  Alert, Box, Button, Card, CardContent, Chip, Divider, IconButton, Stack, Switch,
   Table, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography
 } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
@@ -9,6 +9,7 @@ import SaveIcon from '@mui/icons-material/SaveOutlined'
 import { apiRequest } from '../../../api/client'
 import { errorMessage } from '../../../shared/errorMessage'
 import { tiempoLegible } from '../../../shared/Reloj'
+import { CodigosDeTiempo } from './CodigosDeTiempo'
 import { useT } from '../../../i18n/t'
 
 /**
@@ -146,6 +147,13 @@ export function PaquetesDeTiempo ({ onError }: { onError: (m: string) => void })
             </TableBody>
           </Table>
         </Box>
+
+        {/* Los códigos van en la MISMA tarjeta que los paquetes, separados por un
+            divisor: son las dos formas en que entra tiempo a una cuenta —una se
+            vende, la otra se regala— y mirarlas juntas es lo que deja ver si la
+            campaña que armaste tiene sentido contra lo que cobrás. */}
+        <Divider sx={{ my: 3 }} />
+        <CodigosDeTiempo onError={onError} />
       </CardContent>
     </Card>
   )

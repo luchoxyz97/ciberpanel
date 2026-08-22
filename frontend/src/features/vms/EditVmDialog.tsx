@@ -138,10 +138,11 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
     mutationFn: (body: { expira_at?: string | null, sin_cargo?: boolean, motivo?: string }) =>
       vmsApi.vencimiento(vm.id, body),
     onSuccess: (r) => {
-      setAvisoVencimiento(r.apagada
-        ? t('vms.expiry.shutNow')
-        : null)
+      setAvisoVencimiento(r.borrada ? t('vms.expiry.shutNow') : null)
       onDone(t('vms.expiry.saved'))
+      // La máquina ya no existe: quedarse en un diálogo que la edita es ofrecer
+      // operaciones sobre algo borrado. Se cierra y el listado se refresca solo.
+      if (r.borrada) onClose()
     },
     onError: (e) => setError(errorMessage(e, t('vms.expiry.failed')))
   })
@@ -219,8 +220,17 @@ export function EditVmDialog ({ vm, open, onClose, onDone }: {
             <Divider sx={{ mb: 2 }} />
             <Typography variant="subtitle2" sx={{ mb: 1 }}>{t('vms.expiry.title')}</Typography>
 
+            {/* Una máquina importada no puede tener fecha, y se dice acá en vez
+                de dejar apretar y comer un 409: el panel no sabe dónde está su
+                disco, así que un borrado le destruiría el dominio y fallaría en
+                silencio al no encontrar el qcow2. */}
+            {!vm.xml_gestionado_por_panel && (
+              <Alert severity="info" sx={{ mb: 1.5 }}>{t('vms.expiry.notOurs')}</Alert>
+            )}
+
             <TextField
               fullWidth size="small" type="datetime-local"
+              disabled={!vm.xml_gestionado_por_panel}
               label={t('vms.expiry.field')}
               value={fechaLocal}
               slotProps={{ inputLabel: { shrink: true } }}

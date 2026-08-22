@@ -162,8 +162,9 @@ export interface Vm {
    * El reloj de ESTA máquina, la tenga o no.
    *
    * `expira_at` en `null` es lo normal en una máquina de trabajo: no vence. Con
-   * fecha, el barrido la **apaga** al llegar — no la borra: tiene el trabajo de
-   * alguien adentro, y borrar sola en una fecha es irreversible.
+   * fecha, el barrido la **borra** al llegar, con su disco. Es un ciber: una
+   * máquina apagada que nadie va a volver a prender es espacio ocupado por algo
+   * que ya no existe, y una promesa implícita de almacenamiento que no se vendió.
    *
    * `sin_cargo` congela ese vencimiento **sin tocar la fecha**. Van los dos
    * campos y no uno porque son dos preguntas distintas: cuándo vence, y si ese
@@ -297,8 +298,8 @@ export const vmsApi = {
   /**
    * Congela o descongela el vencimiento de la sesión de una VM.
    *
-   * `ya_vencida` en la respuesta dice si, al descongelar, la fecha guardada ya
-   * quedó en el pasado —o sea, si la máquina se apaga en el próximo barrido—.
+   * `ya_vencida` dice si la fecha guardada quedó en el pasado; `borrada`, si eso
+   * ya destruyó la máquina —pasa en el acto, no en el próximo barrido—.
    */
   /**
    * El reloj de una máquina: la fecha y si se aplica. Se puede mandar una, la
@@ -309,7 +310,7 @@ export const vmsApi = {
    * Se aplica **en caliente**: son dos columnas, no tocan el XML ni el disco.
    */
   vencimiento: (id: number, body: { expira_at?: string | null, sin_cargo?: boolean, motivo?: string }) =>
-    apiRequest<Vm & { ya_vencida: boolean, apagada: boolean }>(`/vms/${id}/vencimiento`, { method: 'POST', body }),
+    apiRequest<Vm & { ya_vencida: boolean, borrada: boolean }>(`/vms/${id}/vencimiento`, { method: 'POST', body }),
   sinCargo: (sesionId: number, body: { activo: boolean, motivo?: string }) =>
     apiRequest<{ id: number, sin_cargo: boolean, vence_at: string | null, ya_vencida: boolean }>(
       `/sesiones/${sesionId}/sin-cargo`, { method: 'POST', body }

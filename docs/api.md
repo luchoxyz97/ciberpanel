@@ -236,6 +236,34 @@ El corazón del producto. `/mia` es lo único que consulta la pantalla del clien
 | ✅ | `POST /tiempo/bloques` | `settings.manage` |
 | ✅ | `PATCH /tiempo/bloques/:id` | `settings.manage` |
 | ✅ | `GET /tiempo/saldo` | autenticado |
+| ✅ | `POST /tiempo/codigos/canjear` | autenticado |
+| ✅ | `GET /tiempo/codigos` | `settings.manage` |
+| ✅ | `POST /tiempo/codigos` | `settings.manage` |
+| ✅ | `PATCH /tiempo/codigos/:id` | `settings.manage` |
+| ✅ | `GET /tiempo/codigos/:id/canjes` | `settings.manage` |
+
+**Códigos de tiempo.** Un texto que se canjea por minutos. Entran al banco como
+los comprados: se canjean en la próxima máquina, la hacen **paga** —fila paga,
+presupuesto pago, con extensión— y vuelven si la sesión se termina antes.
+
+Eso no rompe la regla del banco. Lo que nunca acredita es una **sesión gratis**
+al terminarse, porque ahí el agujero sería pedir una, cortarla al minuto dos y
+acumular. Un código lo emite un administrador, tiene tope de usos y vence: no hay
+bucle que explotar.
+
+`POST /tiempo/codigos/canjear` no lleva permiso especial: es la operación de un
+cliente sobre su propia cuenta, como comprar. El `userId` sale del **token** y
+nunca del body — aceptarlo del cliente sería dejar acreditar minutos en la cuenta
+de otro.
+
+El **texto de un código no se puede editar** (`PATCH` no lo acepta): puede estar
+impreso en un volante. Para cambiarlo se crea otro y se apaga este.
+
+> **El tope por cuenta lo hace cumplir la base.** No hay `SELECT COUNT(*)`
+> seguido de `INSERT`: entre los dos hay una ventana, y dos pedidos simultáneos
+> con el mismo código la cruzan — que es exactamente lo que va a pasar cuando el
+> código circule por WhatsApp. Se inserta con el `use_index` que corresponde y se
+> deja que el UNIQUE `(codigo_id, user_id, use_index)` rechace el duplicado.
 
 ### 3.7 Clases de servicio — `/clases`
 
@@ -248,7 +276,16 @@ El presupuesto de hierro de cada clase, que es de donde sale el largo de cada co
 
 ### 3.8 Máquinas — `/vms`
 
-`POST /vms/:id/vencimiento` es el reloj de la máquina: `expira_at` (o `null` para que no venza) y `sin_cargo`. Se aplica **en caliente** —son dos columnas, no tocan el XML ni el disco— y una fecha ya pasada, sin `sin_cargo`, apaga la máquina en el acto.
+`POST /vms/:id/vencimiento` es el reloj de la máquina: `expira_at` (o `null` para
+que no venza) y `sin_cargo`. Se aplica **en caliente** —son dos columnas, no
+tocan el XML ni el disco— y una fecha ya pasada, sin `sin_cargo`, **borra la
+máquina en el acto**, con su disco.
+
+Se rechaza con 409 sobre una VM importada del host: el panel no sabe dónde está
+su disco, así que el borrado le destruiría el dominio y fallaría en silencio al
+no encontrar el qcow2. Se rechaza **al poner la fecha** y no salteándola en el
+barrido — una fecha que se guarda y no hace nada es peor que un error, porque
+quien la puso se queda creyendo que la máquina vence.
 
 `POST /vms/:id/iso` funciona también sobre una máquina importada del host: cambiar el contenido de la bandeja es `change-media --live` y no toca el XML. Lo que no se hace ahí es fijarle el orden de arranque, y la respuesta lo dice en `arranque_fijado`. `POST /vms/:id/additions` sí exige el XML del panel: agregar una unidad es cambiar el XML.
 
@@ -367,7 +404,7 @@ Una sola ruta. Regenera la tabla de nftables entera; antes de aplicar corre `nft
 
 ## 4. Modelo de datos
 
-26 tablas en `cibercp`, en `utf8mb4_unicode_ci`. La base se creó con
+28 tablas en `cibercp`, en `utf8mb4_unicode_ci`. La base se creó con
 `utf8_bin`/utf8mb3, así que **cada migración declara el charset explícitamente**
 en vez de heredarlo.
 
@@ -393,6 +430,8 @@ roles ──< role_permissions >── permissions
 | `clases_de_servicio` | Las dos clases, `gratis` y `paga`, con su **presupuesto de hierro** (`max_sesiones`, `max_vcpus`, `max_memoria_mb`), el tamaño de sus máquinas (`vcpus`, `memoria_mb`, `disco_gb`), cuánto dura una sesión y si se puede extender. De acá sale el largo de cada cola: no hay ninguna columna que la configure |
 | `sesiones` | Una VM entregada más un reloj. `vence_at` es la fecha dura; `sin_cargo` la congela **sin borrarla**. Guarda el usuario y la contraseña que se le entregaron —en claro y a propósito: el cliente tiene que poder volver a verlas si se le fue el cartel, y no hay otra vía de entrada a esa máquina |
 | `bloques_de_tiempo` | Lo que se vende: nombre, minutos y precio. No se borran, se apagan con `enabled` |
+| `codigos_de_tiempo` | Lo que se **regala**: un texto que se canjea por minutos, con tope total, tope por cuenta y vencimiento. `0` en un tope significa «sin límite» |
+| `canjes_de_codigo` | Cada canje, con **una copia del texto** del código. Duplicada a propósito: el canje es un movimiento histórico y tiene que poder leerse —«¿de dónde salieron estos 60 minutos?»— después de que alguien borre la campaña |
 | `payments` | Cada intento de compra. `bloque_id`, `minutos` y `amount` quedan **congelados** al crear la preferencia: si alguien cambia el precio mientras el pago está en vuelo, se acredita lo que se compró y no lo que dice el catálogo hoy |
 | `ips_en_enfriamiento` | La cola de direcciones que esperan antes de volver a entregarse. 120 s |
 
@@ -450,7 +489,7 @@ misma fila.
 | Ciclo | Cadencia | Qué hace |
 |---|---|---|
 | **Sesiones** | **1 min** | Vence lo vencido, recoge lo abandonado y entrega lo que espera en la cola |
-| Vencimiento de máquinas | 1 min | Del mismo ciclo. **Apaga** las que pasaron su `expira_at` — no las borra |
+| Vencimiento de máquinas | 1 min | Del mismo ciclo. **Borra** las que pasaron su `expira_at`, con su disco |
 | Enfriamiento de IPs | 1 min | Del mismo ciclo. Saca de la cola las direcciones que ya cumplieron |
 | Cola de correo | 20 s | Envía lo encolado, con reintentos |
 | Reconcile de red | 15 min | nftables contra la base |
