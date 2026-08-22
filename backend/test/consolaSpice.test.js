@@ -6,6 +6,7 @@ const assert = require('node:assert/strict')
 const libvirtXml = require('../src/services/libvirtXml')
 const consoleTickets = require('../src/services/consoleTickets')
 const { acumularDesdeYa } = require('../src/services/consolePipe')
+const spiceProxy = require('../src/services/spiceProxy')
 
 const BASE = {
   name: 'vm-consola',
@@ -37,6 +38,19 @@ test('el dominio ya no ofrece VNC por ningun lado', () => {
     const xml = libvirtXml.buildDomainXml({ ...BASE, osFamily })
     assert.ok(!/vnc/i.test(xml), `el XML de ${osFamily} todavia menciona VNC`)
   }
+})
+
+test('la placa lleva el MTU declarado, y sin MTU no se declara nada', () => {
+  // `<mtu size>` se traduce en `host_mtu` de virtio: es como el dispositivo le
+  // anuncia el MTU al huesped, que asi levanta la placa ya en 1400. Sin esto
+  // arranca en 1500 --- el tap del host queda en 1400 igual, heredado del bridge,
+  // pero el huesped no se entera --- y sobre un tunel de 1400 las descargas y los
+  // handshakes grandes se cuelgan sin decir por que. Lo de adentro del huesped
+  // (cloud-init, «Reparar red») lo corrige DESPUES: esto lo hace verdad desde el
+  // primer paquete.
+  assert.match(libvirtXml.buildDomainXml({ ...BASE, mtu: 1400 }), /<mtu size='1400'\/>/)
+  // Una VM adoptada del host no tiene por que heredar el MTU del ciber.
+  assert.doesNotMatch(libvirtXml.buildDomainXml({ ...BASE }), /<mtu/)
 })
 
 test('la consola escucha SOLO en loopback', () => {
@@ -288,4 +302,88 @@ test('el XML generado esta bien formado', (t) => {
     }
     fs.unlinkSync(tmp)
   }
+})
+
+// --------------------------------------------------------------------------
+// La contrapresion del proxy
+// --------------------------------------------------------------------------
+
+/**
+ * WebSocket de mentira que NO drena solo: cada `send` queda en la cola hasta que
+ * la prueba llama a `drenar()`. Es exactamente lo que hace un navegador del otro
+ * lado de un enlace mas lento que lo que produce SPICE.
+ */
+function wsQueNoDrena () {
+  const pendientes = []
+  return {
+    OPEN: 1,
+    readyState: 1,
+    bufferedAmount: 0,
+    enviados: [],
+    on () {},
+    close () {},
+    send (data, cb) {
+      this.bufferedAmount += data.length
+      this.enviados.push(data)
+      pendientes.push(() => { this.bufferedAmount -= data.length; if (cb) cb() })
+    },
+    drenar () { while (pendientes.length) pendientes.shift()() }
+  }
+}
+
+/** Socket de mentira con la parte de `net.Socket` que el proxy usa. */
+function socketDeSpiceFalso () {
+  const oyentes = {}
+  return {
+    destroyed: false,
+    pausado: false,
+    on (ev, fn) { oyentes[ev] = fn },
+    emit (ev, arg) { if (oyentes[ev]) oyentes[ev](arg) },
+    isPaused () { return this.pausado },
+    pause () { this.pausado = true },
+    resume () { this.pausado = false },
+    write () {},
+    destroy () { this.destroyed = true }
+  }
+}
+
+test('si el navegador no drena, el proxy frena a SPICE en vez de encolar sin fin', () => {
+  // Es de donde salia el lag: `ws.send()` no bloquea ni falla, encola en memoria
+  // del proceso. Sin frenar la lectura, la cola crece y todo lo que el usuario
+  // ve pasa a ser pantalla cada vez mas vieja, sin recuperarse nunca.
+  const ws = wsQueNoDrena()
+  const socket = socketDeSpiceFalso()
+  spiceProxy.empalmar(ws, socket)
+
+  // Dos megas sin que el navegador acuse recibo de nada.
+  for (let i = 0; i < 32; i++) socket.emit('data', Buffer.alloc(64 * 1024))
+
+  assert.ok(socket.isPaused(), 'el socket de SPICE tendria que haber quedado pausado')
+  assert.ok(ws.bufferedAmount > 1024 * 1024, 'la prueba no llego a llenar la cola')
+})
+
+test('cuando el navegador drena, la lectura se reanuda sola', () => {
+  // La otra mitad: si frenara y no volviera a arrancar, la consola se congelaria
+  // en la primera rafaga --- que es peor que el lag que esto viene a arreglar ---.
+  const ws = wsQueNoDrena()
+  const socket = socketDeSpiceFalso()
+  spiceProxy.empalmar(ws, socket)
+
+  for (let i = 0; i < 32; i++) socket.emit('data', Buffer.alloc(64 * 1024))
+  assert.ok(socket.isPaused())
+
+  ws.drenar()
+  assert.equal(socket.isPaused(), false, 'quedo pausado despues de vaciarse la cola')
+  assert.equal(ws.bufferedAmount, 0)
+})
+
+test('una rafaga chica no frena nada', () => {
+  // El caso normal --- un refresco de pantalla --- no tiene que pagar ni una
+  // pausa: frenar de mas seria agregarle latencia a lo que ya andaba bien.
+  const ws = wsQueNoDrena()
+  const socket = socketDeSpiceFalso()
+  spiceProxy.empalmar(ws, socket)
+
+  socket.emit('data', Buffer.alloc(8 * 1024))
+  assert.equal(socket.isPaused(), false)
 })

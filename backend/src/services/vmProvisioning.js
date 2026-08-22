@@ -349,6 +349,7 @@ async function createVm ({ ownerId, body, puedeExceptuar = false }) {
     const xml = libvirtXml.buildDomainXml({
       name: body.name, uuid, vcpus: body.vcpus, memoryMb: body.memory_mb,
       diskPath, mac, bridge: bridge.name, osFamily,
+      mtu: bridge.mtu || config.infra.mtu,
       // Solo las VMs NAT se aislan en el bridge: es la mitad de lo que hace
       // aplicable el firewall entre VMs (la otra mitad es el /32 de arriba). Las
       // dedicadas no lo necesitan, su trafico ya pasa por el host.
@@ -672,6 +673,7 @@ async function reinstallVm (vm, { sshPublicKey = null } = {}) {
   const xml = libvirtXml.buildDomainXml({
     name: vm.name, uuid: vm.libvirt_uuid, vcpus: vm.vcpus, memoryMb: vm.memory_mb,
     diskPath, mac: vm.mac_address, bridge: net.bridge_name, osFamily,
+    mtu: net.mtu || config.infra.mtu,
     isolated: net.bridge_mode === 'nat_shared',
     seedIsoPath: seedPath
   })
@@ -991,6 +993,7 @@ async function redefinirConIso (vm, isoPath) {
     diskPath,
     mac: vm.mac_address,
     bridge: net.bridge_name,
+    mtu: net.mtu || config.infra.mtu,
     isolated: net.bridge_mode === 'nat_shared',
     osFamily: vm.os_family === 'windows' ? 'windows' : 'linux',
     seedIsoPath,
@@ -1138,6 +1141,7 @@ async function setAdditions (vm, activo) {
     diskPath,
     mac: vm.mac_address,
     bridge: net.bridge_name,
+    mtu: net.mtu || config.infra.mtu,
     isolated: net.bridge_mode === 'nat_shared',
     osFamily: vm.os_family === 'windows' ? 'windows' : 'linux',
     seedIsoPath,

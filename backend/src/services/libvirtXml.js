@@ -55,7 +55,8 @@ function buildDomainXml (opts) {
   const {
     name, uuid, vcpus, memoryMb, diskPath, mac, bridge, isolated = false,
     osFamily = 'linux', consoleListenAddr = '127.0.0.1', seedIsoPath,
-    installIsoPath = null, driversIsoPath = null, kitIsoPath = null
+    installIsoPath = null, driversIsoPath = null, kitIsoPath = null,
+    mtu = null
   } = opts
 
   // Aislamiento de puerto del bridge: la VM no puede hablar en L2 con las otras
@@ -75,6 +76,32 @@ function buildDomainXml (opts) {
   // llevan: su trafico ya pasa por el host igual, porque su gateway (10.0.0.3)
   // esta fuera de su /32.
   const isolatedXml = isolated ? "\n      <port isolated='yes'/>" : ''
+
+  /**
+   * El MTU se le DECLARA a la placa, y no alcanza con que lo tenga el bridge.
+   *
+   * `<mtu size='N'/>` sobre una interfaz virtio se traduce en `host_mtu`, que es
+   * como el dispositivo se lo anuncia al huesped: el sistema de adentro levanta
+   * la placa ya con ese MTU, sin que nadie se lo configure. Sin esto la placa
+   * arranca en 1500 --- el tap del host queda en 1400 igual, porque lo hereda del
+   * bridge, pero el huesped no se entera ---.
+   *
+   * En este host la salida es un tunel de 1400, asi que una VM en 1500 fragmenta
+   * o pierde los paquetes grandes: navega, hace ping, resuelve DNS, y las
+   * descargas y los TLS handshakes grandes se cuelgan sin decir por que.
+   *
+   * Hasta ahora se tapaba desde adentro --- cloud-init/cloudbase-init al primer
+   * arranque, `guestNetwork` en cada encendido y en «Reparar red» ---, y eso
+   * funciona pero llega TARDE: hay una ventana, desde que la placa levanta hasta
+   * que el agente contesta y corre el script, en la que la VM esta en 1500. Justo
+   * la ventana en la que Windows baja actualizaciones. Declararlo en el
+   * dispositivo lo hace verdad desde el primer paquete, y deja a los otros tres
+   * caminos como lo que deberian haber sido siempre: la red de seguridad.
+   *
+   * Se emite solo si se recibe: una VM adoptada del host no tiene por que
+   * heredar el MTU del ciber.
+   */
+  const mtuXml = mtu ? `\n      <mtu size='${Number(mtu)}'/>` : ''
 
   const isWindows = osFamily === 'windows'
   const memoryKib = memoryMb * 1024
@@ -192,7 +219,7 @@ function buildDomainXml (opts) {
     <interface type='bridge'>
       <source bridge='${escapeXmlAttr(bridge)}'/>
       <mac address='${escapeXmlAttr(mac)}'/>
-      <model type='virtio'/>${isolatedXml}
+      <model type='virtio'/>${mtuXml}${isolatedXml}
     </interface>
     <!-- La consola grafica. Escucha SOLO en loopback: el panel la sirve por su
          propio proxy WebSocket (services/spiceProxy.js), autenticado con un

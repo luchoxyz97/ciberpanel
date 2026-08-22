@@ -36,8 +36,43 @@ const { acumularDesdeYa } = require('./consolePipe')
  * base, porque libvirt lo reasigna con `autoport='yes'` en cada arranque.
  */
 /**
+ * Cuantos bytes se dejan encolados hacia el navegador antes de frenar a SPICE.
+ *
+ * Un mega es como medio segundo del enlace por el que sale esto. Mas alto no
+ * gana nada -- solo alarga la cola-- y mas bajo empezaria a frenar a SPICE en
+ * cada refresco de pantalla normal.
+ */
+const TOPE_EN_VUELO = 1024 * 1024
+
+/**
  * Empalma un WebSocket con un socket TCP, en los dos sentidos.
  *
+ * ------------------------------------------------------------------------
+ * LA CONTRAPRESION NO ES UN DETALLE: ES DE DONDE SALE EL LAG
+ * ------------------------------------------------------------------------
+ *
+ * QEMU escribe en el socket de SPICE tan rapido como el host puede generar
+ * pantalla. El navegador esta del otro lado de un tunel con ~30 ms y el ancho de
+ * banda de una subida hogareña. Cuando el segundo no da abasto, `ws.send()` NO
+ * bloquea ni falla: encola en memoria del proceso, sin limite.
+ *
+ * El resultado es la peor forma de lentitud que puede tener una consola. No se
+ * pierde nada y no se corta nada: la cola crece, y todo lo que el usuario ve
+ * pasa a ser pantalla vieja, cada vez mas vieja. Mueve el mouse y el puntero
+ * llega tres segundos despues. Y **no se recupera solo**, porque nada le avisa a
+ * SPICE que afloje: mientras haya cola, sigue produciendo.
+ *
+ * SPICE sabe adaptarse -- baja la calidad, saltea cuadros -- pero solo si el
+ * transporte le hace contrapresion. Este es el transporte, y no se la hacia.
+ *
+ * Con `socket.pause()` el kernel deja de leer del puerto de SPICE, la ventana
+ * TCP se cierra, QEMU ve el socket lleno y ajusta lo que manda. Es la unica
+ * forma de que la consola se degrade en CALIDAD en vez de degradarse en RETRASO,
+ * que es lo que uno quiere cuando el enlace no alcanza.
+ *
+ * El sentido contrario -- teclado y mouse hacia la VM -- no lleva contrapresion a
+ * proposito: son unos pocos bytes por evento, nunca hay cola, y frenar ahi seria
+ * agregar latencia justo en lo que tiene que ser inmediato.
  */
 function empalmar (ws, socket) {
   const cleanup = () => {
@@ -48,7 +83,21 @@ function empalmar (ws, socket) {
   ws.on('message', (data) => {
     if (!socket.destroyed) socket.write(data)
   })
-  socket.on('data', (data) => { if (ws.readyState === ws.OPEN) ws.send(data) })
+
+  socket.on('data', (data) => {
+    if (ws.readyState !== ws.OPEN) return
+    // La callback corre cuando ESTE trozo se termino de escribir en el socket
+    // del navegador, y es lo que destraba la lectura. Va antes del `pause()`:
+    // si el trozo sale al instante la callback corre sincronica, encuentra el
+    // socket sin pausar y no hace nada -- y el `pause()` de abajo tampoco se
+    // ejecuta, porque no quedo cola.
+    ws.send(data, () => {
+      if (ws.readyState === ws.OPEN && socket.isPaused() && ws.bufferedAmount <= TOPE_EN_VUELO) {
+        socket.resume()
+      }
+    })
+    if (ws.bufferedAmount > TOPE_EN_VUELO) socket.pause()
+  })
 
   ws.on('close', () => socket.destroy())
   ws.on('error', cleanup)
