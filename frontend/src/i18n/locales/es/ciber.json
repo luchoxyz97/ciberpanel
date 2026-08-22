@@ -119,8 +119,8 @@
   "vms.additions.notOurXml": "El XML de esta máquina no lo escribe el panel, así que no se le puede agregar una unidad. Montá el <c>virtio-win</c> como ISO común con el selector de arriba: eso sí entra en caliente.",
   "vms.additions.needsRestart": "Listo, pero el huésped lo va a ver recién al apagar y encender: agregar una unidad no entra en caliente.",
   "vms.iso.noBootOrder": "El ISO se va a montar, pero el panel <b>no le fija el orden de arranque</b> a esta máquina. Para arrancar del ISO, entrá al menú de arranque del huésped (F12 o Esc apenas enciende).",
-  "admin.budget.title": "Reparto del hierro",
-  "admin.budget.subtitle": "Cuánto le toca a cada clase. De acá sale el largo de cada cola: si la fila paga se alarga, se corre esta línea — la cola no se configura. Las clases <b>no se prestan hierro</b>: lo que sobra en una no lo toma la otra, y eso es lo que hace que la promesa paga sea una promesa.",
+  "admin.budget.title": "Reserva de recursos",
+  "admin.budget.subtitle": "Cuánto hierro reserva cada clase. Es una <b>reserva</b>, no un pool: lo que sobra en una <b>no</b> lo toma la otra, y eso es lo que hace que la promesa paga sea una promesa — el que paga no espera a que se desocupe alguien que no pagó. De acá sale el largo de cada cola: si la fila paga se alarga, se corre esta línea.",
   "admin.budget.sessions": "Sesiones",
   "admin.budget.vcpus": "vCPU",
   "admin.budget.ramMb": "RAM (MB)",
@@ -157,5 +157,11 @@
   "admin.codes.createFailed": "No se pudo crear el código",
   "admin.codes.saveFailed": "No se pudo guardar el código",
   "admin.codes.who": "Quiénes lo usaron",
-  "vms.expiry.notOurs": "Esta máquina se importó del host: el panel no sabe dónde está su disco, así que no puede borrarla al vencer. Ponerle fecha sería prometer un borrado que no va a ocurrir."
+  "vms.expiry.notOurs": "Esta máquina se importó del host: el panel no sabe dónde está su disco, así que no puede borrarla al vencer. Ponerle fecha sería prometer un borrado que no va a ocurrir.",
+  "admin.budget.free": "Gratis",
+  "admin.budget.paid": "Paga",
+  "common.nav.time": "Tiempo y precios",
+  "common.nav.capacity": "Capacidad",
+  "admin.tabs.timeSubtitle": "Lo que se vende, lo que se regala y cómo se cobra",
+  "admin.tabs.capacitySubtitle": "Cuánto hierro hay, y cuánto reserva cada clase"
 }

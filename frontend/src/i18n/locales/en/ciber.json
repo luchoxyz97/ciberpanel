@@ -119,8 +119,8 @@
   "vms.additions.notOurXml": "This machine's XML is not written by the panel, so no drive can be added to it. Mount <c>virtio-win</c> as a regular ISO with the selector above: that does go in hot.",
   "vms.additions.needsRestart": "Done, but the guest will only see it after a power cycle: adding a drive does not go in hot.",
   "vms.iso.noBootOrder": "The ISO will be mounted, but the panel <b>does not set the boot order</b> on this machine. To boot from the ISO, enter the guest's boot menu (F12 or Esc right after powering on).",
-  "admin.budget.title": "How the hardware is split",
-  "admin.budget.subtitle": "How much each class gets. The length of each queue comes out of this: if the paid line gets long, you move this line — the queue is not configured. Classes <b>do not lend each other hardware</b>: what is spare in one is not taken by the other, and that is what makes the paid promise a promise.",
+  "admin.budget.title": "Resource reservation",
+  "admin.budget.subtitle": "How much hardware each class reserves. It is a <b>reservation</b>, not a pool: what is spare in one is <b>not</b> taken by the other, and that is what makes the paid promise a promise — whoever pays does not wait for someone who didn't. The length of each queue comes out of this: if the paid line gets long, you move this line.",
   "admin.budget.sessions": "Sessions",
   "admin.budget.vcpus": "vCPU",
   "admin.budget.ramMb": "RAM (MB)",
@@ -157,5 +157,11 @@
   "admin.codes.createFailed": "Could not create the code",
   "admin.codes.saveFailed": "Could not save the code",
   "admin.codes.who": "Who used it",
-  "vms.expiry.notOurs": "This machine was imported from the host: the panel does not know where its disk is, so it cannot delete it on expiry. Setting a date would promise a deletion that will not happen."
+  "vms.expiry.notOurs": "This machine was imported from the host: the panel does not know where its disk is, so it cannot delete it on expiry. Setting a date would promise a deletion that will not happen.",
+  "admin.budget.free": "Free",
+  "admin.budget.paid": "Paid",
+  "common.nav.time": "Time and pricing",
+  "common.nav.capacity": "Capacity",
+  "admin.tabs.timeSubtitle": "What you sell, what you give away, and how you get paid",
+  "admin.tabs.capacitySubtitle": "How much hardware there is, and how much each class reserves"
 }

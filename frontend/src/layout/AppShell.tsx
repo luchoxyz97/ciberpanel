@@ -10,6 +10,8 @@ import DnsIcon from '@mui/icons-material/DnsOutlined'
 import ComputerIcon from '@mui/icons-material/ComputerOutlined'
 import PeopleIcon from '@mui/icons-material/PeopleOutline'
 import LayersIcon from '@mui/icons-material/LayersOutlined'
+import SellIcon from '@mui/icons-material/SellOutlined'
+import SpeedIcon from '@mui/icons-material/SpeedOutlined'
 import HistoryIcon from '@mui/icons-material/HistoryOutlined'
 import SupportIcon from '@mui/icons-material/SupportAgentOutlined'
 import SettingsIcon from '@mui/icons-material/SettingsOutlined'
@@ -96,6 +98,8 @@ const NAV_SECTIONS: NavSection[] = [
       // crear una VM. Gatear el menú con él dejaba el catálogo de administración
       // a la vista de cualquiera.
       { label: 'common.nav.templates', icon: <LayersIcon />, path: '/admin/templates', perm: 'templates.write' },
+      { label: 'common.nav.time', icon: <SellIcon />, path: '/admin/tiempo', perm: 'settings.manage' },
+      { label: 'common.nav.capacity', icon: <SpeedIcon />, path: '/admin/capacidad', perm: 'settings.manage' },
       { label: 'common.nav.audit', icon: <HistoryIcon />, path: '/admin/audit', perm: 'audit.read' },
       { label: 'common.nav.settings', icon: <SettingsIcon />, path: '/admin/settings', perm: 'settings.manage' }
     ]

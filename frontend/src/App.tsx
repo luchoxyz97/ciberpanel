@@ -54,6 +54,10 @@ const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((m)
 const UsersPage = lazy(() => import('./features/admin/users/UsersPage').then((m) => ({ default: m.UsersPage })))
 const TemplatesPage = lazy(() => import('./features/admin/templates/TemplatesPage').then((m) => ({ default: m.TemplatesPage })))
 const AuditPage = lazy(() => import('./features/admin/audit/AuditPage').then((m) => ({ default: m.AuditPage })))
+// Las dos que salieron de Ajustes. Cada funcionalidad, su pantalla: aquella
+// terminó siendo 511 líneas haciendo cuatro cosas sin relación entre sí.
+const TiempoPage = lazy(() => import('./features/admin/tiempo/TiempoPage').then((m) => ({ default: m.TiempoPage })))
+const CapacidadPage = lazy(() => import('./features/admin/capacidad/CapacidadPage').then((m) => ({ default: m.CapacidadPage })))
 
 /** Mientras baja el trozo de la pantalla. Es el mismo spinner del `AuthGuard`. */
 function Cargando () {
@@ -142,6 +146,11 @@ export function App () {
                 ruta quedaba abierta escribiéndola a mano en la URL. */}
             <Route path="admin/templates" element={<PermissionGuard perm="templates.write"><TemplatesPage /></PermissionGuard>} />
             <Route path="admin/audit" element={<PermissionGuard perm="audit.read"><AuditPage /></PermissionGuard>} />
+            {/* El negocio y el hierro, cada uno en su pantalla. Estaban adentro
+                de Ajustes, que es configuración del panel: cambiar el nombre del
+                panel no se parece en nada a cambiar cuánto sale una hora. */}
+            <Route path="admin/tiempo" element={<PermissionGuard perm="settings.manage"><TiempoPage /></PermissionGuard>} />
+            <Route path="admin/capacidad" element={<PermissionGuard perm="settings.manage"><CapacidadPage /></PermissionGuard>} />
             {/* Con `settings.manage`: es exclusiva del superadmin. Acá se
                 tocan los topes, los bloques de tiempo y los presupuestos —
                 todo lo que mueve plata. */}
