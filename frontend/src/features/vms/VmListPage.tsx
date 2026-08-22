@@ -33,7 +33,7 @@ import { PageHeader } from '../../shared/PageHeader'
 import { EmptyState } from '../../shared/EmptyState'
 import { gb } from '../../shared/format'
 import { qk } from '../../shared/queryKeys'
-import { useWindowFocused } from '../../shared/useWindowFocused'
+import { useWindowFocused, useAlRecuperarFoco } from '../../shared/useWindowFocused'
 import { useT } from '../../i18n/t'
 
 export function VmListPage () {
@@ -63,6 +63,10 @@ export function VmListPage () {
     queryFn: () => vmsApi.list({ limit: 100 }),
     refetchInterval: enfocado ? REFRESCO_ESTADO_MS : false
   })
+
+  // Al volver de otra ventana, ponerse al día YA en vez de esperar el próximo
+  // intervalo: se vuelve justamente para ver si algo cambió.
+  useAlRecuperarFoco(() => { void qc.invalidateQueries({ queryKey: qk.vms }) })
 
   const invalidate = () => qc.invalidateQueries({ queryKey: qk.vms })
   const onError = (e: unknown) => setError(errorMessage(e, t('vms.errors.actionFailed')))
