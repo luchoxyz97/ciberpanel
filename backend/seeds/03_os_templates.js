@@ -19,6 +19,21 @@ const config = require('../src/config')
  * host donde todavia no se bajaron las imagenes no ensucia el catalogo con
  * entradas rotas. Es idempotente -- reejecutarlo actualiza los metadatos sin
  * duplicar filas ni desasociar VMs ya creadas.
+ *
+ * ------------------------------------------------------------------------
+ * DONDE SE OFRECE CADA UNA: SOLO AL DAR DE ALTA
+ * ------------------------------------------------------------------------
+ *
+ * `en_gratis` / `en_paga` viajan en el INSERT y NO en el UPDATE, y la asimetria
+ * es el punto. Sin ellas, una instalacion nueva queda con cinco plantillas que
+ * ningun cliente puede pedir hasta que alguien vaya a marcarlas a mano --- que es
+ * exactamente el paso que se olvida. Pero pisarlas al reejecutar el seed seria
+ * peor: le borraria a quien administra la decision que tomo desde el panel, que
+ * es donde esa decision tiene que vivir.
+ *
+ * El reparto de arranque es el del producto: Linux en las dos clases, Windows
+ * solo en la paga --- una licencia y 40 GB de disco por sesion gratis no cierran.
+ * Se cambia desde Plantillas y el seed no lo vuelve a tocar.
  */
 
 const TEMPLATES = [
@@ -30,7 +45,9 @@ const TEMPLATES = [
     min_disk_gb: 10,
     min_memory_mb: 1024,
     default_user: 'ubuntu',
-    provisioner: 'cloud-init'
+    provisioner: 'cloud-init',
+    en_gratis: true,
+    en_paga: true
   },
   {
     name: 'Debian 13',
@@ -40,7 +57,9 @@ const TEMPLATES = [
     min_disk_gb: 10,
     min_memory_mb: 1024,
     default_user: 'debian',
-    provisioner: 'cloud-init'
+    provisioner: 'cloud-init',
+    en_gratis: true,
+    en_paga: true
   },
   {
     name: 'AlmaLinux 10',
@@ -50,7 +69,9 @@ const TEMPLATES = [
     min_disk_gb: 10,
     min_memory_mb: 1024,
     default_user: 'almalinux',
-    provisioner: 'cloud-init'
+    provisioner: 'cloud-init',
+    en_gratis: true,
+    en_paga: true
   },
   {
     name: 'Windows Server 2022',
@@ -63,7 +84,9 @@ const TEMPLATES = [
     min_memory_mb: 2048,
     default_user: 'Administrator',
     provisioner: 'cloudbase-init',
-    windows_branch: 'server'
+    windows_branch: 'server',
+    en_gratis: false,
+    en_paga: true
   },
   {
     name: 'Windows 10 Enterprise LTSC 2021',
@@ -77,7 +100,9 @@ const TEMPLATES = [
     // Rama CLIENTE: la cuenta Administrator integrada llega DESHABILITADA porque
     // `capisp.dll::DisableAdministratorIfApplicable` la apaga en cada
     // `specialize`. Ver la migracion 20260809000003_rama_windows_plantillas.
-    windows_branch: 'client'
+    windows_branch: 'client',
+    en_gratis: false,
+    en_paga: true
   }
 ]
 
@@ -108,9 +133,11 @@ exports.seed = async function seed (knex) {
 
     const existing = await knex('os_templates').where({ name: tpl.name }).first()
     if (existing) {
+      // Sin las marcas: ver la nota de arriba. Reejecutar el seed actualiza
+      // metadatos, no decisiones de catalogo.
       await knex('os_templates').where({ id: existing.id }).update({ ...row, updated_at: knex.fn.now() })
     } else {
-      await knex('os_templates').insert(row)
+      await knex('os_templates').insert({ ...row, en_gratis: tpl.en_gratis, en_paga: tpl.en_paga })
     }
     registered.push(tpl.name)
   }

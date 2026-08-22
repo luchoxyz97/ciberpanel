@@ -607,7 +607,12 @@ async function publish (vm, opciones, buildId) {
       min_memory_mb: opciones.min_memory_mb,
       default_user: opciones.default_user || null,
       provisioner: opciones.provisioner,
-      enabled: opciones.enabled !== false
+      enabled: opciones.enabled !== false,
+      // `=== true` y no `!== false`: el default de estas dos es NO ofrecerse.
+      // Una imagen recien publicada que aparece sola en el catalogo del cliente
+      // es exactamente lo que la migracion que las creo quiso evitar.
+      en_gratis: opciones.en_gratis === true,
+      en_paga: opciones.en_paga === true
     }
 
     let templateId = opciones.replace_template_id || null

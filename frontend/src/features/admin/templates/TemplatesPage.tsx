@@ -26,11 +26,45 @@ import { Trans } from '../../../i18n/Trans'
 const EMPTY = {
   name: '', os_family: 'linux', os_variant: '', image_path: '',
   min_disk_gb: '10', min_memory_mb: '1024', default_user: '',
-  provisioner: 'cloud-init', windows_branch: '', enabled: true
+  provisioner: 'cloud-init', windows_branch: '', enabled: true,
+  // Las dos arrancan apagadas, igual que el default de la columna: una imagen
+  // recién dada de alta no se ofrece hasta que alguien lo decide.
+  en_gratis: false, en_paga: false
 }
 
 const OS_ICON: Record<string, string> = {
   ubuntu: '🟠', debian: '🔴', almalinux: '🔵', win2k22: '🪟', win10: '🪟'
+}
+
+/**
+ * Dónde se ofrece una imagen: las dos casillas que son LA compuerta del ciber.
+ *
+ * Vive suelto y no adentro de la tarjeta porque se usa en tres lugares —el
+ * listado, el alta y la publicación— y son la misma pregunta. Duplicar el par
+ * de interruptores es duplicar la explicación de qué significa que las dos
+ * estén apagadas, que es lo único que hay que entender acá.
+ */
+export function DondeSeOfrece ({ enGratis, enPaga, disabled, onChange }: {
+  enGratis: boolean
+  enPaga: boolean
+  disabled?: boolean
+  onChange: (campo: 'en_gratis' | 'en_paga', valor: boolean) => void
+}) {
+  const tr = useT()
+  return (
+    <Stack direction="row" spacing={2}>
+      <FormControlLabel
+        control={<Switch size="small" checked={enGratis} disabled={disabled}
+          onChange={(e) => onChange('en_gratis', e.target.checked)} />}
+        label={<Typography variant="caption">{tr('templates.offeredFree')}</Typography>}
+      />
+      <FormControlLabel
+        control={<Switch size="small" checked={enPaga} disabled={disabled}
+          onChange={(e) => onChange('en_paga', e.target.checked)} />}
+        label={<Typography variant="caption">{tr('templates.offeredPaid')}</Typography>}
+      />
+    </Stack>
+  )
 }
 
 export function TemplatesPage () {
@@ -86,7 +120,12 @@ export function TemplatesPage () {
       // `null` y no `undefined`: en un PATCH hay que poder BORRAR la rama, y
       // `undefined` desaparece al serializar el JSON.
       windows_branch: form.windows_branch || null,
-      enabled: form.enabled
+      enabled: form.enabled,
+      // Antes no viajaban, así que crear desde este diálogo dejaba la imagen sin
+      // ofrecerse en ninguna clase y había que ir a buscar los interruptores de
+      // la tarjeta para terminar el alta.
+      en_gratis: form.en_gratis,
+      en_paga: form.en_paga
     }
   }
 
@@ -104,7 +143,7 @@ export function TemplatesPage () {
     mutationFn: ({ id, campo, valor }: { id: number, campo: 'en_gratis' | 'en_paga', valor: boolean }) =>
       templatesApi.update(id, { [campo]: valor }),
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.templates }),
-    onError: (e) => setError(errorMessage(e, 'No se pudo cambiar dónde se ofrece'))
+    onError: (e) => setError(errorMessage(e, tr('templates.offeredFailed')))
   })
 
   const toggleMutation = useMutation({
@@ -120,7 +159,8 @@ export function TemplatesPage () {
       name: t.name, os_family: t.os_family, os_variant: t.os_variant || '', image_path: t.image_path,
       min_disk_gb: String(t.min_disk_gb), min_memory_mb: String(t.min_memory_mb),
       default_user: t.default_user || '', provisioner: t.provisioner,
-      windows_branch: t.windows_branch || '', enabled: t.enabled
+      windows_branch: t.windows_branch || '', enabled: t.enabled,
+      en_gratis: Boolean(t.en_gratis), en_paga: Boolean(t.en_paga)
     })
     setError(null)
     setOpen(true)
@@ -206,18 +246,19 @@ export function TemplatesPage () {
                     haya cargado tiempo, y una imagen sin ninguna marca existe
                     pero no la ve ningún cliente — que es lo que hace falta
                     mientras se está armando. */}
-                <Stack direction="row" spacing={2} sx={{ mt: 1 }}>
-                  <FormControlLabel
-                    control={<Switch size="small" checked={Boolean(t.en_gratis)} disabled={!canWrite}
-                      onChange={(e) => ofrecerMutation.mutate({ id: t.id, campo: 'en_gratis', valor: e.target.checked })} />}
-                    label={<Typography variant="caption">Gratis</Typography>}
+                <Box sx={{ mt: 1 }}>
+                  <DondeSeOfrece
+                    enGratis={Boolean(t.en_gratis)} enPaga={Boolean(t.en_paga)} disabled={!canWrite}
+                    onChange={(campo, valor) => ofrecerMutation.mutate({ id: t.id, campo, valor })}
                   />
-                  <FormControlLabel
-                    control={<Switch size="small" checked={Boolean(t.en_paga)} disabled={!canWrite}
-                      onChange={(e) => ofrecerMutation.mutate({ id: t.id, campo: 'en_paga', valor: e.target.checked })} />}
-                    label={<Typography variant="caption">Paga</Typography>}
-                  />
-                </Stack>
+                  {/* Sin ninguna marca la imagen existe y no la pide nadie. Es un
+                      estado legítimo —una que se está probando— y también el que
+                      queda por olvido, así que se dice en vez de suponerse. */}
+                  {!t.en_gratis && !t.en_paga && (
+                    <Chip size="small" color="warning" variant="outlined" sx={{ mt: 0.5 }}
+                      label={tr('templates.offeredNowhere')} />
+                  )}
+                </Box>
 
                 <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
                   <Chip size="small" variant="outlined" label={tr('templates.minDisk', { gb: t.min_disk_gb })} />
@@ -252,7 +293,7 @@ export function TemplatesPage () {
                       <Switch size="small" checked={t.enabled} disabled={toggleMutation.isPending}
                         onChange={(e) => toggleMutation.mutate({ id: t.id, enabled: e.target.checked })} />
                     }
-                    label={<Typography variant="caption">{t.enabled ? 'Disponible' : 'Oculta'}</Typography>}
+                    label={<Typography variant="caption">{tr(t.enabled ? 'templates.listed' : 'templates.hidden')}</Typography>}
                   />
                 )}
               </CardContent>
@@ -335,6 +376,16 @@ export function TemplatesPage () {
             <Grid size={{ xs: 12, sm: 6 }}>
               <TextField fullWidth type="number" label={tr('templates.minMemoryMb')} value={form.min_memory_mb}
                 onChange={(e) => setForm({ ...form, min_memory_mb: e.target.value })} />
+            </Grid>
+            <Grid size={12}>
+              <Typography variant="subtitle2">{tr('templates.offeredIn')}</Typography>
+              <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                {tr('templates.offeredInHint')}
+              </Typography>
+              <DondeSeOfrece
+                enGratis={form.en_gratis} enPaga={form.en_paga}
+                onChange={(campo, valor) => setForm({ ...form, [campo]: valor })}
+              />
             </Grid>
           </Grid>
         </DialogContent>

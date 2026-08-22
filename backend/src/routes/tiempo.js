@@ -54,13 +54,23 @@ router.get('/bloques', asyncHandler(async (_req, res) => {
  * es una decision de quien administra el negocio.
  *
  * ------------------------------------------------------------------------
- * NADA SE BORRA DE VERDAD
+ * SE BORRA SI NUNCA SE VENDIO, Y SI NO SE APAGA
  * ------------------------------------------------------------------------
  *
- * Un bloque no se elimina: se apaga con `enabled`. `payments.bloque_id` apunta a
- * el, y borrar la fila dejaria pagos historicos sin poder decir que se vendio.
- * Apagado desaparece del catalogo del cliente --- que es todo lo que se pretende
- * al "borrarlo" --- y el historial sigue siendo legible.
+ * `payments.bloque_id` apunta a estas filas, asi que borrar una que ya se vendio
+ * dejaria pagos historicos sin poder decir QUE se vendio. Pero un paquete que
+ * nunca se vendio no le debe nada al historial: ahi el borrado logico solo
+ * acumula basura en una pantalla que se mira desde el telefono.
+ *
+ * Entonces la regla la decide el DATO y no una politica fija: sin pagos que lo
+ * referencien se borra la fila; con al menos uno se rechaza con 409 y el conteo,
+ * para que la pantalla pueda ofrecer apagarlo --- que desaparece del catalogo del
+ * cliente, que es todo lo que se pretende al "borrarlo", y deja el historial
+ * legible.
+ *
+ * El 409 lleva `vendido` en los detalles a proposito: "no se puede" a secas
+ * obliga a adivinar, y "ya se vendio 3 veces" es la razon Y el argumento para
+ * apagarlo en su lugar.
  */
 const bloqueSchema = z.object({
   nombre: z.string().min(1).max(64),
@@ -109,6 +119,43 @@ router.patch('/bloques/:id', authorize('settings.manage'), validate(nonEmptyPatc
 
   const fila = await db('bloques_de_tiempo').where({ id }).first()
   return ok(res, { ...fila, precio: Number(fila.precio), enabled: Boolean(fila.enabled) })
+}))
+
+/**
+ * Borrar un paquete, si el historial lo permite. Ver la doctrina de arriba.
+ *
+ * El conteo y el `del()` van en una transaccion: entre "no tiene pagos" y "lo
+ * borro" cabe un checkout que ya eligio este bloque, y el `FOREIGN KEY` lo
+ * frenaria con un error de motor en vez de con este 409.
+ */
+router.delete('/bloques/:id', authorize('settings.manage'), asyncHandler(async (req, res) => {
+  const id = Number(req.params.id)
+
+  const borrado = await db.transaction(async (trx) => {
+    const fila = await trx('bloques_de_tiempo').where({ id }).forUpdate().first()
+    if (!fila) throw ApiError.notFound(`No existe el bloque ${id}`)
+
+    const [{ vendido }] = await trx('payments').where({ bloque_id: id }).count({ vendido: '*' })
+    if (Number(vendido) > 0) {
+      throw ApiError.conflict(
+        `Este paquete ya se vendió ${vendido} ${Number(vendido) === 1 ? 'vez' : 'veces'}: no se puede borrar sin dejar esos pagos sin explicación. Apagalo y desaparece del catálogo.`,
+        { vendido: Number(vendido) }
+      )
+    }
+
+    await trx('bloques_de_tiempo').where({ id }).del()
+    return fila
+  })
+
+  // Con la fila entera adentro: es lo UNICO que va a quedar de este paquete.
+  await audit.record(req, {
+    action: 'bloque.delete',
+    targetType: 'bloque',
+    targetId: id,
+    details: { nombre: borrado.nombre, minutos: borrado.minutos, precio: Number(borrado.precio) }
+  })
+
+  return ok(res, { id })
 }))
 
 /* --- Codigos de tiempo --------------------------------------------------- */

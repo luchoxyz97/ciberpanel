@@ -29,7 +29,6 @@ interface Clase {
   max_vcpus: number
   max_memoria_mb: number
   minutos_por_sesion: number
-  permite_windows: boolean
   permite_extender: boolean
   acredita_sobrante: boolean
   enabled: boolean
@@ -77,7 +76,6 @@ function ClaseForm ({ clase, onError, onSaved }: {
         max_vcpus: Number(form.max_vcpus),
         max_memoria_mb: Number(form.max_memoria_mb),
         minutos_por_sesion: Number(form.minutos_por_sesion),
-        permite_windows: form.permite_windows,
         permite_extender: form.permite_extender,
         enabled: form.enabled
       }
@@ -121,11 +119,11 @@ function ClaseForm ({ clase, onError, onSaved }: {
       </Grid>
 
       <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
-        <FormControlLabel
-          control={<Switch size="small" checked={form.permite_windows}
-            onChange={(e) => setForm({ ...form, permite_windows: e.target.checked })} />}
-          label={<Typography variant="body2">Permite Windows</Typography>}
-        />
+        {/* No hay interruptor de Windows acá, y no es un olvido: la compuerta
+            es la IMAGEN, no la clase. Cada plantilla dice en qué clase se
+            ofrece con `en_gratis` / `en_paga`, que es lo que reemplazó a
+            `clases_de_servicio.permite_windows` y a `users.windows_habilitado`
+            — tres lugares para la misma pregunta. Se administra en Plantillas. */}
         <FormControlLabel
           control={<Switch size="small" checked={form.permite_extender}
             onChange={(e) => setForm({ ...form, permite_extender: e.target.checked })} />}

@@ -227,7 +227,7 @@ El corazón del producto. `/mia` es lo único que consulta la pantalla del clien
 
 ### 3.6 Tiempo y paquetes — `/tiempo`
 
-`/bloques` es el catálogo del cliente (sólo los activos); `/bloques/todos` es el ABM y trae también los apagados. Un paquete **no se borra**: se apaga, porque `payments.bloque_id` apunta a esas filas y borrarlas dejaría pagos históricos sin poder decir qué se vendió.
+`/bloques` es el catálogo del cliente (sólo los activos); `/bloques/todos` es el ABM y trae también los apagados. Un paquete **se borra sólo si nunca se vendió**: `payments.bloque_id` apunta a esas filas, así que con al menos un pago asociado el `DELETE` responde `409` con `vendido` en los detalles y hay que apagarlo —que es lo que desaparece del catálogo del cliente y deja el historial legible.
 
 | | Endpoint | Permiso |
 |---|---|---|
@@ -235,6 +235,7 @@ El corazón del producto. `/mia` es lo único que consulta la pantalla del clien
 | ✅ | `GET /tiempo/bloques/todos` | `settings.manage` |
 | ✅ | `POST /tiempo/bloques` | `settings.manage` |
 | ✅ | `PATCH /tiempo/bloques/:id` | `settings.manage` |
+| ✅ | `DELETE /tiempo/bloques/:id` | `settings.manage` |
 | ✅ | `GET /tiempo/saldo` | autenticado |
 | ✅ | `POST /tiempo/codigos/canjear` | autenticado |
 | ✅ | `GET /tiempo/codigos` | `settings.manage` |

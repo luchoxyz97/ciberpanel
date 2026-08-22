@@ -5,6 +5,7 @@ import {
   Typography, Alert, MenuItem, LinearProgress, Grid2 as Grid, Chip, Box
 } from '@mui/material'
 import { templatesApi, hostApi, type WindowsEdition } from '../../../api/endpoints'
+import { DondeSeOfrece } from './TemplatesPage'
 import { CATALOGO_STALE_MS } from '../../../app/queryClient'
 import { errorMessage } from '../../../shared/errorMessage'
 import { ErrorAlert } from '../../../shared/ErrorAlert'
@@ -38,6 +39,10 @@ export function BuildWindowsDialog ({ open, onClose, onStarted }: {
   const [clave, setClave] = useState('')
   const [nombre, setNombre] = useState('')
   const [form, setForm] = useState(DEFAULTS)
+  // Se decide al lanzar y no al final: esto tarda cuarenta minutos y el diálogo
+  // está pensado para cerrarse e irse. La decisión viaja con el pedido y la
+  // publicación encadenada la aplica sola.
+  const [ofrecer, setOfrecer] = useState({ en_gratis: false, en_paga: false })
 
   const biblioteca = useQuery({
     queryKey: qk.hostIsos, queryFn: hostApi.isos, enabled: open, staleTime: CATALOGO_STALE_MS
@@ -70,7 +75,9 @@ export function BuildWindowsDialog ({ open, onClose, onStarted }: {
       product_key: clave || undefined,
       vcpus: Number(form.vcpus),
       memory_mb: Number(form.memory_mb),
-      disk_gb: Number(form.disk_gb)
+      disk_gb: Number(form.disk_gb),
+      en_gratis: ofrecer.en_gratis,
+      en_paga: ofrecer.en_paga
     }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.templateBuilds })
@@ -179,6 +186,17 @@ export function BuildWindowsDialog ({ open, onClose, onStarted }: {
                 onChange={(e) => setForm({ ...form, disk_gb: e.target.value })} />
             </Grid>
           </Grid>
+
+          <Box>
+            <Typography variant="subtitle2">{t('templates.offeredIn')}</Typography>
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+              {t('templates.offeredInHint')}
+            </Typography>
+            <DondeSeOfrece
+              enGratis={ofrecer.en_gratis} enPaga={ofrecer.en_paga}
+              onChange={(campo, valor) => setOfrecer({ ...ofrecer, [campo]: valor })}
+            />
+          </Box>
 
           <Alert severity="info">{t('templates.build.whatHappens')}</Alert>
         </Stack>

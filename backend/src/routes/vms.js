@@ -171,6 +171,12 @@ const publishTemplateSchema = z.object({
   min_memory_mb: z.number().int().min(256),
   default_user: z.string().max(64).nullable().optional(),
   enabled: z.boolean().optional(),
+  // En que clase se ofrece la imagen publicada. Se pregunta ACA y no despues
+  // porque la conversion tarda minutos y quien la lanzo ya se fue: si la
+  // decision no viaja con el pedido, la imagen aterriza sin ofrecerse a nadie y
+  // hay que acordarse de volver a la pantalla a marcarla.
+  en_gratis: z.boolean().optional(),
+  en_paga: z.boolean().optional(),
   // Republicar: escribe un archivo NUEVO y le cambia el `image_path` a esta
   // fila. El archivo anterior no se toca, porque las VMs ya creadas cuelgan de el.
   replace_template_id: z.number().int().min(1).nullable().optional()

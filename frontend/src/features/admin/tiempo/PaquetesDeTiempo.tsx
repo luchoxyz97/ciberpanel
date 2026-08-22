@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Alert, Box, Button, Card, CardContent, Chip, Divider, IconButton, Stack, Switch,
+  Alert, Box, Button, Card, CardContent, Chip, Divider, IconButton, InputAdornment, Stack, Switch,
   Table, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography
 } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
 import SaveIcon from '@mui/icons-material/SaveOutlined'
+import DeleteIcon from '@mui/icons-material/DeleteOutline'
 import { apiRequest } from '../../../api/client'
+import { ApiError } from '../../../api/ApiError'
 import { errorMessage } from '../../../shared/errorMessage'
 import { tiempoLegible } from '../../../shared/Reloj'
+import { ConfirmDialog } from '../../../components/ConfirmDialog'
 import { CodigosDeTiempo } from './CodigosDeTiempo'
 import { useT } from '../../../i18n/t'
 
@@ -37,13 +40,20 @@ import { useT } from '../../../i18n/t'
  * que se desincroniza el día que alguien cambia el precio y se olvida.
  *
  * ------------------------------------------------------------------------
- * NO HAY BOTÓN DE BORRAR
+ * EL BOTÓN DE BORRAR LO DECIDE EL HISTORIAL, NO UNA POLÍTICA
  * ------------------------------------------------------------------------
  *
- * Hay un interruptor. `payments.bloque_id` apunta a estas filas: borrar una
- * dejaría pagos históricos sin poder decir qué se vendió. Apagado desaparece del
- * catálogo del cliente —que es todo lo que se quiere al «borrarlo»— y el
- * historial sigue siendo legible.
+ * `payments.bloque_id` apunta a estas filas, así que borrar un paquete ya
+ * vendido dejaría pagos históricos sin poder decir qué se vendió. Pero uno que
+ * nunca se vendió no le debe nada al historial, y obligarlo a quedarse apagado
+ * para siempre sólo acumula filas muertas en una tabla que se mira desde el
+ * teléfono.
+ *
+ * Entonces el botón está siempre y el backend decide: sin ventas borra de
+ * verdad; con ventas devuelve 409 y el conteo, y este diálogo cambia solo —
+ * explica cuántas veces se vendió y el botón pasa a «Ocultarlo», que es el
+ * interruptor de siempre. Un paquete apagado desaparece del catálogo del
+ * cliente, que es todo lo que se quiere al «borrarlo».
  */
 
 interface Bloque {
@@ -57,16 +67,38 @@ interface Bloque {
 
 const NUEVO = { nombre: '', minutos: '', precio: '' }
 
+/** Cómo se dibuja la plata, tal como lo dejó configurado «Cómo se cobra». */
+export interface Moneda { etiqueta: string, posicion: 'prefix' | 'suffix' }
+
 export function PaquetesDeTiempo ({ onError }: { onError: (m: string) => void }) {
   const t = useT()
   const qc = useQueryClient()
   const [nuevo, setNuevo] = useState({ ...NUEVO })
   const [abierto, setAbierto] = useState(false)
+  const [aBorrar, setABorrar] = useState<Bloque | null>(null)
+  // Cuántas veces se vendió el paquete que se quiso borrar. `null` mientras no
+  // se sabe; con un número, el diálogo deja de ofrecer borrar y ofrece apagar.
+  const [vendido, setVendido] = useState<number | null>(null)
 
   const query = useQuery({
     queryKey: ['bloques', 'todos'],
     queryFn: () => apiRequest<Bloque[]>('/tiempo/bloques/todos')
   })
+
+  /*
+    La etiqueta de la moneda sale de la MISMA consulta que usa «Cómo se cobra»,
+    con la misma clave: es una sola petición para las dos tarjetas, y cambiar
+    ahí el símbolo se ve acá sin recargar. No es decorativo — un precio sin
+    moneda al lado no se distingue de una cantidad de minutos.
+  */
+  const ajustes = useQuery({
+    queryKey: ['pagos', 'ajustes'],
+    queryFn: () => apiRequest<{ currency: string, currency_position: 'prefix' | 'suffix' }>('/payments/settings')
+  })
+  const moneda: Moneda = {
+    etiqueta: ajustes.data?.currency || '$',
+    posicion: ajustes.data?.currency_position || 'prefix'
+  }
 
   const refrescar = () => {
     qc.invalidateQueries({ queryKey: ['bloques'] })
@@ -84,6 +116,32 @@ export function PaquetesDeTiempo ({ onError }: { onError: (m: string) => void })
     onSuccess: () => { setNuevo({ ...NUEVO }); setAbierto(false); refrescar() },
     onError: (e) => onError(errorMessage(e, t('admin.packs.createFailed')))
   })
+
+  const borrar = useMutation({
+    mutationFn: (b: Bloque) => apiRequest<{ id: number }>(`/tiempo/bloques/${b.id}`, { method: 'DELETE' }),
+    onSuccess: () => { cerrarBorrado(); refrescar() },
+    onError: (e) => {
+      // El 409 no es un fallo que haya que gritar: es la respuesta esperada para
+      // un paquete que ya se vendió. En vez del cartel rojo de arriba, el mismo
+      // diálogo se convierte en la oferta de apagarlo.
+      if (e instanceof ApiError && e.status === 409) {
+        const d = e.details as { vendido?: number } | undefined
+        setVendido(typeof d?.vendido === 'number' ? d.vendido : 0)
+        return
+      }
+      cerrarBorrado()
+      onError(errorMessage(e, t('admin.packs.deleteFailed')))
+    }
+  })
+
+  const ocultar = useMutation({
+    mutationFn: (b: Bloque) =>
+      apiRequest<Bloque>(`/tiempo/bloques/${b.id}`, { method: 'PATCH', body: { enabled: false } }),
+    onSuccess: () => { cerrarBorrado(); refrescar() },
+    onError: (e) => { cerrarBorrado(); onError(errorMessage(e, t('admin.packs.saveFailed'))) }
+  })
+
+  function cerrarBorrado () { setABorrar(null); setVendido(null) }
 
   const puedeCrear = nuevo.nombre.trim() !== '' && Number(nuevo.minutos) > 0 && nuevo.precio !== ''
 
@@ -142,7 +200,8 @@ export function PaquetesDeTiempo ({ onError }: { onError: (m: string) => void })
             </TableHead>
             <TableBody>
               {(query.data || []).map((b) => (
-                <FilaDeBloque key={b.id} bloque={b} onError={onError} onSaved={refrescar} />
+                <FilaDeBloque key={b.id} bloque={b} moneda={moneda} onError={onError}
+                  onSaved={refrescar} onBorrar={() => { setVendido(null); setABorrar(b) }} />
               ))}
             </TableBody>
           </Table>
@@ -155,14 +214,31 @@ export function PaquetesDeTiempo ({ onError }: { onError: (m: string) => void })
         <Divider sx={{ my: 3 }} />
         <CodigosDeTiempo onError={onError} />
       </CardContent>
+
+      {/* Un solo diálogo con dos caras. La segunda no se pide: la trae el 409
+          del backend, que es el único que sabe si este paquete se vendió. */}
+      <ConfirmDialog
+        open={Boolean(aBorrar)}
+        title={vendido === null ? t('admin.packs.deleteTitle') : t('admin.packs.hideTitle')}
+        destructive={vendido === null}
+        confirmLabel={vendido === null ? t('common.actions.delete') : t('admin.packs.hideAction')}
+        loading={borrar.isPending || ocultar.isPending}
+        message={vendido === null
+          ? <>{t('admin.packs.deleteBody')} <b>{aBorrar?.nombre}</b>{t('admin.packs.deleteTail')}</>
+          : t('admin.packs.soldBody', { nombre: aBorrar?.nombre || '', veces: vendido })}
+        onConfirm={() => (vendido === null ? borrar.mutate(aBorrar!) : ocultar.mutate(aBorrar!))}
+        onClose={cerrarBorrado}
+      />
     </Card>
   )
 }
 
-function FilaDeBloque ({ bloque, onError, onSaved }: {
+function FilaDeBloque ({ bloque, moneda, onError, onSaved, onBorrar }: {
   bloque: Bloque
+  moneda: Moneda
   onError: (m: string) => void
   onSaved: () => void
+  onBorrar: () => void
 }) {
   const t = useT()
   const [form, setForm] = useState({
@@ -191,23 +267,36 @@ function FilaDeBloque ({ bloque, onError, onSaved }: {
     minutos !== bloque.minutos ||
     precio !== bloque.precio
 
+  /*
+    Con borde y no `variant="standard"`. El subrayado tenue era honesto sobre la
+    jerarquía visual y mentía sobre lo único que importa acá: que estos números
+    SE EDITAN. Más de una vez se buscó dónde cambiar el precio de una hora
+    mirando justo el campo donde se cambia.
+  */
+  const adorno = moneda.posicion === 'prefix'
+    ? { startAdornment: <InputAdornment position="start">{moneda.etiqueta}</InputAdornment> }
+    : { endAdornment: <InputAdornment position="end">{moneda.etiqueta}</InputAdornment> }
+
   return (
     <TableRow sx={{ opacity: bloque.enabled ? 1 : 0.5 }}>
-      <TableCell sx={{ minWidth: 140 }}>
-        <TextField variant="standard" fullWidth value={form.nombre}
+      <TableCell sx={{ minWidth: 160 }}>
+        <TextField size="small" fullWidth value={form.nombre}
           onChange={(e) => setForm({ ...form, nombre: e.target.value })} />
       </TableCell>
-      <TableCell align="right" sx={{ minWidth: 120 }}>
-        <TextField variant="standard" value={form.minutos}
+      <TableCell align="right" sx={{ minWidth: 130 }}>
+        <TextField size="small" value={form.minutos}
           slotProps={{ htmlInput: { inputMode: 'numeric', style: { textAlign: 'right' } } }}
           onChange={(e) => setForm({ ...form, minutos: e.target.value.replace(/\D/g, '') })} />
         <Typography variant="caption" color="text.secondary" display="block">
           {tiempoLegible(minutos * 60)}
         </Typography>
       </TableCell>
-      <TableCell align="right" sx={{ minWidth: 100 }}>
-        <TextField variant="standard" value={form.precio}
-          slotProps={{ htmlInput: { inputMode: 'decimal', style: { textAlign: 'right' } } }}
+      <TableCell align="right" sx={{ minWidth: 140 }}>
+        <TextField size="small" value={form.precio}
+          slotProps={{
+            input: adorno,
+            htmlInput: { inputMode: 'decimal', style: { textAlign: 'right' } }
+          }}
           onChange={(e) => setForm({ ...form, precio: e.target.value.replace(/[^\d.]/g, '') })} />
       </TableCell>
       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
@@ -219,19 +308,28 @@ function FilaDeBloque ({ bloque, onError, onSaved }: {
         <Switch size="small" checked={bloque.enabled} disabled={guardar.isPending}
           onChange={(e) => guardar.mutate({ enabled: e.target.checked })} />
       </TableCell>
-      <TableCell align="right">
-        {/* Aparece sólo con cambios sin guardar: un botón siempre presente en
-            cada fila es ruido, y peor, no distingue la fila que está editada. */}
-        {sucio && (
-          <Tooltip title={t('common.actions.save')}>
-            <span>
-              <IconButton size="small" color="primary" disabled={guardar.isPending || minutos <= 0}
-                onClick={() => guardar.mutate({ nombre: form.nombre, minutos, precio })}>
-                <SaveIcon fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
-        )}
+      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+        {/*
+          El botón está SIEMPRE, apagado mientras no haya nada que guardar. Antes
+          aparecía sólo con la fila sucia, y el efecto era el contrario al
+          buscado: quien no sabía que existía tampoco descubría que la tabla se
+          editaba, porque el botón no estaba ahí para insinuarlo.
+        */}
+        <Tooltip title={t('common.actions.save')}>
+          <span>
+            <IconButton size="small" color="primary" disabled={!sucio || guardar.isPending || minutos <= 0}
+              onClick={() => guardar.mutate({ nombre: form.nombre, minutos, precio })}>
+              <SaveIcon fontSize="small" />
+            </IconButton>
+          </span>
+        </Tooltip>
+        <Tooltip title={t('common.actions.delete')}>
+          <span>
+            <IconButton size="small" disabled={guardar.isPending} onClick={onBorrar}>
+              <DeleteIcon fontSize="small" />
+            </IconButton>
+          </span>
+        </Tooltip>
       </TableCell>
     </TableRow>
   )

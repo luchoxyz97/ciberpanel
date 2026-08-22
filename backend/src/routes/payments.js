@@ -382,7 +382,7 @@ router.get('/methods', authorize('payments.create'), asyncHandler(async (req, re
 }))
 
 router.post('/', authorize('payments.create'), validate(crearSchema), asyncHandler(async (req, res) => {
-  const s = await billing.getSettings()
+  const s = await db('billing_settings').where({ id: 1 }).first()
 
   // ANTES de `assertConfigured()`, y el orden importa: con la pasarela apagada a
   // proposito, "falta MP_ACCESS_TOKEN en el backend" no solo es un detalle de

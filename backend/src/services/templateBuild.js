@@ -74,7 +74,7 @@ async function edicionesDisponibles (isoFilename) {
  * Lanza el armado. Devuelve la fila de `template_builds` para que la pantalla se
  * enganche a la barra.
  */
-async function iniciarBuildWindows ({ actorId, isoFilename, index, productKey, nombre, vcpus, memoryMb, diskGb }) {
+async function iniciarBuildWindows ({ actorId, isoFilename, index, productKey, nombre, vcpus, memoryMb, diskGb, enGratis, enPaga }) {
   // Se incluye `instalando`: dos VMs de armado a la vez son 16 vCPU y 16 GB de
   // este host, y ademas la segunda tendria que esperar igual a que la primera
   // libere el turno de conversion.
@@ -171,6 +171,11 @@ async function iniciarBuildWindows ({ actorId, isoFilename, index, productKey, n
         edition_id: descripcion.edition_id,
         rama: descripcion.rama,
         virtio_dir: descripcion.virtio_dir,
+        // Donde se va a ofrecer la imagen cuando este lista. Viaja en los
+        // params y no se pregunta al final porque el armado dura cuarenta
+        // minutos y quien lo lanzo hace rato que cerro el dialogo.
+        en_gratis: enGratis === true,
+        en_paga: enPaga === true,
         // La clave NO se guarda: es publica, pero guardarla convierte a la fila
         // en un lugar donde buscar claves y no aporta nada -- se vuelve a deducir
         // de la edicion.
@@ -267,7 +272,9 @@ async function encadenarPublicacion (build, vm) {
     min_disk_gb: sugerido.min_disk_gb,
     min_memory_mb: sugerido.min_memory_mb,
     default_user: sugerido.default_user,
-    enabled: true
+    enabled: true,
+    en_gratis: params.en_gratis === true,
+    en_paga: params.en_paga === true
   }
 
   await db('template_builds').where({ id: build.id }).update({

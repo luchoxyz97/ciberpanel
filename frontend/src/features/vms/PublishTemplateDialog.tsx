@@ -5,6 +5,7 @@ import {
   Typography, Alert, MenuItem, LinearProgress, Grid2 as Grid, Box, Switch, FormControlLabel
 } from '@mui/material'
 import { vmsApi, templatesApi, type Vm, type PublishPreflight, type TemplateBuild } from '../../api/endpoints'
+import { DondeSeOfrece } from '../admin/templates/TemplatesPage'
 import { CATALOGO_STALE_MS } from '../../app/queryClient'
 import { errorMessage } from '../../shared/errorMessage'
 import { ErrorAlert } from '../../shared/ErrorAlert'
@@ -40,6 +41,10 @@ export function PublishTemplateDialog ({ vm, open, onClose, onDone }: {
   const [buildId, setBuildId] = useState<number | null>(null)
   const [form, setForm] = useState<Record<string, string>>({})
   const [enabled, setEnabled] = useState(true)
+  // Se pregunta acá y no después de publicar: la conversión tarda minutos, el
+  // diálogo está hecho para cerrarse e irse, y una imagen que aterriza sin
+  // marcas queda esperando que alguien se acuerde de volver a marcarla.
+  const [ofrecer, setOfrecer] = useState({ en_gratis: false, en_paga: false })
   const [reemplazar, setReemplazar] = useState('')
 
   const preview = useQuery<PublishPreflight>({
@@ -91,6 +96,8 @@ export function PublishTemplateDialog ({ vm, open, onClose, onDone }: {
       min_memory_mb: Number(form.min_memory_mb),
       default_user: form.default_user || null,
       enabled,
+      en_gratis: ofrecer.en_gratis,
+      en_paga: ofrecer.en_paga,
       replace_template_id: reemplazar ? Number(reemplazar) : null
     }),
     onSuccess: (b) => { setBuildId(b.id); qc.invalidateQueries({ queryKey: qk.templateBuilds }) },
@@ -213,6 +220,16 @@ export function PublishTemplateDialog ({ vm, open, onClose, onDone }: {
                   <FormControlLabel
                     control={<Switch checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />}
                     label={<Typography variant="body2">{t('templates.publish.enabled')}</Typography>}
+                  />
+                </Grid>
+                <Grid size={12}>
+                  <Typography variant="subtitle2">{t('templates.offeredIn')}</Typography>
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                    {t('templates.offeredInHint')}
+                  </Typography>
+                  <DondeSeOfrece
+                    enGratis={ofrecer.en_gratis} enPaga={ofrecer.en_paga}
+                    onChange={(campo, valor) => setOfrecer({ ...ofrecer, [campo]: valor })}
                   />
                 </Grid>
               </Grid>

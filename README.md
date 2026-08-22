@@ -382,7 +382,7 @@ Tres consecuencias que no son obvias:
 - **El presupuesto no reserva máquinas: reserva lugar para ellas.** Cada VM se
   crea cuando le toca al usuario.
 
-Se administra en **Ajustes → Reparto del hierro**, y como todo lo demás, desde el
+Se administra en **Capacidad → Reserva de recursos**, y como todo lo demás, desde el
 teléfono. Se apoya en `hostCapacity`, que ya separaba «¿puedo seguir
 prometiendo?» de «¿queda lugar de verdad?»; lo que se agregó es que la pregunta
 se haga **por clase** y no sólo global.
@@ -445,7 +445,7 @@ mientras la persona está usando la máquina.
 ## Los códigos de tiempo
 
 Un texto que se canjea por minutos: `MESA47QP` y la persona tiene una hora. Se
-administran en **Ajustes → Paquetes de tiempo**, en la misma tarjeta que los
+administran en **Tiempo y precios → Paquetes de tiempo**, en la misma tarjeta que los
 paquetes — son las dos formas en que entra tiempo a una cuenta, una se vende y la
 otra se regala, y mirarlas juntas es lo que deja ver si la campaña tiene sentido
 contra lo que cobrás.
@@ -758,6 +758,21 @@ Cinco plantillas registradas en `/var/lib/libvirt/templates`. Armar nuevas **se 
 
 Las de Linux son imágenes cloud oficiales (se descargan, no se instalan). Las de Windows se
 arman con instalación desatendida + `sysprep`.
+
+### Dónde se ofrece cada imagen
+
+Cada plantilla dice **en qué clase se ofrece**: `en_gratis` y `en_paga`. Es la
+única compuerta —reemplazó a `clases_de_servicio.permite_windows`, a
+`users.windows_habilitado` y a «que exista una plantilla de esa familia», tres
+lugares para la misma pregunta— y se elige **al crear la imagen**: en el diálogo
+de alta, en «Publicar como plantilla» y en «Armar Windows», además de los dos
+interruptores de cada tarjeta del listado.
+
+Se pregunta al crearla y no después porque publicar tarda minutos y armar un
+Windows tarda cuarenta: quien lo lanzó ya cerró el diálogo. Las dos arrancan
+apagadas a propósito —una imagen a medio armar no se pone en producción sola— y
+por eso el listado marca con un cartel las que quedaron sin ninguna: es un estado
+legítimo mientras se prueba, y también el que queda por olvido.
 
 ### Armar plantillas nuevas, desde el panel
 

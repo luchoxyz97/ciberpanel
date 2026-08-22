@@ -75,7 +75,12 @@ const buildSchema = z.object({
   product_key: z.string().max(64).optional(),
   vcpus: z.number().int().min(1).max(64).optional(),
   memory_mb: z.number().int().min(1024).optional(),
-  disk_gb: z.number().int().min(20).optional()
+  disk_gb: z.number().int().min(20).optional(),
+  // Donde se ofrece la imagen que salga de este armado. Se decide al lanzarlo
+  // porque el armado dura cuarenta minutos: preguntarlo al final seria
+  // preguntarselo a alguien que ya no esta mirando.
+  en_gratis: z.boolean().optional(),
+  en_paga: z.boolean().optional()
 })
 
 const listQuerySchema = z.object({
@@ -154,7 +159,9 @@ router.post('/builds', authorize('templates.write'), validate(buildSchema), asyn
     nombre: b.name,
     vcpus: b.vcpus,
     memoryMb: b.memory_mb,
-    diskGb: b.disk_gb
+    diskGb: b.disk_gb,
+    enGratis: b.en_gratis,
+    enPaga: b.en_paga
   })
 
   await audit.record(req, {
