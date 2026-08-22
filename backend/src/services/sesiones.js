@@ -109,6 +109,26 @@ async function pedir (userId, { clase = 'gratis', templateId = null } = {}) {
     // clase, el usuario y la familia --- para la misma pregunta.
     const imagen = await imagenParaLaClase(filaClase.clave, templateId, trx)
     if (!imagen) {
+      // Antes de dar el mensaje generico, distinguir el caso que se puede
+      // NOMBRAR: la imagen existe y se ofrece, pero no entra en esta clase.
+      // «No hay ninguna maquina disponible» sobre un catalogo que tiene una
+      // publicada manda a buscar el problema al lado equivocado --- y quien
+      // administra el ciber es el unico que puede arreglarlo, subiendo el
+      // tamaño de la clase en «Topes» o publicando una plantilla mas chica.
+      const ofrecida = await trx('os_templates')
+        .where({ enabled: true }).where(columnaDe(filaClase.clave), true)
+        .modify((q) => { if (templateId) q.where('id', templateId) })
+        .orderBy('id').first()
+
+      if (ofrecida) {
+        const falta = []
+        if (ofrecida.min_disk_gb > filaClase.disco_gb) falta.push(`${ofrecida.min_disk_gb} GB de disco y tu sesión da ${filaClase.disco_gb}`)
+        if (ofrecida.min_memory_mb > filaClase.memoria_mb) falta.push(`${Math.round(ofrecida.min_memory_mb / 1024)} GB de memoria y tu sesión da ${Math.round(filaClase.memoria_mb / 1024)}`)
+        if (falta.length) {
+          throw ApiError.conflict(`«${ofrecida.name}» necesita ${falta.join(', y ')}. Avisale a quien administra el ciber.`)
+        }
+      }
+
       throw ApiError.conflict(templateId
         ? 'Esa máquina no está disponible en tu tipo de sesión'
         : 'Todavía no hay ninguna máquina disponible. Probá en un rato.')
@@ -216,11 +236,41 @@ async function entregar (sesion) {
     })
     return db('sesiones').where({ id: sesion.id }).first()
   } catch (err) {
-    // El alta fallo: la sesion vuelve a la cola en vez de morir. Quien la pidio
-    // no tiene por que perder su lugar porque el host tuvo un problema.
     console.error(`[sesion ${sesion.id}] no se pudo entregar la maquina: ${err.message}`)
-    await db('sesiones').where({ id: sesion.id })
-      .update({ estado: 'en_cola', updated_at: db.fn.now() })
+
+    // Volver a la cola vale para un fallo del HOST --- libvirt caido, disco
+    // lleno, un `qemu-img` que se atraganto ---: quien pidio no tiene por que
+    // perder su lugar por eso, y el proximo intento puede andar.
+    //
+    // No vale para un fallo de VALIDACION. Un `ApiError` 4xx dice que el pedido,
+    // tal como esta formulado, no puede salir bien: reintentarlo cada minuto es
+    // dejar al cliente mirando «en cola: 1» hasta que se aburra, con el motivo
+    // enterrado en el log del servidor. Paso el 2026-08-22 con una plantilla de
+    // 80 GB pedida desde la clase gratis, que reparte 20.
+    //
+    // La compuerta de arriba --- `imagenParaLaClase` --- ya no deja que ese caso
+    // llegue hasta aca. Esto es la red: el dia que aparezca otra incompatibilidad
+    // que nadie previo, la sesion termina con su motivo en vez de colgarse.
+    const permanente = err instanceof ApiError && err.status >= 400 && err.status < 500
+    if (!permanente) {
+      await db('sesiones').where({ id: sesion.id })
+        .update({ estado: 'en_cola', updated_at: db.fn.now() })
+      return null
+    }
+
+    // Los minutos vuelven enteros: se descontaron al pedir y la maquina nunca
+    // existio, asi que no se consumio ni uno.
+    await db.transaction(async (trx) => {
+      const min = Number(sesion.minutos_asignados) || 0
+      if (min > 0) await trx('users').where({ id: sesion.user_id }).increment('minutos', min)
+      await trx('sesiones').where({ id: sesion.id }).update({
+        estado: 'terminada',
+        motivo_fin: 'error',
+        minutos_devueltos: min,
+        terminada_at: trx.fn.now(),
+        updated_at: trx.fn.now()
+      })
+    })
     return null
   }
 }
@@ -258,8 +308,29 @@ async function imagenesDeLaClase (clave, trx = db) {
 
 /** Una imagen concreta si se pidio, o la primera disponible si no. */
 async function imagenParaLaClase (clave, templateId, trx = db) {
+  // El tamaño de la clase, que es con lo que se va a crear la VM. Se lee aca y
+  // no se recibe para que la compuerta sea UNA sola: quien elige la imagen es el
+  // unico que puede saber si esa imagen entra.
+  const clase = await trx('clases_de_servicio').where({ clave }).first()
+
   const q = trx('os_templates').where({ enabled: true }).where(columnaDe(clave), true)
   if (templateId) q.where('os_templates.id', templateId)
+
+  // Y que ADEMAS quepa. Una plantilla se publica con los minimos del disco y la
+  // memoria de la VM de la que salio --- 80 GB y 8 GB en la que destapo esto ---
+  // y la clase gratis reparte 20 y 2. Sin este filtro la imagen se ofrece igual,
+  // el pedido entra a la cola, `createVm` la rechaza con «disk_gb debe ser >= 80
+  // para esta plantilla», la sesion vuelve a la cola, y el cliente mira «en cola:
+  // 1» para siempre: el error vive en el log del servidor y nadie se lo cuenta.
+  //
+  // Es el mismo argumento que ya esta escrito unas lineas mas arriba para las
+  // marcas `en_gratis`/`en_paga`, aplicado a la otra mitad de la pregunta. Aquel
+  // dice QUE imagenes se ofrecen; esta, cuales de esas se pueden entregar.
+  if (clase) {
+    q.where('min_disk_gb', '<=', clase.disco_gb)
+     .where('min_memory_mb', '<=', clase.memoria_mb)
+  }
+
   return q.orderBy('id').first()
 }
 
