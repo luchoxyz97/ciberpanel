@@ -45,6 +45,14 @@ const { acumularDesdeYa } = require('./consolePipe')
 const TOPE_EN_VUELO = 1024 * 1024
 
 /**
+ * Cada cuanto se mira la cola mientras el empalme esta frenado.
+ *
+ * Corto porque es latencia que se le agrega a la imagen justo cuando el enlace
+ * viene apretado, y barato porque el temporizador solo existe durante la pausa.
+ */
+const INTERVALO_DE_VIGILANCIA = 25
+
+/**
  * Empalma un WebSocket con un socket TCP, en los dos sentidos.
  *
  * ------------------------------------------------------------------------
@@ -70,12 +78,48 @@ const TOPE_EN_VUELO = 1024 * 1024
  * forma de que la consola se degrade en CALIDAD en vez de degradarse en RETRASO,
  * que es lo que uno quiere cuando el enlace no alcanza.
  *
+ * Frenar es la mitad facil. La dificil es volver a arrancar, y hay un solo lugar
+ * de donde puede salir esa senal sin depender de que ocurra otro evento: ver
+ * `vigilante` mas abajo.
+ *
  * El sentido contrario -- teclado y mouse hacia la VM -- no lleva contrapresion a
  * proposito: son unos pocos bytes por evento, nunca hay cola, y frenar ahi seria
  * agregar latencia justo en lo que tiene que ser inmediato.
  */
 function empalmar (ws, socket) {
+  /**
+   * Vigila la cola MIENTRAS este empalme esta frenado, y nada mas.
+   *
+   * La primera version de esto reanudaba desde la callback de `ws.send()`, y se
+   * trababa. El motivo esta en como `ws` calcula la cola:
+   *
+   *     bufferedAmount = socket._writableState.length + sender._bufferedBytes
+   *
+   * La callback de `send` corre cuando el cuadro se le ENTREGO al socket, no
+   * cuando el socket lo mando: en ese momento `_writableState.length` puede
+   * seguir alto. Si eso pasa justo en la ULTIMA callback pendiente, la condicion
+   * para reanudar da falso... y ya no queda ninguna callback por correr, porque
+   * el socket de SPICE esta pausado y no entran datos nuevos. La consola se
+   * congela para siempre y solo la destraba recargar la pagina, que abre un
+   * empalme nuevo.
+   *
+   * Un temporizador no tiene ese problema: no depende de que ocurra un evento
+   * mas. Vive solamente mientras hay pausa, asi que una consola que va comoda no
+   * paga ni un tick.
+   */
+  let vigilante = null
+  const dejarDeVigilar = () => {
+    if (vigilante) { clearInterval(vigilante); vigilante = null }
+  }
+  const reanudarSiDreno = () => {
+    if (ws.readyState !== ws.OPEN || socket.destroyed) return dejarDeVigilar()
+    if (ws.bufferedAmount > TOPE_EN_VUELO) return
+    dejarDeVigilar()
+    if (socket.isPaused()) socket.resume()
+  }
+
   const cleanup = () => {
+    dejarDeVigilar()
     socket.destroy()
     if (ws.readyState === ws.OPEN || ws.readyState === ws.CONNECTING) ws.close()
   }
@@ -86,17 +130,11 @@ function empalmar (ws, socket) {
 
   socket.on('data', (data) => {
     if (ws.readyState !== ws.OPEN) return
-    // La callback corre cuando ESTE trozo se termino de escribir en el socket
-    // del navegador, y es lo que destraba la lectura. Va antes del `pause()`:
-    // si el trozo sale al instante la callback corre sincronica, encuentra el
-    // socket sin pausar y no hace nada -- y el `pause()` de abajo tampoco se
-    // ejecuta, porque no quedo cola.
-    ws.send(data, () => {
-      if (ws.readyState === ws.OPEN && socket.isPaused() && ws.bufferedAmount <= TOPE_EN_VUELO) {
-        socket.resume()
-      }
-    })
-    if (ws.bufferedAmount > TOPE_EN_VUELO) socket.pause()
+    ws.send(data)
+    if (ws.bufferedAmount > TOPE_EN_VUELO && !socket.isPaused()) {
+      socket.pause()
+      vigilante = setInterval(reanudarSiDreno, INTERVALO_DE_VIGILANCIA)
+    }
   })
 
   ws.on('close', () => socket.destroy())

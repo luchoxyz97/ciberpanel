@@ -309,12 +309,15 @@ test('el XML generado esta bien formado', (t) => {
 // --------------------------------------------------------------------------
 
 /**
- * WebSocket de mentira que NO drena solo: cada `send` queda en la cola hasta que
- * la prueba llama a `drenar()`. Es exactamente lo que hace un navegador del otro
- * lado de un enlace mas lento que lo que produce SPICE.
+ * WebSocket de mentira que NO drena solo: lo enviado queda en la cola hasta que
+ * la prueba llama a `drenar()`. Es lo que hace un navegador del otro lado de un
+ * enlace mas lento que lo que produce SPICE.
+ *
+ * No expone callback de `send` a proposito: la primera version del proxy
+ * reanudaba desde ahi y por eso se trababa (ver `empalmar`). Si alguien vuelve a
+ * atarle la reanudacion a un evento del envio, estas pruebas dejan de pasar.
  */
 function wsQueNoDrena () {
-  const pendientes = []
   return {
     OPEN: 1,
     readyState: 1,
@@ -322,12 +325,8 @@ function wsQueNoDrena () {
     enviados: [],
     on () {},
     close () {},
-    send (data, cb) {
-      this.bufferedAmount += data.length
-      this.enviados.push(data)
-      pendientes.push(() => { this.bufferedAmount -= data.length; if (cb) cb() })
-    },
-    drenar () { while (pendientes.length) pendientes.shift()() }
+    send (data) { this.bufferedAmount += data.length; this.enviados.push(data) },
+    drenar () { this.bufferedAmount = 0 }
   }
 }
 
@@ -347,34 +346,66 @@ function socketDeSpiceFalso () {
   }
 }
 
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/** Llena la cola del navegador de mentira hasta pasar el tope. */
+function llenar (socket, megas = 2) {
+  for (let i = 0; i < megas * 16; i++) socket.emit('data', Buffer.alloc(64 * 1024))
+}
+
 test('si el navegador no drena, el proxy frena a SPICE en vez de encolar sin fin', () => {
   // Es de donde salia el lag: `ws.send()` no bloquea ni falla, encola en memoria
   // del proceso. Sin frenar la lectura, la cola crece y todo lo que el usuario
   // ve pasa a ser pantalla cada vez mas vieja, sin recuperarse nunca.
   const ws = wsQueNoDrena()
   const socket = socketDeSpiceFalso()
-  spiceProxy.empalmar(ws, socket)
+  const cerrar = spiceProxy.empalmar(ws, socket)
 
-  // Dos megas sin que el navegador acuse recibo de nada.
-  for (let i = 0; i < 32; i++) socket.emit('data', Buffer.alloc(64 * 1024))
+  llenar(socket)
 
   assert.ok(socket.isPaused(), 'el socket de SPICE tendria que haber quedado pausado')
   assert.ok(ws.bufferedAmount > 1024 * 1024, 'la prueba no llego a llenar la cola')
+  cerrar()
 })
 
-test('cuando el navegador drena, la lectura se reanuda sola', () => {
-  // La otra mitad: si frenara y no volviera a arrancar, la consola se congelaria
-  // en la primera rafaga --- que es peor que el lag que esto viene a arreglar ---.
+test('cuando la cola se vacia, la lectura se reanuda sola', async () => {
+  // La otra mitad, y la que se rompio en produccion: el 2026-08-22 la
+  // reanudacion colgaba de la callback de `ws.send()`, que corre cuando el cuadro
+  // se le ENTREGO al socket y no cuando el socket lo mando. Si la ultima callback
+  // pendiente corria con la cola todavia alta, no reanudaba nadie --- y ya no
+  // quedaban callbacks, porque el socket pausado no trae datos nuevos ---. La
+  // consola se congelaba hasta que el usuario apretaba F5.
+  //
+  // Por eso esta prueba NO toca ningun evento del envio: drena y espera. Lo unico
+  // que puede sacarla de la pausa es el vigilante.
   const ws = wsQueNoDrena()
   const socket = socketDeSpiceFalso()
-  spiceProxy.empalmar(ws, socket)
+  const cerrar = spiceProxy.empalmar(ws, socket)
 
-  for (let i = 0; i < 32; i++) socket.emit('data', Buffer.alloc(64 * 1024))
+  llenar(socket)
   assert.ok(socket.isPaused())
 
   ws.drenar()
-  assert.equal(socket.isPaused(), false, 'quedo pausado despues de vaciarse la cola')
-  assert.equal(ws.bufferedAmount, 0)
+  await esperar(120)
+  assert.equal(socket.isPaused(), false, 'quedo trabado: esto es el congelamiento que reporto el usuario')
+  cerrar()
+})
+
+test('el vigilante no queda vivo despues de cerrar el empalme', async () => {
+  // Un `setInterval` por consola cerrada es una fuga: el ciber abre y cierra
+  // consolas todo el dia.
+  const ws = wsQueNoDrena()
+  const socket = socketDeSpiceFalso()
+  const cerrar = spiceProxy.empalmar(ws, socket)
+
+  llenar(socket)
+  assert.ok(socket.isPaused())
+  cerrar()
+
+  ws.drenar()
+  await esperar(120)
+  // Si el temporizador siguiera vivo habria reanudado un socket ya destruido.
+  assert.ok(socket.destroyed, 'cerrar tiene que destruir el socket')
 })
 
 test('una rafaga chica no frena nada', () => {
@@ -382,8 +413,9 @@ test('una rafaga chica no frena nada', () => {
   // pausa: frenar de mas seria agregarle latencia a lo que ya andaba bien.
   const ws = wsQueNoDrena()
   const socket = socketDeSpiceFalso()
-  spiceProxy.empalmar(ws, socket)
+  const cerrar = spiceProxy.empalmar(ws, socket)
 
   socket.emit('data', Buffer.alloc(8 * 1024))
   assert.equal(socket.isPaused(), false)
+  cerrar()
 })
