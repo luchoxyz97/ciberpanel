@@ -68,7 +68,7 @@ export function LoginPage () {
       // tiene quien administra, y preguntar por el permiso en vez de por el rol
       // es lo que hace que un rol nuevo funcione sin tocar esta línea.
       const administra = (data.user.permissions || []).includes('vms.read.all')
-      navigate(location.state?.from?.pathname || (administra ? '/' : '/ciber'), { replace: true })
+      navigate(location.state?.from?.pathname || (administra ? '/panel' : '/ciber'), { replace: true })
     } catch (e) {
       // Credenciales correctas pero cuenta suspendida: no es un error del
       // formulario, es el estado de la cuenta. Tiene pantalla propia.

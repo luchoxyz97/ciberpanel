@@ -63,6 +63,15 @@ export interface BloqueDeTiempo {
   por_minuto: number
 }
 
+/** Lo que el ciber ofrece, sin sesión. Lo lee la página de inicio. */
+export interface Vidriera {
+  bloques: Array<{ nombre: string, minutos: number, precio: number }>
+  sistemas: Array<{ nombre: string, familia: string, logo: string | null, memoria_mb: number, disco_gb: number }>
+  /** `null` cuando la sesión gratis está apagada: la pantalla deja de ofrecerla. */
+  gratis: { minutos: number, vcpus: number, memoria_mb: number, disco_gb: number } | null
+  paga: { vcpus: number, memoria_mb: number, disco_gb: number, permite_extender: boolean } | null
+}
+
 export const ciberApi = {
   mia: () => apiRequest<MiEstado>('/sesiones/mia'),
   pedir: (body: { clase?: 'gratis' | 'paga', template_id?: number }) =>
@@ -72,5 +81,16 @@ export const ciberApi = {
   extender: (id: number, minutos: number) =>
     apiRequest<Sesion>(`/sesiones/${id}/extender`, { method: 'POST', body: { minutos } }),
   bloques: () => apiRequest<BloqueDeTiempo[]>('/tiempo/bloques'),
-  saldo: () => apiRequest<{ minutos: number, windows_habilitado: boolean }>('/tiempo/saldo')
+  saldo: () => apiRequest<{ minutos: number, windows_habilitado: boolean }>('/tiempo/saldo'),
+  /**
+   * La vidriera: lo que el ciber ofrece, SIN sesión.
+   *
+   * Es la única llamada de este archivo que funciona sin token, y existe para
+   * que la página de inicio no escriba los precios a mano. Los bloques se editan
+   * en «Tiempo», los minutos gratis en «Topes» y los sistemas en «Plantillas»:
+   * si la puerta del negocio no leyera de ahí, cada cambio en cualquiera de esas
+   * tres pantallas la dejaría anunciando otra cosa, y la página seguiría
+   * abriendo perfecto.
+   */
+  vidriera: () => apiRequest<Vidriera>('/vidriera')
 }

@@ -71,7 +71,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'common.nav.sectionResources',
     items: [
-      { label: 'common.nav.dashboard', icon: <DashboardIcon />, path: '/' },
+      { label: 'common.nav.dashboard', icon: <DashboardIcon />, path: '/panel' },
       { label: 'common.nav.vms', icon: <DnsIcon />, path: '/vms' },
       // La cara del cliente, desde el panel. Sin este enlace las dos mitades
       // quedan incomunicadas: quien administra no tiene forma de ver lo que ve
@@ -144,7 +144,10 @@ export function AppShell () {
   }
 
   const isActive = (path: string) =>
-    path === '/' ? location.pathname === '/' : location.pathname.startsWith(path)
+    // `/panel` con igualdad exacta y no `startsWith`: es la raiz del panel y
+    // con `startsWith` se quedaria marcado como activo desde cualquier otra
+    // pantalla que empezara igual.
+    path === '/panel' ? location.pathname === '/panel' : location.pathname.startsWith(path)
 
   const drawerContent = (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>

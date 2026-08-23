@@ -144,6 +144,11 @@ app.use('/api/host', require('./routes/host'))
 app.use('/api/vms', require('./routes/vms'))
 // La cara del cliente del ciber: pedir una maquina, mirar la cola, terminar.
 app.use('/api/sesiones', require('./routes/sesiones'))
+// La vidriera: lo que el ciber ofrece, sin sesion. Es lo que lee la pagina de
+// inicio para no escribir los precios a mano. Va aparte de `/api/sesiones`
+// porque ese router monta `authenticate` para todo, y esto es justamente lo que
+// tiene que poder ver alguien que todavia no es cliente.
+app.use('/api/vidriera', require('./routes/vidriera'))
 // Los bloques de tiempo que se venden y el saldo en minutos de quien mira.
 app.use('/api/tiempo', require('./routes/tiempo'))
 // El presupuesto de hierro por clase. Junto a los topes del host en la pantalla,

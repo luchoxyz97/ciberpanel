@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/i18n-check.mjs && tsc && vite build",
+    "build": "node scripts/generar-arte.mjs && node scripts/i18n-check.mjs && tsc && vite build",
     "test": "node --test \"test/*.test.ts\"",
     "preview": "vite preview",
     "i18n": "node scripts/i18n-check.mjs"

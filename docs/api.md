@@ -225,6 +225,16 @@ El corazón del producto. `/mia` es lo único que consulta la pantalla del clien
 | ✅ | `POST /sesiones/:id/sin-cargo` | `billing.manage` |
 | ✅ | `GET /sesiones/colas` | autenticado |
 
+### 3.5 bis Vidriera — `/vidriera`
+
+Lo que el ciber ofrece, **sin sesión**: los sistemas disponibles, cuánto dura la sesión gratis, los bloques de tiempo con su precio y el tamaño de máquina de cada clase. Es lo único que la página de inicio necesita, y existe para que los precios que anuncia la puerta del negocio salgan de las mismas tres pantallas donde se editan —«Tiempo», «Topes» y «Plantillas»— y no de una constante en el frontend que se desincroniza sin que nadie se entere.
+
+No publica **nada de ocupación**: ni máquinas libres, ni memoria, ni cola. Eso es estado del host y desde afuera se leería como el tamaño del negocio.
+
+| | Endpoint | Permiso |
+|---|---|---|
+| ✅ | `GET /vidriera` | público |
+
 ### 3.6 Tiempo y paquetes — `/tiempo`
 
 `/bloques` es el catálogo del cliente (sólo los activos); `/bloques/todos` es el ABM y trae también los apagados. Un paquete **se borra sólo si nunca se vendió**: `payments.bloque_id` apunta a esas filas, así que con al menos un pago asociado el `DELETE` responde `409` con `vendido` en los detalles y hay que apagarlo —que es lo que desaparece del catálogo del cliente y deja el historial legible.

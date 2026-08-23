@@ -7,6 +7,7 @@ import vms from './vms.json'
 import dashboard from './dashboard.json'
 import consola from './console.json'
 import ciber from './ciber.json'
+import landing from './landing.json'
 
 /**
  * El catálogo español, que es el idioma **base**.
@@ -38,4 +39,5 @@ export default {
   ...dashboard,
   ...consola,
   ...ciber,
+  ...landing
 } as Record<string, string>

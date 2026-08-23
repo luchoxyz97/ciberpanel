@@ -11,6 +11,7 @@ import { ComprarTiempo } from './ComprarTiempo'
 import { CanjearCodigo } from './CanjearCodigo'
 import { useT } from '../../i18n/t'
 import { Trans } from '../../i18n/Trans'
+import { NEON, TINTA, hexA, neon, textoNeon, vidrio } from '../../theme/ciber/piezas'
 
 /**
  * La pantalla del cliente. UNA sola, con tres estados.
@@ -123,9 +124,9 @@ function SinSesion ({ minutos, minutosGratis, gratisHabilitada, imagenes, pidien
   return (
     <Stack spacing={3} sx={{ mt: { xs: 4, sm: 8 }, textAlign: 'center' }}>
       <Box>
-        <ComputerIcon sx={{ fontSize: 64, color: 'primary.main' }} />
-        <Typography variant="h5" sx={{ mt: 1, fontWeight: 600 }}>{t('ciber.home.title')}</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+        <ComputerIcon sx={{ fontSize: 72, color: NEON.cian, filter: `drop-shadow(0 0 22px ${hexA(NEON.cian, .55)})` }} />
+        <Typography variant="h5" sx={{ mt: 1, fontWeight: 800, letterSpacing: '-.02em' }}>{t('ciber.home.title')}</Typography>
+        <Typography variant="body2" sx={{ mt: 1, color: TINTA.textoTenue }}>
           {/* El número sale del servidor, que lo lee de la clase. Estaba escrito
               acá y mentía en cuanto alguien cambiaba el tope en «Topes». */}
           {minutos > 0
@@ -150,14 +151,28 @@ function SinSesion ({ minutos, minutosGratis, gratisHabilitada, imagenes, pidien
         disabled={pidiendo || imagenes.length === 0 ||
           (minutos <= 0 && !(gratisHabilitada && minutosGratis > 0))}
         onClick={() => onPedir(imagenes[0]?.id)}
-        sx={{ py: 2, fontSize: 18, borderRadius: 3 }}
+        sx={{
+          ...neon('cian', { relleno: true }),
+          py: 2.2,
+          fontSize: 19,
+          borderRadius: 3,
+          // Un botón deshabilitado con el degradé encima parece que anda. El
+          // `&.Mui-disabled` lo apaga entero: sin color, sin borde y sin
+          // resplandor, que es lo que hace evidente que no hay nada que apretar.
+          '&.Mui-disabled': {
+            background: hexA(NEON.cian, 0.08),
+            color: TINTA.textoTenue,
+            border: `1px solid ${TINTA.borde}`,
+            boxShadow: 'none'
+          }
+        }}
       >
         {pidiendo ? t('ciber.home.preparing') : t('ciber.home.turnOn')}
       </Button>
 
       {imagenes.slice(1).map((img) => (
-        <Button key={img.id} variant="outlined" disabled={pidiendo}
-          onClick={() => onPedir(img.id)} sx={{ borderRadius: 3 }}>
+        <Button key={img.id} disabled={pidiendo}
+          onClick={() => onPedir(img.id)} sx={{ ...neon('violeta'), borderRadius: 3, py: 1.2 }}>
           {t('ciber.home.turnOnWith', { name: img.nombre })}
         </Button>
       ))}
@@ -202,16 +217,32 @@ function Usando ({ sesion, terminando, onTerminar }: {
 
   return (
     <Stack spacing={2} sx={{ mt: 2 }}>
-      <Card variant="outlined" sx={{ borderRadius: 3 }}>
+      {/* El reloj cambia de color cuando se está por acabar, y no sólo aparece
+          un cartel: el cartel se lee una vez y el número se mira todo el tiempo.
+          Es el mismo dato en el lugar donde ya está puesta la vista. */}
+      <Card sx={{ ...vidrio({ borde: porVencer ? 'ambar' : undefined }), borderRadius: 3 }}>
         <CardContent>
           <Stack direction="row" alignItems="center" justifyContent="space-between">
             <Box>
-              <Typography variant="caption" color="text.secondary">{t('ciber.using.left')}</Typography>
-              <Typography variant="h4" sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+              <Typography variant="caption" sx={{ color: TINTA.textoTenue }}>{t('ciber.using.left')}</Typography>
+              <Typography
+                variant="h3"
+                sx={{
+                  fontVariantNumeric: 'tabular-nums',
+                  fontWeight: 900,
+                  letterSpacing: '-.03em',
+                  ...textoNeon(porVencer ? 'ambar' : 'cian'),
+                  animation: porVencer ? 'ciberPulso 1.6s ease-in-out infinite' : 'none'
+                }}
+              >
                 {minutos}:{String(segundos).padStart(2, '0')}
               </Typography>
             </Box>
-            <Chip label={sesion.familia === 'windows' ? 'Windows' : 'Linux'} size="small" variant="outlined" />
+            <Chip
+              label={sesion.familia === 'windows' ? 'Windows' : 'Linux'}
+              size="small"
+              sx={{ color: TINTA.texto, border: `1px solid ${TINTA.borde}`, background: hexA(NEON.cian, .06) }}
+            />
           </Stack>
         </CardContent>
       </Card>
@@ -226,7 +257,8 @@ function Usando ({ sesion, terminando, onTerminar }: {
       )}
 
       <Button
-        size="large" variant="contained" sx={{ py: 1.5, borderRadius: 3 }}
+        size="large"
+        sx={{ ...neon('cian', { relleno: true }), py: 1.7, fontSize: 17, borderRadius: 3 }}
         onClick={() => openConsoleWindow(sesion.vm_id!, 'console')}
       >
         {t('ciber.using.openScreen')}
@@ -242,8 +274,8 @@ function Usando ({ sesion, terminando, onTerminar }: {
       </Alert>
 
       <Button
-        variant="outlined" color="warning" disabled={terminando}
-        onClick={onTerminar} sx={{ borderRadius: 3 }}
+        disabled={terminando}
+        onClick={onTerminar} sx={{ ...neon('ambar'), borderRadius: 3, py: 1.2 }}
       >
         {terminando ? t('ciber.using.ending') : t('ciber.using.end')}
       </Button>

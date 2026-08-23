@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { ciberApi } from '../../api/ciber'
 import { paymentsApi } from '../../api/endpoints'
 import { errorMessage } from '../../shared/errorMessage'
+import { TINTA, neon, textoNeon, vidrio } from '../../theme/ciber/piezas'
 import { useT } from '../../i18n/t'
 
 /**
@@ -46,35 +47,39 @@ export function ComprarTiempo ({ minutos }: { minutos: number }) {
   if (!lista.length) return null
 
   return (
-    <Card variant="outlined" sx={{ borderRadius: 3, textAlign: 'left' }}>
+    <Card sx={{ ...vidrio(), borderRadius: 3, textAlign: 'left' }}>
       <CardContent>
-        <Typography variant="subtitle2">
+        <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
           {minutos > 0 ? t('ciber.buy.more') : t('ciber.buy.first')}
         </Typography>
-        <Typography variant="caption" color="text.secondary">
+        <Typography variant="caption" sx={{ color: TINTA.textoTenue }}>
           {t('ciber.buy.hint')}
         </Typography>
 
         {error && <Alert severity="error" sx={{ mt: 1 }} onClose={() => setError(null)}>{error}</Alert>}
 
         <Stack spacing={1} sx={{ mt: 2 }}>
-          {lista.map((b) => (
-            <Button
-              key={b.id}
-              variant="outlined"
-              disabled={comprar.isPending}
-              onClick={() => comprar.mutate(b.id)}
-              sx={{ justifyContent: 'space-between', textTransform: 'none', borderRadius: 2, py: 1.25 }}
-            >
-              <Box sx={{ textAlign: 'left' }}>
-                <Typography variant="body1">{b.nombre}</Typography>
-                <Typography variant="caption" color="text.secondary">
-                  ${b.por_minuto} por minuto
-                </Typography>
-              </Box>
-              <Typography variant="h6">${b.precio}</Typography>
-            </Button>
-          ))}
+          {/* Un color por bloque, y el mismo orden que en la portada: quien
+              vio los precios afuera reconoce acá el que había elegido. */}
+          {lista.map((b, i) => {
+            const color = (['cian', 'violeta', 'ambar'] as const)[i % 3]
+            return (
+              <Button
+                key={b.id}
+                disabled={comprar.isPending}
+                onClick={() => comprar.mutate(b.id)}
+                sx={{ ...neon(color), justifyContent: 'space-between', textTransform: 'none', borderRadius: 2, py: 1.4 }}
+              >
+                <Box sx={{ textAlign: 'left' }}>
+                  <Typography variant="body1" sx={{ fontWeight: 700 }}>{b.nombre}</Typography>
+                  <Typography variant="caption" sx={{ color: TINTA.textoTenue }}>
+                    ${b.por_minuto} por minuto
+                  </Typography>
+                </Box>
+                <Typography variant="h6" sx={{ fontWeight: 900, ...textoNeon(color) }}>${b.precio}</Typography>
+              </Button>
+            )
+          })}
         </Stack>
       </CardContent>
     </Card>

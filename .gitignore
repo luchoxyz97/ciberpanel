@@ -48,3 +48,9 @@ iptables.bak.*
 # Aca por si alguien interrumpe la bateria a la mitad --- commitearlo dejaria el
 # repo con un `no-undef` puesto adrede.
 backend/test/canario-no-undef.tmp.js
+
+# El arte GENERADO de la cara del cliente lo escribe
+# `frontend/scripts/generar-arte.mjs` y se puede rehacer con un comando; lo que
+# se versiona es el script, que es la fuente. La foto de la ciudad SI se
+# versiona --- es la unica pieza que no es geometria y no se puede regenerar ---.
+frontend/public/arte/*.png

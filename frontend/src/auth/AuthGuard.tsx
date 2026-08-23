@@ -70,6 +70,9 @@ export function AuthGuard ({ children }: { children: ReactNode }) {
 
 export function PermissionGuard ({ perm, children }: { perm: string, children: ReactNode }) {
   const hasPermission = useAuthStore((s) => s.hasPermission)
-  if (!hasPermission(perm)) return <Navigate to="/" replace />
+  // A `/panel` y no a `/`: `/` es la pagina de venta desde que la direccion
+  // principal es la puerta del negocio, y a quien ya entro y le falta UN
+  // permiso no se lo manda a la vidriera --- se lo manda a su tablero.
+  if (!hasPermission(perm)) return <Navigate to="/panel" replace />
   return <>{children}</>
 }

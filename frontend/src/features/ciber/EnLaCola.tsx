@@ -1,5 +1,6 @@
 import { Box, Card, CardContent, LinearProgress, Stack, Typography } from '@mui/material'
 import type { Sesion } from '../../api/ciber'
+import { NEON, hexA, vidrio } from '../../theme/ciber/piezas'
 import { useT } from '../../i18n/t'
 
 /**
@@ -31,9 +32,9 @@ export function EnLaCola ({ sesion }: { sesion: Sesion }) {
 
   return (
     <Stack spacing={2} sx={{ mt: { xs: 4, sm: 8 } }}>
-      <Card variant="outlined" sx={{ borderRadius: 3 }}>
+      <Card sx={{ ...vidrio({ borde: 'violeta' }), borderRadius: 3 }}>
         <CardContent>
-          <Typography variant="h6" sx={{ fontWeight: 600 }}>
+          <Typography variant="h6" sx={{ fontWeight: 800 }}>
             {preparando ? t('ciber.queue.preparing') : t('ciber.queue.inLine')}
           </Typography>
 
@@ -47,7 +48,16 @@ export function EnLaCola ({ sesion }: { sesion: Sesion }) {
             <LinearProgress
               variant={preparando ? 'indeterminate' : 'determinate'}
               value={progreso}
-              sx={{ height: 10, borderRadius: 5 }}
+              sx={{
+                height: 10,
+                borderRadius: 5,
+                background: hexA(NEON.violeta, 0.12),
+                '& .MuiLinearProgress-bar': {
+                  borderRadius: 5,
+                  background: `linear-gradient(90deg, ${NEON.violeta}, ${NEON.cian})`,
+                  boxShadow: `0 0 18px -4px ${hexA(NEON.cian, .9)}`
+                }
+              }}
             />
           </Box>
 

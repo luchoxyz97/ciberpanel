@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
 import { AppBar, Box, Container, GlobalStyles, Grid2 as Grid, Link, Paper, Stack, Toolbar, Typography } from '@mui/material'
+import { FondoDelCiber } from '../../theme/ciber/FondoDelCiber'
+import { NEON, TINTA, hexA, vidrio } from '../../theme/ciber/piezas'
 import { PanelBrand } from '../../shared/PanelBrand'
 import { PreferenciasPublicas } from './PreferenciasPublicas'
 import { useRecaptcha } from '../../shared/useRecaptcha'
@@ -57,14 +59,30 @@ export function PublicLayout ({ icon, title, children, aside, maxWidth }: {
   const captcha = useRecaptcha()
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
+    /* La misma escenografía que la página de inicio, y por el mismo motivo: es
+       la MISMA persona en el mismo momento. Alguien que viene de la portada y
+       aprieta «entrar» no puede caer en una pantalla gris de otro producto ---
+       ese salto se lee como que el enlace lo sacó del sitio. */
+    <Box className="piel-ciber" sx={{ minHeight: '100vh' }}>
+      <FondoDelCiber />
       {/* Google permite ocultar su insignia siempre que la atribución aparezca
           en el formulario. Es lo que va abajo: sin esa leyenda, esconderla
           incumple sus términos. */}
       {captcha.activo && (
         <GlobalStyles styles={{ '.grecaptcha-badge': { visibility: 'hidden' } }} />
       )}
-      <AppBar position="fixed" color="appBar" sx={{ zIndex: (t) => t.zIndex.drawer + 1 }}>
+      <AppBar
+        position="fixed"
+        elevation={0}
+        sx={{
+          zIndex: (t) => t.zIndex.drawer + 1,
+          background: 'rgba(5,7,15,.72)',
+          backdropFilter: 'blur(14px)',
+          WebkitBackdropFilter: 'blur(14px)',
+          borderBottom: `1px solid ${TINTA.borde}`,
+          color: TINTA.texto
+        }}
+      >
         <Toolbar sx={{ gap: 1 }}>
           <PanelBrand />
           <Box sx={{ flexGrow: 1 }} />
@@ -78,11 +96,11 @@ export function PublicLayout ({ icon, title, children, aside, maxWidth }: {
         <Container maxWidth={maxWidth || (aside ? 'md' : 'sm')}>
           <Grid container spacing={4} alignItems="center">
             <Grid size={{ xs: 12, md: aside ? 7 : 12 }}>
-              <Paper variant="outlined" sx={{ p: { xs: 3, sm: 4 } }}>
+              <Paper variant="outlined" sx={{ ...vidrio({ alto: true }), p: { xs: 3, sm: 4 } }}>
                 <Stack spacing={2.5}>
-                  <Stack direction="row" spacing={1.5} alignItems="center">
+                  <Stack direction="row" spacing={1.5} alignItems="center" sx={{ color: NEON.cian }}>
                     {icon}
-                    <Typography variant="h5" color="primary">{title}</Typography>
+                    <Typography variant="h5" sx={{ color: NEON.cian, fontWeight: 800, textShadow: `0 0 22px ${hexA(NEON.cian, .5)}` }}>{title}</Typography>
                   </Stack>
                   {children}
 

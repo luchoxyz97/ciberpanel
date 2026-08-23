@@ -18,6 +18,7 @@ import { authApi } from '../../api/endpoints'
 import { ciberApi } from '../../api/ciber'
 import { resetAppQueries } from '../../app/queryClient'
 import { useT } from '../../i18n/t'
+import { NEON, TINTA, hexA } from '../../theme/ciber/piezas'
 
 /**
  * La barra de la cara del cliente.
@@ -101,15 +102,17 @@ export function BarraDelCiber () {
           startIcon={d.icono}
           onClick={() => navigate(d.a)}
           sx={{
-            color: 'inherit',
             flexShrink: 0,
             // Subrayado y no un color de fondo: el fondo compite con el de la
             // barra y en el tema oscuro casi no se ve.
             borderRadius: 0,
             borderBottom: '2px solid',
-            borderColor: activo(d) ? 'currentColor' : 'transparent',
-            opacity: activo(d) ? 1 : 0.75,
-            fontWeight: activo(d) ? 600 : 400
+            borderColor: activo(d) ? NEON.cian : 'transparent',
+            color: activo(d) ? NEON.cian : TINTA.textoTenue,
+            textShadow: activo(d) ? `0 0 18px ${hexA(NEON.cian, .6)}` : 'none',
+            opacity: 1,
+            fontWeight: activo(d) ? 700 : 500,
+            '&:hover': { color: NEON.cian, background: hexA(NEON.cian, .06) }
           }}
         >
           {t(d.clave)}
@@ -120,7 +123,21 @@ export function BarraDelCiber () {
 
   return (
     <>
-      <AppBar position="fixed" color="appBar" sx={{ zIndex: (t) => t.zIndex.drawer + 1 }}>
+      {/* Vidrio y no un color plano: la barra flota sobre la ciudad, igual que
+          en la portada. `elevation={0}` porque la separación la da el borde de
+          abajo; una sombra encima de un fondo con foto se ve como una mancha. */}
+      <AppBar
+        position="fixed"
+        elevation={0}
+        sx={{
+          zIndex: (t) => t.zIndex.drawer + 1,
+          background: 'rgba(5,7,15,.74)',
+          backdropFilter: 'blur(14px)',
+          WebkitBackdropFilter: 'blur(14px)',
+          borderBottom: `1px solid ${TINTA.borde}`,
+          color: TINTA.texto
+        }}
+      >
         <Toolbar sx={{ gap: 1, minHeight: { xs: 56 } }}>
           <PanelBrand />
 
@@ -136,8 +153,8 @@ export function BarraDelCiber () {
               nada es tan útil como saber cuánto queda, y esconderlo deja a
               alguien apretando un botón que no va a andar. */}
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
-            <ScheduleIcon sx={{ fontSize: 18, opacity: 0.9 }} />
-            <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+            <ScheduleIcon sx={{ fontSize: 18, color: NEON.cian }} />
+            <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: NEON.cian }}>
               {saldo.data ? t('ciber.nav.minutes', { n: saldo.data.minutos }) : '—'}
             </Typography>
           </Box>
@@ -193,7 +210,7 @@ export function BarraDelCiber () {
 
         {/* Sólo para quien administra: para un cliente el panel no existe. */}
         {hasPermission('vms.read.all') && (
-          <MenuItem onClick={() => { setMenu(null); navigate('/') }}>
+          <MenuItem onClick={() => { setMenu(null); navigate('/panel') }}>
             <ListItemIcon><DashboardIcon fontSize="small" /></ListItemIcon>
             {t('ciber.nav.toPanel')}
           </MenuItem>

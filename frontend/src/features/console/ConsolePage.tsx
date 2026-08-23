@@ -37,6 +37,7 @@ import {
 } from './spiceTouch'
 import { errorMessage } from '../../shared/errorMessage'
 import { qk } from '../../shared/queryKeys'
+import { NEON, TINTA, hexA, neon, vidrio } from '../../theme/ciber/piezas'
 import { useT } from '../../i18n/t'
 import { Trans } from '../../i18n/Trans'
 
@@ -1063,20 +1064,34 @@ export function ConsolePage () {
       {sinTiempo && (
         <Box sx={{
           position: 'fixed', inset: 0, zIndex: 2000,
-          bgcolor: '#000', color: '#fff',
           display: 'flex', flexDirection: 'column',
-          alignItems: 'center', justifyContent: 'center', gap: 3, p: 3, textAlign: 'center'
+          alignItems: 'center', justifyContent: 'center', gap: 3, p: 3, textAlign: 'center',
+          // La ciudad, no un negro plano. El negro tapa el cuadro congelado ---
+          // que es la mitad del mensaje --- pero también parece una pantalla
+          // apagada, y eso es lo que uno mira cuando algo se rompió. Con el
+          // fondo del ciber, la persona sigue adentro del sitio: lo que se
+          // terminó es la máquina, no la sesión.
+          background: [
+            'linear-gradient(180deg, rgba(5,7,15,.9) 0%, rgba(5,7,15,.82) 100%)',
+            'url(/arte/ciudad.jpg) center 22% / cover no-repeat',
+            TINTA.fondo
+          ].join(', '),
+          color: TINTA.texto
         }}>
-          <ScheduleIcon sx={{ fontSize: 56, opacity: 0.7 }} />
-          <Box>
-            <Typography variant="h5" sx={{ fontWeight: 600 }}>{t('ciber.console.outOfTime')}</Typography>
-            <Typography variant="body2" sx={{ mt: 1, opacity: 0.75 }}>
+          <Box sx={{ ...vidrio({ borde: 'ambar', alto: true }), px: { xs: 3, sm: 6 }, py: 5, maxWidth: 460 }}>
+            <ScheduleIcon sx={{ fontSize: 60, color: NEON.ambar, filter: `drop-shadow(0 0 20px ${hexA(NEON.ambar, .6)})` }} />
+            <Typography variant="h5" sx={{ fontWeight: 800, mt: 1.5 }}>{t('ciber.console.outOfTime')}</Typography>
+            <Typography variant="body2" sx={{ mt: 1.5, color: TINTA.textoTenue, lineHeight: 1.6 }}>
               {t('ciber.console.outOfTimeBody')}
             </Typography>
+            <Button
+              size="large"
+              onClick={() => { window.location.href = '/ciber' }}
+              sx={{ ...neon('cian', { relleno: true }), mt: 3.5, px: 4, py: 1.3, borderRadius: 2 }}
+            >
+              {t('ciber.console.back')}
+            </Button>
           </Box>
-          <Button variant="contained" size="large" onClick={() => { window.location.href = '/ciber' }}>
-            {t('ciber.console.back')}
-          </Button>
         </Box>
       )}
 

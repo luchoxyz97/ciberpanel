@@ -7,6 +7,7 @@ import { Navigate, Outlet } from 'react-router-dom'
 import { useAuthStore } from './auth/store'
 import { DashboardPage } from './features/dashboard/DashboardPage'
 import { BarraDelCiber } from './features/ciber/BarraDelCiber'
+import { FondoDelCiber } from './theme/ciber/FondoDelCiber'
 
 /**
  * Lo que NO baja al entrar.
@@ -35,6 +36,10 @@ import { BarraDelCiber } from './features/ciber/BarraDelCiber'
 // arrastra `zod` + `react-hook-form` (~25 KB comprimidos) para validar dos
 // campos, y la mayoría de las cargas del panel son de alguien que YA entró y
 // nunca lo va a renderizar. Quien sí inicia sesión paga una ida y vuelta más.
+// La puerta del negocio. Se difiere como el resto aunque sea la primera
+// pantalla de quien llega sin conocer esto: arrastra su propia escenografia y
+// quien ya es cliente entra por `/ciber` o por `/panel` y nunca la renderiza.
+const LandingPage = lazy(() => import('./features/landing/LandingPage').then((m) => ({ default: m.LandingPage })))
 const LoginPage = lazy(() => import('./features/auth/LoginPage').then((m) => ({ default: m.LoginPage })))
 const SuspendedPage = lazy(() => import('./features/auth/SuspendedPage').then((m) => ({ default: m.SuspendedPage })))
 const RegisterPage = lazy(() => import('./features/auth/RegisterPage').then((m) => ({ default: m.RegisterPage })))
@@ -73,6 +78,17 @@ export function App () {
     <BrowserRouter>
       <Suspense fallback={<Cargando />}>
         <Routes>
+          {/* La direccion principal es la PAGINA DE VENTA, no el panel.
+
+              Es la unica ruta que se puede abrir sin cuenta, y por eso tiene que
+              ser la de la puerta: alguien que llega por un enlace o por una
+              busqueda todavia no sabe que es esto, y mandarlo a un formulario de
+              inicio de sesion es pedirle la contrasena de una cuenta que no
+              tiene, de un producto que no le explicamos.
+
+              El tablero de administracion se mudo a `/panel`. Lo miran cinco
+              personas; la puerta la mira todo el que llega. */}
+          <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
           {/* Sin `AuthGuard`: quien llega acá ya no tiene token, y el guard lo
               mandaría al login. Ver el comentario de `SuspendedPage`. */}
@@ -125,7 +141,12 @@ export function App () {
               sólo tiene quien administra, y preguntar por el permiso hace que un
               rol nuevo funcione sin tocar esta línea. */}
           <Route element={<AuthGuard><SoloAdministracion><AppShell /></SoloAdministracion></AuthGuard>}>
-            <Route index element={<DashboardPage />} />
+            {/* El tablero se mudo de `/` a `/panel` para dejarle la direccion
+                principal a la pagina de venta. El RESTO de las rutas del panel
+                no se movio: `/vms`, `/admin/*` y `/soporte` siguen donde
+                estaban, porque cambiarlas seria invalidar los favoritos y los
+                enlaces de todo el que ya usa esto, a cambio de nada. */}
+            <Route path="panel" element={<DashboardPage />} />
             <Route path="vms" element={<VmListPage />} />
             <Route path="vms/new" element={<VmWizardPage />} />
             <Route path="vms/:id" element={<VmDetailPage />} />
@@ -191,12 +212,17 @@ export function App () {
  */
 function MarcoDelCliente () {
   return (
-    <>
+    // La misma escenografía que la portada y que las pantallas de alta: quien
+    // entró viene de ahí, y cambiarle el decorado al pasar de una a otra se lee
+    // como haber salido del sitio. El panel de administración NO la lleva: ahí
+    // adentro se trabaja, y la ciudad de fondo compite con el dato.
+    <Box className="piel-ciber" sx={{ minHeight: '100vh' }}>
+      <FondoDelCiber />
       <BarraDelCiber />
       <Box sx={{ maxWidth: 900, mx: 'auto', p: { xs: 2, sm: 3 }, pb: 6 }}>
         <Outlet />
       </Box>
-    </>
+    </Box>
   )
 }
 

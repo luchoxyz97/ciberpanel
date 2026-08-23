@@ -5,6 +5,7 @@ import KeyboardIcon from '@mui/icons-material/KeyboardOutlined'
 import { vmsApi } from '../../api/endpoints'
 import type { Sesion } from '../../api/ciber'
 import { useT } from '../../i18n/t'
+import { NEON, TINTA, hexA, neon, vidrio } from '../../theme/ciber/piezas'
 
 /**
  * El usuario y la contraseña de la máquina.
@@ -50,20 +51,38 @@ export function Credenciales ({ sesion }: { sesion: Sesion }) {
   }
 
   return (
-    <Card variant="outlined" sx={{ borderRadius: 3 }}>
+    <Card sx={{ ...vidrio({ borde: 'cian' }), borderRadius: 3 }}>
       <CardContent>
-        <Typography variant="subtitle2" sx={{ mb: 1 }}>Para entrar a la compu</Typography>
+        <Typography variant="subtitle2" sx={{ mb: 1, color: TINTA.textoTenue }}>Para entrar a la compu</Typography>
 
         <Stack spacing={1}>
           <Dato etiqueta="Usuario" valor={sesion.usuario || ''} />
           <Box>
-            <Typography variant="caption" color="text.secondary">{t('ciber.creds.password')}</Typography>
+            <Typography variant="caption" sx={{ color: TINTA.textoTenue }}>{t('ciber.creds.password')}</Typography>
             <Stack direction="row" alignItems="center" spacing={1}>
-              <Typography component="code" sx={{ fontSize: 18, letterSpacing: 0.5 }}>
+              {/* La contraseña, en monoespaciada y con más aire entre letras.
+                  Es el único texto de la pantalla que alguien va a COPIAR A MANO
+                  mirándolo, así que la l y el 1, la O y el 0 tienen que
+                  distinguirse. */}
+              <Typography
+                component="code"
+                sx={{
+                  fontSize: 19,
+                  letterSpacing: 1,
+                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                  color: NEON.cian,
+                  background: hexA(NEON.cian, 0.08),
+                  border: `1px solid ${hexA(NEON.cian, 0.22)}`,
+                  borderRadius: 1.5,
+                  px: 1.2,
+                  py: 0.4
+                }}
+              >
                 {sesion.password}
               </Typography>
               <IconButton
                 size="small"
+                sx={{ color: NEON.cian, '&:hover': { background: hexA(NEON.cian, .12) } }}
                 onClick={() => {
                   navigator.clipboard.writeText(sesion.password!).then(() => setCopiado(true)).catch(() => {})
                 }}
@@ -76,8 +95,8 @@ export function Credenciales ({ sesion }: { sesion: Sesion }) {
         </Stack>
 
         <Button
-          fullWidth variant="outlined" startIcon={<KeyboardIcon />}
-          disabled={escribiendo} onClick={escribir} sx={{ mt: 2, borderRadius: 2 }}
+          fullWidth startIcon={<KeyboardIcon />}
+          disabled={escribiendo} onClick={escribir} sx={{ ...neon('violeta'), mt: 2, borderRadius: 2, py: 1.1 }}
         >
           {escribiendo ? 'Escribiendo…' : 'Escribirla en la compu'}
         </Button>
