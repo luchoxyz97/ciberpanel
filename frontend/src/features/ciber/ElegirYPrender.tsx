@@ -7,7 +7,7 @@ import HourglassIcon from '@mui/icons-material/HourglassBottomOutlined'
 import TimerIcon from '@mui/icons-material/TimerOutlined'
 import WalletIcon from '@mui/icons-material/AccountBalanceWalletOutlined'
 import ComputerIcon from '@mui/icons-material/ComputerOutlined'
-import { ciberApi } from '../../api/ciber'
+import { ciberApi, type CupoDelDia } from '../../api/ciber'
 import { paymentsApi } from '../../api/endpoints'
 import { errorMessage } from '../../shared/errorMessage'
 import { useT } from '../../i18n/t'
@@ -55,10 +55,28 @@ const ELEGIDO = 'cibercp.sistema-elegido'
 /** Los colores de los planes, en orden. Del más barato al más caro. */
 const COLORES_DE_PLAN: ColorNeon[] = ['cian', 'violeta', 'ambar', 'magenta']
 
-export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imagenes, pidiendo, onPedir }: {
+/**
+ * «19:40», o «mañana 08:15» si cae en otro día.
+ *
+ * El servidor manda un instante ISO; en un cartel eso obliga al cliente a hacer
+ * la cuenta. Y si el horario cae al otro día hay que decirlo: «08:15» leído a
+ * las nueve de la noche parece un momento que ya pasó.
+ */
+export function horaDeVuelta (iso: string | null): string {
+  if (!iso) return ''
+  const cuando = new Date(iso)
+  if (Number.isNaN(cuando.getTime())) return ''
+  const hora = cuando.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })
+  const hoy = new Date()
+  const mismoDia = cuando.getDate() === hoy.getDate() && cuando.getMonth() === hoy.getMonth()
+  return mismoDia ? hora : `mañana ${hora}`
+}
+
+export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, cupoGratis, imagenes, pidiendo, onPedir }: {
   minutos: number
   minutosGratis: number
   gratisHabilitada: boolean
+  cupoGratis: CupoDelDia | null
   imagenes: Array<{
     id: number, nombre: string, familia: string, logo?: string | null,
     en_gratis: boolean, en_paga: boolean,
@@ -110,7 +128,13 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
   // Y CADA PLAN DEPENDE DEL SISTEMA ELEGIDO. Windows puede estar marcado «solo
   // paga»: ahí la pastilla de la gratis no se muestra, porque prometería algo
   // que el servidor va a rechazar con un 409.
-  const puedeGratis = gratisHabilitada && minutosGratis > 0 && (elegida ? elegida.en_gratis : true)
+  //
+  // Y NO SI YA USÓ EL CUPO DEL DÍA. Ofrecer la pastilla a quien el servidor va a
+  // rechazar con un 429 es prometer algo que no se va a cumplir; el porqué se
+  // dice abajo, con la hora exacta en que vuelve, para que no sea una puerta
+  // cerrada sin horario.
+  const sinCupoGratis = Boolean(cupoGratis && cupoGratis.quedan <= 0)
+  const puedeGratis = gratisHabilitada && minutosGratis > 0 && !sinCupoGratis && (elegida ? elegida.en_gratis : true)
   //
   // El saldo se ofrece SÓLO si hay saldo acumulado de verdad. Sin saldo no hay
   // botón, y si alguien lo manda igual el servidor contesta 403: la opción no
@@ -246,7 +270,11 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
                 color="verde"
                 icono={<CardGiftcardIcon />}
                 titulo={`${minutosGratis} min`}
-                detalle={`${t('ciber.pick.freePlan')}: $0`}
+                detalle={cupoGratis
+                  // Decir cuántas le quedan ANTES de que pida. Un cupo del que
+                  // uno se entera al agotarlo es indistinguible de una falla.
+                  ? `${t('ciber.pick.freePlan')}: $0 · ${t('ciber.pick.freeLeft', { n: cupoGratis.quedan })}`
+                  : `${t('ciber.pick.freePlan')}: $0`}
                 elegido={plan === 'gratis'}
                 onElegir={() => setPlan('gratis')}
               />
@@ -286,6 +314,17 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
             {elegida && !elegida.en_gratis && (
               <Typography variant="caption" sx={{ color: TINTA.textoTenue, lineHeight: 1.5 }}>
                 {t('ciber.pick.paidOnlyBody', { sistema: elegida.nombre })}
+              </Typography>
+            )}
+
+            {/* Se acabó el cupo del día. Con la hora a la que vuelve: sin ella
+                esto manda a probar de nuevo cada cinco minutos. */}
+            {sinCupoGratis && (
+              <Typography variant="caption" sx={{ color: TINTA.textoTenue, lineHeight: 1.5 }}>
+                {t('ciber.pick.freeSpent', {
+                  n: cupoGratis!.tope,
+                  hora: horaDeVuelta(cupoGratis!.libera_en)
+                })}
               </Typography>
             )}
           </Stack>

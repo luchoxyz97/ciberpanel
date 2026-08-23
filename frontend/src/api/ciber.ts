@@ -1,3 +1,12 @@
+/** Cuántas sesiones gratis le quedan hoy, y cuándo se le libera la próxima. */
+export interface CupoDelDia {
+  tope: number
+  usadas: number
+  quedan: number
+  /** Instante ISO en que sale de la ventana la más vieja. `null` si no usó ninguna. */
+  libera_en: string | null
+}
+
 /**
  * La API del cliente del ciber.
  *
@@ -73,6 +82,7 @@ export interface MiEstado {
   /** Cuánto dura una sesión gratis. Sale de la clase, no de una constante acá. */
   minutos_gratis?: number
   gratis_habilitada?: boolean
+  cupo_gratis?: CupoDelDia | null
   /** Las imágenes que ESTE usuario puede pedir, ya filtradas por su clase. */
   // `en_gratis` / `en_paga`: con que plan se puede prender cada sistema. Van
   // TODOS los del catalogo, incluidos los que el saldo actual no alcanza a

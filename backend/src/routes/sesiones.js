@@ -114,6 +114,17 @@ router.get('/mia', asyncHandler(async (req, res) => {
       minutos_gratis: gratis ? gratis.minutos_por_sesion : 0,
       gratis_habilitada: Boolean(gratis && gratis.enabled),
       /*
+        LO QUE LE QUEDA DE GRATIS HOY, DICHO ANTES DE QUE PIDA.
+
+        `pedir` ya rechaza al que agoto el cupo, pero enterarse recien al apretar
+        el boton convierte un limite en una sorpresa --- y la sorpresa llega
+        justo cuando la persona ya decidio ponerse a trabajar ---.
+
+        `null` cuando la clase no tiene tope: la pantalla no dibuja nada y no
+        hay que inventar un numero para el caso «sin limite».
+      */
+      cupo_gratis: gratis ? await sesiones.cupoDelDia(req.user.id, gratis) : null,
+      /*
         TODO el catalogo, y con que plan se prende cada cosa.
 
         Antes esto era `imagenesDeLaClase(saldo > 0 ? 'paga' : 'gratis')`, o

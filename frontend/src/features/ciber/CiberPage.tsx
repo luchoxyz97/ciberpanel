@@ -87,6 +87,7 @@ export function CiberPage () {
           minutos={estado.data?.minutos || 0}
           minutosGratis={estado.data?.minutos_gratis ?? 0}
           gratisHabilitada={estado.data?.gratis_habilitada !== false}
+          cupoGratis={estado.data?.cupo_gratis ?? null}
           imagenes={estado.data?.imagenes || []}
           pidiendo={pedir.isPending}
           onPedir={(clase, id) => pedir.mutate({ clase, templateId: id })}

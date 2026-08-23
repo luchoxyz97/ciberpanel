@@ -51,6 +51,11 @@ class ApiError extends Error {
   // saldo. El frontend lo discrimina para ofrecer recargar en vez de mostrar
   // un error generico.
   static paymentRequired (message, details) { return new ApiError(402, 'INSUFFICIENT_CREDITS', message, details) }
+  // 429 y no 403: el pedido esta bien y la cuenta puede hacerlo --- mas tarde.
+  // Un 403 dice «vos no», que manda a revisar permisos o a escribirle al
+  // soporte por algo que se destraba solo con el reloj. El `details` lleva
+  // `libera_en` para que la pantalla pueda decir cuando.
+  static tooManyRequests (message, details) { return new ApiError(429, 'TOO_MANY_REQUESTS', message, details) }
 
   // --- Las mismas, pero por clave del catalogo -----------------------------
   //

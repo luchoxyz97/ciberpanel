@@ -55,6 +55,12 @@ const claseSchema = z.object({
   // arranque --- Windows tarda dos o tres minutos --- y para que la persona
   // llegue a entrar. `0` apaga la recoleccion.
   gracia_minutos: z.coerce.number().int().min(0).max(24 * 60),
+  // Cuantas sesiones puede pedir UNA CUENTA por dia en esta clase. Es el freno
+  // que le faltaba a la gratis: sin el, terminar una y pedir la siguiente
+  // convierte «una hora gratis» en «gratis para siempre», y nadie paga por la
+  // misma maquina que ya tiene sin pagar. `0` = sin limite, que es lo correcto
+  // en la paga --- ahi el freno es el saldo ---.
+  max_por_dia: z.coerce.number().int().min(0).max(100),
   permite_extender: z.boolean().optional(),
   enabled: z.boolean().optional()
 })
@@ -74,6 +80,7 @@ router.get('/', authorize('settings.manage'), asyncHandler(async (_req, res) => 
       max_memoria_mb: c.max_memoria_mb,
       minutos_por_sesion: c.minutos_por_sesion,
       gracia_minutos: c.gracia_minutos,
+      max_por_dia: c.max_por_dia,
       permite_extender: Boolean(c.permite_extender),
       // No se expone `acredita_sobrante` para editar: es lo que impide que
       // alguien acumule tiempo gratis terminando sesiones al minuto dos. Un
@@ -100,8 +107,27 @@ router.put('/:clave', authorize('settings.manage'), validate(claseSchema), async
     avisos.push(`Hay ${uso.sesiones} sesión(es) corriendo y el tope nuevo es ${req.body.max_sesiones}. Las que están siguen hasta que se les acabe el tiempo; no entran nuevas hasta bajar de ${req.body.max_sesiones}.`)
   }
 
+  /*
+    MOVER EL TOPE DIARIO RESETEA SU VENTANA.
+
+    Sin esto, encenderlo mira 24 horas que ya estaban llenas y traba en el acto
+    a quien pidio sesiones cuando la regla no existia --- paso, con cuentas de
+    clientes reales, en el mismo minuto en que se puso el numero ---.
+
+    Tambien se resetea al CAMBIARLO, y eso perdona lo corrido del dia. Es
+    deliberado: quien administra esta calibrando cuanto regalar, y que probar un
+    numero distinto deje gente trabada por arrastre convierte la perilla en algo
+    que da miedo tocar. Apagarlo (`0`) borra la marca: no hay ventana que
+    recordar.
+  */
+  const cambioElTope = Number(req.body.max_por_dia) !== Number(clase.max_por_dia)
+  const desde = Number(req.body.max_por_dia) > 0
+    ? (cambioElTope ? db.fn.now() : clase.max_por_dia_desde)
+    : null
+
   await db('clases_de_servicio').where({ id: clase.id }).update({
     ...req.body,
+    max_por_dia_desde: desde,
     updated_at: db.fn.now()
   })
 

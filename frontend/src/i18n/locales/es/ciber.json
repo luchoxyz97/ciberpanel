@@ -180,6 +180,8 @@
   "ciber.pick.freePlan": "Plan gratis",
   "ciber.pick.freeOnce": "Tu sesión gratis",
   "ciber.pick.perHour": "${n} la hora",
+  "ciber.pick.freeLeft": "te quedan {n} hoy",
+  "ciber.pick.freeSpent": "Ya usaste tus {n} sesiones gratis de hoy. Volvés a tener una a las {hora}. Si necesitás seguir ahora, cargá tiempo.",
   "ciber.pick.total": "Total",
   "ciber.pick.youHaveTitle": "Una compu, ahora",
   "ciber.pick.youHave": "Tenés {n} minutos cargados.",

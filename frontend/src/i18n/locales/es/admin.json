@@ -244,5 +244,7 @@
   "templates.plans.usingClass": "Por defecto: todavía es el tamaño base. Guardá para fijarlo en esta imagen.",
   "admin.budget.sizeElsewhere": "Cuántos núcleos, memoria y disco entrega cada máquina se elige en Plantillas, por imagen y por plan: un Windows y un escritorio Linux no necesitan lo mismo.",
   "admin.budget.graceMinutes": "Gracia sin consola (min)",
-  "admin.budget.graceHint": "Se recoge si nadie abre la consola. 0 = nunca"
+  "admin.budget.graceHint": "Se recoge si nadie abre la consola. 0 = nunca",
+  "admin.budget.perDay": "Sesiones por día",
+  "admin.budget.perDayHint": "0 = sin límite · ventana de 24 h por cuenta"
 }

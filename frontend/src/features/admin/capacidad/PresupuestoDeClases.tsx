@@ -30,6 +30,7 @@ interface Clase {
   max_memoria_mb: number
   minutos_por_sesion: number
   gracia_minutos: number
+  max_por_dia: number
   permite_extender: boolean
   acredita_sobrante: boolean
   enabled: boolean
@@ -78,6 +79,7 @@ function ClaseForm ({ clase, onError, onSaved }: {
         max_memoria_mb: Number(form.max_memoria_mb),
         minutos_por_sesion: Number(form.minutos_por_sesion),
         gracia_minutos: Number(form.gracia_minutos),
+        max_por_dia: Number(form.max_por_dia),
         permite_extender: form.permite_extender,
         enabled: form.enabled
       }
@@ -139,6 +141,29 @@ function ClaseForm ({ clase, onError, onSaved }: {
             helperText={t('admin.budget.graceHint')}
             value={form.gracia_minutos}
             onChange={(e) => setForm({ ...form, gracia_minutos: Number(e.target.value) })} />
+        </Grid>
+
+        {/*
+          CUÁNTAS VECES POR DÍA PUEDE LA MISMA CUENTA.
+
+          Es el freno que le faltaba a la sesión gratis. Lo único que se pedía
+          era no tener otra viva, así que terminar una y pedir la siguiente
+          daba una máquina gratis indefinidamente —y ya estaba pasando, con
+          cuentas de seis y cinco sesiones en el historial—. Nadie paga por la
+          misma computadora que ya tiene sin pagar.
+
+          La ventana son 24 horas móviles y no el día del calendario: «dos por
+          día» contra el reloj de pared se saltea con dos a las once de la noche
+          y dos a las doce y cinco.
+
+          0 = sin límite, que es lo que corresponde a la paga: ahí el freno lo
+          puso el cliente cuando compró el tiempo.
+        */}
+        <Grid size={{ xs: 6, sm: 3 }}>
+          <TextField fullWidth size="small" type="number" label={t('admin.budget.perDay')}
+            helperText={t('admin.budget.perDayHint')}
+            value={form.max_por_dia}
+            onChange={(e) => setForm({ ...form, max_por_dia: Number(e.target.value) })} />
         </Grid>
       </Grid>
 

@@ -233,6 +233,20 @@ async function claseDe (sesion, trx = db) {
  * una clase nueva --- una promocional, una de empresa --- caiga sola del lado
  * correcto segun como se la configure, sin tocar este archivo.
  */
+/**
+ * «a las 19:40» o «mañana a las 08:15», que es como lo diria alguien.
+ *
+ * Una fecha ISO en un cartel de error hace que el cliente tenga que calcular
+ * cuanto falta; un horario no. Y si cae en otro dia hay que decirlo, porque
+ * «a las 08:15» a las nueve de la noche se lee como que ya paso.
+ */
+function cuandoSeLibera (fecha) {
+  const hora = fecha.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })
+  const hoy = new Date()
+  const mismoDia = fecha.getDate() === hoy.getDate() && fecha.getMonth() === hoy.getMonth()
+  return mismoDia ? `a las ${hora}` : `mañana a las ${hora}`
+}
+
 function seFinanciaConSaldo (clase) {
   return !(Number(clase.minutos_por_sesion) > 0)
 }
@@ -245,6 +259,79 @@ function seFinanciaConSaldo (clase) {
  */
 async function sesionViva (userId, trx = db) {
   return trx('sesiones').where({ user_id: userId }).whereIn('estado', VIVAS).first()
+}
+
+/**
+ * Cuantas sesiones de esta clase pidio la cuenta en las ultimas 24 horas, y
+ * cuando se le libera la siguiente.
+ *
+ * ------------------------------------------------------------------------
+ * VENTANA MOVIL Y NO DIA CALENDARIO
+ * ------------------------------------------------------------------------
+ *
+ * «Dos por dia» contra el calendario se saltea solo: dos a las once de la noche
+ * y dos a las doce y cinco son cuatro sesiones en una hora. La ventana movil no
+ * tiene medianoche que esperar, asi que no hay nada que cronometrar --- y el
+ * limite dice lo que parece decir ---.
+ *
+ * ------------------------------------------------------------------------
+ * QUE CUENTA
+ * ------------------------------------------------------------------------
+ *
+ * Las que **llegaron a entregar una maquina** (`entregada_at`) y las que estan
+ * vivas ahora mismo --- una en cola todavia no dio nada, pero va a dar ---.
+ * Una que se pidio y se cancelo antes de que hubiera turno no gasto nada del
+ * ciber, y hacerla contar castigaria a quien se arrepintio de esperar.
+ *
+ * Las `sin_cargo` NO cuentan. Esa marca la pone quien administra, casi siempre
+ * porque algo salio mal y le regala el rato; descontarle el cupo del dia por
+ * una sesion que le regalaron seria cobrarle dos veces la misma falla.
+ */
+async function pedidasHoy (userId, clase, trx = db) {
+  const claseId = clase.id
+  /*
+    LA VENTANA ARRANCA DONDE ARRANCA LA REGLA.
+
+    Un tope recien encendido mira 24 horas que ya estaban llenas, asi que su
+    primer efecto seria trabar a quien pidio sesiones cuando el limite no
+    existia. Eso no frena a nadie: castiga por lo de antes.
+
+    `max_por_dia_desde` es el momento en que se encendio o se cambio el numero.
+    A las 24 horas la deja de ganar el reloj movil y esto vuelve a ser una
+    ventana comun.
+  */
+  const movil = new Date(Date.now() - 24 * 60 * 60 * 1000)
+  const activado = clase.max_por_dia_desde ? new Date(clase.max_por_dia_desde) : null
+  const desde = activado && activado > movil ? activado : movil
+  const filas = await trx('sesiones')
+    .where({ user_id: userId, clase_id: claseId })
+    .where('sesiones.sin_cargo', false)
+    .where('solicitada_at', '>=', desde)
+    .where((q) => q.whereNotNull('entregada_at').orWhereIn('estado', VIVAS))
+    .orderBy('solicitada_at')
+    .select('solicitada_at')
+
+  return {
+    cuantas: filas.length,
+    // La mas vieja de la ventana es la que primero sale de ella, asi que ese
+    // es el momento exacto en que se libera un lugar. Sin esto el mensaje es
+    // una puerta cerrada sin horario: «volve mas tarde» manda a probar de nuevo
+    // cada cinco minutos.
+    liberaEn: filas.length ? new Date(new Date(filas[0].solicitada_at).getTime() + 24 * 60 * 60 * 1000) : null
+  }
+}
+
+/**
+ * Lo que le queda a una cuenta en la clase, o `null` si la clase no tiene tope.
+ *
+ * Lo usa la pantalla para poder DECIRLO antes de que el cliente pida --- que es
+ * la diferencia entre un limite y una sorpresa ---.
+ */
+async function cupoDelDia (userId, clase, trx = db) {
+  const tope = Number(clase.max_por_dia) || 0
+  if (tope <= 0) return null
+  const { cuantas, liberaEn } = await pedidasHoy(userId, clase, trx)
+  return { tope, usadas: cuantas, quedan: Math.max(0, tope - cuantas), liberaEn }
 }
 
 /**
@@ -263,6 +350,30 @@ async function pedir (userId, { clase = 'gratis', templateId = null } = {}) {
     if (yaTiene) throw ApiError.conflict('Ya tenés una sesión abierta. Terminala antes de pedir otra.')
 
     const filaClase = await presupuesto.clasePorClave(clase, trx)
+
+    /*
+      EL TOPE DIARIO, ANTES DE MIRAR EL SALDO Y ANTES DE ELEGIR IMAGEN.
+
+      Va primero porque es la unica comprobacion cuya respuesta no depende de
+      nada de lo que venga despues: si ya uso el cupo, da igual que tenga saldo,
+      que haya lugar en el presupuesto o que la plantilla exista.
+
+      Sobre la clase paga el tope normalmente esta en cero --- sin limite ---,
+      y tiene que poder estarlo: ahi el freno ya lo puso el cliente cuando pago.
+      Pero la columna es de la clase y no de la gratis, asi que si alguien
+      decide limitar tambien la paga, esto lo respeta sin tocar una linea.
+    */
+    const cupo = await cupoDelDia(userId, filaClase, trx)
+    if (cupo && cupo.quedan <= 0) {
+      throw ApiError.tooManyRequests(
+        (cupo.tope === 1
+          ? `Ya usaste la sesión de hoy del plan ${filaClase.nombre}.`
+          : `Ya usaste las ${cupo.tope} sesiones de hoy del plan ${filaClase.nombre}.`) +
+        (cupo.liberaEn ? ` Vas a poder pedir otra ${cuandoSeLibera(cupo.liberaEn)}.` : '') +
+        (seFinanciaConSaldo(filaClase) ? '' : ' Si necesitás seguir ahora, cargá tiempo.'),
+        { tope: cupo.tope, libera_en: cupo.liberaEn }
+      )
+    }
 
     /*
       TENER SALDO NO TE SACA LA SESION GRATIS.
@@ -986,6 +1097,8 @@ module.exports = {
   minutosSobrantes,
   ponerSinCargo,
   minutosParaLaSesion,
+  cupoDelDia,
+  cuandoSeLibera,
   nombreDeVm,
   imagenesDeLaClase,
   catalogoOfrecido,
