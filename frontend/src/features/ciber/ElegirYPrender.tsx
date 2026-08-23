@@ -201,7 +201,7 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
                 color={COLORES_DE_PLAN[i % COLORES_DE_PLAN.length]}
                 icono={i === 0 ? <ScheduleIcon /> : i === 1 ? <TimerIcon /> : <HourglassIcon />}
                 titulo={b.nombre}
-                detalle={t('ciber.pick.perMinute', { n: b.por_minuto })}
+                detalle={t('ciber.pick.perMinute', { n: Math.round(Number(b.por_minuto)) })}
                 importe={`$${Number(b.precio).toLocaleString('es-AR')}`}
                 elegido={plan === b.id}
                 onElegir={() => setPlan(b.id)}
@@ -418,10 +418,13 @@ function Pastilla ({ color, icono, titulo, detalle, importe, elegido, onElegir }
         {icono}
       </Box>
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography sx={{ fontWeight: 800, fontSize: 16, lineHeight: 1.2, color: elegido ? TINTA.texto : TINTA.textoTenue }}>
+        {/* Sin partir: «30 minutos» en dos renglones se lee como dos cosas. Si
+            no entra, se recorta con puntos suspensivos, que al menos deja claro
+            que hay más. */}
+        <Typography sx={{ fontWeight: 800, fontSize: 15.5, lineHeight: 1.25, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: elegido ? TINTA.texto : TINTA.textoTenue }}>
           {titulo}
         </Typography>
-        <Typography sx={{ fontSize: 11.5, color: TINTA.textoTenue, lineHeight: 1.3 }}>{detalle}</Typography>
+        <Typography sx={{ fontSize: 11.5, color: TINTA.textoTenue, lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{detalle}</Typography>
       </Box>
       {importe && (
         <Typography sx={{ fontWeight: 900, fontSize: 17, flexShrink: 0, ...(elegido ? textoNeon(color) : { color: TINTA.textoTenue }) }}>

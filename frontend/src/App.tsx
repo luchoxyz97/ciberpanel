@@ -122,13 +122,16 @@ export function App () {
             <Route index element={<CiberPage />} />
             {/* `soloMios`: un administrador que entra por acá está de cliente,
                 y la bandeja de todo el mundo no es lo que vino a ver. */}
-            <Route path="soporte" element={<SupportListPage soloMios />} />
-            <Route path="soporte/:id" element={<SupportTicketPage soloMios />} />
+            {/* El soporte y el perfil se estrechan solos: son formularios y
+                conversaciones, y a 1180 px una línea de texto se vuelve
+                incómoda de leer. */}
+            <Route path="soporte" element={<Box sx={{ maxWidth: 900, mx: 'auto' }}><SupportListPage soloMios /></Box>} />
+            <Route path="soporte/:id" element={<Box sx={{ maxWidth: 900, mx: 'auto' }}><SupportTicketPage soloMios /></Box>} />
             {/* La MISMA `ProfilePage` que usa el panel, con otro marco. Es lo
                 que React deja hacer y lo que conviene: la cuenta es la cuenta,
                 y mantener dos pantallas para editar el mismo nombre es
                 mantener dos pantallas que se van a desincronizar. */}
-            <Route path="perfil" element={<ProfilePage />} />
+            <Route path="perfil" element={<Box sx={{ maxWidth: 900, mx: 'auto' }}><ProfilePage /></Box>} />
           </Route>
           {/* TODO el panel queda detrás de un permiso de administración.
               No es cosmética: el cliente del ciber ya no tiene permisos sobre
@@ -206,9 +209,11 @@ export function App () {
  * es mantener dos cosas que se desincronizan — y la que se olvida es siempre la
  * del cliente, que es la que menos se mira.
  *
- * El ancho es generoso (900) porque el soporte lleva conversaciones y adjuntos;
- * la pantalla del ciber se estrecha por su cuenta ahí adentro, que es donde esa
- * decisión corresponde.
+ * El ancho es generoso (1180) porque acá adentro conviven cosas de anchos muy
+ * distintos: el soporte lleva conversaciones y adjuntos, y la pantalla de elegir
+ * máquina son TRES columnas. Cada pantalla se estrecha por su cuenta ahí
+ * adentro, que es donde esa decisión corresponde; lo que el marco no puede hacer
+ * es poner un techo que las obligue a apilarse en un escritorio.
  */
 function MarcoDelCliente () {
   return (
@@ -219,7 +224,7 @@ function MarcoDelCliente () {
     <Box className="piel-ciber" sx={{ minHeight: '100vh' }}>
       <FondoDelCiber />
       <BarraDelCiber />
-      <Box sx={{ maxWidth: 900, mx: 'auto', p: { xs: 2, sm: 3 }, pb: 6 }}>
+      <Box sx={{ maxWidth: 1180, mx: 'auto', p: { xs: 2, sm: 3 }, pb: 6 }}>
         <Outlet />
       </Box>
     </Box>

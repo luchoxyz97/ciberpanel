@@ -83,10 +83,20 @@ function Windows10 () {
 function Debian () {
   return (
     <svg viewBox="0 0 48 48" width="100%" height="100%" fill="none" aria-hidden
-      stroke="currentColor" strokeWidth="4" strokeLinecap="round">
-      <path d="M34.5 12.2A15.5 15.5 0 1 0 39.4 25" />
-      <path d="M31.4 17.6A10 10 0 1 0 33.7 27.6" />
-      <path d="M28.6 22.6A5.2 5.2 0 1 0 29.4 27.4" />
+      stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round">
+      {/*
+        UN SOLO TRAZO CONTINUO, y no tres arcos sueltos.
+
+        La primera versión los dibujaba por separado y el resultado eran tres
+        anillos concéntricos con un punto en el medio: a 48 px se leía como una
+        diana, no como la espiral. Encadenados en un único `path` --- cada arco
+        arranca donde termina el anterior y va con el barrido invertido --- la
+        línea se enrosca hacia adentro, que es lo que hace el logo.
+      */}
+      <path d="M35 12.6
+               A15.5 15.5 0 1 0 39.2 26.2
+               A10.6 10.6 0 1 1 24.6 32.6
+               A6.2 6.2 0 1 0 31 25.4" />
     </svg>
   )
 }
