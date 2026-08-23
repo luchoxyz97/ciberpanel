@@ -28,6 +28,9 @@ wg0.conf
 # inmanejable sin dejar de quedar viejos.
 templates/payload/*.msi
 templates/payload/*.exe
+# `chrome.7z` son 535 MB: es el arbol entero de Brave, sacado del instalador
+# autonomo por `fetch-payload.sh`. Mismo criterio que los otros dos.
+templates/payload/*.7z
 
 # Artefactos de operacion del host.
 *.log

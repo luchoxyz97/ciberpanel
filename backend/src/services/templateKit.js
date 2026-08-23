@@ -66,6 +66,12 @@ const PAYLOAD_DIR = process.env.CIBERCP_PAYLOAD_DIR ||
  */
 const PAYLOAD_WINDOWS = [
   'setup.ps1',
+  // El afinado del huesped: un solo agente de SPICE, la cuenta de administrador
+  // por SID, el KMS con su tarea de activacion, cero animaciones y nada de
+  // dormirse. Va como OBLIGATORIO y no como opcional: sin el, la plantilla sale
+  // sin activar, sin resize y con el usuario sin permisos de administrador ---
+  // o sea, rota de cuatro maneras distintas que solo se descubren usandola.
+  'afinar.ps1',
   'SetupComplete.cmd',
   'cloudbase-init.conf',
   'cloudbase-init-unattend.conf',
@@ -73,14 +79,25 @@ const PAYLOAD_WINDOWS = [
 ]
 
 /**
- * Lo que viaja SI ESTA. El agente de escritorio de SPICE hace que la pantalla
- * del huesped siga el tamano de la ventana de la consola, y eso es una comodidad
- * y no un requisito: sin el la plantilla sirve igual, solo que con resolucion
- * fija. Frenar el armado entero por esto seria desproporcionado -- y ademas
- * `setup.ps1` ya avisa adentro cuando no lo encuentra, y el preflight de
- * publicacion lo vuelve a avisar antes de que la plantilla salga al catalogo.
+ * Lo que viaja SI ESTA.
+ *
+ * Es el navegador, y es opcional porque una plantilla sin Brave sirve igual ---
+ * trae Edge --- mientras que frenar cuarenta minutos de instalacion desatendida
+ * por un archivo que no se bajo seria desproporcionado. `setup.ps1` avisa
+ * adentro cuando no lo encuentra.
+ *
+ * `chrome.7z` son 535 MB y lo baja `templates/fetch-payload.sh`. Es el arbol
+ * entero del navegador, y se despliega a mano (ver `payload/instalar-brave.ps1`)
+ * porque el instalador oficial de Brave es un metainstalador de Omaha que,
+ * lanzado desde la sesion 0 --- que es donde corre el agente de QEMU ---, no
+ * termina nunca.
+ *
+ * Ya NO viaja `spice-guest-tools.exe`. El agente de SPICE lo trae el ISO de
+ * virtio, y tener los dos instalados dejaba a los dos peleando por el mismo
+ * puerto hasta que los dos servicios se rendian --- que es como se rompio el
+ * cambio de resolucion en Windows 10 ---. El detalle esta en `setup.ps1`.
  */
-const PAYLOAD_WINDOWS_OPCIONAL = ['spice-guest-tools.exe']
+const PAYLOAD_WINDOWS_OPCIONAL = ['instalar-brave.ps1', 'chrome.7z']
 
 /**
  * El kit de Linux. Se genera aca y no vive en `templates/payload/` porque hasta

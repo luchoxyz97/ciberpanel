@@ -23,6 +23,7 @@ const { promisify } = require('node:util')
 const config = require('../config')
 const windowsNetwork = require('./windowsNetwork')
 const palabrasFaciles = require('./palabrasFaciles')
+const windowsAdminAccount = require('./windowsAdminAccount')
 
 const exec = promisify(execFile)
 
@@ -227,18 +228,18 @@ $ErrorActionPreference = 'Continue'
 Start-Transcript -Path 'C:\\cibercp-init.log' -Append
 
 # --- Credenciales -----------------------------------------------------------
-# El /active:yes NO es defensa en profundidad: en los SKU CLIENTE de Windows
-# -- Windows 10 LTSC entre ellos-- la cuenta Administrator integrada llega
-# deshabilitada. La apaga capisp.dll::DisableAdministratorIfApplicable, que corre
-# tanto en el sysprep de la plantilla como en el pase specialize del primer
-# arranque de cada clon. Sin esta linea la contrasena se aplica igual y el login
-# falla siempre, que fue exactamente el sintoma en LTSC.
-net user ${adminUser} '${password}'
-net user ${adminUser} /active:yes
-# Set-LocalUser y no wmic: wmic ya no viene en los builds recientes de Windows y
-# ahi fallaba en silencio. windowsCredentials.js ya lo habia corregido; esto
-# cierra la asimetria entre los dos caminos que ponen la misma contrasena.
-Set-LocalUser -Name '${adminUser}' -PasswordNeverExpires $true -ErrorAction SilentlyContinue
+# Habilitar la cuenta NO es defensa en profundidad: en los SKU CLIENTE de Windows
+# -- Windows 10 LTSC entre ellos-- la cuenta integrada llega deshabilitada. La
+# apaga capisp.dll::DisableAdministratorIfApplicable, que corre tanto en el
+# sysprep de la plantilla como en el pase specialize del primer arranque de cada
+# clon. Sin eso la contrasena se aplica igual y el login falla siempre.
+#
+# Y se la busca POR SID, no por nombre: las plantillas del ciber estan en
+# espanol, donde se llama Administrador y el grupo Administradores. Nombrarlos en
+# ingles hacia que cloudbase-init creara una cuenta NUEVA con ese nombre y que el
+# alta en el grupo fallara, o sea que el usuario entraba a su maquina sin ser
+# administrador. El detalle completo esta en services/windowsAdminAccount.js.
+${windowsAdminAccount.scriptDeCuentaAdmin({ adminUser, password })}
 
 # --- Nombre de equipo -------------------------------------------------------
 # NetBIOS admite 15 caracteres; el panel ya recorta, esto es defensa en fondo.

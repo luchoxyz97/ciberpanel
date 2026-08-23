@@ -531,6 +531,27 @@ async function terminar (sesionId, { motivo = 'terminada', devolver = false } = 
  * Se calcula contra `vence_at` y no contra los minutos asignados menos el
  * tiempo transcurrido: son lo mismo cuando nadie extendio, y cuando alguien
  * extendio el unico dato correcto es el vencimiento.
+ *
+ * ------------------------------------------------------------------------
+ * EL TECHO NO ES PARANOIA: ESTO YA FABRICO TIEMPO UNA VEZ
+ * ------------------------------------------------------------------------
+ *
+ * `vence_at` es un dato guardado, y un dato guardado puede estar mal. El
+ * 2026-08-22 lo estaba: el huso de la conexion a MySQL lo dejaba tres horas
+ * adelantado (ver `knexfile.js`). Cuando el usuario apreto «terminar» sobre la
+ * sesion 8 --- quince minutos vendidos, cincuenta y cinco usados --- esta cuenta
+ * dio 140 minutos de sobrante y el panel se los acredito al banco. Tiempo
+ * canjeable, salido de la nada, por una fecha mal guardada.
+ *
+ * El techo es una VERDAD del negocio y no una defensa contra ese bug en
+ * particular: **de una sesion no puede volver mas tiempo del que se le asigno**.
+ * Con el, aquel dia el dano habria sido devolver 15 minutos de mas en vez de
+ * 140, y con `vence_at` bien no cambia absolutamente nada --- el restante nunca
+ * supera lo asignado ---.
+ *
+ * Lo que este techo NO hace es avisar. Si algun dia recorta de verdad, hay una
+ * fecha mal guardada en algun lado y eso hay que ir a mirarlo, no taparlo: por
+ * eso queda dicho en el log.
  */
 function minutosSobrantes (sesion) {
   // Una sesion sin cargo no devuelve nada: no se le descontaron minutos del
@@ -538,8 +559,20 @@ function minutosSobrantes (sesion) {
   // Devolver algo aca seria FABRICAR tiempo a partir de un regalo.
   if (sesion.sin_cargo) return 0
   if (!sesion.vence_at) return 0
+
   const restanMs = new Date(sesion.vence_at).getTime() - Date.now()
-  return Math.max(0, Math.round((restanMs / 60000) * 10000) / 10000)
+  if (!Number.isFinite(restanMs)) return 0
+
+  const restante = Math.max(0, Math.round((restanMs / 60000) * 10000) / 10000)
+  const asignados = Number(sesion.minutos_asignados) || 0
+  if (restante > asignados) {
+    console.error(
+      `[sesion ${sesion.id}] el sobrante calculado (${restante} min) supera los minutos asignados ` +
+      `(${asignados}): vence_at=${sesion.vence_at} esta mal guardado. Se acreditan ${asignados}.`
+    )
+    return asignados
+  }
+  return restante
 }
 
 /**

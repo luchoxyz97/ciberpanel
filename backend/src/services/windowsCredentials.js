@@ -58,6 +58,7 @@
 
 const db = require('../db/knex')
 const guestAgent = require('./guestAgent')
+const windowsAdminAccount = require('./windowsAdminAccount')
 
 /**
  * Deja el veredicto en la fila de la VM. Nunca la contrasena: solo el resultado.
@@ -138,20 +139,11 @@ async function registrarVeredicto (vmId, { status, detail }) {
  * la cadena. Si algun dia cambia ese alfabeto, esto hay que revisarlo.
  */
 function buildCredentialScript ({ adminUser, password }) {
-  return `
-$ErrorActionPreference = 'Continue'
-$u = '${adminUser}'
-$p = '${password}'
-
-net user $u $p
-$pwdOk = ($LASTEXITCODE -eq 0)
-
-net user $u /active:yes | Out-Null
-Set-LocalUser -Name $u -PasswordNeverExpires $true -ErrorAction SilentlyContinue
-
-$enabled = [bool](Get-LocalUser -Name $u -ErrorAction SilentlyContinue).Enabled
-Write-Output ("CIBERCP pwd={0} enabled={1}" -f [int]$pwdOk, [int]$enabled)
-`.trim()
+  return [
+    "$ErrorActionPreference = 'Continue'",
+    '',
+    windowsAdminAccount.scriptDeCuentaAdmin({ adminUser, password, conInforme: true })
+  ].join('\n')
 }
 
 /**
@@ -183,16 +175,26 @@ async function ensureCredentials (domain, { adminUser, password }, { timeoutMs =
   if (result.gone) return { status: 'fallo', detail: 'la VM dejo de responder mientras se aplicaba' }
 
   const out = (result.out || '').trim()
-  const marca = out.match(/CIBERCP pwd=(\d) enabled=(\d)/)
+  const marca = out.match(/CIBERCP pwd=(\d) enabled=(\d) admin=(\d)/)
   if (!marca) return { status: 'fallo', detail: out || result.err || 'salida inesperada' }
 
-  const [, pwdOk, enabled] = marca
+  const [, pwdOk, enabled, esAdmin] = marca
   if (pwdOk !== '1') return { status: 'fallo', detail: 'no se pudo fijar la contrasena en el huesped' }
 
   // El caso Windows 10 LTSC, que costo encontrar justamente porque antes no se
   // podia nombrar: la contrasena quedo puesta y la cuenta sigue apagada.
   if (enabled !== '1') {
     return { status: 'fallo', detail: 'la contrasena quedo puesta pero la cuenta sigue deshabilitada' }
+  }
+
+  // Y el tercero, que hasta ahora tampoco se podia nombrar: la cuenta entra pero
+  // no manda. Sobre una plantilla en espanol el alta en el grupo se hacia por el
+  // nombre `Administrators` --- que ahi se llama `Administradores` --- asi que
+  // fallaba en silencio y el usuario terminaba en su maquina sin poder instalar
+  // nada. Desde afuera eso no se ve como un permiso que falta: se ve como que la
+  // maquina no anda.
+  if (esAdmin !== '1') {
+    return { status: 'fallo', detail: 'la cuenta quedo usable pero NO es administrador de la maquina' }
   }
 
   return { status: 'aplicada' }

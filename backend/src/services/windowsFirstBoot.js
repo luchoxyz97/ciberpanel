@@ -82,6 +82,8 @@ const os = require('node:os')
 const path = require('node:path')
 const { spawn } = require('node:child_process')
 
+const windowsAdminAccount = require('./windowsAdminAccount')
+
 /**
  * Corre `guestfish` pasandole los comandos por STDIN.
  *
@@ -173,12 +175,11 @@ function cmdWrapper () {
 function firstBootScript ({ adminUser, password }) {
   return [
     '$ErrorActionPreference = \'Continue\'',
-    `$u = '${adminUser}'`,
-    `$p = '${password}'`,
     '',
-    'net user $u $p',
-    'net user $u /active:yes',
-    'Set-LocalUser -Name $u -PasswordNeverExpires $true -ErrorAction SilentlyContinue',
+    // La cuenta se busca por SID y el grupo tambien: en una plantilla en espanol
+    // se llaman `Administrador` y `Administradores`, y nombrarlos en ingles hacia
+    // que esto corriera entero sin tocar nada. Ver `windowsAdminAccount.js`.
+    windowsAdminAccount.scriptDeCuentaAdmin({ adminUser, password }),
     '',
     '# RDP habilitado: la plantilla ya lo deja asi, esto es defensa en fondo por si',
     '# una imagen futura no lo trae.',
@@ -189,6 +190,9 @@ function firstBootScript ({ adminUser, password }) {
     '# la contrasena por ningun lado.',
     'New-Item -Path \'HKLM:\\SOFTWARE\\CIBERCP\' -Force | Out-Null',
     'Set-ItemProperty \'HKLM:\\SOFTWARE\\CIBERCP\' -Name \'FirstBootCreds\' -Value ([int](Get-LocalUser -Name $u).Enabled) -ErrorAction SilentlyContinue',
+    // El segundo hecho, aparte del primero: la cuenta puede estar prendida y no
+    // ser administradora. Es el modo de falla que quedo invisible durante meses.
+    "Set-ItemProperty 'HKLM:\\SOFTWARE\\CIBERCP' -Name 'FirstBootAdmin' -Value ([int]@(Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction SilentlyContinue | Where-Object { $_.SID.Value -like 'S-1-5-21-*-500' }).Count) -ErrorAction SilentlyContinue",
     '',
     '# Se borra a si mismo: la contrasena en claro no puede sobrevivir al arranque.',
     'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue',

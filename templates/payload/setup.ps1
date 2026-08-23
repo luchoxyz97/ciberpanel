@@ -79,24 +79,28 @@ if ($virtio) {
 # (com.redhat.spice.0). Sin esto la consola funciona y suena igual, pero el
 # escritorio se queda con la resolucion con la que arranco.
 #
-# No viene en el ISO de virtio -- que si trae los drivers qxl y qxldod --: lo
-# baja templates/fetch-payload.sh y viaja en el payload.
+# ---------------------------------------------------------------------------
+# YA NO SE INSTALA `spice-guest-tools.exe`, Y ES A PROPOSITO
+# ---------------------------------------------------------------------------
 #
-# Instalarlo NO es obligatorio para que la plantilla sirva, asi que un fallo aca
-# se anota y se sigue: cortar el build entero por el escalado seria perder
-# cuarenta minutos de instalacion por una comodidad.
-$spiceTools = Join-Path $payload 'spice-guest-tools.exe'
-if (Test-Path $spiceTools) {
-    Log 'Instalando las herramientas de escritorio de SPICE...'
-    try {
-        $p = Start-Process $spiceTools -ArgumentList @('/S') -Wait -PassThru
-        Log "  spice-guest-tools exit=$($p.ExitCode)"
-    } catch {
-        Log "  ADVERTENCIA: fallo el instalador de SPICE: $_"
-    }
-} else {
-    Log 'ADVERTENCIA: no esta spice-guest-tools.exe en el payload; corre templates/fetch-payload.sh'
-}
+# El agente ya lo trae el ISO de virtio, como `Spice Agent 0.10.5`. Instalar
+# ademas el bundle suelto de spice-space (`SPICE Guest Tools 0.141`) dejaba DOS
+# agentes, cada uno con su servicio, peleando por el mismo puerto del canal
+# virtio. Lo que quedaba en C:\Windows\Temp\vdagent.log era:
+#
+#   init_vio_serial::Failed opening \\.\Global\com.redhat.spice.0, error 5
+#   restart_agent::Agent restarted too many times
+#   stop::Service stopped
+#
+# Error 5 es ACCESO DENEGADO: el puerto lo tenia el otro. El que pierde se
+# reinicia, vuelve a perder, y al rato el servicio se rinde --- **y el que gano
+# tambien** ---. O sea que tener dos agentes no deja uno andando: deja CERO, y el
+# escritorio no sigue el tamano de la ventana de la consola. Asi se reporto:
+# "el resize dinamico no funciona en Windows 10".
+#
+# `afinar.ps1` desinstala el viejo si por lo que sea aparecen los dos, que es lo
+# que hace falta para arreglar una plantilla que ya estaba armada.
+Log 'El agente de SPICE viene con los guest tools de virtio; no se instala otro.'
 
 # --- Cloudbase-Init ----------------------------------------------------------
 # RUN_SERVICE_AS_LOCAL_SYSTEM=1 hace falta para que pueda configurar la red y
@@ -133,13 +137,35 @@ New-NetFirewallRule -DisplayName 'CIBERCP RDP 3389' -Direction Inbound -Protocol
 # Responder al ping: el panel lo usa como chequeo de vida basico.
 New-NetFirewallRule -DisplayName 'CIBERCP ICMP in' -Direction Inbound -Protocol ICMPv4 -IcmpType 8 -Action Allow -ErrorAction SilentlyContinue | Out-Null
 
+# --- Brave, a nivel maquina --------------------------------------------------
+# A nivel MAQUINA y no por usuario: en el ciber cada sesion es una cuenta recien
+# creada, y un navegador instalado en el perfil de otro no existe para ella. Asi
+# se habia perdido: estaba en un perfil que el clon no hereda.
+$brave = Join-Path $payload 'instalar-brave.ps1'
+if (Test-Path $brave) {
+    Log 'Instalando Brave a nivel maquina...'
+    try { & $brave -Origen $payload 2>&1 | ForEach-Object { Log "  $_" } }
+    catch { Log "  ADVERTENCIA: fallo la instalacion de Brave: $_" }
+} else {
+    Log 'No esta instalar-brave.ps1 en el payload: la plantilla sale sin Brave.'
+}
+
+# --- Afinado -----------------------------------------------------------------
+# Un solo agente de SPICE, la cuenta de administrador por SID, el KMS con su
+# tarea de activacion, cero animaciones y nada de dormirse. Vive en su propio
+# archivo porque tambien hay que poder correrlo sobre una plantilla YA armada,
+# sin rehacerla; el porque de cada cosa esta ahi adentro.
+$afinar = Join-Path $payload 'afinar.ps1'
+if (Test-Path $afinar) {
+    Log 'Afinando el huesped...'
+    try { & $afinar 2>&1 | ForEach-Object { Log "  $_" } }
+    catch { Log "  ADVERTENCIA: fallo el afinado: $_" }
+} else {
+    Log 'ADVERTENCIA: no esta afinar.ps1 en el payload; la plantilla sale sin afinar.'
+}
+
 # --- Ajustes de plantilla ----------------------------------------------------
 Log 'Aplicando ajustes de plantilla...'
-# Sin hibernacion: libera un archivo del tamano de la RAM en cada clon.
-powercfg /h off 2>$null
-# Nunca apagar la pantalla ni suspender un servidor.
-powercfg /change standby-timeout-ac 0 2>$null
-powercfg /change monitor-timeout-ac 0 2>$null
 
 # Zona horaria por defecto (la VM la puede cambiar despues).
 tzutil /s 'Argentina Standard Time' 2>$null

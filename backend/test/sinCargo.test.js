@@ -25,15 +25,21 @@ const sesiones = require('../src/services/sesiones')
 
 test('una sesion sin cargo no acredita ningun sobrante', () => {
   // Vence dentro de una hora: sin la marca, sobrarian 60 minutos.
+  //
+  // `minutos_asignados` va explicito desde que el sobrante tiene techo: no puede
+  // volver mas tiempo del que se asigno, asi que una sesion sin ese dato no
+  // devuelve nada. El porque del techo esta en `sesiones.js` --- una fecha mal
+  // guardada llego a acreditar 140 minutos de una sesion de 15 ---.
   const dentroDeUnaHora = new Date(Date.now() + 3600_000).toISOString()
+  const base = { vence_at: dentroDeUnaHora, minutos_asignados: 60 }
 
   assert.equal(
-    Math.round(sesiones.minutosSobrantes({ vence_at: dentroDeUnaHora, sin_cargo: false })),
+    Math.round(sesiones.minutosSobrantes({ ...base, sin_cargo: false })),
     60,
     'sin la marca tiene que devolver lo que sobra'
   )
   assert.equal(
-    sesiones.minutosSobrantes({ vence_at: dentroDeUnaHora, sin_cargo: true }),
+    sesiones.minutosSobrantes({ ...base, sin_cargo: true }),
     0,
     'con la marca no se acredita nada: el tiempo era regalado, no comprado'
   )

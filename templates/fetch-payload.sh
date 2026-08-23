@@ -25,11 +25,22 @@ ISOS="${ISOS_DIR:-/var/lib/libvirt/isos}"
 VIRTIO_VER="${VIRTIO_VER:-0.1.285}"
 VIRTIO_URL="https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-${VIRTIO_VER}-1/virtio-win-${VIRTIO_VER}.iso"
 CBI_URL="${CBI_URL:-https://cloudbase.it/downloads/CloudbaseInitSetup_x64.msi}"
-# El agente de escritorio de SPICE para Windows. NO viene en el ISO de virtio
-# --que si trae los drivers `qxl` y `qxldod`-- y es lo que hace que la pantalla
-# del huesped siga el tamano de la ventana de la consola. Sin el, la consola
-# funciona y suena, pero el escritorio se queda con la resolucion de arranque.
-SPICE_TOOLS_URL="${SPICE_TOOLS_URL:-https://www.spice-space.org/download/windows/spice-guest-tools/spice-guest-tools-latest.exe}"
+
+# Brave. Se baja el instalador AUTONOMO --el que trae el navegador adentro y no
+# lo descarga-- y de ahi se saca `chrome.7z`, que es el arbol entero del
+# programa.
+#
+# Y de ahi y no del instalador, porque el instalador NO SE PUEDE USAR: es un
+# metainstalador de Omaha --el actualizador de Chrome-- y lanzado desde la
+# sesion 0, que es donde corre el agente de QEMU durante el armado, se queda
+# esperando para siempre sin escribir una sola linea de log. Probado con
+# `--system-level` y con `/silent /install` mas el tag: las dos veces igual.
+#
+# `payload/instalar-brave.ps1` despliega ese arbol a mano y lo registra. Ademas
+# de que funciona, deja la plantilla SIN el servicio actualizador de Brave
+# corriendo de fondo, que en una maquina que vive quince minutos es puro consumo.
+BRAVE_VER="${BRAVE_VER:-1.93.138}"
+BRAVE_URL="${BRAVE_URL:-https://github.com/brave/brave-browser/releases/download/v${BRAVE_VER}/BraveBrowserStandaloneSilentSetup.exe}"
 
 log() { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
 
@@ -45,12 +56,38 @@ else
   echo "    descargado: $(du -h "$PAYLOAD/CloudbaseInitSetup_x64.msi" | cut -f1)"
 fi
 
-log "herramientas de escritorio de SPICE"
-if [[ -s "$PAYLOAD/spice-guest-tools.exe" ]]; then
-  echo "    ya está: $(du -h "$PAYLOAD/spice-guest-tools.exe" | cut -f1)"
+# El agente de escritorio de SPICE --el que hace que el escritorio siga el tamano
+# de la ventana de la consola-- YA NO SE BAJA: viene en el ISO de virtio, como
+# `Spice Agent`. Bajar ademas el bundle suelto de spice-space dejaba DOS agentes
+# instalados, cada uno con su servicio, peleando por el mismo puerto del canal
+# virtio hasta que los dos se rendian --- y el resultado no era "uno de los dos
+# anda": era ninguno. Ver templates/payload/setup.ps1.
+
+log "Brave $BRAVE_VER"
+if [[ -s "$PAYLOAD/chrome.7z" ]]; then
+  echo "    ya está: $(du -h "$PAYLOAD/chrome.7z" | cut -f1)"
 else
-  curl -fL --progress-bar -o "$PAYLOAD/spice-guest-tools.exe" "$SPICE_TOOLS_URL"
-  echo "    descargado: $(du -h "$PAYLOAD/spice-guest-tools.exe" | cut -f1)"
+  TMP="$(mktemp -d)"
+  trap 'rm -rf "$TMP"' EXIT
+  curl -fL --progress-bar -o "$TMP/brave.exe" "$BRAVE_URL"
+  # El instalador autonomo es un ejecutable con un tar adentro y el payload
+  # pegado atras. `chrome.7z` se saca de una instalacion desempaquetada, asi que
+  # se lo extrae con 7z en dos pasos.
+  if ! command -v 7z >/dev/null 2>&1; then
+    echo "    FALTA 7z (apt install p7zip-full). Se deja el instalador sin desempaquetar." >&2
+    mv "$TMP/brave.exe" "$PAYLOAD/BraveBrowserStandaloneSilentSetup.exe"
+  else
+    7z x -y -o"$TMP/x" "$TMP/brave.exe" >/dev/null 2>&1 || true
+    FUENTE="$(find "$TMP/x" -name 'chrome.7z' | head -1)"
+    if [[ -n "$FUENTE" ]]; then
+      mv "$FUENTE" "$PAYLOAD/chrome.7z"
+      echo "    descargado: $(du -h "$PAYLOAD/chrome.7z" | cut -f1)"
+    else
+      echo "    no se pudo extraer chrome.7z del instalador." >&2
+      echo "    Alternativa comprobada: instalar Brave a mano en una VM y sacarlo de" >&2
+      echo "    %LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\Application\\<version>\\Installer\\chrome.7z" >&2
+    fi
+  fi
 fi
 
 log "drivers virtio-win $VIRTIO_VER"

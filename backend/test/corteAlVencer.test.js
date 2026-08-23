@@ -95,3 +95,46 @@ test('un vencimiento absurdamente lejano no desborda el temporizador', () => {
 })
 
 test.after(() => db.destroy())
+
+/* ---------------------------------------------------------------------------
+ * El techo del sobrante
+ * ------------------------------------------------------------------------- */
+
+test('de una sesión no puede volver más tiempo del que se le asignó', () => {
+  /*
+    Pasó de verdad. El 2026-08-22 el huso de la conexión a MySQL dejaba
+    `vence_at` tres horas adelantado, y al terminar la sesión 8 --- quince
+    minutos vendidos, cincuenta y cinco usados --- el panel acreditó 140 minutos
+    al banco del usuario. Tiempo canjeable salido de una fecha mal guardada.
+
+    El techo es una verdad del negocio, no un parche contra ese bug: con la fecha
+    bien no cambia nada, porque el restante nunca supera lo asignado.
+  */
+  const enDosHoras = new Date(Date.now() + 120 * 60 * 1000)
+  const sobrante = sesiones.minutosSobrantes({
+    id: 8, sin_cargo: false, minutos_asignados: 15, vence_at: enDosHoras
+  })
+  assert.equal(sobrante, 15, 'no puede devolver más de los 15 que se vendieron')
+})
+
+test('con la fecha bien, el techo no recorta nada', () => {
+  const enDiezMinutos = new Date(Date.now() + 10 * 60 * 1000)
+  const sobrante = sesiones.minutosSobrantes({
+    id: 9, sin_cargo: false, minutos_asignados: 15, vence_at: enDiezMinutos
+  })
+  assert.ok(Math.abs(sobrante - 10) < 0.02, `esperaba ~10, dio ${sobrante}`)
+})
+
+test('una sesión regalada no devuelve nada: no se le descontó nada', () => {
+  const sobrante = sesiones.minutosSobrantes({
+    id: 10, sin_cargo: true, minutos_asignados: 15, vence_at: new Date(Date.now() + 600000)
+  })
+  assert.equal(sobrante, 0)
+})
+
+test('una sesión vencida no devuelve nada, y menos aún un número negativo', () => {
+  const sobrante = sesiones.minutosSobrantes({
+    id: 11, sin_cargo: false, minutos_asignados: 15, vence_at: new Date(Date.now() - 600000)
+  })
+  assert.equal(sobrante, 0)
+})
