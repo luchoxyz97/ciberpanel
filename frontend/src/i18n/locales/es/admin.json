@@ -242,5 +242,7 @@
   "admin.budget.vmDiskGb": "Disco (GB)",
   "templates.plans.title": "Máquina que entrega en cada plan",
   "templates.plans.usingClass": "Por defecto: todavía es el tamaño base. Guardá para fijarlo en esta imagen.",
-  "admin.budget.sizeElsewhere": "Cuántos núcleos, memoria y disco entrega cada máquina se elige en Plantillas, por imagen y por plan: un Windows y un escritorio Linux no necesitan lo mismo."
+  "admin.budget.sizeElsewhere": "Cuántos núcleos, memoria y disco entrega cada máquina se elige en Plantillas, por imagen y por plan: un Windows y un escritorio Linux no necesitan lo mismo.",
+  "admin.budget.graceMinutes": "Gracia sin consola (min)",
+  "admin.budget.graceHint": "Se recoge si nadie abre la consola. 0 = nunca"
 }

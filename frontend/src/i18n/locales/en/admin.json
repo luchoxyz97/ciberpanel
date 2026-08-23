@@ -242,5 +242,7 @@
   "admin.budget.vmDiskGb": "Disk (GB)",
   "templates.plans.title": "Machine it hands out in each plan",
   "templates.plans.usingClass": "Default: still the base size. Save to pin it to this image.",
-  "admin.budget.sizeElsewhere": "How many cores, memory and disk each machine hands out is set in Templates, per image and per plan: a Windows and a Linux desktop do not need the same."
+  "admin.budget.sizeElsewhere": "How many cores, memory and disk each machine hands out is set in Templates, per image and per plan: a Windows and a Linux desktop do not need the same.",
+  "admin.budget.graceMinutes": "Grace without console (min)",
+  "admin.budget.graceHint": "Reclaimed if nobody opens the console. 0 = never"
 }

@@ -49,6 +49,12 @@ const claseSchema = z.object({
   max_vcpus: z.coerce.number().int().min(0).max(4096),
   max_memoria_mb: z.coerce.number().int().min(0).max(4096 * 1024),
   minutos_por_sesion: z.coerce.number().int().min(0).max(24 * 60),
+  // Cuanto aguanta una sesion sin que nadie la mire. El latido sale del ping
+  // del WebSocket de la CONSOLA, no del panel: mirar las credenciales sin abrir
+  // la consola no cuenta. Por eso el numero tiene que dar para que la maquina
+  // arranque --- Windows tarda dos o tres minutos --- y para que la persona
+  // llegue a entrar. `0` apaga la recoleccion.
+  gracia_minutos: z.coerce.number().int().min(0).max(24 * 60),
   permite_extender: z.boolean().optional(),
   enabled: z.boolean().optional()
 })
@@ -67,6 +73,7 @@ router.get('/', authorize('settings.manage'), asyncHandler(async (_req, res) => 
       max_vcpus: c.max_vcpus,
       max_memoria_mb: c.max_memoria_mb,
       minutos_por_sesion: c.minutos_por_sesion,
+      gracia_minutos: c.gracia_minutos,
       permite_extender: Boolean(c.permite_extender),
       // No se expone `acredita_sobrante` para editar: es lo que impide que
       // alguien acumule tiempo gratis terminando sesiones al minuto dos. Un

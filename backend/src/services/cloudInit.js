@@ -394,26 +394,66 @@ if ($adm) {
 
 # --- El disco, hasta el borde -----------------------------------------------
 #
-# EL PROBLEMA: SE PIDEN 80 GB Y WINDOWS MUESTRA 40.
+# EL PROBLEMA: SE PIDEN 80 GB Y APARECE UN SEGUNDO DISCO VACIO DE 40.
 #
-# El clon SI se crea del tamano que dice el plan --- 'qemu-img create' con la
-# imagen como backing file y el tamano nuevo ---, pero adentro Windows sigue con
-# la particion que traia la plantilla. Los 40 GB de mas quedan como espacio SIN
-# ASIGNAR, que en el Administrador de discos se ve como un disco vacio al lado
-# del bueno. De ahi el reporte: "crea otro disco en vez de agrandar el mio".
+# El clon SI se crea del tamano del plan --- verificado: 85899345920 bytes para
+# un plan de 80 GB ---. Lo que pasa adentro es esto, y hay que verlo en el
+# Administrador de discos para entenderlo:
 #
-# Linux esto lo resuelve solo: cloud-init trae 'growpart' y 'resize_rootfs'.
-# Windows no tiene equivalente encendido por omision.
+#   sda1   100 MB   Sistema
+#   sda2    39 GB   C:
+#   sda3   851 MB   RECUPERACION  <-- va DESPUES de C:
+#
+# Al crecer el disco, el espacio libre queda detras de sda3, no de C:. Y
+# cloudbase-init trae 'ExtendVolumesPlugin', que corre ANTES que este script y
+# extiende TODOS los volumenes: le dio los 40 GB nuevos a la particion de
+# recuperacion. Windows la monta como D: y el resultado es el reportado --- "un
+# disco vacio de 40 GB al lado del mio" ---, con C: intacta, porque C: no puede
+# crecer con otra particion en el medio.
+#
+# Se borra la de recuperacion y recien ahi se extiende C:. En una maquina de
+# quince minutos que se destruye al terminar, WinRE no cumple ninguna funcion:
+# nadie va a reparar el arranque de un clon desechable.
+#
+# SE IDENTIFICA POR POSICION Y NADA MAS: todo lo que este DETRAS de C: en el
+# disco de C:. El primer intento filtro por 'Type -eq Recovery' y no encontro
+# nada --- al extenderla, Windows la convirtio en particion primaria basica y
+# dejo de declararse como de recuperacion ---, asi que el criterio por tipo no
+# sirve despues de que el plugin ya paso.
+#
+# Borrar por posicion es seguro AQUI y no lo seria en otro lado: este script
+# corre una sola vez, en el primer arranque de un clon que acaba de nacer. No
+# hay un solo archivo del cliente en ese disco todavia; lo unico que puede haber
+# detras de C: es lo que traia la plantilla.
 $c = Get-Partition -DriveLetter C -ErrorAction SilentlyContinue
 if ($c) {
+    $detras = Get-Partition -DiskNumber $c.DiskNumber -ErrorAction SilentlyContinue |
+              Where-Object { $_.Offset -gt $c.Offset } | Sort-Object Offset -Descending
+    foreach ($r in $detras) {
+        Write-Output "[cibercp] borrando la particion $($r.PartitionNumber) ($([math]::Round($r.Size/1GB,1)) GB) que le tapa el paso a C:"
+        if ($r.DriveLetter) { Remove-PartitionAccessPath -DiskNumber $r.DiskNumber -PartitionNumber $r.PartitionNumber -AccessPath "$($r.DriveLetter):\\" -ErrorAction SilentlyContinue }
+        Remove-Partition -DiskNumber $r.DiskNumber -PartitionNumber $r.PartitionNumber -Confirm:$false -ErrorAction SilentlyContinue
+    }
+
+    # REFRESCAR EL DISCO ANTES DE PREGUNTAR CUANTO ENTRA.
+    #
+    # Sin esto, 'Get-PartitionSupportedSize' sigue contestando lo de antes del
+    # borrado y 'Resize-Partition' no hace nada: se vio en una prueba con la
+    # particion ya borrada, C: en 39 GB y 40,83 GB figurando como «No asignado».
+    # El borrado habia funcionado; lo que faltaba era que Windows se enterara.
+    Update-HostStorageCache -ErrorAction SilentlyContinue
+    Update-Disk -Number $c.DiskNumber -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 3
+
     $tope = (Get-PartitionSupportedSize -DriveLetter C -ErrorAction SilentlyContinue).SizeMax
+    $c = Get-Partition -DriveLetter C -ErrorAction SilentlyContinue
     # Un margen de 1 MB: 'SizeMax' puede quedar unos bytes por encima de lo que
     # el redimensionado acepta, y ahi la llamada falla entera por nada.
     if ($tope -and ($tope - $c.Size) -gt 1MB) {
         Write-Output "[cibercp] agrandando C: de $([math]::Round($c.Size/1GB,1)) GB a $([math]::Round($tope/1GB,1)) GB"
         Resize-Partition -DriveLetter C -Size $tope -ErrorAction SilentlyContinue
     } else {
-        Write-Output "[cibercp] C: ya ocupa todo el disco"
+        Write-Output '[cibercp] C: ya ocupa todo el disco'
     }
 }
 

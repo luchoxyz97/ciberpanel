@@ -29,6 +29,7 @@ interface Clase {
   max_vcpus: number
   max_memoria_mb: number
   minutos_por_sesion: number
+  gracia_minutos: number
   permite_extender: boolean
   acredita_sobrante: boolean
   enabled: boolean
@@ -76,6 +77,7 @@ function ClaseForm ({ clase, onError, onSaved }: {
         max_vcpus: Number(form.max_vcpus),
         max_memoria_mb: Number(form.max_memoria_mb),
         minutos_por_sesion: Number(form.minutos_por_sesion),
+        gracia_minutos: Number(form.gracia_minutos),
         permite_extender: form.permite_extender,
         enabled: form.enabled
       }
@@ -115,6 +117,28 @@ function ClaseForm ({ clase, onError, onSaved }: {
             helperText="0 = sin tope"
             value={form.minutos_por_sesion}
             onChange={(e) => setForm({ ...form, minutos_por_sesion: Number(e.target.value) })} />
+        </Grid>
+      </Grid>
+
+      {/*
+        CUÁNTO AGUANTA UNA MÁQUINA SIN QUE NADIE LA MIRE.
+
+        El latido sale del ping del WebSocket de la CONSOLA, no de esta pantalla:
+        leer las credenciales en el panel sin abrir la consola NO cuenta. Por eso
+        el número tiene que dar para dos cosas seguidas —que la máquina arranque
+        y que la persona llegue a entrar—, y Windows solo tarda dos o tres
+        minutos en llegar a la pantalla de inicio.
+
+        Eran tres minutos fijos en el código y se llevó puestas cuatro sesiones
+        reales, tres de ellas de Windows, marcadas como «abandonada» sin que
+        nadie hiciera nada mal.
+      */}
+      <Grid container spacing={2} sx={{ mt: 0 }}>
+        <Grid size={{ xs: 6, sm: 3 }}>
+          <TextField fullWidth size="small" type="number" label={t('admin.budget.graceMinutes')}
+            helperText={t('admin.budget.graceHint')}
+            value={form.gracia_minutos}
+            onChange={(e) => setForm({ ...form, gracia_minutos: Number(e.target.value) })} />
         </Grid>
       </Grid>
 

@@ -90,3 +90,48 @@ test('el PATCH de plantillas no inventa campos', () => {
     assert.ok(bloque.includes(`${campo}:`), `falta el campo ${campo} en la declaración`)
   }
 })
+
+/* ---------------------------------------------------------------------------
+ * El script de Windows vive adentro de un template literal de JS
+ * ------------------------------------------------------------------------- */
+
+/**
+ * `buildWindowsUserData` devuelve PowerShell escrito adentro de un template
+ * literal de JavaScript. Ahí una comilla invertida CIERRA la cadena, y el
+ * archivo deja de parsear: el módulo no carga, el proceso no arranca, y
+ * systemd lo reintenta en un bucle. O sea que un carácter en un comentario
+ * baja la API entera.
+ *
+ * Pasó tres veces en un mismo día escribiendo comentarios en ese bloque, dos de
+ * ellas con el servicio ya reiniciado. No es un descuido que se arregle
+ * prestando más atención: es un archivo donde el lenguaje de adentro y el de
+ * afuera usan el mismo carácter para cosas distintas, y eso se defiende con una
+ * prueba, no con cuidado.
+ *
+ * El módulo se CARGA de verdad: si no parsea, `require` lanza y el test falla
+ * con el error de sintaxis, que es exactamente el que se quiere ver acá y no en
+ * producción.
+ */
+test('el user-data de Windows no lleva comillas invertidas', () => {
+  const cloudInit = require('../src/services/cloudInit')
+  const ps = cloudInit.buildWindowsUserData({
+    hostname: 'cb-1',
+    adminUser: 'Administrator',
+    password: 'Prueba123',
+    ipAddress: '172.21.0.9',
+    prefixLen: 32,
+    gatewayIp: '172.21.0.1'
+  })
+
+  assert.ok(ps.length > 0, 'no devolvió nada')
+
+  // El `require` de arriba ES la prueba: si el archivo tiene una comilla
+  // invertida suelta adentro de su template literal, no parsea y lanza acá.
+  // Por eso el módulo se carga DENTRO del test y no arriba con los demás
+  // `require`: así el error sale con nombre y no como «fallaron catorce tests».
+  //
+  // No se revisa el texto devuelto: ahí SÍ puede haber comillas invertidas
+  // legítimas, porque partes del script las arma `windowsNetwork.js`, que es
+  // otro archivo y tiene su propio literal.
+  assert.ok(ps.includes('Start-Transcript'), 'el script no tiene la forma esperada')
+})

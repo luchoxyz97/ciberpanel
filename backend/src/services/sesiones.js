@@ -198,7 +198,14 @@ async function rearmarCortes () {
  * alguien en la cola esperando ese lugar, y guardarle la maquina a quien se fue
  * es quitarsela a quien esta.
  */
-const GRACIA_GRATIS_MS = 3 * 60 * 1000
+/**
+ * El respaldo de la gracia, en minutos, para cuando la clase no la declare.
+ *
+ * Ya no manda: manda `clases_de_servicio.gracia_minutos`, que se edita desde el
+ * panel. Esto queda como piso de una fila vieja o incompleta, y con el valor que
+ * de verdad sirve --- tres minutos no alcanzan ni para que arranque Windows ---.
+ */
+const GRACIA_MINUTOS_POR_OMISION = 10
 
 async function claseDe (sesion, trx = db) {
   return trx('clases_de_servicio').where({ id: sesion.clase_id }).first()
@@ -919,13 +926,27 @@ async function barrer () {
     .where('vence_at', '<', db.fn.now())
     .pluck('id')
 
+  /*
+    LA GRACIA LA DICE LA CLASE, Y NO UNA CONSTANTE.
+
+    Eran tres minutos escritos aca, y tres minutos es MENOS DE LO QUE TARDA
+    WINDOWS EN ARRANCAR. Como el latido sale del ping del WebSocket de la
+    consola, quien pide la maquina, lee las credenciales y tarda en abrir la
+    consola perdia el turno sin haber hecho nada mal --- se vieron cuatro
+    sesiones seguidas terminadas como «abandonada», tres de ellas de Windows ---.
+
+    La comparacion se hace contra la columna de la clase, en la misma consulta:
+    asi cada clase puede tener la suya y cambiarla no pide un despliegue. Con
+    `gracia_minutos = 0` no se recoge nada.
+  */
   const abandonadas = await db('sesiones')
     .join('clases_de_servicio', 'clases_de_servicio.id', 'sesiones.clase_id')
     .where('sesiones.estado', 'activa')
     .where('sesiones.sin_cargo', false)
     .where('clases_de_servicio.acredita_sobrante', false)
+    .where('clases_de_servicio.gracia_minutos', '>', 0)
     .whereNotNull('sesiones.visto_at')
-    .where('sesiones.visto_at', '<', db.raw('DATE_SUB(NOW(), INTERVAL ? SECOND)', [GRACIA_GRATIS_MS / 1000]))
+    .whereRaw('sesiones.visto_at < DATE_SUB(NOW(), INTERVAL clases_de_servicio.gracia_minutos MINUTE)')
     .pluck('sesiones.id')
 
   const resultado = { vencidas: 0, abandonadas: 0 }
@@ -970,5 +991,5 @@ module.exports = {
   catalogoOfrecido,
   imagenParaLaClase,
   VIVAS,
-  GRACIA_GRATIS_MS
+  GRACIA_MINUTOS_POR_OMISION
 }
