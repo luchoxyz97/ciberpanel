@@ -42,6 +42,12 @@ paso() { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
 export DEBIAN_FRONTEND=noninteractive
 export NEEDRESTART_MODE=a
 
+# El usuario que crea cloud-init en cada clon, que es el `default_user` de la
+# plantilla en el catalogo del panel. Es el que entra solo al escritorio.
+# Se puede pisar por si alguna vez se arma esta misma plantilla sobre otra base:
+#   USUARIO=usuario ./debian-xfce.sh
+USUARIO="${USUARIO:-debian}"
+
 # ---------------------------------------------------------------------------
 # 1. Base al dia
 # ---------------------------------------------------------------------------
@@ -476,6 +482,64 @@ systemctl enable lightdm
 systemctl set-default graphical.target
 
 # ---------------------------------------------------------------------------
+# 6 bis. ENTRAR SOLO. Y no es comodidad: SIN ESTO NO HAY REDIMENSIONADO
+# ---------------------------------------------------------------------------
+#
+# Este es el bug que se reporto como «en Debian no funciona el redimensionado
+# automatico», y el camino hasta la causa vale mas que el arreglo.
+#
+# El que hace que la pantalla siga el tamano de la ventana de la consola es
+# `spice-vdagent`, que arranca por `/etc/xdg/autostart/spice-vdagent.desktop`.
+# Ese autoarranque lo lee una SESION DE ESCRITORIO. El saludo de lightdm no es
+# una sesion de escritorio: es el greeter. O sea que recién existia agente
+# **despues** de que alguien escribiera la contrasena --- y hasta ese momento la
+# consola quedaba clavada en 1024x768 ---.
+#
+# Y hay una segunda mitad que lo hace invisible desde afuera: `spice-vdagentd`
+# --- el demonio --- esta ACTIVADO POR SOCKET (ver su unidad: `Requires=
+# spice-vdagentd.socket`, y una regla de udev que levanta el socket cuando
+# aparece /dev/virtio-ports/com.redhat.spice.0). Como nadie se conecta a ese
+# socket hasta que corre el agente de sesion, `systemctl is-active
+# spice-vdagentd` dice `inactive` y parece que faltara instalarlo. No falta: no
+# tiene a quien atender.
+#
+# Se comprobo sobre un clon: con el greeter en pantalla no hay proceso
+# `spice-vdagent`; lanzandolo a mano sobre `:0`, el demonio se activa solo y
+# `xrandr` acepta cualquier modo --- incluso uno inventado con `--newmode` ---.
+# La maquina siempre pudo cambiar de resolucion; lo que faltaba era quien se lo
+# pidiera.
+#
+# Ademas, en un ciber la sesion es de UNA persona y la maquina se borra al
+# terminar: hacerle escribir una contrasena para entrar a su propia maquina de
+# quince minutos es un tramite sin nada del otro lado. Las plantillas de Windows
+# ya entran solas (ver el `<AutoLogon>` de `make-unattend.sh`), asi que esto
+# ademas empareja las dos familias.
+#
+# La contrasena sigue existiendo y sigue siendo la que muestra el panel: es la
+# de `sudo` y la de la pantalla de bloqueo.
+paso "Entrando solo como ${USUARIO}"
+mkdir -p /etc/lightdm/lightdm.conf.d
+cat >/etc/lightdm/lightdm.conf.d/60-cibercp-autologin.conf <<EOF
+[Seat:*]
+autologin-user=${USUARIO}
+autologin-user-timeout=0
+autologin-session=xfce
+user-session=xfce
+# Y el agente tambien en el saludo, para el caso de que alguien cierre la
+# sesion: sin esto, a partir de ahi la consola vuelve a quedar clavada.
+# `spice-vdagent` se va al fondo solo, asi que no traba el arranque del greeter.
+greeter-setup-script=/usr/bin/spice-vdagent
+EOF
+
+# `pam_succeed_if.so user != root` es lo unico que exige Debian para el
+# autologin (ver /etc/pam.d/lightdm-autologin): no hace falta ningun grupo
+# `autologin` ni `nopasswdlogin`. Se comprueba igual, porque si esa linea
+# cambiara, el sintoma seria que la VM se queda en el saludo y nadie lo
+# relacionaria con este archivo.
+grep -q 'pam_permit' /etc/pam.d/lightdm-autologin || \
+    echo '    ADVERTENCIA: /etc/pam.d/lightdm-autologin no permite entrar sin clave'
+
+# ---------------------------------------------------------------------------
 # Los restos de Kali que NO son estetica
 # ---------------------------------------------------------------------------
 #
@@ -566,8 +630,15 @@ update-grub >/dev/null 2>&1 || true
 # autoarranque en `/etc/xdg/autostart`, asi que arranca solo con cualquier
 # sesion; esto es la comprobacion de que ahi esta.
 paso 'Comprobando el agente de escritorio de SPICE'
-ls -l /etc/xdg/autostart/spice-vdagent.desktop 2>/dev/null || \
+ls -l /etc/xdg/autostart/spice-vdagent.desktop >/dev/null 2>&1 || \
     echo '    ADVERTENCIA: no esta el autoarranque de spice-vdagent'
+grep -q "autologin-user=${USUARIO}" /etc/lightdm/lightdm.conf.d/60-cibercp-autologin.conf 2>/dev/null || \
+    echo '    ADVERTENCIA: sin autologin no hay sesion, y sin sesion no hay agente (ver 6 bis)'
+
+# NO se comprueba `systemctl is-active spice-vdagentd`, y decirlo evita que
+# alguien lo agregue: el demonio esta activado por socket y en una plantilla que
+# todavia no tiene sesion grafica SIEMPRE dice `inactive`. Esa comprobacion
+# fallaria siempre y no significaria nada.
 
 # ---------------------------------------------------------------------------
 # 9. Limpieza
@@ -578,6 +649,35 @@ apt-get -y -qq clean
 rm -rf /var/lib/apt/lists/*
 rm -rf /var/cache/apt/archives/*.deb
 find /var/log -type f -exec truncate -s 0 {} \; 2>/dev/null || true
+
+# ---------------------------------------------------------------------------
+# 9 bis. LA CONFIGURACION DE XFCE DEL USUARIO NO VIAJA EN LA PLANTILLA
+# ---------------------------------------------------------------------------
+#
+# Es el otro bug que se vio en la primera plantilla: en la barra habia TRES
+# ENGRANAJES en vez del editor, Brave y la terminal.
+#
+# La causa no estaba en `/etc/xdg`, que estaba bien. Estaba en el HOME. Si en
+# algun momento del armado se abre una sesion grafica --- y con el autologin de
+# mas arriba se abre en cada arranque ---, `xfce4-panel` lee `/etc/xdg/xfce4/
+# panel/default.xml` UNA sola vez, resuelve cada lanzador y guarda el resultado
+# en `~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml`. A partir de
+# ahi manda esa copia y `/etc/xdg` no se vuelve a mirar.
+#
+# La primera vez que eso paso, los lanzadores todavia eran los de Kali
+# (`xfce4-web-browser.desktop`, `root-terminal.desktop`, `kali-pwsh.desktop`),
+# que aca no existen. El panel no los pudo resolver, los borro, y guardo tres
+# listas VACIAS --- que es exactamente lo que se ve como un engranaje ---. Arreglar
+# `/etc/xdg` despues no cambiaba nada, porque ese archivo ya no se leia. Y como
+# el HOME viaja adentro del qcow2, cada clon nacia con la barra rota.
+#
+# Se borra entero: la plantilla no tiene que llevar el estado de XFCE de nadie.
+# Cada clon lo regenera de `/etc/xdg` en su primer arranque, que es de donde
+# tiene que salir.
+paso 'Sacando la configuracion de escritorio que quedo del armado'
+rm -rf /home/${USUARIO}/.config/xfce4 /home/${USUARIO}/.cache/sessions \
+       /home/${USUARIO}/.cache/xfce4 /home/${USUARIO}/.local/share/xfce4 \
+       /root/.config/xfce4 /root/.cache/sessions
 rm -f /root/.bash_history /home/*/.bash_history
 
 # La configuracion de escritorio que haya quedado en el home del usuario. XFCE
