@@ -227,7 +227,7 @@ export function LandingPage () {
                 color={(['cian', 'violeta', 'ambar'] as const)[i % 3]}
                 titulo={b.nombre}
                 importe={`$${b.precio.toLocaleString('es-AR')}`}
-                pie={t('landing.prices.perMinute', { n: (b.precio / b.minutos).toFixed(0) })}
+                pie={t('landing.prices.perHour', { n: Math.round(b.precio / (b.minutos / 60)).toLocaleString('es-AR') })}
                 destino={entrar}
                 cta={t('landing.prices.choose')}
               />

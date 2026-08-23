@@ -269,7 +269,7 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
                 color={COLORES_DE_PLAN[i % COLORES_DE_PLAN.length]}
                 icono={i === 0 ? <ScheduleIcon /> : i === 1 ? <TimerIcon /> : <HourglassIcon />}
                 titulo={b.nombre}
-                detalle={t('ciber.pick.perMinute', { n: Math.round(Number(b.por_minuto)) })}
+                detalle={t('ciber.pick.perHour', { n: Number(b.por_hora).toLocaleString('es-AR') })}
                 importe={`$${Number(b.precio).toLocaleString('es-AR')}`}
                 elegido={plan === b.id}
                 onElegir={() => setPlan(b.id)}

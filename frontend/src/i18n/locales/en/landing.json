@@ -47,7 +47,7 @@
   "landing.prices.free": "Free",
   "landing.prices.freeBody": "{n} minutes to try it out, no card needed.",
   "landing.prices.minutes": "{n} minutes",
-  "landing.prices.perMinute": "${n} per minute",
+  "landing.prices.perHour": "${n} per hour",
   "landing.prices.choose": "Add",
   "landing.prices.only": "Mercado Pago only",
   "landing.prices.onlyBody": "We never ask for a card or bank details: Mercado Pago takes the payment and all we see is that it arrived.",

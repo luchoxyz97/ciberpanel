@@ -94,7 +94,7 @@ export interface BloqueDeTiempo {
   nombre: string
   minutos: number
   precio: number
-  por_minuto: number
+  por_hora: number
 }
 
 /** Lo que el ciber ofrece, sin sesión. Lo lee la página de inicio. */

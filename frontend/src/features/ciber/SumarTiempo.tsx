@@ -113,7 +113,7 @@ export function SumarTiempo ({ sesion, minutos }: { sesion: Sesion, minutos: num
             >
               <Box sx={{ textAlign: 'left' }}>
                 <Typography sx={{ fontWeight: 700, fontSize: 14.5, lineHeight: 1.2 }}>{b.nombre}</Typography>
-                <Typography variant="caption" sx={{ color: TINTA.textoTenue }}>${b.por_minuto} por minuto</Typography>
+                <Typography variant="caption" sx={{ color: TINTA.textoTenue }}>${b.por_hora.toLocaleString('es-AR')} la hora</Typography>
               </Box>
               <Typography sx={{ fontWeight: 900, fontSize: 16, ...textoNeon(color) }}>${b.precio}</Typography>
             </Button>

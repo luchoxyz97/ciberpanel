@@ -30,10 +30,17 @@ router.get('/bloques', asyncHandler(async (_req, res) => {
     nombre: b.nombre,
     minutos: b.minutos,
     precio: Number(b.precio),
-    // El precio por minuto lo calcula la pantalla a partir de estos dos, y no se
+    // El precio por hora lo calcula la pantalla a partir de estos dos, y no se
     // guarda: una tercera columna derivada de las otras dos es una que se
     // desincroniza el dia que alguien cambia el precio y se olvida.
-    por_minuto: Number((Number(b.precio) / b.minutos).toFixed(2))
+    //
+    // POR HORA Y NO POR MINUTO. Nadie compra minutos: se compran horas, y este
+    // numero existe para poder comparar un paquete con otro de un vistazo. Con
+    // `$66,65` contra `$29,99` el minuto hay que hacer una cuenta para ver cual
+    // conviene; con `$3.999` contra `$1.800` la hora se ve solo -- y se ve
+    // tambien cuando la escalera quedo al reves, que fue justamente el error que
+    // paso inadvertido dos veces con el precio por minuto en pantalla.
+    por_hora: Math.round(Number(b.precio) / (b.minutos / 60))
   })))
 }))
 

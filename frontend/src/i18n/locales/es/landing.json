@@ -47,7 +47,7 @@
   "landing.prices.free": "Gratis",
   "landing.prices.freeBody": "{n} minutos para probar, sin tarjeta.",
   "landing.prices.minutes": "{n} minutos",
-  "landing.prices.perMinute": "${n} el minuto",
+  "landing.prices.perHour": "${n} la hora",
   "landing.prices.choose": "Cargar",
   "landing.prices.only": "Solo Mercado Pago",
   "landing.prices.onlyBody": "No pedimos tarjeta ni datos bancarios: el pago lo cobra Mercado Pago y nosotros solo vemos que entró.",

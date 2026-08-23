@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Alert, Box, Button, Card, CardContent, Chip, Divider, IconButton, InputAdornment, Stack, Switch,
@@ -10,6 +10,7 @@ import DeleteIcon from '@mui/icons-material/DeleteOutline'
 import { apiRequest } from '../../../api/client'
 import { ApiError } from '../../../api/ApiError'
 import { errorMessage } from '../../../shared/errorMessage'
+import { paquetesQueNadieCompraria } from './escaleraDePrecios'
 import { tiempoLegible } from '../../../shared/Reloj'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
 import { CodigosDeTiempo } from './CodigosDeTiempo'
@@ -66,7 +67,6 @@ interface Bloque {
 }
 
 const NUEVO = { nombre: '', minutos: '', precio: '' }
-
 /** Cómo se dibuja la plata, tal como lo dejó configurado «Cómo se cobra». */
 export interface Moneda { etiqueta: string, posicion: 'prefix' | 'suffix' }
 
@@ -84,6 +84,13 @@ export function PaquetesDeTiempo ({ onError }: { onError: (m: string) => void })
     queryKey: ['bloques', 'todos'],
     queryFn: () => apiRequest<Bloque[]>('/tiempo/bloques/todos')
   })
+
+  // Sólo entre los ENCENDIDOS: un paquete apagado no está a la venta, así que
+  // ni compite con los otros ni puede quedar invendible.
+  const invendibles = useMemo(
+    () => paquetesQueNadieCompraria((query.data ?? []).filter((b) => b.enabled)),
+    [query.data]
+  )
 
   /*
     La etiqueta de la moneda sale de la MISMA consulta que usa «Cómo se cobra»,
@@ -184,6 +191,23 @@ export function PaquetesDeTiempo ({ onError }: { onError: (m: string) => void })
           </Alert>
         )}
 
+        {/* No bloquea guardar: puede haber una razón para dejar un paquete
+            invendible un rato. Sólo dice cuál es y con qué se le gana, que es
+            lo que no se ve mirando la columna de precios. */}
+        {invendibles.length > 0 && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            {invendibles.map((x) => (
+              <div key={x.nombre}>
+                {t('admin.packs.unsellable', {
+                  pack: x.nombre,
+                  como: x.como,
+                  precio: x.precio.toLocaleString('es-AR')
+                })}
+              </div>
+            ))}
+          </Alert>
+        )}
+
         {/* La tabla scrollea: esto se toca desde el teléfono, y cinco columnas
             no entran en 360 px sin que la página entera se corra de costado. */}
         <Box sx={{ overflowX: 'auto' }}>
@@ -193,7 +217,7 @@ export function PaquetesDeTiempo ({ onError }: { onError: (m: string) => void })
                 <TableCell>{t('admin.packs.name')}</TableCell>
                 <TableCell align="right">{t('admin.packs.time')}</TableCell>
                 <TableCell align="right">{t('admin.packs.price')}</TableCell>
-                <TableCell align="right">{t('admin.packs.perMinute')}</TableCell>
+                <TableCell align="right">{t('admin.packs.perHour')}</TableCell>
                 <TableCell align="center">{t('admin.packs.active')}</TableCell>
                 <TableCell />
               </TableRow>
@@ -301,7 +325,8 @@ function FilaDeBloque ({ bloque, moneda, onError, onSaved, onBorrar }: {
       </TableCell>
       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
         {minutos > 0
-          ? <Chip size="small" variant="outlined" label={(precio / minutos).toFixed(2)} />
+          ? <Chip size="small" variant="outlined"
+              label={Math.round(precio / (minutos / 60)).toLocaleString('es-AR')} />
           : '—'}
       </TableCell>
       <TableCell align="center">
