@@ -116,4 +116,14 @@ reejecutarlo actualiza los metadatos sin duplicar filas ni desasociar VMs.
 Si agregás una distro que no está en el seed, cargala desde el panel
 (Plantillas → Nueva) y poné `min_disk_gb` en el valor de arriba o más:
 un clon nunca puede ser más chico que su backing file.
+
+Y para la plantilla de ESCRITORIO no alcanza con bajar la imagen. Las imágenes
+cloud vienen sin entorno gráfico y --lo que no se ve venir-- con un kernel
+recortado que NO TRAE DRIVERS DE VIDEO. El armado completo está en
+
+  templates/payload/debian-xfce.sh
+
+que se corre una vez adentro de una VM recién creada desde `debian` y la deja
+lista para publicar: XFCE, la estética oscura de Kali, Brave, y el afinado para
+que la consola vaya fluida. Cada cosa que hace tiene su porqué escrito ahí.
 FIN
