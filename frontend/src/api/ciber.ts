@@ -33,6 +33,20 @@ export interface Sesion {
   segundos_restantes: number | null
   cola?: LugarEnLaCola | null
   entregada_ya?: boolean
+  /**
+   * Si al terminar vuelve al banco lo que sobró.
+   *
+   * Lo dice el servidor a partir de la clase y NO se deduce acá: en la gratis el
+   * tiempo se REINICIA --- son quince minutos por sesión, no un saldo --- y el
+   * cartel de «terminar» prometía la devolución igual en las dos.
+   */
+  devuelve_sobrante?: boolean
+  /**
+   * Si se le puede sumar tiempo sin cortar. En la gratis no: ahí está el
+   * momento de venta del ciber --- o pagás y seguís en la MISMA máquina con
+   * todo abierto, o volvés a la fila y empezás de cero ---.
+   */
+  permite_extender?: boolean
 }
 
 export interface ClaseEstado {

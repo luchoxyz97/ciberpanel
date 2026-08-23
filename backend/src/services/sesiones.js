@@ -205,6 +205,32 @@ async function claseDe (sesion, trx = db) {
 }
 
 /**
+ * ¿Esta clase se paga con el saldo del usuario?
+ *
+ * ------------------------------------------------------------------------
+ * ES LA LINEA QUE SEPARA LAS DOS LOGICAS
+ * ------------------------------------------------------------------------
+ *
+ * Hay dos maneras de financiar una sesion y no se parecen en nada:
+ *
+ *   POR CLASE   `minutos_por_sesion > 0`. La sesion dura lo que dice la clase,
+ *               siempre lo mismo, y el BANCO DEL USUARIO NO SE TOCA --- ni para
+ *               descontar ni para acreditar ---. Es la gratis: se reinicia cada
+ *               vez, no se acumula.
+ *
+ *   POR SALDO   `minutos_por_sesion = 0`. La sesion dura lo que el usuario tenga
+ *               comprado, se le DESCUENTA al entregarle la maquina, y lo que no
+ *               use vuelve al terminar. Es la paga.
+ *
+ * Preguntarlo por esta funcion y no por `clave === 'paga'` es lo que hace que
+ * una clase nueva --- una promocional, una de empresa --- caiga sola del lado
+ * correcto segun como se la configure, sin tocar este archivo.
+ */
+function seFinanciaConSaldo (clase) {
+  return !(Number(clase.minutos_por_sesion) > 0)
+}
+
+/**
  * La sesion viva de un usuario, si tiene.
  *
  * Una por cuenta y no varias: el ciber presta UNA computadora por vez. Permitir
@@ -231,6 +257,19 @@ async function pedir (userId, { clase = 'gratis', templateId = null } = {}) {
 
     const filaClase = await presupuesto.clasePorClave(clase, trx)
 
+    /*
+      TENER SALDO NO TE SACA LA SESION GRATIS.
+
+      Antes la clase se DEDUCIA del saldo --- «si tiene minutos es paga» --- asi
+      que quien tenia tiempo comprado no podia pedir una gratis ni queriendo: el
+      sistema elegia por el y le cobraba. Eso es lo que hizo que una sesion de
+      prueba descontara minutos que el usuario nunca habia decidido gastar.
+
+      La regla es del cliente y no nuestra: **solo se descuenta si eligio pagar**.
+      Elegir la gratis es siempre posible mientras la clase este habilitada, y
+      elegir la paga exige tener saldo --- eso lo comprueba el `minutos <= 0` de
+      abajo, porque en la paga los minutos de la sesion SON el saldo ---.
+    */
     const minutos = minutosParaLaSesion(filaClase, usuario)
     if (minutos <= 0) {
       throw ApiError.badRequest('No te quedan minutos. Cargá tiempo para seguir.')
@@ -362,19 +401,56 @@ async function entregar (sesion) {
       }
     })
 
-    const vence = new Date(Date.now() + Number(sesion.minutos_asignados) * 60 * 1000)
-    await db('sesiones').where({ id: sesion.id }).update({
-      estado: 'activa',
-      vm_id: row.id,
-      vm_nombre: row.name,
-      usuario,
-      password,
-      entregada_at: db.fn.now(),
-      visto_at: db.fn.now(),
-      vence_at: vence,
-      updated_at: db.fn.now()
+    /*
+      EL DESCUENTO VA ACA, Y ANTES NO ESTABA EN NINGUN LADO.
+
+      La clase paga toma como reloj el saldo entero del usuario, y ese saldo NO
+      se descontaba nunca: ni al pedir la maquina ni al entregarla. Lo unico que
+      tocaba el banco era el `terminar`, que ACREDITA lo que sobro. O sea que
+      cada sesion paga terminada a mano SUMABA minutos sobre un saldo intacto.
+
+      Medido sobre la sesion 9 el 2026-08-23: saldo 15, quince minutos de reloj,
+      once usados, y al terminar el saldo quedo en 19,09. La maquina fabricaba
+      tiempo canjeable a razon de lo que el cliente NO usaba.
+
+      Se descuenta al ENTREGAR y no al pedir porque entre una cosa y la otra
+      esta la cola: una sesion que espera turno todavia no gasto nada, y si el
+      alta falla vuelve a la fila sin haberle cobrado a nadie.
+
+      Y se relee el saldo con `forUpdate` en vez de usar `minutos_asignados`:
+      entre que se pidio la maquina y que toco el turno pudo entrar un pago, y
+      el reloj tiene que valer lo que el usuario tiene AHORA. Es tambien lo que
+      evita que dos procesos entreguen dos sesiones contra el mismo saldo.
+    */
+    const claseDeLaSesion = await claseDe(sesion)
+    const entregada = await db.transaction(async (trx) => {
+      let minutos = Number(sesion.minutos_asignados)
+
+      if (seFinanciaConSaldo(claseDeLaSesion)) {
+        const cuenta = await trx('users').where({ id: sesion.user_id }).forUpdate().first()
+        minutos = Number(cuenta.minutos) || 0
+        if (minutos > 0) {
+          await trx('users').where({ id: sesion.user_id }).decrement('minutos', minutos)
+        }
+      }
+
+      const vence = new Date(Date.now() + minutos * 60 * 1000)
+      await trx('sesiones').where({ id: sesion.id }).update({
+        estado: 'activa',
+        vm_id: row.id,
+        vm_nombre: row.name,
+        usuario,
+        password,
+        // Se reescribe con lo que de verdad se cobro. Si no, la pantalla diria
+        // una cosa y el reloj otra.
+        minutos_asignados: minutos,
+        entregada_at: trx.fn.now(),
+        visto_at: trx.fn.now(),
+        vence_at: vence,
+        updated_at: trx.fn.now()
+      })
+      return trx('sesiones').where({ id: sesion.id }).first()
     })
-    const entregada = await db('sesiones').where({ id: sesion.id }).first()
     programarCorte(entregada)
     return entregada
   } catch (err) {
@@ -554,9 +630,10 @@ async function terminar (sesionId, { motivo = 'terminada', devolver = false } = 
  * eso queda dicho en el log.
  */
 function minutosSobrantes (sesion) {
-  // Una sesion sin cargo no devuelve nada: no se le descontaron minutos del
-  // banco mientras estuvo congelada, asi que no hay sobrante que acreditar.
-  // Devolver algo aca seria FABRICAR tiempo a partir de un regalo.
+  // Una sesion sin cargo no devuelve nada ACA: lo que le quedaba ya se le
+  // acredito en el momento en que se prendio el regalo (ver `ponerSinCargo`),
+  // que es cuando la persona dejo de pagar. Acreditarlo otra vez al terminar
+  // seria devolverle lo mismo dos veces.
   if (sesion.sin_cargo) return 0
   if (!sesion.vence_at) return 0
 
@@ -633,11 +710,39 @@ async function ponerSinCargo (sesionId, { activo, actorId, motivo = null }) {
     throw ApiError.conflict('La sesión ya terminó')
   }
 
-  await db('sesiones').where({ id: sesionId }).update(activo
-    ? { sin_cargo: true, sin_cargo_por: actorId, sin_cargo_desde: db.fn.now(), sin_cargo_motivo: motivo, updated_at: db.fn.now() }
-    // Se limpia todo el juego: dejar el motivo de un beneficio que ya no esta es
-    // dejar una pantalla que dice que sigue.
-    : { sin_cargo: false, sin_cargo_por: null, sin_cargo_desde: null, sin_cargo_motivo: null, updated_at: db.fn.now() })
+  /*
+    AL PRENDER EL REGALO SE DEVUELVE LO QUE QUEDABA.
+
+    Desde que la clase paga descuenta el saldo AL ENTREGAR la maquina, una
+    sesion regalada ya le cobro al usuario. Congelarle el reloj sin devolverle
+    nada seria regalarle el tiempo cobrandoselo: exactamente al reves de lo que
+    significa el gesto.
+
+    Se devuelve en el instante en que empieza el beneficio, que es cuando la
+    persona deja de pagar. Por eso `minutosSobrantes` sigue devolviendo cero
+    para una sesion sin cargo: lo que sobraba ya volvio, y acreditarlo otra vez
+    al terminar seria pagarlo dos veces.
+
+    Solo para las clases que se financian con saldo: en la gratis no hay nada
+    que devolver, porque nunca se descontó nada.
+  */
+  let devueltos = 0
+  if (activo && !sesion.sin_cargo) {
+    const clase = await claseDe(sesion)
+    if (seFinanciaConSaldo(clase)) devueltos = minutosSobrantes(sesion)
+  }
+
+  await db.transaction(async (trx) => {
+    await trx('sesiones').where({ id: sesionId }).update(activo
+      ? { sin_cargo: true, sin_cargo_por: actorId, sin_cargo_desde: trx.fn.now(), sin_cargo_motivo: motivo, updated_at: trx.fn.now() }
+      // Se limpia todo el juego: dejar el motivo de un beneficio que ya no esta
+      // es dejar una pantalla que dice que sigue.
+      : { sin_cargo: false, sin_cargo_por: null, sin_cargo_desde: null, sin_cargo_motivo: null, updated_at: trx.fn.now() })
+
+    if (devueltos > 0) {
+      await trx('users').where({ id: sesion.user_id }).increment('minutos', devueltos)
+    }
+  })
 
   const fresca = await db('sesiones').where({ id: sesionId }).first()
   const yaVencida = Boolean(fresca.vence_at && new Date(fresca.vence_at).getTime() <= Date.now())
@@ -659,7 +764,10 @@ async function ponerSinCargo (sesionId, { activo, actorId, motivo = null }) {
   return {
     sesion: terminada ? await db('sesiones').where({ id: sesionId }).first() : fresca,
     yaVencida,
-    terminada
+    terminada,
+    // Lo que volvio al banco al prender el regalo. La pantalla lo dice: un saldo
+    // que se mueve solo, sin explicacion, se lee como un error.
+    minutos_devueltos: devueltos
   }
 }
 
@@ -728,6 +836,7 @@ module.exports = {
   pedir,
   entregar,
   entregarSiguiente,
+  seFinanciaConSaldo,
   programarCorte,
   esperaHastaElCorte,
   rearmarCortes,

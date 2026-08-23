@@ -138,3 +138,43 @@ test('una sesión vencida no devuelve nada, y menos aún un número negativo', (
   })
   assert.equal(sobrante, 0)
 })
+
+/* ---------------------------------------------------------------------------
+ * Las dos lógicas: gratis y paga
+ * ------------------------------------------------------------------------- */
+
+test('la gratis NO se financia con el saldo; la paga SÍ', () => {
+  /*
+    Es la línea que separa las dos lógicas, y de ella dependen tres cosas
+    distintas: si al entregar la máquina se descuenta el banco, si al terminar
+    vuelve el sobrante, y si el cartel de «terminar» puede prometer una
+    devolución.
+
+    Se pregunta por `minutos_por_sesion` y no por `clave === 'paga'` para que una
+    clase nueva --- una promocional, una de empresa --- caiga sola del lado
+    correcto según cómo se la configure.
+  */
+  assert.equal(sesiones.seFinanciaConSaldo({ minutos_por_sesion: 15 }), false, 'la gratis dura lo que dice la clase')
+  assert.equal(sesiones.seFinanciaConSaldo({ minutos_por_sesion: 0 }), true, 'la paga dura lo que el usuario compró')
+})
+
+test('en la gratis, los minutos NO se acumulan', () => {
+  /*
+    El bug tal como se reportó: al terminar una sesión, el panel avisaba (y
+    sumaba) los minutos que sobraban, también en la gratis. En la gratis el
+    tiempo se REINICIA: son quince minutos por sesión, no un saldo.
+
+    Acá se prueba la mitad del cálculo. La otra mitad --- que `terminar` sólo
+    acredite si la clase lo permite --- vive en la condición
+    `devolver && clase.acredita_sobrante`, que no se puede ejercitar sin destruir
+    una máquina de verdad.
+  */
+  const enDiezMinutos = new Date(Date.now() + 10 * 60 * 1000)
+  const sobrante = sesiones.minutosSobrantes({
+    id: 20, sin_cargo: false, minutos_asignados: 15, vence_at: enDiezMinutos
+  })
+  // La función calcula el sobrante; quien decide si se acredita es la clase.
+  assert.ok(sobrante > 0, 'el cálculo del sobrante es el mismo para las dos clases')
+  assert.equal(sesiones.seFinanciaConSaldo({ minutos_por_sesion: 15 }), false,
+    'y en la gratis nunca llega a acreditarse, porque no se financia con saldo')
+})

@@ -1103,7 +1103,14 @@ export function ConsolePage () {
         message={
           <>
             {t('ciber.console.endBody')}
-            {restan !== null && restan > 60 && (
+            {/* Lo que pasa con el tiempo que sobra depende de la CLASE, y hasta
+                acá el cartel prometía la devolución en las dos. En la gratis el
+                tiempo se reinicia, así que prometerla era mentir justo en el
+                momento en que alguien decide si aprieta o no. */}
+            {sesion?.devuelve_sobrante === false && (
+              <> <Trans k="ciber.console.endNoRefund" c={{ b: <b /> }} /></>
+            )}
+            {sesion?.devuelve_sobrante !== false && restan !== null && restan > 60 && (
               <> <Trans k="ciber.console.endRefund" c={{ b: <b /> }} v={{ n: Math.floor(restan / 60) }} /></>
             )}
           </>

@@ -5,7 +5,6 @@
   "landing.nav.faq": "Questions",
   "landing.nav.enter": "Sign in",
   "landing.nav.myPc": "My computer",
-
   "landing.hero.kicker": "Online computer shop · Comodoro Rivadavia",
   "landing.hero.title": "A real computer,\nwithout owning one",
   "landing.hero.sub": "Windows or Linux running on a server, open in your browser. Nothing to install, no waiting for it to boot, no strain on yours. You come in, turn it on, and that's it.",
@@ -15,7 +14,6 @@
   "landing.hero.badgeA": "Boots in seconds",
   "landing.hero.badgeB": "Nothing to install",
   "landing.hero.badgeC": "Wiped when you're done",
-
   "landing.problem.title": "What is this for?",
   "landing.problem.sub": "It isn't a server for developers. It's the computer you need right now and don't have at hand.",
   "landing.problem.a.title": "Yours can't keep up",
@@ -26,7 +24,6 @@
   "landing.problem.c.body": "Trying a program, opening something you don't trust, looking at a strange file. Use a machine that isn't yours and destroys itself when you're done.",
   "landing.problem.d.title": "Yours broke",
   "landing.problem.d.body": "Keep working while you get it fixed. From any browser, anywhere, without moving anything at home.",
-
   "landing.how.title": "Three steps and you're in",
   "landing.how.sub": "Nothing to install, nothing to configure, nobody to call.",
   "landing.how.a.title": "Pick your system",
@@ -35,7 +32,6 @@
   "landing.how.b.body": "Through Mercado Pago, or free if it's your first go. The time is yours until you spend it.",
   "landing.how.c.title": "It turns on",
   "landing.how.c.body": "The machine builds itself in seconds and the screen opens on this same page. No download, no program to install.",
-
   "landing.systems.title": "The machine you get",
   "landing.systems.sub": "Built fresh for you every session. Nobody used it before and nobody will use it after.",
   "landing.systems.specs": "{vcpus} cores · {ram} GB memory · {disco} GB disk",
@@ -46,7 +42,6 @@
   "landing.systems.incD": "Sound, clipboard and full screen",
   "landing.systems.windows": "Windows",
   "landing.systems.linux": "Linux",
-
   "landing.prices.title": "What it costs",
   "landing.prices.sub": "Add as much time as you want and spend it whenever you want. No subscription, no lock-in.",
   "landing.prices.free": "Free",
@@ -56,21 +51,19 @@
   "landing.prices.choose": "Add",
   "landing.prices.only": "Mercado Pago only",
   "landing.prices.onlyBody": "We never ask for a card or bank details: Mercado Pago takes the payment and all we see is that it arrived.",
-
   "landing.faq.title": "What everyone asks",
   "landing.faq.a.q": "What happens to my files when the time runs out?",
   "landing.faq.a.a": "They're deleted. The machine is destroyed whole — disk included — the moment the session ends. That's on purpose: it's what makes it impossible for anyone to see what you did, us included. Save whatever you need to your email or the cloud before you leave.",
   "landing.faq.b.q": "Do I have to install anything?",
   "landing.faq.b.a": "No. It opens in the browser, like a video. It works on Windows, Mac, Linux, Android and iPhone.",
   "landing.faq.c.q": "Can I leave it open and come back later?",
-  "landing.faq.c.a": "If you close the tab, the machine waits for you but the clock keeps running: it's holding real hardware. If you end the session with the button, the minutes you didn't use go back to your account.",
+  "landing.faq.c.a": "If you close the tab, the machine waits for you but the clock keeps running: it's holding real hardware. If you end the session with the button and you were spending purchased time, the minutes you didn't use go back to your account. Not on the free trial: there the time resets, it doesn't accumulate.",
   "landing.faq.d.q": "Is it good for gaming?",
   "landing.faq.d.a": "For browser games and light stuff, yes. For demanding 3D games, no: the screen travels over the internet and there's no dedicated graphics card.",
   "landing.faq.e.q": "Is this legal? Is everything licensed?",
   "landing.faq.e.a": "The Windows machines are activated Enterprise LTSC editions, and the Linux one is Debian, which is free software. Nothing running here is a cracked copy.",
   "landing.faq.f.q": "What if my internet drops?",
   "landing.faq.f.a": "The machine stays on at the server side. You come back in and pick up where you were, as long as you have time left.",
-
   "landing.final.title": "Try it now",
   "landing.final.sub": "{n} free minutes, no card and no commitment. If it isn't for you, close the tab and nothing happened.",
   "landing.final.subNoFree": "Add whatever time you want and start whenever you want.",

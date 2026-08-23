@@ -5,7 +5,6 @@
   "landing.nav.faq": "Preguntas",
   "landing.nav.enter": "Entrar",
   "landing.nav.myPc": "Mi compu",
-
   "landing.hero.kicker": "Ciber online · Comodoro Rivadavia",
   "landing.hero.title": "Una compu de verdad,\nsin tener una compu",
   "landing.hero.sub": "Windows o Linux corriendo en un servidor, abiertos en tu navegador. Sin instalar nada, sin esperar a que arranque, sin que la tuya sufra. Entrás, la prendés y listo.",
@@ -15,7 +14,6 @@
   "landing.hero.badgeA": "Arranca en segundos",
   "landing.hero.badgeB": "Nada que instalar",
   "landing.hero.badgeC": "Se borra al terminar",
-
   "landing.problem.title": "¿Para qué te sirve esto?",
   "landing.problem.sub": "No es un servidor para programadores. Es la computadora que necesitás justo ahora y no tenés a mano.",
   "landing.problem.a.title": "Tu compu no da",
@@ -26,7 +24,6 @@
   "landing.problem.c.body": "Probar un programa, abrir algo que no confiás, mirar un archivo raro. Usalo en una máquina que no es tuya y que se destruye sola cuando terminás.",
   "landing.problem.d.title": "Se te rompió la tuya",
   "landing.problem.d.body": "Mientras la arreglás, seguí trabajando. Desde cualquier navegador, en cualquier lado, sin mover nada de tu casa.",
-
   "landing.how.title": "Tres pasos y estás adentro",
   "landing.how.sub": "Sin instalar, sin configurar y sin llamar a nadie.",
   "landing.how.a.title": "Elegís el sistema",
@@ -35,7 +32,6 @@
   "landing.how.b.body": "Por Mercado Pago, o gratis si es tu primera vuelta. El tiempo es tuyo hasta que lo uses.",
   "landing.how.c.title": "Se prende",
   "landing.how.c.body": "La máquina se crea sola en segundos y la pantalla se abre en la misma página. No hay descarga ni programa que instalar.",
-
   "landing.systems.title": "Qué máquina te toca",
   "landing.systems.sub": "Se crea nueva para vos en cada sesión. Nadie la usó antes y nadie la va a usar después.",
   "landing.systems.specs": "{vcpus} núcleos · {ram} GB de memoria · {disco} GB de disco",
@@ -46,7 +42,6 @@
   "landing.systems.incD": "Sonido, portapapeles y pantalla completa",
   "landing.systems.windows": "Windows",
   "landing.systems.linux": "Linux",
-
   "landing.prices.title": "Cuánto sale",
   "landing.prices.sub": "Cargás el tiempo que quieras y lo gastás cuando quieras. No hay abono ni permanencia.",
   "landing.prices.free": "Gratis",
@@ -56,21 +51,19 @@
   "landing.prices.choose": "Cargar",
   "landing.prices.only": "Solo Mercado Pago",
   "landing.prices.onlyBody": "No pedimos tarjeta ni datos bancarios: el pago lo cobra Mercado Pago y nosotros solo vemos que entró.",
-
   "landing.faq.title": "Lo que todos preguntan",
   "landing.faq.a.q": "¿Qué pasa con mis archivos cuando se acaba el tiempo?",
   "landing.faq.a.a": "Se borran. La máquina se destruye entera —disco incluido— apenas termina la sesión. Es a propósito: es lo que hace que nadie pueda ver lo que hiciste, ni siquiera nosotros. Guardá lo que necesites en tu correo o en la nube antes de salir.",
   "landing.faq.b.q": "¿Tengo que instalar algo?",
   "landing.faq.b.a": "No. Se abre en el navegador, igual que un video. Anda en Windows, Mac, Linux, Android y iPhone.",
   "landing.faq.c.q": "¿Puedo dejarla abierta y volver después?",
-  "landing.faq.c.a": "Si cerrás la pestaña, la máquina te espera pero el reloj sigue corriendo: está ocupando hierro real. Si terminás la sesión desde el botón, los minutos que te sobran vuelven a tu cuenta.",
+  "landing.faq.c.a": "Si cerrás la pestaña, la máquina te espera pero el reloj sigue corriendo: está ocupando hierro real. Si terminás la sesión desde el botón y estabas usando tiempo comprado, los minutos que te sobran vuelven a tu cuenta. En la prueba gratis no: ahí el tiempo se reinicia, no se acumula.",
   "landing.faq.d.q": "¿Sirve para jugar?",
   "landing.faq.d.a": "Para juegos de navegador y cosas livianas, sí. Para juegos 3D exigentes, no: la pantalla viaja por internet y no hay placa de video dedicada.",
   "landing.faq.e.q": "¿Es legal? ¿Está todo con licencia?",
   "landing.faq.e.a": "Los Windows son ediciones Enterprise LTSC activadas, y el Linux es Debian, que es libre. Nada de lo que corre acá es una copia trucha.",
   "landing.faq.f.q": "¿Qué pasa si se corta mi internet?",
   "landing.faq.f.a": "La máquina sigue prendida del lado del servidor. Volvés a entrar y seguís donde estabas, mientras te quede tiempo.",
-
   "landing.final.title": "Probala ahora",
   "landing.final.sub": "{n} minutos gratis, sin tarjeta y sin compromiso. Si no te sirve, cerrás la pestaña y no pasó nada.",
   "landing.final.subNoFree": "Cargá el tiempo que quieras y empezá cuando quieras.",

@@ -105,10 +105,33 @@ router.get('/mia', asyncHandler(async (req, res) => {
     })
   }
   const enCola = sesion.estado === 'en_cola' ? await cola.posicionDe(sesion.id) : null
-  return ok(res, { sesion: forma(sesion, { cola: enCola }) })
+  // Si al terminar vuelve algo al banco o no. La pantalla lo necesita para no
+  // MENTIR: el cartel de «terminar» prometia devolver los minutos que sobraban
+  // sin mirar la clase, y en la gratis eso es falso --- ahi el tiempo se
+  // reinicia, no se acumula ---. Sale de la clase y no de una constante en el
+  // frontend, que es lo que se desincroniza cuando alguien cambia la regla.
+  const clase = await db('clases_de_servicio').where({ id: sesion.clase_id }).first()
+  return ok(res, {
+    sesion: forma(sesion, {
+      cola: enCola,
+      devuelve_sobrante: Boolean(clase && clase.acredita_sobrante),
+      // Si se le puede sumar tiempo SIN cortar. Es lo que decide si la pantalla
+      // ofrece estirar la sesión en curso o solamente cargar para la próxima:
+      // en la gratis no se estira --- ahí está el momento de venta del ciber ---
+      // y prometerlo sería ofrecer un botón que va a dar 400.
+      permite_extender: Boolean(clase && clase.permite_extender)
+    })
+  })
 }))
 
-/** Dame una maquina. */
+/**
+ * Dame una maquina.
+ *
+ * La CLASE la manda el cliente, y no se deduce del saldo. Se deducia --- «si
+ * tiene minutos es paga, si no es gratis» --- y eso mezclaba las dos logicas en
+ * una sola linea escondida: la pantalla ofrecia elegir un plan y el servidor
+ * elegia otro por su cuenta. `pedir` valida que la clase pedida sea posible.
+ */
 router.post('/', validate(pedirSchema), asyncHandler(async (req, res) => {
   const sesion = await sesiones.pedir(req.user.id, {
     clase: req.body.clase || 'gratis',

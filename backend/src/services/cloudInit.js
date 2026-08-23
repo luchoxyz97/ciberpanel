@@ -121,7 +121,46 @@ function buildUserData ({ hostname, defaultUser = 'cibercp', sshPublicKey, passw
 
   lines.push(
     'chpasswd:',
-    '  expire: false',
+    '  expire: false'
+  )
+
+  /*
+    LA CONTRASEÑA VA **TAMBIEN** POR `chpasswd`, Y NO ES REDUNDANCIA.
+
+    `users[].passwd` solo se aplica cuando cloud-init CREA la cuenta. Si el
+    usuario ya existe en la imagen, el modulo de usuarios anota «User already
+    exists, skipping» y no toca la contraseña --- ni avisa ---.
+
+    Eso pasa con cualquier plantilla que se haya armado ENTRANDO a la maquina,
+    que es justo lo que hay que hacer para dejar un escritorio configurado: al
+    armar la de Debian con XFCE se inicio sesion como `debian`, asi que la
+    cuenta viajo adentro de la imagen. En cada clon la contraseña se generaba,
+    se mostraba en pantalla, y no era la de la maquina. Desde afuera se ve como
+    «la clave no anda», sin un solo error en ningun log.
+
+    `chpasswd` la aplica exista o no la cuenta, que es lo que hace que esto
+    funcione para las dos clases de plantilla.
+
+    Y de paso ROOT. Es el equivalente de la cuenta de Administrador de las
+    plantillas Windows: la del usuario ya tiene `sudo NOPASSWD`, pero sin
+    contraseña de root un `su -` no entra y la sesion grafica de root tampoco.
+    No abre nada hacia afuera: el `PermitRootLogin` de sshd sigue como venga en
+    la imagen --- en Debian, `prohibit-password` ---, asi que root no entra por
+    SSH con contraseña.
+  */
+  if (passwordHash) {
+    lines.push(
+      '  users:',
+      `    - name: ${defaultUser}`,
+      `      password: '${passwordHash}'`,
+      '      type: hash',
+      '    - name: root',
+      `      password: '${passwordHash}'`,
+      '      type: hash'
+    )
+  }
+
+  lines.push(
     `ssh_pwauth: ${passwordHash ? 'true' : 'false'}`,
     'packages:',
     '  - qemu-guest-agent',

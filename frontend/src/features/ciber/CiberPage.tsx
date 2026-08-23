@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Box, Button, Card, CardContent, Chip, CircularProgress, LinearProgress, Stack, Typography, Alert } from '@mui/material'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import ComputerIcon from '@mui/icons-material/ComputerOutlined'
 import { ciberApi, type Sesion } from '../../api/ciber'
 import { openConsoleWindow } from '../vms/consoleWindow'
 import { errorMessage } from '../../shared/errorMessage'
 import { Credenciales } from './Credenciales'
+import { SumarTiempo } from './SumarTiempo'
 import { EnLaCola } from './EnLaCola'
-import { ComprarTiempo } from './ComprarTiempo'
-import { CanjearCodigo } from './CanjearCodigo'
+import { ElegirYPrender } from './ElegirYPrender'
 import { useT } from '../../i18n/t'
 import { Trans } from '../../i18n/Trans'
 import { NEON, TINTA, hexA, neon, textoNeon, vidrio } from '../../theme/ciber/piezas'
@@ -49,12 +48,13 @@ export function CiberPage () {
     }
   })
 
+  // La clase la elige el cliente en la pantalla y viaja tal cual. Antes se
+  // deducía acá --- «si tiene minutos es paga» ---, y esa línea escondida era la
+  // que mezclaba las dos lógicas: la pantalla ofrecía elegir un plan y después
+  // se pedía otro.
   const pedir = useMutation({
-    mutationFn: (templateId?: number) =>
-      ciberApi.pedir({
-        clase: (estado.data?.minutos || 0) > 0 ? 'paga' : 'gratis',
-        template_id: templateId
-      }),
+    mutationFn: (eleccion: { clase: 'gratis' | 'paga', templateId?: number }) =>
+      ciberApi.pedir({ clase: eleccion.clase, template_id: eleccion.templateId }),
     onSuccess: () => { setError(null); qc.invalidateQueries({ queryKey: ['ciber'] }) },
     onError: (e) => setError(errorMessage(e, t('ciber.home.askFailed')))
   })
@@ -75,17 +75,21 @@ export function CiberPage () {
     // La barra y el ancho de página los pone `MarcoDelCliente`, en App.tsx. Acá
     // sólo se estrecha: esta pantalla es un botón grande y un reloj, y a 900 px
     // el botón queda perdido en el medio de la nada.
-    <Box sx={{ maxWidth: 560, mx: 'auto' }}>
+    // El ancho depende del momento: la SELECCIÓN son tres columnas y a 560 px
+    // quedan una encima de otra en un escritorio; mientras se usa la máquina es
+    // un reloj y dos botones, y ahí 560 es lo que evita que el botón quede
+    // perdido en el medio de la nada.
+    <Box sx={{ maxWidth: sesion ? 560 : 1080, mx: 'auto' }}>
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
 
       {!sesion && (
-        <SinSesion
+        <ElegirYPrender
           minutos={estado.data?.minutos || 0}
           minutosGratis={estado.data?.minutos_gratis ?? 0}
           gratisHabilitada={estado.data?.gratis_habilitada !== false}
           imagenes={estado.data?.imagenes || []}
           pidiendo={pedir.isPending}
-          onPedir={(id) => pedir.mutate(id)}
+          onPedir={(clase, id) => pedir.mutate({ clase, templateId: id })}
         />
       )}
 
@@ -96,6 +100,7 @@ export function CiberPage () {
       {sesion && sesion.estado === 'activa' && (
         <Usando
           sesion={sesion}
+          saldo={estado.data?.minutos ?? 0}
           terminando={terminar.isPending}
           onTerminar={() => terminar.mutate(sesion.id)}
         />
@@ -109,98 +114,16 @@ function Centrado ({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * El primer momento: un botón y nada más.
- *
- * Deliberadamente pobre. Cualquier cosa que se agregue acá —elegir tamaño,
- * elegir sistema, leer condiciones— es una oportunidad más de que alguien se
- * vaya antes de haber visto el producto.
- */
-function SinSesion ({ minutos, minutosGratis, gratisHabilitada, imagenes, pidiendo, onPedir }: {
-  minutos: number, minutosGratis: number, gratisHabilitada: boolean,
-  imagenes: Array<{ id: number, nombre: string, familia: string }>,
-  pidiendo: boolean, onPedir: (id?: number) => void
-}) {
-  const t = useT()
-  return (
-    <Stack spacing={3} sx={{ mt: { xs: 4, sm: 8 }, textAlign: 'center' }}>
-      <Box>
-        <ComputerIcon sx={{ fontSize: 72, color: NEON.cian, filter: `drop-shadow(0 0 22px ${hexA(NEON.cian, .55)})` }} />
-        <Typography variant="h5" sx={{ mt: 1, fontWeight: 800, letterSpacing: '-.02em' }}>{t('ciber.home.title')}</Typography>
-        <Typography variant="body2" sx={{ mt: 1, color: TINTA.textoTenue }}>
-          {/* El número sale del servidor, que lo lee de la clase. Estaba escrito
-              acá y mentía en cuanto alguien cambiaba el tope en «Topes». */}
-          {minutos > 0
-            ? t('ciber.home.youHave', { n: minutos })
-            : gratisHabilitada && minutosGratis > 0
-              ? t('ciber.home.freeFirst', { n: minutosGratis })
-              : t('ciber.home.loadTime')}
-        </Typography>
-      </Box>
-
-      {/* Con UNA imagen disponible no hay nada que elegir: un botón y listo, que
-          es el camino del 99% de la gente. Con varias, se listan — pero la
-          primera sigue siendo un botón grande, porque elegir es opcional y
-          quedarse mirando una lista no lo es.
-
-          Cuáles aparecen no lo decide esta pantalla: el servidor manda las que
-          la clase de este usuario tiene habilitadas, según las marcas de cada
-          imagen. Ofrecer una que después va a dar 403 es un botón que sólo
-          sirve para frustrar. */}
-      <Button
-        size="large" variant="contained"
-        disabled={pidiendo || imagenes.length === 0 ||
-          (minutos <= 0 && !(gratisHabilitada && minutosGratis > 0))}
-        onClick={() => onPedir(imagenes[0]?.id)}
-        sx={{
-          ...neon('cian', { relleno: true }),
-          py: 2.2,
-          fontSize: 19,
-          borderRadius: 3,
-          // Un botón deshabilitado con el degradé encima parece que anda. El
-          // `&.Mui-disabled` lo apaga entero: sin color, sin borde y sin
-          // resplandor, que es lo que hace evidente que no hay nada que apretar.
-          '&.Mui-disabled': {
-            background: hexA(NEON.cian, 0.08),
-            color: TINTA.textoTenue,
-            border: `1px solid ${TINTA.borde}`,
-            boxShadow: 'none'
-          }
-        }}
-      >
-        {pidiendo ? t('ciber.home.preparing') : t('ciber.home.turnOn')}
-      </Button>
-
-      {imagenes.slice(1).map((img) => (
-        <Button key={img.id} disabled={pidiendo}
-          onClick={() => onPedir(img.id)} sx={{ ...neon('violeta'), borderRadius: 3, py: 1.2 }}>
-          {t('ciber.home.turnOnWith', { name: img.nombre })}
-        </Button>
-      ))}
-
-      {imagenes.length === 0 && (
-        <Alert severity="info">
-          {t('ciber.home.noImages')}
-        </Alert>
-      )}
-
-      <ComprarTiempo minutos={minutos} />
-
-      {/* El canje va DEBAJO de comprar y plegado: quien tiene un código lo está
-          buscando, y quien no lo tiene no debería tener que leerlo. */}
-      <CanjearCodigo />
-    </Stack>
-  )
-}
-
-/**
  * El tercer momento: usando la máquina.
  *
  * El reloj corre en el navegador a partir de los segundos que mandó el servidor
  * y no de la fecha de vencimiento: restar fechas acá depende de que el reloj del
  * teléfono esté bien puesto, y a menudo no lo está.
  */
-function Usando ({ sesion, terminando, onTerminar }: {
-  sesion: Sesion, terminando: boolean, onTerminar: () => void
+function Usando ({ sesion, saldo, terminando, onTerminar }: {
+  // `saldo` es el tiempo COMPRADO que le queda en el banco. No confundir con el
+  // `minutos` de más abajo, que son los del reloj de esta sesión.
+  sesion: Sesion, saldo: number, terminando: boolean, onTerminar: () => void
 }) {
   const t = useT()
   const [restan, setRestan] = useState(sesion.segundos_restantes || 0)
@@ -266,11 +189,21 @@ function Usando ({ sesion, terminando, onTerminar }: {
 
       <Credenciales sesion={sesion} />
 
+      {/* Sumarle tiempo a ESTA máquina. Va acá arriba del aviso de cerrar y del
+          botón de terminar a propósito: es lo que hay que ofrecerle a alguien a
+          quien se le está acabando el tiempo, antes que la salida. */}
+      <SumarTiempo sesion={sesion} minutos={saldo} />
+
       {/* El aviso que evita la única sorpresa del modelo. Va ANTES del botón y
           no en un tooltip: cerrar la pestaña sin terminar deja el reloj
           corriendo, y descubrirlo después es descubrirlo tarde. */}
       <Alert severity="info" sx={{ borderRadius: 2 }}>
-        <Trans k="ciber.using.closeWarning" c={{ b: <b /> }} />
+        {/* Dos textos y no uno: «terminá para guardarte los minutos» es cierto
+            en la paga y falso en la gratis, donde el tiempo se reinicia. */}
+        <Trans
+          k={sesion.devuelve_sobrante === false ? 'ciber.using.closeWarningFree' : 'ciber.using.closeWarning'}
+          c={{ b: <b /> }}
+        />
       </Alert>
 
       <Button
