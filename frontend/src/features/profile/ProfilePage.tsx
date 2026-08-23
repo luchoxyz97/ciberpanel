@@ -26,8 +26,27 @@ const PASSWORD_MIN = 10
  * Perfil: datos, apariencia, idioma, foto y contraseña.
  *
  * Antes era una tarjeta de solo lectura sin una sola acción.
+ *
+ * ------------------------------------------------------------------------
+ * LA MISMA PANTALLA EN LOS DOS LADOS, MENOS LA APARIENCIA
+ * ------------------------------------------------------------------------
+ *
+ * Esta pantalla se monta dos veces: en `/profile` adentro del panel de
+ * administración y en `/ciber/perfil` adentro de la cara del cliente (ver
+ * `App.tsx`). Es a propósito —los datos de la cuenta, la foto y la contraseña
+ * son los mismos— y la única diferencia es el marco.
+ *
+ * La única: el SELECTOR DE TEMA no se muestra del lado del cliente. Esa cara
+ * tiene una estética propia —la ciudad, el vidrio y el neón de `theme/ciber`—
+ * que no se pinta con los tokens del tema, así que ahí las siete opciones no
+ * cambiaban nada de lo que la persona estaba mirando. Un control que no hace
+ * nada es peor que un control que falta, y por eso se apaga con `conTema`
+ * en vez de dejarse ahí «por las dudas».
+ *
+ * @param conTema Mostrar el selector de tema. Verdadero en el panel, falso en
+ *                la cara del cliente.
  */
-export function ProfilePage () {
+export function ProfilePage ({ conTema = true }: { conTema?: boolean } = {}) {
   const t = useT()
   const qc = useQueryClient()
   const { toast, setToast } = useToast()
@@ -148,53 +167,56 @@ export function ProfilePage () {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardContent>
-            <Stack spacing={2}>
-              <Box>
-                <Typography variant="subtitle1">{t('profile.theme.title')}</Typography>
-                <Typography variant="body2" color="text.secondary">{t('profile.theme.hint')}</Typography>
-              </Box>
-
-              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)' }, gap: 1.5 }}>
-                {THEMES.map((def) => {
-                  const activo = def.id === themeId
-                  return (
-                    <Card
-                      key={def.id}
-                      variant="outlined"
-                      onClick={() => guardarTema.mutate(def.id)}
-                      sx={{
-                        cursor: 'pointer',
-                        borderColor: activo ? 'primary.main' : 'divider',
-                        borderWidth: activo ? 2 : 1,
-                        overflow: 'hidden'
-                      }}
-                    >
-                      {/* Tres franjas con los colores reales del tema: barra,
-                          superficie y acento. Alcanza para reconocerlo sin
-                          aplicarlo. */}
-                      <Box sx={{ display: 'flex', height: 44 }}>
-                        <Box sx={{ flex: 2, bgcolor: def.tokens.appBar }} />
-                        <Box sx={{ flex: 3, bgcolor: def.tokens.paper }} />
-                        <Box sx={{ flex: 1, bgcolor: def.tokens.primary }} />
-                      </Box>
-                      <Box sx={{ p: 1.25 }}>
-                        <Stack direction="row" spacing={0.5} alignItems="center">
-                          {activo && <CheckIcon fontSize="small" color="primary" />}
-                          <Typography variant="body2" noWrap>{t(def.label)}</Typography>
-                        </Stack>
-                        <Typography variant="caption" color="text.secondary" noWrap display="block">
-                          {t(def.hint)}
-                        </Typography>
-                      </Box>
-                    </Card>
-                  )
-                })}
-              </Box>
-            </Stack>
-          </CardContent>
-        </Card>
+        {/* Sólo en el panel: ver la nota de arriba. */}
+        {conTema && (
+          <Card>
+            <CardContent>
+              <Stack spacing={2}>
+                <Box>
+                  <Typography variant="subtitle1">{t('profile.theme.title')}</Typography>
+                  <Typography variant="body2" color="text.secondary">{t('profile.theme.hint')}</Typography>
+                </Box>
+  
+                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)' }, gap: 1.5 }}>
+                  {THEMES.map((def) => {
+                    const activo = def.id === themeId
+                    return (
+                      <Card
+                        key={def.id}
+                        variant="outlined"
+                        onClick={() => guardarTema.mutate(def.id)}
+                        sx={{
+                          cursor: 'pointer',
+                          borderColor: activo ? 'primary.main' : 'divider',
+                          borderWidth: activo ? 2 : 1,
+                          overflow: 'hidden'
+                        }}
+                      >
+                        {/* Tres franjas con los colores reales del tema: barra,
+                            superficie y acento. Alcanza para reconocerlo sin
+                            aplicarlo. */}
+                        <Box sx={{ display: 'flex', height: 44 }}>
+                          <Box sx={{ flex: 2, bgcolor: def.tokens.appBar }} />
+                          <Box sx={{ flex: 3, bgcolor: def.tokens.paper }} />
+                          <Box sx={{ flex: 1, bgcolor: def.tokens.primary }} />
+                        </Box>
+                        <Box sx={{ p: 1.25 }}>
+                          <Stack direction="row" spacing={0.5} alignItems="center">
+                            {activo && <CheckIcon fontSize="small" color="primary" />}
+                            <Typography variant="body2" noWrap>{t(def.label)}</Typography>
+                          </Stack>
+                          <Typography variant="caption" color="text.secondary" noWrap display="block">
+                            {t(def.hint)}
+                          </Typography>
+                        </Box>
+                      </Card>
+                    )
+                  })}
+                </Box>
+              </Stack>
+            </CardContent>
+          </Card>
+        )}
 
         <Card>
           <CardContent>

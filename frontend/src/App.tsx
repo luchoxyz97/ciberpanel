@@ -130,8 +130,13 @@ export function App () {
             {/* La MISMA `ProfilePage` que usa el panel, con otro marco. Es lo
                 que React deja hacer y lo que conviene: la cuenta es la cuenta,
                 y mantener dos pantallas para editar el mismo nombre es
-                mantener dos pantallas que se van a desincronizar. */}
-            <Route path="perfil" element={<Box sx={{ maxWidth: 900, mx: 'auto' }}><ProfilePage /></Box>} />
+                mantener dos pantallas que se van a desincronizar.
+
+                `conTema={false}`: acá el selector de tema no se muestra. Esta
+                cara se pinta con `theme/ciber` —la ciudad, el vidrio, el neón—
+                y no con los tokens del tema, así que las siete opciones no
+                cambiaban nada de lo que se estaba mirando. */}
+            <Route path="perfil" element={<Box sx={{ maxWidth: 900, mx: 'auto' }}><ProfilePage conTema={false} /></Box>} />
           </Route>
           {/* TODO el panel queda detrás de un permiso de administración.
               No es cosmética: el cliente del ciber ya no tiene permisos sobre
