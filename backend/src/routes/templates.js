@@ -115,22 +115,31 @@ async function withFileStatus (row) {
 }
 
 /**
- * Le cuelga a cada plantilla sus planes, indexados por clave de clase.
+ * Le cuelga a cada plantilla su plan en cada clase: cuanta maquina entrega.
  *
  * Una consulta para todo el listado y no una por fila: la pantalla de
  * plantillas muestra los dos planes de cada una, y de a una serian tantas
  * consultas como plantillas cada vez que se abre.
  *
- * Lo que se devuelve para una clase SIN plan es `null` y no el tamaño de la
- * clase. La diferencia importa en la pantalla: `null` es «usa lo que diga la
- * clase» --- y sigue cambiando si la clase cambia ---, mientras que un numero
- * es una decision tomada para esta imagen. Rellenarlo aca borraria esa
- * distincion y dejaria a quien administra sin saber que fijo y que no.
+ * ------------------------------------------------------------------------
+ * SIEMPRE SE DEVUELVE UN NUMERO, Y ADEMAS SI ES PROPIO
+ * ------------------------------------------------------------------------
+ *
+ * Una plantilla sin fila propia usa el tamaño de la clase. Podria devolverse
+ * `null` y que la pantalla lo mostrara vacio, pero eso deja un valor EFECTIVO
+ * invisible: la maquina entrega algo que en ninguna pantalla figura. Se
+ * devuelve el numero que de verdad se va a usar, con `propio: false` al lado
+ * para que la pantalla pueda decir que todavia es el heredado.
+ *
+ * El tamaño de la clase, a su vez, ya no se edita en ningun lado --- ver el
+ * comentario de `routes/clases.js` ---: es el valor de arranque de una imagen
+ * recien publicada, y guardar el plan lo fija.
  */
 async function conPlanes (filas) {
   if (!filas.length) return filas
-  const clases = await db('clases_de_servicio').select('id', 'clave')
+  const clases = await db('clases_de_servicio').select('id', 'clave', 'vcpus', 'memoria_mb', 'disco_gb')
   const porId = new Map(clases.map((c) => [c.id, c.clave]))
+  const porClave = new Map(clases.map((c) => [c.clave, c]))
   const planes = await db('planes_de_plantilla').whereIn('template_id', filas.map((f) => f.id))
 
   const porPlantilla = new Map()
@@ -139,14 +148,30 @@ async function conPlanes (filas) {
     if (!clave) continue
     if (!porPlantilla.has(p.template_id)) porPlantilla.set(p.template_id, {})
     porPlantilla.get(p.template_id)[clave] = {
-      vcpus: p.vcpus, memoria_mb: p.memoria_mb, disco_gb: p.disco_gb
+      vcpus: p.vcpus, memoria_mb: p.memoria_mb, disco_gb: p.disco_gb, propio: true
     }
   }
 
-  return filas.map((f) => ({
-    ...f,
-    planes: { gratis: null, paga: null, ...(porPlantilla.get(f.id) || {}) }
-  }))
+  const heredado = (clave) => {
+    const c = porClave.get(clave)
+    return {
+      vcpus: Number(c?.vcpus) || 2,
+      memoria_mb: Number(c?.memoria_mb) || 2048,
+      disco_gb: Number(c?.disco_gb) || 20,
+      propio: false
+    }
+  }
+
+  return filas.map((f) => {
+    const propios = porPlantilla.get(f.id) || {}
+    return {
+      ...f,
+      planes: {
+        gratis: propios.gratis || heredado('gratis'),
+        paga: propios.paga || heredado('paga')
+      }
+    }
+  })
 }
 
 // Windows no corre cloud-init; su equivalente es Cloudbase-Init.
@@ -266,10 +291,9 @@ router.get('/:id', authorize('templates.read'), asyncHandler(async (req, res) =>
  * que se ofrece gratis. Eso es una tabla de dos entradas.
  *
  * Sin plan cargado manda el tamaño de la clase, que es lo que hacia el panel
- * antes de que esto existiera: no configurar nada no rompe nada.
- *
- * `DELETE` es «volve al tamaño de la clase», y por eso existe: sin el, una vez
- * puesto un plan no habria forma de sacarlo, solo de cambiarlo.
+ * antes de que esto existiera: no configurar nada no rompe nada. Ese tamaño ya
+ * no se edita en ninguna pantalla --- ver `routes/clases.js` ---, asi que el
+ * listado devuelve el numero heredado y guardarlo aca lo fija.
  */
 const planSchema = z.object({
   // Los pisos son los mismos que exige el alta de una VM (`routes/vms.js`):
@@ -317,17 +341,6 @@ router.put('/:id/planes/:clave', authorize('templates.write'), validate(planSche
     const [conPlan] = await conPlanes([await withFileStatus(await db('os_templates').where({ id }).first())])
     return ok(res, conPlan)
   }))
-
-router.delete('/:id/planes/:clave', authorize('templates.write'), asyncHandler(async (req, res) => {
-  const id = Number(req.params.id)
-  const clase = await db('clases_de_servicio').where({ clave: req.params.clave }).first()
-  if (!clase) throw ApiError.notFound(`No existe la clase "${req.params.clave}"`)
-  await db('planes_de_plantilla').where({ template_id: id, clase_id: clase.id }).del()
-  await audit.record(req, {
-    action: 'template.plan.borrar', targetType: 'template', targetId: id, details: { clase: clase.clave }
-  })
-  return noContent(res)
-}))
 
 router.post('/', authorize('templates.write'), validate(createSchema), asyncHandler(async (req, res) => {
   const body = req.body

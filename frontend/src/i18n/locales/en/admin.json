@@ -237,13 +237,10 @@
   "templates.build.started": "The build started. You can follow it from here.",
   "templates.builds.openConsole": "Open the console",
   "users.minutes": "Time",
-  "admin.budget.vmSize": "Size of each machine in this class",
   "admin.budget.vmVcpus": "Cores",
   "admin.budget.vmRamMb": "Memory (MB)",
   "admin.budget.vmDiskGb": "Disk (GB)",
   "templates.plans.title": "Machine it hands out in each plan",
-  "templates.plans.fromClass": "from class",
-  "templates.plans.usingClass": "No plan of its own: it uses the class size.",
-  "templates.plans.reset": "Back to class",
-  "templates.plans.resetHint": "Removes the plan: this image goes back to the class size and follows it if someone changes it."
+  "templates.plans.usingClass": "Default: still the base size. Save to pin it to this image.",
+  "admin.budget.sizeElsewhere": "How many cores, memory and disk each machine hands out is set in Templates, per image and per plan: a Windows and a Linux desktop do not need the same."
 }

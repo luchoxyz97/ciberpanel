@@ -28,9 +28,6 @@ interface Clase {
   max_sesiones: number
   max_vcpus: number
   max_memoria_mb: number
-  vcpus: number
-  memoria_mb: number
-  disco_gb: number
   minutos_por_sesion: number
   permite_extender: boolean
   acredita_sobrante: boolean
@@ -78,9 +75,6 @@ function ClaseForm ({ clase, onError, onSaved }: {
         max_sesiones: Number(form.max_sesiones),
         max_vcpus: Number(form.max_vcpus),
         max_memoria_mb: Number(form.max_memoria_mb),
-        vcpus: Number(form.vcpus),
-        memoria_mb: Number(form.memoria_mb),
-        disco_gb: Number(form.disco_gb),
         minutos_por_sesion: Number(form.minutos_por_sesion),
         permite_extender: form.permite_extender,
         enabled: form.enabled
@@ -125,39 +119,21 @@ function ClaseForm ({ clase, onError, onSaved }: {
       </Grid>
 
       {/*
-        EL TAMAÑO DE CADA MÁQUINA. NO ES LO MISMO QUE EL TOPE DE ARRIBA.
+        ACÁ NO VA EL TAMAÑO DE CADA MÁQUINA, Y ESTUVO UN RATO.
 
-        Arriba está el PRESUPUESTO de la clase —cuánto hierro del host le toca
-        en total—; acá, cuánto lleva CADA sesión. Dividir uno por otro da
-        cuántas sesiones entran de verdad, y por eso están en la misma tarjeta.
+        Son dos preguntas que se parecen y no son la misma: arriba está cuánto
+        hierro le toca a la clase EN TOTAL, y cuánto lleva CADA sesión se decide
+        por plantilla —un Windows 11 con 2 GB no arranca, un XFCE sobre Debian
+        con 8 GB es hierro regalado—. Durante un rato se pudo editar en los dos
+        lados, y eran los mismos tres números en dos pantallas: un lugar donde
+        mirar y otro donde equivocarse.
 
-        Estos tres estaban en la base desde el primer día y no se podían editar
-        desde ningún lado: había que entrar a MySQL. Y no están en la plantilla
-        —donde uno los busca primero— porque una plantilla declara MÍNIMOS
-        (`min_disk_gb`, `min_memory_mb`) y ni siquiera habla de núcleos: el
-        tamaño no es una propiedad de la imagen, es de lo que se vende.
-
-        Bajarlos por debajo de los mínimos de una plantilla que esta clase
-        ofrece la deja sin poder entregarse. El servidor lo avisa al guardar,
-        con nombre y números.
+        Quedó uno solo, y es Plantillas. Esta línea está para que quien busque
+        los núcleos acá sepa adónde ir, en vez de concluir que no se puede.
       */}
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2, mb: 1 }}>
-        {t('admin.budget.vmSize')}
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
+        {t('admin.budget.sizeElsewhere')}
       </Typography>
-      <Grid container spacing={2}>
-        <Grid size={{ xs: 4 }}>
-          <TextField fullWidth size="small" type="number" label={t('admin.budget.vmVcpus')} value={form.vcpus}
-            onChange={(e) => setForm({ ...form, vcpus: Number(e.target.value) })} />
-        </Grid>
-        <Grid size={{ xs: 4 }}>
-          <TextField fullWidth size="small" type="number" label={t('admin.budget.vmRamMb')} value={form.memoria_mb}
-            onChange={(e) => setForm({ ...form, memoria_mb: Number(e.target.value) })} />
-        </Grid>
-        <Grid size={{ xs: 4 }}>
-          <TextField fullWidth size="small" type="number" label={t('admin.budget.vmDiskGb')} value={form.disco_gb}
-            onChange={(e) => setForm({ ...form, disco_gb: Number(e.target.value) })} />
-        </Grid>
-      </Grid>
 
       <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
         {/* No hay interruptor de Windows acá, y no es un olvido: la compuerta

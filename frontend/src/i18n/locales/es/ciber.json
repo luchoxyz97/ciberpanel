@@ -207,5 +207,10 @@
   "ciber.more.buy": "Cargar tiempo",
   "ciber.more.payFailed": "No se pudo abrir el pago",
   "ciber.pick.paidOnly": "Solo con saldo",
-  "ciber.pick.paidOnlyBody": "{sistema} no entra en la sesión gratis: se prende con saldo. Elegí un paquete de acá abajo o cargá tiempo."
+  "ciber.pick.paidOnlyBody": "{sistema} no entra en la sesión gratis: se prende con saldo. Elegí un paquete de acá abajo o cargá tiempo.",
+  "ciber.using.poweredOff": "La máquina está apagada. El reloj sigue corriendo: prendela para seguir usándola, o terminá la sesión.",
+  "ciber.using.powerOn": "Prender la máquina",
+  "ciber.using.powerOff": "Apagar",
+  "ciber.using.restart": "Reiniciar",
+  "ciber.using.powerHint": "Apagar no termina la sesión ni para el reloj: el tiempo se cobra por tener la máquina reservada."
 }

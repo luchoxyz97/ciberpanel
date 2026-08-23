@@ -6,6 +6,7 @@ const db = require('../db/knex')
 const sesiones = require('../services/sesiones')
 const cola = require('../services/cola')
 const presupuesto = require('../services/presupuesto')
+const libvirtDomain = require('../services/libvirtDomain')
 const audit = require('../middleware/audit')
 const { authenticate, authorize } = require('../middleware/auth')
 const { validate } = require('../middleware/validate')
@@ -130,6 +131,20 @@ router.get('/mia', asyncHandler(async (req, res) => {
     })
   }
   const enCola = sesion.estado === 'en_cola' ? await cola.posicionDe(sesion.id) : null
+  /*
+    EL ESTADO DE ENERGIA DE LA MAQUINA, QUE NO ES EL ESTADO DE LA SESION.
+
+    Son dos cosas distintas y hasta ahora la pantalla solo conocia la primera.
+    Alguien que apaga la maquina desde adentro --- el boton de apagar de XFCE, o
+    el menu de inicio de Windows --- se queda con una sesion viva, el reloj
+    corriendo, y una consola en negro que no explica nada. La unica salida era
+    terminar la sesion y perder el tiempo que quedaba.
+
+    Con el estado a la vista, la pantalla puede ofrecer prenderla de nuevo.
+  */
+  const encendida = sesion.vm_nombre
+    ? await libvirtDomain.estaActivo(sesion.vm_nombre).catch(() => null)
+    : null
   // Si al terminar vuelve algo al banco o no. La pantalla lo necesita para no
   // MENTIR: el cartel de «terminar» prometia devolver los minutos que sobraban
   // sin mirar la clase, y en la gratis eso es falso --- ahi el tiempo se
@@ -144,9 +159,63 @@ router.get('/mia', asyncHandler(async (req, res) => {
       // ofrece estirar la sesión en curso o solamente cargar para la próxima:
       // en la gratis no se estira --- ahí está el momento de venta del ciber ---
       // y prometerlo sería ofrecer un botón que va a dar 400.
-      permite_extender: Boolean(clase && clase.permite_extender)
+      permite_extender: Boolean(clase && clase.permite_extender),
+      // `null` cuando no se pudo averiguar: la pantalla no debe inventar que
+      // esta apagada y ofrecer prenderla si no lo sabe.
+      encendida
     })
   })
+}))
+
+/**
+ * Prender, reiniciar o apagar SU maquina, sin terminar la sesion.
+ *
+ * ------------------------------------------------------------------------
+ * POR QUE NO ALCANZA CON LAS RUTAS DE `/vms`
+ * ------------------------------------------------------------------------
+ *
+ * Porque el cliente del ciber no tiene permisos sobre VMs --- se los sacamos a
+ * proposito, ver `USER_PERMISSIONS` ---, y darle `vms.power.own` le abriria
+ * tambien todo lo demas que cuelga de ahi. Lo que puede hacer es prender y
+ * apagar LA MAQUINA DE SU SESION VIVA, y eso es exactamente lo que autoriza
+ * esta ruta: no mira permisos, mira que la sesion sea suya y este activa.
+ *
+ * ------------------------------------------------------------------------
+ * `apagar` ES APAGAR, NO TERMINAR
+ * ------------------------------------------------------------------------
+ *
+ * El reloj sigue corriendo con la maquina apagada, y tiene que ser asi: el
+ * tiempo se cobra por estar reservada, no por estar encendida. Quien quiera
+ * dejar de gastar termina la sesion, que es otro boton y dice otra cosa.
+ */
+const energiaSchema = z.object({
+  accion: z.enum(['encender', 'reiniciar', 'apagar'])
+})
+
+router.post('/:id/energia', validate(energiaSchema), asyncHandler(async (req, res) => {
+  const sesion = await db('sesiones').where({ id: Number(req.params.id) }).first()
+  if (!sesion || sesion.user_id !== req.user.id) throw ApiError.notFound('No existe esa sesión')
+  if (sesion.estado !== 'activa' || !sesion.vm_nombre) {
+    throw ApiError.conflict('La máquina todavía no está entregada')
+  }
+
+  const { accion } = req.body
+  if (accion === 'encender') await libvirtDomain.startDomain(sesion.vm_nombre)
+  else if (accion === 'reiniciar') await libvirtDomain.rebootDomain(sesion.vm_nombre)
+  else await libvirtDomain.shutdownDomain(sesion.vm_nombre)
+
+  await audit.record(req, {
+    action: `sesion.energia.${accion}`,
+    targetType: 'sesion',
+    targetId: sesion.id,
+    details: { vm: sesion.vm_nombre }
+  })
+
+  // El estado se relee y no se asume: `encender` puede fallar sin lanzar si el
+  // dominio ya estaba corriendo, y contestar "encendida" sin mirar seria
+  // contestar lo que se pidio y no lo que paso.
+  const encendida = await libvirtDomain.estaActivo(sesion.vm_nombre).catch(() => null)
+  return ok(res, { encendida })
 }))
 
 /**

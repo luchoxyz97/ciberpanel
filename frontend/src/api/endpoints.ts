@@ -470,13 +470,14 @@ export interface OsTemplate {
   /**
    * Cuánta máquina le toca a esta imagen EN CADA CLASE.
    *
-   * `null` en una clase quiere decir «usa el tamaño de la clase», y NO es lo
-   * mismo que repetir acá esos números: `null` sigue el valor de la clase si
-   * alguien la cambia, un número es una decisión tomada para esta imagen.
+   * SIEMPRE trae números: los propios si la plantilla tiene plan, y si no los
+   * heredados de la clase, con `propio: false`. No se devuelve `null` para «no
+   * configurado» porque eso dejaría un valor EFECTIVO invisible: la máquina
+   * entrega algo que en ninguna pantalla figura.
    */
   planes?: {
-    gratis: PlanDePlantilla | null
-    paga: PlanDePlantilla | null
+    gratis: PlanDePlantilla
+    paga: PlanDePlantilla
   }
 }
 
@@ -484,6 +485,8 @@ export interface PlanDePlantilla {
   vcpus: number
   memoria_mb: number
   disco_gb: number
+  /** Falso mientras sea el tamaño heredado de la clase y no uno fijado acá. */
+  propio: boolean
 }
 
 /**
@@ -564,11 +567,8 @@ export const templatesApi = {
   update: (id: number, body: Record<string, unknown>) => apiRequest<OsTemplate>(`/templates/${id}`, { method: 'PATCH', body }),
   remove: (id: number) => apiRequest<void>(`/templates/${id}`, { method: 'DELETE' }),
   /** Fija el tamaño de máquina de esta imagen en una clase. */
-  ponerPlan: (id: number, clave: string, body: PlanDePlantilla) =>
-    apiRequest<OsTemplate>(`/templates/${id}/planes/${clave}`, { method: 'PUT', body: body as unknown as Record<string, unknown> }),
-  /** Lo saca: la imagen vuelve a usar el tamaño de la clase. */
-  sacarPlan: (id: number, clave: string) =>
-    apiRequest<void>(`/templates/${id}/planes/${clave}`, { method: 'DELETE' })
+  ponerPlan: (id: number, clave: string, body: { vcpus: number, memoria_mb: number, disco_gb: number }) =>
+    apiRequest<OsTemplate>(`/templates/${id}/planes/${clave}`, { method: 'PUT', body: body as unknown as Record<string, unknown> })
 }
 
 // --- IP pool ------------------------------------------------------------

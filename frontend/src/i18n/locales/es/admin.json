@@ -237,13 +237,10 @@
   "templates.build.started": "El armado arrancó. Lo seguís desde acá.",
   "templates.builds.openConsole": "Ver la consola",
   "users.minutes": "Tiempo",
-  "admin.budget.vmSize": "Tamaño de cada máquina de esta clase",
   "admin.budget.vmVcpus": "Núcleos",
   "admin.budget.vmRamMb": "Memoria (MB)",
   "admin.budget.vmDiskGb": "Disco (GB)",
   "templates.plans.title": "Máquina que entrega en cada plan",
-  "templates.plans.fromClass": "de la clase",
-  "templates.plans.usingClass": "Sin plan propio: usa el tamaño de la clase.",
-  "templates.plans.reset": "Volver a la clase",
-  "templates.plans.resetHint": "Saca el plan propio: esta imagen vuelve a usar el tamaño de la clase, y lo sigue si alguien lo cambia."
+  "templates.plans.usingClass": "Por defecto: todavía es el tamaño base. Guardá para fijarlo en esta imagen.",
+  "admin.budget.sizeElsewhere": "Cuántos núcleos, memoria y disco entrega cada máquina se elige en Plantillas, por imagen y por plan: un Windows y un escritorio Linux no necesitan lo mismo."
 }

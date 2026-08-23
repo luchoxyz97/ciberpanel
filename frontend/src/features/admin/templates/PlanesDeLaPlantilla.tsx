@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { Box, Button, Chip, Stack, TextField, Tooltip, Typography } from '@mui/material'
+import { Box, Button, Chip, Stack, TextField, Typography } from '@mui/material'
 import { templatesApi, type OsTemplate, type PlanDePlantilla } from '../../../api/endpoints'
 import { errorMessage } from '../../../shared/errorMessage'
 import { useT } from '../../../i18n/t'
@@ -23,15 +23,18 @@ import { useT } from '../../../i18n/t'
  * propiedad de la imagen, es de lo que se vende.
  *
  * ------------------------------------------------------------------------
- * VACÍO NO ES CERO: ES «LO QUE DIGA LA CLASE»
+ * SIEMPRE HAY NÚMEROS, Y SE DICE CUÁLES TODAVÍA SON HEREDADOS
  * ------------------------------------------------------------------------
  *
- * Una clase sin plan usa el tamaño de la clase, que es lo que el panel hacía
- * antes de que esto existiera. Los campos NO se rellenan con esos números: si
- * se rellenaran, no habría forma de distinguir «lo dejé como la clase» de «lo
- * fijé en el mismo valor», y la diferencia es real —lo primero sigue a la
- * clase cuando alguien la cambia, lo segundo no—. Por eso hay un botón para
- * volver a ese estado, y no sólo para cambiar los números.
+ * Una imagen recién publicada no tiene plan propio y usa el tamaño de la clase.
+ * Los campos igual se rellenan con ESE número —el que la máquina va a entregar
+ * de verdad— y al lado dice «por defecto». Dejarlos vacíos sería más "puro" y
+ * peor: el valor efectivo quedaría invisible, y la pregunta «¿cuántos núcleos
+ * da esta imagen?» volvería a no tener respuesta en ninguna pantalla, que es
+ * exactamente el problema del que salió todo esto.
+ *
+ * Guardar lo fija. Y el tamaño de la clase ya no se edita en ningún lado: era
+ * el mismo número en dos pantallas.
  */
 
 const CLASES: Array<{ clave: 'gratis' | 'paga', etiqueta: string }> = [
@@ -93,7 +96,7 @@ function FilaDePlan ({ plantilla, clave, etiqueta, plan, disabled, onCambio, onE
       memoria_mb: String(plan?.memoria_mb ?? ''),
       disco_gb: String(plan?.disco_gb ?? '')
     })
-  }, [plan?.vcpus, plan?.memoria_mb, plan?.disco_gb])
+  }, [plan?.vcpus, plan?.memoria_mb, plan?.disco_gb, plan?.propio])
 
   const guardar = useMutation({
     mutationFn: () => templatesApi.ponerPlan(plantilla.id, clave, {
@@ -105,26 +108,22 @@ function FilaDePlan ({ plantilla, clave, etiqueta, plan, disabled, onCambio, onE
     onError: (e) => onError(errorMessage(e))
   })
 
-  const sacar = useMutation({
-    mutationFn: () => templatesApi.sacarPlan(plantilla.id, clave),
-    onSuccess: onCambio,
-    onError: (e) => onError(errorMessage(e))
-  })
-
   const completo = Boolean(form.vcpus && form.memoria_mb && form.disco_gb)
+  // «Cambiado» incluye el caso de un plan heredado sin tocar: guardarlo tal cual
+  // es una decisión válida --- fijarlo en el valor que hoy tiene ---.
   const cambiado = completo && (
-    Number(form.vcpus) !== plan?.vcpus ||
-    Number(form.memoria_mb) !== plan?.memoria_mb ||
-    Number(form.disco_gb) !== plan?.disco_gb
+    !plan?.propio ||
+    Number(form.vcpus) !== plan.vcpus ||
+    Number(form.memoria_mb) !== plan.memoria_mb ||
+    Number(form.disco_gb) !== plan.disco_gb
   )
-  const trabajando = guardar.isPending || sacar.isPending
+  const trabajando = guardar.isPending
 
   const campo = (k: keyof typeof form, etiquetaCampo: string, min?: number) => (
     <TextField
       size="small" type="number" label={etiquetaCampo} value={form[k]}
       disabled={disabled || trabajando}
       onChange={(e) => setForm({ ...form, [k]: e.target.value })}
-      placeholder={t('templates.plans.fromClass')}
       slotProps={{ htmlInput: { min }, inputLabel: { shrink: true } }}
       sx={{ width: 96 }}
     />
@@ -143,16 +142,8 @@ function FilaDePlan ({ plantilla, clave, etiqueta, plan, disabled, onCambio, onE
             {t('common.actions.save')}
           </Button>
         )}
-        {plan && !cambiado && (
-          <Tooltip title={t('templates.plans.resetHint')}>
-            <Button size="small" color="inherit" disabled={disabled || trabajando}
-              onClick={() => sacar.mutate()}>
-              {t('templates.plans.reset')}
-            </Button>
-          </Tooltip>
-        )}
       </Stack>
-      {!plan && (
+      {!plan?.propio && (
         <Typography variant="caption" color="text.secondary">
           {t('templates.plans.usingClass')}
         </Typography>

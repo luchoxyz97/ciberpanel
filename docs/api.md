@@ -221,9 +221,18 @@ El corazón del producto. `/mia` es lo único que consulta la pantalla del clien
 | ✅ | `POST /sesiones` | autenticado |
 | ✅ | `POST /sesiones/:id/terminar` | autenticado |
 | ✅ | `POST /sesiones/:id/extender` | autenticado |
+| ✅ | `POST /sesiones/:id/energia` | autenticado (dueño de la sesión) |
 | ✅ | `POST /sesiones/:id/ajustar` | `billing.manage` |
 | ✅ | `POST /sesiones/:id/sin-cargo` | `billing.manage` |
 | ✅ | `GET /sesiones/colas` | autenticado |
+
+**`/energia`** prende, reinicia o apaga la máquina de la sesión **sin
+terminarla**. No mira permisos —el cliente del ciber no tiene ninguno sobre
+VMs, a propósito— sino que la sesión sea suya y esté activa. Existe porque
+apagar la máquina desde adentro dejaba una sesión viva, el reloj corriendo y una
+consola en negro, sin más salida que terminar y perder el tiempo que quedaba.
+Apagar **no** para el reloj: el tiempo se cobra por tener la máquina reservada,
+no por tenerla encendida.
 
 ### 3.5 bis Vidriera — `/vidriera`
 
@@ -351,7 +360,6 @@ quien la puso se queda creyendo que la máquina vence.
 | ✅ | `POST /templates` | `templates.write` |
 | ✅ | `PATCH /templates/:id` | `templates.write` |
 | ✅ | `PUT /templates/:id/planes/:clave` | `templates.write` |
-| ✅ | `DELETE /templates/:id/planes/:clave` | `templates.write` |
 | ✅ | `DELETE /templates/:id` | `templates.write` |
 
 **El plan de una plantilla** es cuánta máquina le toca *en una clase*: `vcpus`,
@@ -359,11 +367,14 @@ quien la puso se queda creyendo que la máquina vence.
 plantilla ni de la clase, porque la respuesta correcta depende de las dos —un
 Windows 11 con 2 GB no arranca, un XFCE sobre Debian con 8 GB es hierro
 regalado, y el mismo Windows tiene que dar menos en la sesión gratis que en la
-paga—. Sin plan cargado manda el tamaño de la clase; `DELETE` es «volvé a eso».
+paga—.
 
-`GET /templates` devuelve `planes: { gratis, paga }`, con `null` en la clase que
-no tiene plan propio. `null` y el tamaño de la clase **no** son lo mismo: `null`
-sigue cambiando si la clase cambia.
+`GET /templates` devuelve `planes: { gratis, paga }` y **siempre con números**:
+los propios si la plantilla tiene fila, y si no los heredados de la clase, con
+`propio: false` al lado. Devolver `null` dejaría un valor efectivo invisible —la
+máquina entrega algo que en ninguna pantalla figura—. El tamaño de la clase no
+se edita desde el panel: es el valor de arranque de una imagen recién
+publicada, y guardar el plan lo fija.
 
 ### 3.11 Pagos — `/payments`
 

@@ -140,11 +140,41 @@ export function TemplatesPage () {
     onSuccess: () => { invalidate(); setToDelete(null); setToast(tr('templates.toast.deleted')) },
     onError
   })
+  /*
+    OPTIMISTA, Y NO ES POR VELOCIDAD: ES PARA QUE NO SE DESTILDE SOLO.
+
+    Los dos interruptores son controlados, así que su estado sale de lo que
+    devolvió el servidor. Sin actualizar la caché al vuelo, tocar «Gratis» no
+    movía nada en pantalla hasta que volviera el refetch, y quien tocaba
+    «Paga» enseguida veía llegar el refetch del PRIMER pedido —que todavía trae
+    `en_paga: false`— y el interruptor recién marcado se apagaba solo. Se
+    reportó tal cual: «es como que se destilda uno de ellos».
+
+    Con `onMutate` el interruptor responde al toque, y en `onSuccess` la caché
+    se corrige con la fila que devuelve el PATCH en vez de volver a pedir el
+    listado —lo que además elimina la carrera entre dos refetch—. El `...t`
+    conserva lo que el PATCH no devuelve, como los planes.
+  */
   const ofrecerMutation = useMutation({
     mutationFn: ({ id, campo, valor }: { id: number, campo: 'en_gratis' | 'en_paga', valor: boolean }) =>
       templatesApi.update(id, { [campo]: valor }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.templates }),
-    onError: (e) => setError(errorMessage(e, tr('templates.offeredFailed')))
+    onMutate: async ({ id, campo, valor }) => {
+      await qc.cancelQueries({ queryKey: qk.templates })
+      const antes = qc.getQueryData<OsTemplate[]>(qk.templates)
+      qc.setQueryData<OsTemplate[]>(qk.templates, (viejo) =>
+        (viejo || []).map((t) => (t.id === id ? { ...t, [campo]: valor } : t)))
+      return { antes }
+    },
+    onSuccess: (fila) => {
+      qc.setQueryData<OsTemplate[]>(qk.templates, (viejo) =>
+        (viejo || []).map((t) => (t.id === fila.id ? { ...t, ...fila } : t)))
+    },
+    onError: (e, _v, contexto) => {
+      // Se vuelve a lo que había: dejar el interruptor movido haría creer que
+      // se guardó.
+      if (contexto?.antes) qc.setQueryData(qk.templates, contexto.antes)
+      setError(errorMessage(e, tr('templates.offeredFailed')))
+    }
   })
 
   const toggleMutation = useMutation({

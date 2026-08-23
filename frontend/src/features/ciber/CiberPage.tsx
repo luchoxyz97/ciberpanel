@@ -126,6 +126,14 @@ function Usando ({ sesion, saldo, terminando, onTerminar }: {
   sesion: Sesion, saldo: number, terminando: boolean, onTerminar: () => void
 }) {
   const t = useT()
+  const qc = useQueryClient()
+  const energia = useMutation({
+    mutationFn: (accion: 'encender' | 'reiniciar' | 'apagar') => ciberApi.energia(sesion.id, accion),
+    // Se relee el estado en vez de asumirlo: `encender` sobre una máquina que
+    // ya estaba corriendo no cambia nada, y apagar tarda lo que tarde el
+    // huésped en atender la señal.
+    onSettled: () => qc.invalidateQueries({ queryKey: ['ciber', 'mia'] })
+  })
   const [restan, setRestan] = useState(sesion.segundos_restantes || 0)
 
   useEffect(() => { setRestan(sesion.segundos_restantes || 0) }, [sesion.segundos_restantes])
@@ -179,13 +187,57 @@ function Usando ({ sesion, saldo, terminando, onTerminar }: {
         </Alert>
       )}
 
+      {/*
+        LA MAQUINA APAGADA NO ES UNA SESION TERMINADA, Y HAY QUE DECIRLO.
+
+        Alguien puede apagarla desde adentro sin querer --- el botón de apagar de
+        XFCE, el menú de inicio de Windows ---. Antes eso dejaba el reloj
+        corriendo y una consola en negro que no explicaba nada, y la única salida
+        era terminar la sesión y perder el tiempo que quedaba. Ahora se ve el
+        estado y se puede prenderla de vuelta.
+
+        `encendida === false` y no `!encendida`: cuando el servidor no pudo
+        averiguarlo manda `null`, y ahí no hay que inventar que está apagada.
+      */}
+      {sesion.encendida === false && (
+        <Alert severity="warning" sx={{ borderRadius: 2 }}>
+          {t('ciber.using.poweredOff')}
+        </Alert>
+      )}
+
       <Button
         size="large"
+        disabled={energia.isPending}
         sx={{ ...neon('cian', { relleno: true }), py: 1.7, fontSize: 17, borderRadius: 3 }}
-        onClick={() => openConsoleWindow(sesion.vm_id!, 'console')}
+        onClick={() => {
+          if (sesion.encendida === false) energia.mutate('encender')
+          else openConsoleWindow(sesion.vm_id!, 'console')
+        }}
       >
-        {t('ciber.using.openScreen')}
+        {sesion.encendida === false ? t('ciber.using.powerOn') : t('ciber.using.openScreen')}
       </Button>
+
+      {/* Reiniciar y apagar, chicos y al costado: son la salida de un cuelgue,
+          no algo que se use seguido. Apagar NO para el reloj --- el tiempo se
+          cobra por tener la máquina reservada, no por tenerla encendida --- y
+          el texto lo dice, porque es la única forma de que no sorprenda. */}
+      {sesion.encendida !== false && (
+        <Stack direction="row" spacing={1} justifyContent="center">
+          <Button size="small" disabled={energia.isPending}
+            sx={{ ...neon('violeta'), borderRadius: 2 }}
+            onClick={() => energia.mutate('reiniciar')}>
+            {t('ciber.using.restart')}
+          </Button>
+          <Button size="small" disabled={energia.isPending}
+            sx={{ ...neon('violeta'), borderRadius: 2 }}
+            onClick={() => energia.mutate('apagar')}>
+            {t('ciber.using.powerOff')}
+          </Button>
+        </Stack>
+      )}
+      <Typography variant="caption" sx={{ color: TINTA.textoTenue, textAlign: 'center', mt: -1 }}>
+        {t('ciber.using.powerHint')}
+      </Typography>
 
       <Credenciales sesion={sesion} />
 

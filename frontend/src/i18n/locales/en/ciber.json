@@ -207,5 +207,10 @@
   "ciber.more.buy": "Add time",
   "ciber.more.payFailed": "Couldn't open the payment",
   "ciber.pick.paidOnly": "Balance only",
-  "ciber.pick.paidOnlyBody": "{sistema} is not part of the free session: it runs on balance. Pick one of the packs below or top up."
+  "ciber.pick.paidOnlyBody": "{sistema} is not part of the free session: it runs on balance. Pick one of the packs below or top up.",
+  "ciber.using.poweredOff": "The machine is powered off. The clock keeps running: turn it back on to keep using it, or end the session.",
+  "ciber.using.powerOn": "Turn the machine on",
+  "ciber.using.powerOff": "Power off",
+  "ciber.using.restart": "Restart",
+  "ciber.using.powerHint": "Powering off does not end the session or stop the clock: time is charged for holding the machine."
 }

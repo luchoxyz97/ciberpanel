@@ -47,6 +47,15 @@ export interface Sesion {
    * todo abierto, o volvés a la fila y empezás de cero ---.
    */
   permite_extender?: boolean
+  /**
+   * Si la máquina está ENCENDIDA, que no es lo mismo que si la sesión está viva.
+   *
+   * `null` cuando no se pudo averiguar: ahí la pantalla no debe inventar que
+   * está apagada ni ofrecer prenderla. Existe porque apagarla desde adentro
+   * —el botón de apagar de XFCE, el menú de inicio de Windows— dejaba una
+   * sesión viva, el reloj corriendo y una consola en negro.
+   */
+  encendida?: boolean | null
 }
 
 export interface ClaseEstado {
@@ -105,6 +114,9 @@ export const ciberApi = {
     apiRequest<{ minutos_devueltos: number, minutos: number }>(`/sesiones/${id}/terminar`, { method: 'POST' }),
   extender: (id: number, minutos: number) =>
     apiRequest<Sesion>(`/sesiones/${id}/extender`, { method: 'POST', body: { minutos } }),
+  /** Prender, reiniciar o apagar la máquina SIN terminar la sesión. */
+  energia: (id: number, accion: 'encender' | 'reiniciar' | 'apagar') =>
+    apiRequest<{ encendida: boolean | null }>(`/sesiones/${id}/energia`, { method: 'POST', body: { accion } }),
   bloques: () => apiRequest<BloqueDeTiempo[]>('/tiempo/bloques'),
   saldo: () => apiRequest<{ minutos: number, windows_habilitado: boolean }>('/tiempo/saldo'),
   /**
