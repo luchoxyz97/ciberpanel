@@ -18,15 +18,50 @@ const templateBuild = require('../services/templateBuild')
 const router = express.Router()
 router.use(authenticate)
 
-const baseSchema = z.object({
+/*
+  LOS VALORES POR OMISION SON DEL ALTA, Y NO PUEDEN ESTAR ACA.
+
+  Esto era un solo `z.object({...})` con `.default(...)` en cinco campos, y de
+  ahi salian el schema del alta (`baseSchema`) y el del PATCH
+  (`baseSchema.partial()`). Parece razonable y es un agujero: en Zod,
+  `.partial()` envuelve cada campo en `ZodOptional`, pero un `ZodDefault`
+  ADENTRO SIGUE APLICANDO SU DEFAULT cuando la clave no viene. O sea que
+
+      PATCH /templates/7  {"en_gratis": true}
+
+  no llegaba al handler como `{en_gratis: true}` sino como
+
+      {en_gratis: true, en_paga: false, min_disk_gb: 10,
+       min_memory_mb: 1024, enabled: true}
+
+  y el handler escribe lo que le llega. Consecuencias, todas silenciosas:
+
+    1. Marcar «Gratis» APAGABA «Paga», y viceversa. Los dos interruptores se
+       comportaban como un botón de radio: es el bug que se reporto como
+       «Windows sigue atascado, no puedo elegir la conjuncion».
+    2. CUALQUIER edicion --- renombrar, cambiar el logo, tocar un interruptor ---
+       reescribia `min_disk_gb` en 10 y `min_memory_mb` en 1024. Asi quedaron
+       las dos plantillas de Windows, que miden 40 GB: un clon nunca puede ser
+       mas chico que su backing file, asi que el alta de esas sesiones habria
+       fallado al copiar el disco. Se encontro al revisar el catalogo y se
+       corrigio a mano sin entender todavia por que estaba mal.
+    3. Y `enabled` volvia a `true` en cada PATCH: una plantilla apagada se
+       reencendia sola al tocarle cualquier otra cosa.
+
+  Los campos se declaran SIN default. El alta agrega los suyos encima, que es
+  donde tienen sentido --- una plantilla nueva necesita un valor para todo ---;
+  el PATCH parte de los campos pelados y por lo tanto escribe exactamente lo
+  que le mandaron.
+*/
+const CAMPOS = {
   name: z.string().min(1).max(128),
   os_family: z.enum(['linux', 'windows']),
   os_variant: z.string().max(64).optional(),
   logo_url: z.string().max(255).optional(),
   // Ruta al .qcow2. Se acepta absoluta o relativa a TEMPLATES_PATH.
   image_path: z.string().min(1).max(512),
-  min_disk_gb: z.number().int().min(1).default(10),
-  min_memory_mb: z.number().int().min(256).default(1024),
+  min_disk_gb: z.number().int().min(1),
+  min_memory_mb: z.number().int().min(256),
   default_user: z.string().max(64).optional(),
   provisioner: z.enum(['cloud-init', 'cloudbase-init', 'none']).optional(),
   // Rama de Windows. Cambia comportamiento real, no es una etiqueta: en la rama
@@ -34,17 +69,15 @@ const baseSchema = z.object({
   // `specialize`, y los Skip*OOBE rompen los FirstLogonCommands del build. Ver
   // la migracion 20260809000003_rama_windows_plantillas.
   windows_branch: z.enum(['client', 'server']).nullable().optional(),
-  enabled: z.boolean().default(true),
+  enabled: z.boolean(),
   // Donde se ofrece esta imagen. Es la UNICA compuerta: reemplaza al
   // `permite_windows` de la clase y al `windows_habilitado` del usuario, que
   // eran tres lugares para la misma pregunta.
-  //
-  // Arrancan en `false`: una imagen recien publicada no se ofrece hasta que
-  // alguien lo decida. Lo contrario pondria en produccion una imagen a medio
-  // armar sin que nadie lo pida.
-  en_gratis: z.boolean().default(false),
-  en_paga: z.boolean().default(false)
-})
+  en_gratis: z.boolean(),
+  en_paga: z.boolean()
+}
+
+const baseSchema = z.object(CAMPOS)
 
 /**
  * `refine` va afuera del objeto y no adentro: aplicado sobre el `z.object`
@@ -55,8 +88,20 @@ const baseSchema = z.object({
  * cuerpo puede traer solo uno de los dos campos. Esa combinacion la rechaza la
  * base: `windows_branch` es un enum y una plantilla Linux con rama declarada no
  * rompe nada -- es un dato sin sentido, no un estado invalido.
+ *
+ * Los defaults van SOLO aca. `en_gratis` y `en_paga` arrancan en `false` a
+ * proposito: una imagen recien publicada no se ofrece hasta que alguien lo
+ * decida. Lo contrario pondria en produccion una imagen a medio armar sin que
+ * nadie lo pida.
  */
-const createSchema = baseSchema.refine((v) => v.os_family === 'windows' || !v.windows_branch, {
+const createSchema = z.object({
+  ...CAMPOS,
+  min_disk_gb: CAMPOS.min_disk_gb.default(10),
+  min_memory_mb: CAMPOS.min_memory_mb.default(1024),
+  enabled: CAMPOS.enabled.default(true),
+  en_gratis: CAMPOS.en_gratis.default(false),
+  en_paga: CAMPOS.en_paga.default(false)
+}).refine((v) => v.os_family === 'windows' || !v.windows_branch, {
   message: 'windows_branch solo aplica a plantillas Windows',
   path: ['windows_branch']
 })

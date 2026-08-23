@@ -109,6 +109,12 @@ const ADMIN_PERMISSIONS = [
   'users.write',
   'payments.read.all',
   'roles.read',
+  // Las DOS, y no solo la de escribir. Un Administrador tenia `templates.write`
+  // sin `templates.read`, asi que la pantalla de Plantillas le contestaba
+  // «Faltan permisos: templates.read» al abrirla --- podia modificar un catalogo
+  // que no podia ver ---. Escribir sin poder leer no es un permiso mas
+  // restrictivo: es uno inutilizable.
+  'templates.read',
   'templates.write',
   'vms.read.all',
   'vms.update.all',
