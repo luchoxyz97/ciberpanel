@@ -38,6 +38,7 @@ export function claseDeSistema (nombre: string, familia: string): string {
   if (n.includes('mint')) return 'mint'
   if (n.includes('debian') || n.includes('kali')) return 'debian'
   if (n.includes('alma') || n.includes('rocky') || n.includes('fedora') || n.includes('centos')) return 'sombrero'
+  if (n.includes('arch')) return 'arch'
   return 'linux'
 }
 
@@ -169,6 +170,25 @@ function Sombrero () {
   )
 }
 
+/**
+ * Arch: la montaña.
+ *
+ * Un triángulo con una V recortada en la base, que es lo que hace reconocible
+ * al logo de Arch y lo único que sobrevive a veinte píxeles. El original lleva
+ * además un degradé, una muesca fina en la cima y una sombra; las tres se
+ * pierden a este tamaño y sólo agregan bordes que comprimen mal.
+ *
+ * Se dibuja con rectas y no con curvas a propósito: es una forma que hay que
+ * poder leer —y corregir— sin abrir un editor.
+ */
+function Arch () {
+  return (
+    <svg viewBox="0 0 48 48" width="100%" height="100%" aria-hidden>
+      <path d="M24 7 41 41H29.5L24 31l-5.5 10H7Z" fill="currentColor" />
+    </svg>
+  )
+}
+
 /** Cuando no sabemos cuál es: un chip, que es lo que hay abajo de todo esto. */
 function Generico () {
   return (
@@ -188,6 +208,7 @@ const DIBUJOS: Record<string, () => JSX.Element> = {
   ubuntu: Ubuntu,
   mint: Mint,
   sombrero: Sombrero,
+  arch: Arch,
   linux: Generico
 }
 
