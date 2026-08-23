@@ -236,5 +236,9 @@
   "templates.build.start": "Build",
   "templates.build.started": "The build started. You can follow it from here.",
   "templates.builds.openConsole": "Open the console",
-  "users.minutes": "Time"
+  "users.minutes": "Time",
+  "admin.budget.vmSize": "Size of each machine in this class",
+  "admin.budget.vmVcpus": "Cores",
+  "admin.budget.vmRamMb": "Memory (MB)",
+  "admin.budget.vmDiskGb": "Disk (GB)"
 }

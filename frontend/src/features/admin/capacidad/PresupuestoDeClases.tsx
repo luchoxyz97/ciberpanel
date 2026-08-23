@@ -28,6 +28,9 @@ interface Clase {
   max_sesiones: number
   max_vcpus: number
   max_memoria_mb: number
+  vcpus: number
+  memoria_mb: number
+  disco_gb: number
   minutos_por_sesion: number
   permite_extender: boolean
   acredita_sobrante: boolean
@@ -75,6 +78,9 @@ function ClaseForm ({ clase, onError, onSaved }: {
         max_sesiones: Number(form.max_sesiones),
         max_vcpus: Number(form.max_vcpus),
         max_memoria_mb: Number(form.max_memoria_mb),
+        vcpus: Number(form.vcpus),
+        memoria_mb: Number(form.memoria_mb),
+        disco_gb: Number(form.disco_gb),
         minutos_por_sesion: Number(form.minutos_por_sesion),
         permite_extender: form.permite_extender,
         enabled: form.enabled
@@ -115,6 +121,41 @@ function ClaseForm ({ clase, onError, onSaved }: {
             helperText="0 = sin tope"
             value={form.minutos_por_sesion}
             onChange={(e) => setForm({ ...form, minutos_por_sesion: Number(e.target.value) })} />
+        </Grid>
+      </Grid>
+
+      {/*
+        EL TAMAÑO DE CADA MÁQUINA. NO ES LO MISMO QUE EL TOPE DE ARRIBA.
+
+        Arriba está el PRESUPUESTO de la clase —cuánto hierro del host le toca
+        en total—; acá, cuánto lleva CADA sesión. Dividir uno por otro da
+        cuántas sesiones entran de verdad, y por eso están en la misma tarjeta.
+
+        Estos tres estaban en la base desde el primer día y no se podían editar
+        desde ningún lado: había que entrar a MySQL. Y no están en la plantilla
+        —donde uno los busca primero— porque una plantilla declara MÍNIMOS
+        (`min_disk_gb`, `min_memory_mb`) y ni siquiera habla de núcleos: el
+        tamaño no es una propiedad de la imagen, es de lo que se vende.
+
+        Bajarlos por debajo de los mínimos de una plantilla que esta clase
+        ofrece la deja sin poder entregarse. El servidor lo avisa al guardar,
+        con nombre y números.
+      */}
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2, mb: 1 }}>
+        {t('admin.budget.vmSize')}
+      </Typography>
+      <Grid container spacing={2}>
+        <Grid size={{ xs: 4 }}>
+          <TextField fullWidth size="small" type="number" label={t('admin.budget.vmVcpus')} value={form.vcpus}
+            onChange={(e) => setForm({ ...form, vcpus: Number(e.target.value) })} />
+        </Grid>
+        <Grid size={{ xs: 4 }}>
+          <TextField fullWidth size="small" type="number" label={t('admin.budget.vmRamMb')} value={form.memoria_mb}
+            onChange={(e) => setForm({ ...form, memoria_mb: Number(e.target.value) })} />
+        </Grid>
+        <Grid size={{ xs: 4 }}>
+          <TextField fullWidth size="small" type="number" label={t('admin.budget.vmDiskGb')} value={form.disco_gb}
+            onChange={(e) => setForm({ ...form, disco_gb: Number(e.target.value) })} />
         </Grid>
       </Grid>
 

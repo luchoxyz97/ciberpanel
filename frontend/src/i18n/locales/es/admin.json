@@ -236,5 +236,9 @@
   "templates.build.start": "Armar",
   "templates.build.started": "El armado arrancó. Lo seguís desde acá.",
   "templates.builds.openConsole": "Ver la consola",
-  "users.minutes": "Tiempo"
+  "users.minutes": "Tiempo",
+  "admin.budget.vmSize": "Tamaño de cada máquina de esta clase",
+  "admin.budget.vmVcpus": "Núcleos",
+  "admin.budget.vmRamMb": "Memoria (MB)",
+  "admin.budget.vmDiskGb": "Disco (GB)"
 }
