@@ -193,7 +193,37 @@ umount /mnt/isotest
 
 # 3. Lanzar el build (instala solo; ~20-40 min)
 ./build-windows.sh win2022 /var/lib/libvirt/isos/<tu-iso>.iso
+
+# 4. Sacarle la particion de recuperacion, ANTES de publicar
+sudo ./sin-recuperacion.sh /var/lib/cibercp/templates/<la-imagen>.qcow2
 ```
+
+> ### El paso 4 no es opcional, y el autounattend no lo puede evitar
+>
+> `make-unattend.sh` pide **una sola** partición primaria que ocupe todo el
+> disco. Windows Setup arma **tres** igual: Sistema, `C:`, y una de
+> **recuperación** (WinRE) que pone **detrás** de `C:`. Eso lo decide el
+> instalador y no hay forma de desactivarlo desde el archivo de respuestas.
+>
+> Lo que rompe es el tamaño del disco de cada clon. El disco se crea del tamaño
+> que dice el plan —80 GB sobre una plantilla de 40, por ejemplo—, pero el
+> espacio nuevo queda **detrás de la de recuperación**, no de `C:`, y `C:` no
+> puede crecer con otra partición en el medio. Peor: `cloudbase-init` trae
+> `ExtendVolumesPlugin`, que extiende TODOS los volúmenes y le da los 40 GB a la
+> de recuperación. Windows la monta como `D:` y el cliente ve *«un disco vacío de
+> 40 GB al lado del mío»* con `C:` intacta. Se reportó exactamente así.
+>
+> Sin esa partición, `C:` es la última del disco y el espacio le toca a ella.
+> Comprobado sobre un clon de cada plantilla con el plan en 80 GB: `C:` quedó en
+> **79,90 GB** (Windows 11) y **79,95 GB** (Windows 10).
+>
+> Se pierde el entorno de recuperación —`reagentc` va a decir que está
+> deshabilitado—. En una máquina de sesión que se destruye al terminar no cumple
+> ninguna función.
+>
+> Las dos plantillas que están hoy en producción ya pasaron por esto el
+> 2026-08-23, sobre las imágenes ya publicadas. El paso queda documentado para
+> la próxima que se arme desde cero.
 
 > ### La rama CLIENTE no termina sola: hay que rematarla a mano
 >

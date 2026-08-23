@@ -81,7 +81,7 @@ lo que cierra el agujero de pedir una gratis, cortarla al minuto dos y acumular.
 │   └── network/           Plantilla del bridge ciberlan
 ├── templates/             Generación de plantillas (scripts + guía operativa)
 │   ├── fetch-linux.sh · fetch-payload.sh
-│   ├── make-unattend.sh · build-windows.sh · type-into-vm.sh
+│   ├── make-unattend.sh · build-windows.sh · sin-recuperacion.sh · type-into-vm.sh
 │   └── payload/           setup.ps1 · SetupComplete.cmd · configs de cloudbase-init
 ├── docs/
 │   ├── instalacion.md     Instalar desde cero y reinstalar tras formatear

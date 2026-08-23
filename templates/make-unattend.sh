@@ -103,7 +103,13 @@ $(driver_paths)
 
     <component name="Microsoft-Windows-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <!-- El dominio arranca en BIOS legacy (pc-q35 sin loader UEFI) -> MBR,
-           una sola particion primaria activa que ocupa todo el disco. -->
+           una sola particion primaria activa que ocupa todo el disco.
+
+           OJO: pedir una sola NO da una sola. Windows Setup arma tres igual ---
+           Sistema, C:, y una de RECUPERACION que pone DETRAS de C: --- y eso no
+           se puede evitar desde aca. Esa tercera le tapa el paso a C: cuando el
+           clon se crea mas grande que la plantilla, asi que se saca despues de
+           armar la imagen con `templates/sin-recuperacion.sh`. -->
       <DiskConfiguration>
         <WillShowUI>OnError</WillShowUI>
         <Disk wcm:action="add">

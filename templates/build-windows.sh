@@ -120,3 +120,17 @@ done
 
 echo "[build] instalacion desatendida en curso; el apagado del dominio indica que termino"
 virsh domstate "$DOMAIN"
+
+cat <<'FIN'
+
+Cuando termine, y ANTES de publicar la plantilla:
+
+  sudo ./templates/sin-recuperacion.sh <la imagen.qcow2>
+
+Windows Setup arma tres particiones aunque el autounattend pida una sola: la de
+Sistema, la de C:, y una de RECUPERACION que pone DETRAS de C:. Esa tercera hace
+que el disco de cada clon no le llegue a C: --- el espacio nuevo queda detras de
+ella, y cloudbase-init se lo termina dando a ella ---, asi que el cliente ve un
+disco vacio al lado del suyo y C: del tamano de la plantilla. El script la saca.
+El porque completo esta escrito ahi adentro.
+FIN
