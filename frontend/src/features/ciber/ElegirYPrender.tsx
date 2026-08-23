@@ -90,10 +90,25 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
   const [plan, setPlan] = useState<'gratis' | 'saldo' | number | null>(null)
   useEffect(() => {
     if (plan !== null) return
-    // Preseleccionado, no impuesto: con saldo arranca en «usar el mío», sin
-    // saldo en la gratis. Las dos se pueden cambiar de un clic.
-    if (minutos > 0) setPlan('saldo')
-    else if (puedeGratis) setPlan('gratis')
+    /*
+      LA GRATIS ES SIEMPRE LA PREDETERMINADA. NUNCA SE GASTA PLATA SOLA.
+
+      La primera versión preseleccionaba «usar mi saldo» cuando había saldo, con
+      la idea de que quien ya pagó no vino a pagar de nuevo. Suena razonable y
+      está mal, porque convierte el botón grande en un botón que GASTA.
+
+      Pasó tal cual: alguien con quince minutos comprados abrió la pantalla,
+      apretó el botón sin cambiar nada --- que es lo que hace todo el mundo con
+      la opción que ya viene marcada --- y la sesión le descontó del banco. Dos
+      minutos de uso, dos minutos y cuarto menos de saldo, y ninguna decisión de
+      gastar en el medio.
+
+      Elegir pagar tiene que ser un acto deliberado. La gratis no cuesta nada y
+      no se acumula, así que ponerla adelante no le saca nada a nadie; el saldo
+      queda a un clic, marcado y con su propio botón.
+    */
+    if (puedeGratis) setPlan('gratis')
+    else if (minutos > 0) setPlan('saldo')
   }, [minutos, puedeGratis, plan])
 
   const bloqueElegido = typeof plan === 'number' ? (bloques.data || []).find((b) => b.id === plan) : null
@@ -173,17 +188,8 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
           <Encabezado n={2} color="violeta" texto={t('ciber.pick.step2')} />
 
           <Stack spacing={1.5} sx={{ mt: 2.5 }}>
-            {minutos > 0 && (
-              <Pastilla
-                color="verde"
-                icono={<WalletIcon />}
-                titulo={t('ciber.pick.useMine', { n: Math.floor(minutos) })}
-                detalle={t('ciber.pick.useMineBody')}
-                elegido={plan === 'saldo'}
-                onElegir={() => setPlan('saldo')}
-              />
-            )}
-
+            {/* La gratis va PRIMERA porque es la predeterminada, y el orden de
+                la lista tiene que decir lo mismo que la marca. */}
             {puedeGratis && (
               <Pastilla
                 color="verde"
@@ -192,6 +198,17 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
                 detalle={`${t('ciber.pick.freePlan')}: $0`}
                 elegido={plan === 'gratis'}
                 onElegir={() => setPlan('gratis')}
+              />
+            )}
+
+            {minutos > 0 && (
+              <Pastilla
+                color="cian"
+                icono={<WalletIcon />}
+                titulo={t('ciber.pick.useMine', { n: Math.floor(minutos) })}
+                detalle={t('ciber.pick.useMineBody')}
+                elegido={plan === 'saldo'}
+                onElegir={() => setPlan('saldo')}
               />
             )}
 
