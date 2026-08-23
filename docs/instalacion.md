@@ -367,14 +367,29 @@ rsync -a --delete dist/ /var/www/cibercp-frontend/
 > ```bash
 > curl -s https://vms.luchoxyz97.com/ | grep -o 'assets/index-[A-Za-z0-9_-]*\.js'
 > ```
-> Tiene que coincidir con el de `dist/`. En la configuración actual coincide en el
-> acto —el `index.html` sale con `Cache-Control: no-cache` desde nginx y
-> Cloudflare no cachea HTML por defecto, se ve en el `cf-cache-status: DYNAMIC`—,
+> Tiene que coincidir con el de `dist/`. Coincide en el acto **si** el
+> `index.html` sale con `Cache-Control: no-cache` desde nginx —y Cloudflare no
+> cachea HTML por defecto, se ve en el `cf-cache-status: DYNAMIC`—,
 > así que **no hace falta purgar**. Si algún día ese encabezado dice `HIT` y el
 > hash quedó atrasado, se purga esa URL desde el dashboard (*Caching →
 > Configuration → Purge Custom URL*); los `assets/` llevan hash en el nombre y
 > nunca colisionan. Igual conviene recargar con **Ctrl+Shift+R** para el caché del
 > navegador.
+
+> **Y comprobar que ese encabezado exista de verdad**, que es de las cosas que un
+> manual da por sentadas y el servidor no:
+> ```bash
+> curl -sI https://vms.luchoxyz97.com/ | grep -i cache-control
+> ```
+> Tiene que decir `no-cache`. Si no dice nada, nginx manda sólo `Last-Modified` y
+> `ETag`, y ahí el navegador aplica su **caché heurística**: se queda con la copia
+> que tiene sin ni siquiera preguntar. Como los `assets/` llevan hash, un
+> `index.html` viejo sigue pidiendo los chunks viejos, y el panel muestra la
+> versión anterior después de cada despliegue **sin ningún error**. Pasó: un
+> cambio se reportó como «no está» sobre una pantalla que ya estaba cambiada
+> —hash correcto en el servidor, build correcto, y el navegador leyendo otra
+> cosa—. La línea está en `deploy/nginx/panel.conf.example`; si el vhost del
+> servidor se escribió a mano, revisar que no se haya quedado afuera.
 
 ---
 

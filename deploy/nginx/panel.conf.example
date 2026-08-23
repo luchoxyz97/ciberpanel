@@ -44,6 +44,18 @@ server {
     # cliente la resuelva. `no-cache` en el HTML es lo que hace que un despliegue
     # nuevo se vea sin pedirle al usuario que limpie el cache: el HTML se
     # revalida siempre y trae los nombres nuevos de los assets.
+    #
+    # Y `index.html` NO se cachea. No es una opcion de rendimiento: sin
+    # `no-cache`, nginx manda solo `Last-Modified`/`ETag` y el navegador aplica
+    # su cache HEURISTICA --- se queda con la copia que tiene sin preguntar ---.
+    # Como los assets llevan hash en el nombre, una `index.html` vieja sigue
+    # pidiendo los chunks viejos, y el panel muestra la version anterior despues
+    # de cada despliegue, sin ningun error, hasta que alguien recarga a mano.
+    # Paso: se reporto como "el cambio no esta" sobre una pantalla que ya
+    # estaba cambiada.
+    #
+    # `no-cache` no es "no guardes": es "guardala, pero preguntame antes de
+    # usarla". Son 6 KB y una respuesta 304 casi siempre.
     location / {
         add_header Cache-Control "no-cache";
         try_files $uri $uri/ /index.html;
