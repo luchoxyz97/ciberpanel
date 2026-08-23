@@ -55,26 +55,52 @@ async function clasePorClave (clave, trx = db) {
 }
 
 /**
+ * Suma lo ocupado. Aritmetica pura, separada para poder probarla sin base.
+ *
+ * `reservado(fila)` dice cuanto cuenta una sesion que TODAVIA NO TIENE MAQUINA:
+ * el join es un LEFT porque una sesion en `preparando` ocupa su lugar aunque la
+ * VM tarde treinta segundos en existir.
+ */
+function sumarOcupado (filas, reservado) {
+  return filas.reduce((acc, f) => {
+    const r = Number(f.vcpus) ? null : reservado(f)
+    return {
+      sesiones: acc.sesiones + 1,
+      vcpus: acc.vcpus + (Number(f.vcpus) || r.vcpus),
+      memoria_mb: acc.memoria_mb + (Number(f.memory_mb) || r.memoria_mb)
+    }
+  }, { sesiones: 0, vcpus: 0, memoria_mb: 0 })
+}
+
+/**
  * Lo que esta ocupado AHORA en una clase.
  *
- * El join a `vms` es un LEFT: una sesion en `preparando` puede no tener maquina
- * todavia y su lugar cuenta igual. Cuando no hay fila, se usa el tamaño nominal
- * que la sesion reservo -- por eso `sesiones` guarda la familia y no se deduce
- * de la VM.
+ * ------------------------------------------------------------------------
+ * LA SESION QUE TODAVIA NO TIENE MAQUINA RESERVA LO QUE VA A PEDIR
+ * ------------------------------------------------------------------------
+ *
+ * Y eso es lo que se corrigio: antes reservaba `TAMANIO_NOMINAL` --- 2 vCPU y
+ * 2048 MB ---, que era el tamaño de la clase cuando esto se escribio y hoy es
+ * LA MITAD de lo que reparte la gratis. Desde que cada plantilla puede tener su
+ * plan, ese numero fijo no se parece a nada: la clase contaba de menos y podia
+ * dejar entrar sesiones que no entran.
+ *
+ * Ahora se le pregunta al plan de SU plantilla en ESTA clase, que es de donde
+ * `entregar` va a sacar el tamaño real un segundo despues.
  */
 async function ocupado (claseId, trx = db) {
-  const filas = await trx('sesiones')
-    .leftJoin('vms', 'vms.id', 'sesiones.vm_id')
-    .where('sesiones.clase_id', claseId)
-    .whereIn('sesiones.estado', ESTADOS_QUE_OCUPAN)
-    .select('vms.vcpus', 'vms.memory_mb')
+  const [filas, clase, planes] = await Promise.all([
+    trx('sesiones')
+      .leftJoin('vms', 'vms.id', 'sesiones.vm_id')
+      .where('sesiones.clase_id', claseId)
+      .whereIn('sesiones.estado', ESTADOS_QUE_OCUPAN)
+      .select('vms.vcpus', 'vms.memory_mb', 'sesiones.template_id'),
+    trx('clases_de_servicio').where({ id: claseId }).first(),
+    planesDeLaClase(claseId, trx)
+  ])
 
-  return filas.reduce((acc, f) => ({
-    sesiones: acc.sesiones + 1,
-    // `?? TAMAÑO_NOMINAL`: una sesion sin VM todavia reserva lo que va a pedir.
-    vcpus: acc.vcpus + (Number(f.vcpus) || TAMANIO_NOMINAL.vcpus),
-    memoria_mb: acc.memoria_mb + (Number(f.memory_mb) || TAMANIO_NOMINAL.memoria_mb)
-  }), { sesiones: 0, vcpus: 0, memoria_mb: 0 })
+  const base = tamanioDe(clase)
+  return sumarOcupado(filas, (f) => planes.get(f.template_id) || base)
 }
 
 /**
@@ -195,6 +221,7 @@ async function estado (trx = db) {
 
 module.exports = {
   clases,
+  sumarOcupado,
   tamanioDe,
   tamanioPara,
   planesDeLaClase,

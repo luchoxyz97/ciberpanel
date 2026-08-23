@@ -139,3 +139,57 @@ test('toda VM del ciber lleva el prefijo cb-', () => {
   assert.equal(sesiones.nombreDeVm({ id: 7 }), 'cb-7')
   assert.match(sesiones.nombreDeVm({ id: 1234 }), /^cb-/)
 })
+
+/* ---------------------------------------------------------------------------
+ * Lo que reserva una sesión que todavía no tiene máquina
+ * ------------------------------------------------------------------------- */
+
+/**
+ * El join a `vms` es un LEFT: entre que una sesión pasa a `preparando` y que su
+ * VM existe pasan unos treinta segundos, y en ese rato el lugar ya está tomado.
+ * La pregunta es CUÁNTO cuenta mientras tanto.
+ *
+ * Contaba `TAMANIO_NOMINAL` --- 2 vCPU y 2048 MB ---, que era el tamaño de la
+ * clase el día que se escribió. Hoy la gratis reparte 4096, así que contaba la
+ * MITAD; y desde que cada plantilla puede tener su plan, un número fijo no se
+ * parece a nada. Una clase que cuenta de menos deja entrar sesiones que no
+ * entran, y eso no falla en el panel: falla adentro de QEMU.
+ */
+test('una sesión sin máquina todavía reserva lo que su plantilla va a pedir', () => {
+  const base = { vcpus: 2, memoria_mb: 4096 }
+  const planes = new Map([[7, { vcpus: 4, memoria_mb: 8192 }]])
+  const reservado = (f) => planes.get(f.template_id) || base
+
+  const filas = [
+    // Una entregada: manda lo que la VM tiene DE VERDAD.
+    { vcpus: 2, memory_mb: 4096, template_id: 9 },
+    // Una en `preparando` sin VM, de una plantilla con plan propio.
+    { vcpus: null, memory_mb: null, template_id: 7 },
+    // Otra en `preparando` sin VM y sin plan: manda el tamaño de la clase.
+    { vcpus: null, memory_mb: null, template_id: 9 }
+  ]
+
+  assert.deepEqual(presupuesto.sumarOcupado(filas, reservado),
+    { sesiones: 3, vcpus: 8, memoria_mb: 16384 })
+})
+
+test('con el nominal viejo la cuenta daba de menos, que es el bug', () => {
+  const filas = [{ vcpus: null, memory_mb: null, template_id: 9 }]
+  const nominalViejo = () => ({ vcpus: 2, memoria_mb: 2048 })
+  const real = () => ({ vcpus: 2, memoria_mb: 4096 })
+
+  assert.equal(presupuesto.sumarOcupado(filas, nominalViejo).memoria_mb, 2048)
+  assert.equal(presupuesto.sumarOcupado(filas, real).memoria_mb, 4096,
+    'la sesión reserva lo que de verdad va a ocupar')
+})
+
+test('el presupuesto se evalúa contra el tamaño pedido y no contra uno fijo', () => {
+  // Ocho sesiones de 2 vCPU llenan los 16 de la clase gratis. La novena no
+  // entra ni con el tamaño más chico, y con uno grande tampoco: lo que se
+  // prueba es que el `pedido` PARTICIPA de la cuenta.
+  const casi = { sesiones: 7, vcpus: 14, memoria_mb: 14336 }
+  assert.equal(presupuesto.evaluar(GRATIS, casi, { vcpus: 2, memoria_mb: 2048 }).entra, true)
+  assert.equal(presupuesto.evaluar(GRATIS, casi, { vcpus: 4, memoria_mb: 2048 }).motivo, 'sin_cpu')
+  assert.equal(presupuesto.evaluar(GRATIS, casi, { vcpus: 2, memoria_mb: 4096 }).motivo, 'sin_memoria',
+    'con el tamaño real no entra, y con el nominal viejo habría entrado')
+})

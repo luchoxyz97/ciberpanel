@@ -374,7 +374,26 @@ async function entregarSiguiente (clave) {
     .first()
   if (!siguiente) return null
 
-  const { entra } = await presupuesto.hayLugar(clave)
+  /*
+    SE PREGUNTA POR EL TAMAÑO QUE ESTA SESION VA A OCUPAR, no por uno nominal.
+
+    `hayLugar(clave)` sin segundo argumento evalua contra `TAMANIO_NOMINAL`
+    --- 2 vCPU y 2048 MB ---, que era el tamaño de la clase el dia que se
+    escribio y hoy es LA MITAD de lo que reparte la gratis. Desde que cada
+    plantilla puede tener su plan, ese numero fijo no se parece a nada.
+
+    El efecto no se ve hasta que muerde: el tope de sesiones corta antes que el
+    de memoria en la configuracion de hoy, asi que la cuenta equivocada no
+    cambia ninguna decision. Basta subir `max_sesiones`, o darle 8 GB a una
+    imagen, para que la clase deje entrar sesiones que no entran y el host se
+    quede sin memoria --- y eso no falla en el panel, falla adentro de QEMU ---.
+
+    El tamaño sale del mismo lugar del que lo va a sacar `entregar` unas lineas
+    mas abajo, que es lo unico que garantiza que las dos cuentas coincidan.
+  */
+  const clase = await claseDe(siguiente)
+  const pedido = await presupuesto.tamanioPara(clase, siguiente.template_id)
+  const { entra } = await presupuesto.hayLugar(clave, pedido)
   if (!entra) return null
 
   return entregar(siguiente)

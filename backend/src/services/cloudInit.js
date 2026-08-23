@@ -355,6 +355,68 @@ Start-Transcript -Path 'C:\\cibercp-init.log' -Append
 # administrador. El detalle completo esta en services/windowsAdminAccount.js.
 ${windowsAdminAccount.scriptDeCuentaAdmin({ adminUser, password })}
 
+# --- Una sola cuenta en la pantalla de inicio -------------------------------
+#
+# EL PROBLEMA: DOS ADMINISTRADORES, Y NO SE SABE CUAL ES EL DE LA CONTRASENA.
+#
+# Las plantillas estan en espanol, donde la cuenta integrada se llama
+# 'Administrador'. cloudbase-init, que corre ANTES que este script, crea la que
+# le pide el panel --- 'Administrator' --- si no la encuentra. Resultado: dos
+# cuentas de administrador en la pantalla de inicio, con nombres que se
+# diferencian en una letra, y la persona escribiendo la contrasena buena en la
+# cuenta equivocada.
+#
+# Se OCULTAN las demas en vez de borrarlas o renombrarlas. 'SpecialAccounts\
+# UserList' es el mecanismo que Windows tiene para esto desde siempre: la cuenta
+# sigue existiendo, con sus permisos y sus archivos, y deja de aparecer en la
+# pantalla de inicio. Borrarla podria llevarse el perfil que cloudbase-init
+# acaba de crear; renombrarla es lo que ya intenta el script de arriba y
+# justamente lo que a veces no alcanza.
+# SOLO SI SABEMOS CUAL ES LA NUESTRA. '$adm' es la cuenta que el script de
+# arriba encontro POR SID y a la que le puso la contrasena que muestra el panel.
+# Si esa busqueda fallo, '$adm' viene vacio y aca NO SE TOCA NADA: esconder
+# cuentas a ciegas deja la pantalla de inicio en 'Otro usuario', pidiendo un
+# nombre que la persona no tiene por que saber. Paso, en una prueba, por caer al
+# nombre literal en vez de exigir la cuenta real.
+if ($adm) {
+    $lista = 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\SpecialAccounts\\UserList'
+    if (-not (Test-Path $lista)) { New-Item -Path $lista -Force -ErrorAction SilentlyContinue | Out-Null }
+    foreach ($otra in (Get-LocalUser | Where-Object { $_.Enabled -and $_.SID.Value -ne $adm.SID.Value })) {
+        New-ItemProperty -Path $lista -Name $otra.Name -Value 0 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
+        Write-Output "[cibercp] se oculta de la pantalla de inicio: $($otra.Name)"
+    }
+    # Y la nuestra, visible SIEMPRE: si una pasada anterior la escondio, se corrige.
+    Remove-ItemProperty -Path $lista -Name $adm.Name -Force -ErrorAction SilentlyContinue
+    Write-Output "[cibercp] en la pantalla de inicio queda solo $($adm.Name)"
+} else {
+    Write-Output '[cibercp] no identifique la cuenta integrada: no se oculta ninguna'
+}
+
+# --- El disco, hasta el borde -----------------------------------------------
+#
+# EL PROBLEMA: SE PIDEN 80 GB Y WINDOWS MUESTRA 40.
+#
+# El clon SI se crea del tamano que dice el plan --- 'qemu-img create' con la
+# imagen como backing file y el tamano nuevo ---, pero adentro Windows sigue con
+# la particion que traia la plantilla. Los 40 GB de mas quedan como espacio SIN
+# ASIGNAR, que en el Administrador de discos se ve como un disco vacio al lado
+# del bueno. De ahi el reporte: "crea otro disco en vez de agrandar el mio".
+#
+# Linux esto lo resuelve solo: cloud-init trae 'growpart' y 'resize_rootfs'.
+# Windows no tiene equivalente encendido por omision.
+$c = Get-Partition -DriveLetter C -ErrorAction SilentlyContinue
+if ($c) {
+    $tope = (Get-PartitionSupportedSize -DriveLetter C -ErrorAction SilentlyContinue).SizeMax
+    # Un margen de 1 MB: 'SizeMax' puede quedar unos bytes por encima de lo que
+    # el redimensionado acepta, y ahi la llamada falla entera por nada.
+    if ($tope -and ($tope - $c.Size) -gt 1MB) {
+        Write-Output "[cibercp] agrandando C: de $([math]::Round($c.Size/1GB,1)) GB a $([math]::Round($tope/1GB,1)) GB"
+        Resize-Partition -DriveLetter C -Size $tope -ErrorAction SilentlyContinue
+    } else {
+        Write-Output "[cibercp] C: ya ocupa todo el disco"
+    }
+}
+
 # --- Nombre de equipo -------------------------------------------------------
 # NetBIOS admite 15 caracteres; el panel ya recorta, esto es defensa en fondo.
 $target = '${hostname}'
