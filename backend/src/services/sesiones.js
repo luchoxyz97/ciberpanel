@@ -317,7 +317,12 @@ async function pedidasHoy (userId, clase, trx = db) {
     // es el momento exacto en que se libera un lugar. Sin esto el mensaje es
     // una puerta cerrada sin horario: «volve mas tarde» manda a probar de nuevo
     // cada cinco minutos.
-    liberaEn: filas.length ? new Date(new Date(filas[0].solicitada_at).getTime() + 24 * 60 * 60 * 1000) : null
+    // `libera_en` y no `liberaEn`: esto sale tal cual por la API, al lado de
+    // `minutos_gratis` y `en_gratis`. Una sola clave en camelCase en un cuerpo
+    // que es todo snake_case llega a la pantalla como `undefined` y no rompe
+    // nada visible --- el cartel se dibuja sin la hora ---, que es la peor forma
+    // de estar mal.
+    libera_en: filas.length ? new Date(new Date(filas[0].solicitada_at).getTime() + 24 * 60 * 60 * 1000) : null
   }
 }
 
@@ -330,8 +335,8 @@ async function pedidasHoy (userId, clase, trx = db) {
 async function cupoDelDia (userId, clase, trx = db) {
   const tope = Number(clase.max_por_dia) || 0
   if (tope <= 0) return null
-  const { cuantas, liberaEn } = await pedidasHoy(userId, clase, trx)
-  return { tope, usadas: cuantas, quedan: Math.max(0, tope - cuantas), liberaEn }
+  const { cuantas, libera_en: liberaEn } = await pedidasHoy(userId, clase, trx)
+  return { tope, usadas: cuantas, quedan: Math.max(0, tope - cuantas), libera_en: liberaEn }
 }
 
 /**
@@ -369,9 +374,9 @@ async function pedir (userId, { clase = 'gratis', templateId = null } = {}) {
         (cupo.tope === 1
           ? `Ya usaste la sesión de hoy del plan ${filaClase.nombre}.`
           : `Ya usaste las ${cupo.tope} sesiones de hoy del plan ${filaClase.nombre}.`) +
-        (cupo.liberaEn ? ` Vas a poder pedir otra ${cuandoSeLibera(cupo.liberaEn)}.` : '') +
+        (cupo.libera_en ? ` Vas a poder pedir otra ${cuandoSeLibera(cupo.libera_en)}.` : '') +
         (seFinanciaConSaldo(filaClase) ? '' : ' Si necesitás seguir ahora, cargá tiempo.'),
-        { tope: cupo.tope, libera_en: cupo.liberaEn }
+        { tope: cupo.tope, libera_en: cupo.libera_en }
       )
     }
 

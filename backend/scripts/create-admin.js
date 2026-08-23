@@ -82,7 +82,12 @@ async function main () {
       password_hash: hash,
       role_id: rol.id,
       status: 'active',
-      credits: 0
+      // `minutos` y no `credits`: esa columna es del panel de hosting, de donde
+      // salio este script. Aca el saldo se mide en MINUTOS de maquina, y con el
+      // nombre viejo el insert se caia con «Unknown column» --- o sea que la
+      // unica puerta para crear el primer administrador de una instalacion
+      // nueva estaba rota, y solo se descubria al instalar.
+      minutos: 0
     })
     console.log(`\nSuper Administrador creado: ${email}`)
   }

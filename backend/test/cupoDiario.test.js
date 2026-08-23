@@ -33,3 +33,13 @@ test('si cae en otro día lo dice, porque «a las 08:15» a la noche se lee como
   const cruzaElDia = manana.getDate() !== hoy.getDate()
   assert.equal(cuandoSeLibera(manana).startsWith('mañana'), cruzaElDia)
 })
+
+test('el cupo sale en snake_case, como el resto del cuerpo de la API', () => {
+  // `liberaEn` en un cuerpo que es todo `minutos_gratis` / `en_gratis` llega a
+  // la pantalla como `undefined`: el cartel se dibuja sin la hora y no rompe
+  // nada visible. Se encontró probando desde la pantalla, no en los tests.
+  const src = require('node:fs').readFileSync(require.resolve('../src/services/sesiones'), 'utf8')
+  const cuerpo = src.slice(src.indexOf('async function cupoDelDia'), src.indexOf('async function pedir'))
+  assert.match(cuerpo, /libera_en:/)
+  assert.doesNotMatch(cuerpo, /\bliberaEn:/)
+})
