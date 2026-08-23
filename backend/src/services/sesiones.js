@@ -272,7 +272,23 @@ async function pedir (userId, { clase = 'gratis', templateId = null } = {}) {
     */
     const minutos = minutosParaLaSesion(filaClase, usuario)
     if (minutos <= 0) {
-      throw ApiError.badRequest('No te quedan minutos. Cargá tiempo para seguir.')
+      /*
+        403 Y NO 400, Y LA DIFERENCIA IMPORTA.
+
+        El pedido esta bien formado: la clase existe, la plantilla existe, el
+        cliente esta identificado. Lo que pasa es que NO PUEDE usar el saldo,
+        porque no tiene. Eso es «prohibido», no «mal escrito» --- y es lo que
+        deja que la pantalla lo trate como lo que es: una opcion que no se le
+        muestra a quien no acumulo saldo pago, y que el servidor rechaza igual
+        si alguien la manda a mano.
+
+        Sobre la clase gratis esto tambien puede saltar, y ahi el mensaje
+        distinto no es cosmetico: en la gratis no hay saldo que cargar, lo que
+        hay es un tope en cero puesto desde «Topes».
+      */
+      throw seFinanciaConSaldo(filaClase)
+        ? ApiError.forbidden('No te queda saldo. Cargá tiempo para usar esta opción.')
+        : ApiError.forbidden('La sesión gratis está en cero minutos. Avisale a quien administra el ciber.')
     }
 
     // La imagen se resuelve ACA y no al entregar.
@@ -522,6 +538,56 @@ async function imagenesDeLaClase (clave, trx = db) {
     .where({ enabled: true })
     .where(columnaDe(clave), true)
     .orderBy('id')
+}
+
+/**
+ * El catalogo COMPLETO, con en que clase se puede usar cada imagen.
+ *
+ * ------------------------------------------------------------------------
+ * POR QUE NO ALCANZA CON `imagenesDeLaClase`
+ * ------------------------------------------------------------------------
+ *
+ * La pantalla de eleccion pedia las imagenes de UNA clase, y la clase la
+ * deducia del saldo: sin saldo, las de `gratis`. El efecto es el que se
+ * reporto: al marcar las plantillas de Windows como «solo paga», DESAPARECIERON
+ * de la pantalla principal para todo el mundo que no tuviera saldo --- que es
+ * justamente a quien habria que mostrarle que existen ---.
+ *
+ * Un ciber que esconde lo que vende no vende. Lo que corresponde es listarlas
+ * todas y decir cuales entran en cada plan: el sistema se ve, y al lado dice
+ * con que se puede prender. La compuerta no se mueve --- `pedir` sigue
+ * validando ---; lo que cambia es que el cliente puede VER lo que no le alcanza,
+ * que es la mitad del negocio.
+ *
+ * ------------------------------------------------------------------------
+ * «SE OFRECE» Y «ENTRA» SON DOS PREGUNTAS
+ * ------------------------------------------------------------------------
+ *
+ * Una imagen puede estar marcada `en_gratis` y aun asi no caber en la clase
+ * gratis, porque se publico con minimos mas grandes que lo que esa clase
+ * reparte. Ese caso ya lo contempla `imagenParaLaClase` al entregar; aca se
+ * contempla igual, porque anunciar una imagen que despues va a dar 409 es peor
+ * que no anunciarla.
+ */
+async function catalogoOfrecido (trx = db) {
+  const [imagenes, clases] = await Promise.all([
+    trx('os_templates').where({ enabled: true }).orderBy('id'),
+    trx('clases_de_servicio').whereIn('clave', ['gratis', 'paga'])
+  ])
+  const porClave = new Map(clases.map((c) => [c.clave, c]))
+
+  const cabe = (img, clase) => Boolean(clase) && Boolean(clase.enabled) &&
+    img.min_disk_gb <= clase.disco_gb && img.min_memory_mb <= clase.memoria_mb
+
+  return imagenes
+    .map((img) => ({
+      ...img,
+      en_gratis_ok: Boolean(img.en_gratis) && cabe(img, porClave.get('gratis')),
+      en_paga_ok: Boolean(img.en_paga) && cabe(img, porClave.get('paga'))
+    }))
+    // Una imagen que no entra en ninguna de las dos no se ofrece: mostrarla
+    // seria mostrar algo que ningun boton puede prender.
+    .filter((img) => img.en_gratis_ok || img.en_paga_ok)
 }
 
 /** Una imagen concreta si se pidio, o la primera disponible si no. */
@@ -850,6 +916,7 @@ module.exports = {
   minutosParaLaSesion,
   nombreDeVm,
   imagenesDeLaClase,
+  catalogoOfrecido,
   imagenParaLaClase,
   VIVAS,
   GRACIA_GRATIS_MS

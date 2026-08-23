@@ -97,10 +97,29 @@ router.get('/mia', asyncHandler(async (req, res) => {
       minutos: Number(usuario.minutos),
       minutos_gratis: gratis ? gratis.minutos_por_sesion : 0,
       gratis_habilitada: Boolean(gratis && gratis.enabled),
-      // Las imagenes que ESTE usuario puede pedir, ya filtradas por su clase.
-      // La pantalla no decide nada: dibuja lo que el servidor le da.
-      imagenes: (await sesiones.imagenesDeLaClase(Number(usuario.minutos) > 0 ? 'paga' : 'gratis'))
-        .map((t) => ({ id: t.id, nombre: t.name, familia: t.os_family, logo: t.logo_url })),
+      /*
+        TODO el catalogo, y con que plan se prende cada cosa.
+
+        Antes esto era `imagenesDeLaClase(saldo > 0 ? 'paga' : 'gratis')`, o
+        sea: UNA clase, deducida del saldo. Se reporto el efecto --- al marcar
+        las plantillas de Windows como «solo paga» dejaron de aparecer en la
+        pantalla principal --- y el efecto es peor de lo que suena: el cliente
+        sin saldo, que es a quien hay que convencer, no se enteraba de que
+        existian.
+
+        Ahora van todas, cada una con `en_gratis` y `en_paga`. La pantalla
+        muestra el sistema y, al elegirlo, ofrece solamente los planes con los
+        que se puede prender. La compuerta no se movio: `pedir` sigue
+        validando la clase pedida contra la plantilla pedida.
+      */
+      imagenes: (await sesiones.catalogoOfrecido()).map((t) => ({
+        id: t.id,
+        nombre: t.name,
+        familia: t.os_family,
+        logo: t.logo_url,
+        en_gratis: t.en_gratis_ok,
+        en_paga: t.en_paga_ok
+      })),
       clases: await presupuesto.estado()
     })
   }

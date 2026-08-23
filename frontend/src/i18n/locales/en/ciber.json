@@ -205,5 +205,7 @@
   "ciber.more.extended": "Done: {n} minutes added.",
   "ciber.more.extendFailed": "Couldn't add the time",
   "ciber.more.buy": "Add time",
-  "ciber.more.payFailed": "Couldn't open the payment"
+  "ciber.more.payFailed": "Couldn't open the payment",
+  "ciber.pick.paidOnly": "Balance only",
+  "ciber.pick.paidOnlyBody": "{sistema} is not part of the free session: it runs on balance. Pick one of the packs below or top up."
 }

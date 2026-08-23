@@ -59,7 +59,10 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
   minutos: number
   minutosGratis: number
   gratisHabilitada: boolean
-  imagenes: Array<{ id: number, nombre: string, familia: string, logo?: string | null }>
+  imagenes: Array<{
+    id: number, nombre: string, familia: string, logo?: string | null,
+    en_gratis: boolean, en_paga: boolean
+  }>
   pidiendo: boolean
   onPedir: (clase: 'gratis' | 'paga', templateId?: number) => void
 }) {
@@ -70,12 +73,28 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
   const vidriera = useQuery({ queryKey: ['vidriera'], queryFn: ciberApi.vidriera, staleTime: 5 * 60_000, retry: 1 })
 
   /* ---- Qué sistema ------------------------------------------------------ */
+  //
+  // ACÁ ESTÁN TODOS LOS SISTEMAS, incluidos los que hoy no se pueden prender.
+  //
+  // Antes el servidor mandaba sólo los de UNA clase, elegida por el saldo, así
+  // que marcar las plantillas de Windows como «solo paga» las hacía desaparecer
+  // de esta pantalla para quien no tuviera saldo. Un ciber que esconde lo que
+  // vende no vende: lo que hay que hacer es mostrarlo y decir con qué se
+  // prende.
   const [sistema, setSistema] = useState<number | null>(null)
   useEffect(() => {
     if (sistema !== null || !imagenes.length) return
     const recordado = Number(sessionStorage.getItem(ELEGIDO))
-    setSistema(imagenes.some((i) => i.id === recordado) ? recordado : imagenes[0].id)
+    if (imagenes.some((i) => i.id === recordado)) return setSistema(recordado)
+    // Y de arranque, uno que se pueda prender con el plan que viene marcado
+    // --- la gratis ---. Poner adelante uno que sólo sale con saldo dejaría la
+    // pantalla sin ninguna opción elegida y con el botón apagado.
+    const gratuito = imagenes.find((i) => i.en_gratis)
+    setSistema((gratuito ?? imagenes[0]).id)
   }, [imagenes, sistema])
+
+  /** El sistema elegido, que es el que manda sobre qué planes se ofrecen. */
+  const elegida = imagenes.find((i) => i.id === sistema) ?? null
 
   /* ---- Qué plan ---------------------------------------------------------- */
   //
@@ -86,7 +105,16 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
   // Antes desaparecía en cuanto había un minuto comprado, y eso no era una
   // decisión de nadie: era el efecto de deducir la clase del saldo. El resultado
   // era que una sesión de prueba te descontaba tiempo que nunca decidiste gastar.
-  const puedeGratis = gratisHabilitada && minutosGratis > 0
+  //
+  // Y CADA PLAN DEPENDE DEL SISTEMA ELEGIDO. Windows puede estar marcado «solo
+  // paga»: ahí la pastilla de la gratis no se muestra, porque prometería algo
+  // que el servidor va a rechazar con un 409.
+  const puedeGratis = gratisHabilitada && minutosGratis > 0 && (elegida ? elegida.en_gratis : true)
+  //
+  // El saldo se ofrece SÓLO si hay saldo acumulado de verdad. Sin saldo no hay
+  // botón, y si alguien lo manda igual el servidor contesta 403: la opción no
+  // existe para quien no cargó tiempo.
+  const puedeSaldo = minutos > 0 && (elegida ? elegida.en_paga : true)
   const [plan, setPlan] = useState<'gratis' | 'saldo' | number | null>(null)
   useEffect(() => {
     if (plan !== null) return
@@ -108,8 +136,22 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
       queda a un clic, marcado y con su propio botón.
     */
     if (puedeGratis) setPlan('gratis')
-    else if (minutos > 0) setPlan('saldo')
-  }, [minutos, puedeGratis, plan])
+    else if (puedeSaldo) setPlan('saldo')
+  }, [puedeSaldo, puedeGratis, plan])
+
+  /*
+    Y SI EL PLAN MARCADO DEJA DE SER POSIBLE, SE CORRIGE SOLO.
+
+    Pasa al cambiar de sistema: se estaba en la gratis y se elige un Windows que
+    es solo paga. Dejar la marca donde estaba sería dejar el botón apuntando a
+    una combinación que da 409; borrarla sin más dejaría la pantalla en blanco.
+    Se pasa a la que sí se puede, y si no se puede ninguna queda sin plan --- ahí
+    el botón dice «elegí un plan» y abajo están los paquetes ---.
+  */
+  useEffect(() => {
+    if (plan === 'gratis' && !puedeGratis) setPlan(puedeSaldo ? 'saldo' : null)
+    else if (plan === 'saldo' && !puedeSaldo) setPlan(puedeGratis ? 'gratis' : null)
+  }, [plan, puedeGratis, puedeSaldo])
 
   const bloqueElegido = typeof plan === 'number' ? (bloques.data || []).find((b) => b.id === plan) : null
   const total = bloqueElegido ? Number(bloqueElegido.precio) : 0
@@ -176,6 +218,7 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
                           disco: tamano.disco_gb
                         })
                       : ''}
+                    soloConSaldo={!img.en_gratis}
                     onElegir={() => setSistema(img.id)}
                   />
                 ))}
@@ -201,7 +244,7 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
               />
             )}
 
-            {minutos > 0 && (
+            {puedeSaldo && (
               <Pastilla
                 color="cian"
                 icono={<WalletIcon />}
@@ -227,6 +270,15 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
 
             {!gratisHabilitada && minutos <= 0 && (
               <Typography variant="caption" sx={{ color: TINTA.textoTenue }}>{t('ciber.pick.freeOff')}</Typography>
+            )}
+
+            {/* Por qué no está la gratis para ESTE sistema. Sin esta línea, la
+                pastilla simplemente no aparece y no hay forma de saber si es
+                por el sistema elegido o porque el ciber la apagó. */}
+            {elegida && !elegida.en_gratis && (
+              <Typography variant="caption" sx={{ color: TINTA.textoTenue, lineHeight: 1.5 }}>
+                {t('ciber.pick.paidOnlyBody', { sistema: elegida.nombre })}
+              </Typography>
             )}
           </Stack>
 
@@ -345,13 +397,16 @@ function Encabezado ({ n, color, texto }: { n: number, color: ColorNeon, texto: 
  * las cinco es cinco veces el mismo dato ocupando el lugar del logo, que es lo
  * que de verdad se mira.
  */
-function TarjetaDeSistema ({ letra, img, elegido, especificaciones, onElegir }: {
+function TarjetaDeSistema ({ letra, img, elegido, especificaciones, soloConSaldo, onElegir }: {
   letra: string
   img: { id: number, nombre: string, familia: string, logo?: string | null }
   elegido: boolean
   especificaciones: string
+  /** No entra en la sesión gratis: se puede ver y elegir, pero se prende con saldo. */
+  soloConSaldo: boolean
   onElegir: () => void
 }) {
+  const t = useT()
   const color: ColorNeon = img.familia === 'windows' ? 'cian' : 'magenta'
   return (
     <Box
@@ -386,6 +441,27 @@ function TarjetaDeSistema ({ letra, img, elegido, especificaciones, onElegir }: 
       <Typography sx={{ fontSize: 12.5, fontWeight: 800, lineHeight: 1.25, color: elegido ? TINTA.texto : TINTA.textoTenue }}>
         {img.nombre}
       </Typography>
+      {/* El cartel va en la tarjeta y no en un aviso aparte: la pregunta
+          «¿por qué no me deja gratis?» se hace mirando el sistema, y es ahí
+          donde tiene que estar la respuesta. */}
+      {soloConSaldo && (
+        <Typography sx={{
+          display: 'inline-block',
+          mt: 0.75,
+          px: 0.9,
+          py: 0.15,
+          borderRadius: 1,
+          fontSize: 9.5,
+          fontWeight: 900,
+          letterSpacing: '.06em',
+          textTransform: 'uppercase',
+          border: `1px solid ${hexA(NEON.ambar, 0.5)}`,
+          background: hexA(NEON.ambar, 0.1),
+          ...textoNeon('ambar')
+        }}>
+          {t('ciber.pick.paidOnly')}
+        </Typography>
+      )}
       {elegido && especificaciones && (
         <Typography sx={{ fontSize: 10.5, mt: 0.75, color: TINTA.textoTenue, lineHeight: 1.35 }}>
           {especificaciones}

@@ -65,7 +65,14 @@ export interface MiEstado {
   minutos_gratis?: number
   gratis_habilitada?: boolean
   /** Las imágenes que ESTE usuario puede pedir, ya filtradas por su clase. */
-  imagenes?: Array<{ id: number, nombre: string, familia: string, logo: string | null }>
+  // `en_gratis` / `en_paga`: con que plan se puede prender cada sistema. Van
+  // TODOS los del catalogo, incluidos los que el saldo actual no alcanza a
+  // pagar --- esconderlos era el bug de «marque Windows como solo paga y
+  // desaparecio de la pantalla» ---.
+  imagenes?: Array<{
+    id: number, nombre: string, familia: string, logo: string | null,
+    en_gratis: boolean, en_paga: boolean
+  }>
   clases?: ClaseEstado[]
 }
 

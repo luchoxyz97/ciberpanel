@@ -205,5 +205,7 @@
   "ciber.more.extended": "Listo: se sumaron {n} minutos.",
   "ciber.more.extendFailed": "No se pudo sumar el tiempo",
   "ciber.more.buy": "Cargar tiempo",
-  "ciber.more.payFailed": "No se pudo abrir el pago"
+  "ciber.more.payFailed": "No se pudo abrir el pago",
+  "ciber.pick.paidOnly": "Solo con saldo",
+  "ciber.pick.paidOnlyBody": "{sistema} no entra en la sesión gratis: se prende con saldo. Elegí un paquete de acá abajo o cargá tiempo."
 }
