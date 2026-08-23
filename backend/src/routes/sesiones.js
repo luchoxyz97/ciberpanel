@@ -31,6 +31,21 @@ const { ok, created, asyncHandler } = require('../utils/http')
 const router = express.Router()
 router.use(authenticate)
 
+/**
+ * Si el dominio de una sesion esta encendido. `null` si no se pudo averiguar.
+ *
+ * `estaActivo` recibe un ESTADO y no un nombre --- devuelve `true` para
+ * cualquier string no vacio ---, asi que se le pasa lo que devuelve
+ * `domainState`. Pasarle el nombre directamente compila, corre, y contesta
+ * "encendida" siempre.
+ */
+async function estaEncendida (nombre) {
+  if (!nombre) return null
+  const estado = await libvirtDomain.domainState(nombre).catch(() => null)
+  if (estado == null) return null
+  return libvirtDomain.estaActivo(estado)
+}
+
 const pedirSchema = z.object({
   clase: z.enum(['gratis', 'paga']).optional(),
   // La imagen concreta. Opcional: sin ella se entrega la primera disponible
@@ -142,9 +157,7 @@ router.get('/mia', asyncHandler(async (req, res) => {
 
     Con el estado a la vista, la pantalla puede ofrecer prenderla de nuevo.
   */
-  const encendida = sesion.vm_nombre
-    ? await libvirtDomain.estaActivo(sesion.vm_nombre).catch(() => null)
-    : null
+  const encendida = await estaEncendida(sesion.vm_nombre)
   // Si al terminar vuelve algo al banco o no. La pantalla lo necesita para no
   // MENTIR: el cartel de «terminar» prometia devolver los minutos que sobraban
   // sin mirar la clase, y en la gratis eso es falso --- ahi el tiempo se
@@ -202,7 +215,11 @@ router.post('/:id/energia', validate(energiaSchema), asyncHandler(async (req, re
   const { accion } = req.body
   if (accion === 'encender') await libvirtDomain.startDomain(sesion.vm_nombre)
   else if (accion === 'reiniciar') await libvirtDomain.rebootDomain(sesion.vm_nombre)
-  else await libvirtDomain.shutdownDomain(sesion.vm_nombre)
+  // `waitMs: 0`: el apagado ordenado de `shutdownDomain` espera por defecto a
+  // que el huesped termine, y Windows tarda mas que cualquier timeout de HTTP
+  // razonable. La intencion ya quedo expresada con el `virsh shutdown`; el
+  // estado real lo trae el sondeo de `/mia`, que la pantalla ya hace.
+  else await libvirtDomain.shutdownDomain(sesion.vm_nombre, { waitMs: 0 })
 
   await audit.record(req, {
     action: `sesion.energia.${accion}`,
@@ -211,11 +228,10 @@ router.post('/:id/energia', validate(energiaSchema), asyncHandler(async (req, re
     details: { vm: sesion.vm_nombre }
   })
 
-  // El estado se relee y no se asume: `encender` puede fallar sin lanzar si el
-  // dominio ya estaba corriendo, y contestar "encendida" sin mirar seria
-  // contestar lo que se pidio y no lo que paso.
-  const encendida = await libvirtDomain.estaActivo(sesion.vm_nombre).catch(() => null)
-  return ok(res, { encendida })
+  // El estado se relee y no se asume: `encender` sobre un dominio que ya estaba
+  // corriendo no cambia nada, y contestar "encendida" sin mirar seria contestar
+  // lo que se pidio y no lo que paso.
+  return ok(res, { encendida: await estaEncendida(sesion.vm_nombre) })
 }))
 
 /**
