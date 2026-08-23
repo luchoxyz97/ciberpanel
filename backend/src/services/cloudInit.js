@@ -99,7 +99,7 @@ function buildMetaData ({ instanceId, hostname }) {
  * despues le permite al panel detectar el SO y leer los adaptadores de red
  * desde adentro del huesped (ver services/osDetect.js).
  */
-function buildUserData ({ hostname, defaultUser = 'cibercp', sshPublicKey, passwordHash, gatewayIp = null }) {
+function buildUserData ({ hostname, defaultUser = 'cibercp', sshPublicKey, passwordHash }) {
   const lines = [
     '#cloud-config',
     `hostname: ${hostname}`,
@@ -157,41 +157,6 @@ function buildUserData ({ hostname, defaultUser = 'cibercp', sshPublicKey, passw
       '    - name: root',
       `      password: '${passwordHash}'`,
       '      type: hash'
-    )
-  }
-
-  /*
-    LA RUTA POR DEFECTO, GARANTIZADA. ES UNA RED DE SEGURIDAD, NO LA VIA PRINCIPAL.
-
-    La via principal es `network-config` (ver `buildNetworkConfig`), y en Debian
-    y Ubuntu alcanza. Fuera de ahi no: `on-link` se pierde al bajar de v2 a v1 y
-    el demonio de red descarta un gateway que no esta en ninguna subred suya. En
-    Arch se midio exactamente eso --- `ip route` vacio, y `sshd` esperando para
-    siempre a `network-online.target` ---.
-
-    `bootcmd` corre en CADA arranque y despues de que la red ya se aplico, asi
-    que llega justo cuando se puede saber si falto. Y solo hace algo si falto:
-    con una ruta por defecto puesta no toca nada.
-
-    Se agrega primero la de ENLACE al gateway --- sin ella el kernel rechaza la
-    default con «Nexthop has invalid gateway», porque la direccion es /32 --- y
-    despues la default `onlink`. La placa se busca por la direccion configurada
-    y no por nombre: `eth0` es lo que pide el `set-name`, pero si algo lo cambia
-    esto tiene que seguir andando.
-
-    Termina en `|| true` a proposito: un `bootcmd` que falla deja a cloud-init
-    en estado degradado, y esto es una red de seguridad --- que no encuentre nada
-    que arreglar no es un error.
-  */
-  if (gatewayIp) {
-    lines.push(
-      'bootcmd:',
-      // SIN UNA SOLA COMILLA ADENTRO, y no es estilo: esto viaja como escalar
-      // entre comillas dobles de YAML, asi que cada comilla habria que
-      // escaparla dos veces --- una para YAML y otra para el shell --- y ese es
-      // el tipo de linea que se rompe al tocarla. `set --` reemplaza al `awk` y
-      // `case` reemplaza al `test -n`, que eran los dos que las pedian.
-      `  - [ sh, -c, "ip -4 route show default | grep -q . || { set -- $(ip -o -4 addr show scope global | head -1); case $2 in ?*) ip route replace ${gatewayIp} dev $2 scope link; ip route replace default via ${gatewayIp} dev $2 onlink;; esac; }; true" ]`
     )
   }
 
@@ -277,9 +242,26 @@ function buildUserData ({ hostname, defaultUser = 'cibercp', sshPublicKey, passw
  * netplan y ese renderizador no la contempla.
  *
  * Asi que la ruta declarativa queda como estaba --- la que Debian y Ubuntu
- * entienden --- y la garantia se pone en `bootcmd`: ver `buildUserData`. Un
- * comando que corre en CADA arranque, despues de que la red ya se configuro, y
- * que solo hace algo si no quedo ninguna ruta por defecto.
+ * entienden --- y la garantia se pone DEL LADO DEL HUESPED: las plantillas
+ * Linux llevan `cibercp-ruta.service`, una unidad que corre despues de
+ * cloud-init-local y antes de `network-online.target`, y que instala la ruta
+ * on-link solo si no quedo ninguna. Ver `templates/payload/linux-xfce.sh`.
+ *
+ * ------------------------------------------------------------------------
+ * Y NO, NO PUEDE IR EN `bootcmd`. SE PROBO Y SE TRABA
+ * ------------------------------------------------------------------------
+ *
+ * Es lo primero que uno intenta, porque `bootcmd` corre en cada arranque y no
+ * depende de la imagen. Lo que pasa es esto, textual del log de un clon de
+ * Arch:
+ *
+ *   Network connectivity determined necessary for cloud-init's network stage.
+ *   Reason: bootcmd found in user data
+ *
+ * O sea: por TENER un `bootcmd`, cloud-init decide que necesita red y espera a
+ * `network-online.target` antes de correrlo. Y `network-online.target` es
+ * justamente lo que no llega porque falta la ruta. El arreglo se queda
+ * esperando a que ocurra lo que el arreglo tenia que arreglar.
  */
 function buildNetworkConfig ({
   ipAddress, prefixLen, gatewayIp, macAddress,

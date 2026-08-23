@@ -112,10 +112,7 @@ async function buildSeed ({ template, vmName, uuid, sshPublicKey, network, force
         hostname: vmName,
         defaultUser,
         sshPublicKey,
-        passwordHash,
-        // Para la red de seguridad de la ruta por defecto: ver `bootcmd` en
-        // `buildUserData`. No reemplaza a `network-config`, lo respalda.
-        gatewayIp
+        passwordHash
       }),
       metaData: cloudInit.buildMetaData({ instanceId: uuid, hostname: vmName }),
       networkConfig: cloudInit.buildNetworkConfig({ ipAddress, prefixLen, gatewayIp, mtu, macAddress: mac })

@@ -34,6 +34,14 @@ IMAGENES=(
   "debian|debian-13-cloud-amd64.qcow2|https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2"
   "almalinux|almalinux-10-cloud-amd64.qcow2|https://repo.almalinux.org/almalinux/10/cloud/x86_64/images/AlmaLinux-10-GenericCloud-latest.x86_64.qcow2"
   "rocky|rocky-10-cloud-amd64.qcow2|https://download.rockylinux.org/pub/rocky/10/images/x86_64/Rocky-10-GenericCloud.latest.x86_64.qcow2"
+  # Las bases de las plantillas de ESCRITORIO. Ver el final de este archivo.
+  "arch|arch-cloud-amd64.qcow2|https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2"
+  # AlmaLinux 9 y no 10 a proposito: EPEL 10 todavia no publica Xfce --- de todo
+  # el escritorio hay un solo paquete ---, y sin EPEL no hay Xfce en la familia EL.
+  "almalinux9|almalinux-9-cloud-amd64.qcow2|https://repo.almalinux.org/almalinux/9/cloud/x86_64/images/AlmaLinux-9-GenericCloud-latest.x86_64.qcow2"
+  # La base de Linux Mint: Mint no publica imagen cloud, publica su repositorio.
+  # Mint 22.x es Ubuntu 24.04, asi que la base es esa. Ver `linux-xfce.sh`.
+  "noble|ubuntu-24.04-cloud-amd64.qcow2|https://cloud-images.ubuntu.com/releases/noble/release/ubuntu-24.04-server-cloudimg-amd64.img"
 )
 
 log()  { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -117,13 +125,17 @@ Si agregás una distro que no está en el seed, cargala desde el panel
 (Plantillas → Nueva) y poné `min_disk_gb` en el valor de arriba o más:
 un clon nunca puede ser más chico que su backing file.
 
-Y para la plantilla de ESCRITORIO no alcanza con bajar la imagen. Las imágenes
-cloud vienen sin entorno gráfico y --lo que no se ve venir-- con un kernel
-recortado que NO TRAE DRIVERS DE VIDEO. El armado completo está en
+Y para las plantillas de ESCRITORIO no alcanza con bajar la imagen. Las imágenes
+cloud vienen sin entorno gráfico y --lo que no se ve venir-- a veces con un
+kernel recortado que NO TRAE DRIVERS DE VIDEO. El armado completo está en dos
+scripts, que se corren UNA vez adentro de una VM recién creada desde la base
+correspondiente y la dejan lista para publicar:
 
-  templates/payload/debian-xfce.sh
+  templates/payload/debian-xfce.sh    Debian, con la estética oscura de Kali
+  templates/payload/linux-xfce.sh     Arch, AlmaLinux 9 y Linux Mint
 
-que se corre una vez adentro de una VM recién creada desde `debian` y la deja
-lista para publicar: XFCE, la estética oscura de Kali, Brave, y el afinado para
-que la consola vaya fluida. Cada cosa que hace tiene su porqué escrito ahí.
+Los dos dejan lo mismo: XFCE afinado para que la consola vaya fluida (sin
+compositor y sin animaciones), Brave, el agente de SPICE, y autologin --sin
+sesión no hay agente, y sin agente la pantalla no sigue el tamaño de la ventana.
+Cada cosa que hacen tiene su porqué escrito ahí.
 FIN
