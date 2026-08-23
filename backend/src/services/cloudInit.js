@@ -99,7 +99,7 @@ function buildMetaData ({ instanceId, hostname }) {
  * despues le permite al panel detectar el SO y leer los adaptadores de red
  * desde adentro del huesped (ver services/osDetect.js).
  */
-function buildUserData ({ hostname, defaultUser = 'cibercp', sshPublicKey, passwordHash }) {
+function buildUserData ({ hostname, defaultUser = 'cibercp', sshPublicKey, passwordHash, gatewayIp = null }) {
   const lines = [
     '#cloud-config',
     `hostname: ${hostname}`,
@@ -160,6 +160,41 @@ function buildUserData ({ hostname, defaultUser = 'cibercp', sshPublicKey, passw
     )
   }
 
+  /*
+    LA RUTA POR DEFECTO, GARANTIZADA. ES UNA RED DE SEGURIDAD, NO LA VIA PRINCIPAL.
+
+    La via principal es `network-config` (ver `buildNetworkConfig`), y en Debian
+    y Ubuntu alcanza. Fuera de ahi no: `on-link` se pierde al bajar de v2 a v1 y
+    el demonio de red descarta un gateway que no esta en ninguna subred suya. En
+    Arch se midio exactamente eso --- `ip route` vacio, y `sshd` esperando para
+    siempre a `network-online.target` ---.
+
+    `bootcmd` corre en CADA arranque y despues de que la red ya se aplico, asi
+    que llega justo cuando se puede saber si falto. Y solo hace algo si falto:
+    con una ruta por defecto puesta no toca nada.
+
+    Se agrega primero la de ENLACE al gateway --- sin ella el kernel rechaza la
+    default con «Nexthop has invalid gateway», porque la direccion es /32 --- y
+    despues la default `onlink`. La placa se busca por la direccion configurada
+    y no por nombre: `eth0` es lo que pide el `set-name`, pero si algo lo cambia
+    esto tiene que seguir andando.
+
+    Termina en `|| true` a proposito: un `bootcmd` que falla deja a cloud-init
+    en estado degradado, y esto es una red de seguridad --- que no encuentre nada
+    que arreglar no es un error.
+  */
+  if (gatewayIp) {
+    lines.push(
+      'bootcmd:',
+      // SIN UNA SOLA COMILLA ADENTRO, y no es estilo: esto viaja como escalar
+      // entre comillas dobles de YAML, asi que cada comilla habria que
+      // escaparla dos veces --- una para YAML y otra para el shell --- y ese es
+      // el tipo de linea que se rompe al tocarla. `set --` reemplaza al `awk` y
+      // `case` reemplaza al `test -n`, que eran los dos que las pedian.
+      `  - [ sh, -c, "ip -4 route show default | grep -q . || { set -- $(ip -o -4 addr show scope global | head -1); case $2 in ?*) ip route replace ${gatewayIp} dev $2 scope link; ip route replace default via ${gatewayIp} dev $2 onlink;; esac; }; true" ]`
+    )
+  }
+
   lines.push(
     `ssh_pwauth: ${passwordHash ? 'true' : 'false'}`,
     'packages:',
@@ -187,6 +222,64 @@ function buildUserData ({ hostname, defaultUser = 'cibercp', sshPublicKey, passw
  * IP publica /32 el gateway (10.0.0.3) queda fuera de la subred del huesped, y
  * sin `on-link: true` netplan/systemd-networkd no puede instalar la ruta y la
  * VM arranca sin salida a internet. `gateway4` ademas esta deprecado.
+ *
+ * ------------------------------------------------------------------------
+ * `to: 0.0.0.0/0` Y NO `to: default`, QUE ES LO MISMO PARA NETPLAN Y NO PARA
+ * CLOUD-INIT
+ * ------------------------------------------------------------------------
+ *
+ * Decia `to: default`, que es la forma que documenta netplan y que funciona
+ * perfecto en Debian y en Ubuntu. Pero netplan es solo UNO de los cinco
+ * renderizadores que cloud-init puede elegir, y los demas no leen el YAML con
+ * netplan: lo parsean ellos.
+ *
+ * En AlmaLinux --- donde el elegido es `network-manager` --- ese parser hace:
+ *
+ *     network_state.py[ERROR]: Address default is not a valid ip network
+ *     ValueError: Address default is not a valid ip address
+ *     main.py[ERROR]: failed stage init-local
+ *
+ * Y «failed stage init-local» no es «se quedo sin ruta»: es que cloud-init se
+ * cayo ENTERO en su primera etapa. La VM arranca sin direccion, sin usuario,
+ * sin contrasena y sin llave --- o sea, una maquina a la que no se puede entrar
+ * por ningun lado ---. Se vio armando la plantilla de AlmaLinux; el mismo
+ * agujero estaba para Rocky, que ya figuraba en el seed del catalogo.
+ *
+ * `0.0.0.0/0` significa exactamente lo mismo, lo entienden los cinco
+ * renderizadores, y netplan lo acepta igual.
+ *
+ * ------------------------------------------------------------------------
+ * `on-link` TAMPOCO ES UNIVERSAL, Y POR ESO HAY UNA RED DE SEGURIDAD
+ * ------------------------------------------------------------------------
+ *
+ * `on-link` lo entiende netplan y NADIE MAS. Se leyo el codigo de los otros
+ * renderizadores, en las versiones que traen las imagenes cloud de hoy:
+ *
+ *   - `networkd.py` (cloud-init 26.2, Arch): la marca `GatewayOnLink=yes` la
+ *     agrega `parse_subnets` SOLO para el `gateway` a nivel de subred. Las
+ *     entradas de `routes:` pasan por `parse_routes`, cuyo mapa de claves es
+ *     {gateway, network, metric, table} --- `on-link` se descarta en silencio.
+ *   - `network_manager.py` (cloud-init 26.2, AlmaLinux 10): no menciona
+ *     `on-link` en ninguna linea.
+ *   - `network_state.py`, por donde pasan todos: al bajar de v2 a v1 se queda
+ *     con {to, via, metric, mtu, table}. Lo demas se pierde ahi.
+ *
+ * O sea que fuera de Debian y Ubuntu la ruta por defecto se escribe sin la
+ * marca, y el demonio de red se niega a instalar un gateway que no esta en
+ * ninguna subred suya. Resultado: VM sin salida a internet, y en Arch ademas
+ * sin SSH --- `sshd` espera a `network-online.target`, que no llega nunca ---.
+ *
+ * Se probo declarar primero una ruta de ENLACE al gateway (`to: <gw>/32` sin
+ * `via`), que arregla Arch y AlmaLinux 10. Y rompe AlmaLinux 9: su cloud-init
+ * 24.4 usa el renderizador `sysconfig`, cuyo `_render_subnet_routes` hace
+ * `route["gateway"]` sin preguntar --- `KeyError: 'gateway'`, «failed stage
+ * init-local», VM sin nada ---. Una ruta sin gateway es sintaxis valida de
+ * netplan y ese renderizador no la contempla.
+ *
+ * Asi que la ruta declarativa queda como estaba --- la que Debian y Ubuntu
+ * entienden --- y la garantia se pone en `bootcmd`: ver `buildUserData`. Un
+ * comando que corre en CADA arranque, despues de que la red ya se configuro, y
+ * que solo hace algo si no quedo ninguna ruta por defecto.
  */
 function buildNetworkConfig ({
   ipAddress, prefixLen, gatewayIp, macAddress,
@@ -212,7 +305,7 @@ function buildNetworkConfig ({
 
   if (gatewayIp) {
     const onLink = !gatewayInSubnet(ipAddress, prefixLen, gatewayIp)
-    lines.push('    routes:', '      - to: default', `        via: ${gatewayIp}`)
+    lines.push('    routes:', '      - to: 0.0.0.0/0', `        via: ${gatewayIp}`)
     if (onLink) lines.push('        on-link: true')
   }
 
