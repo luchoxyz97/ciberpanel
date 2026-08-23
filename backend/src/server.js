@@ -392,6 +392,18 @@ async function runSesionesSweep () {
 }
 sesionesTimer = setTimeout(runSesionesSweep, 15_000)
 
+/**
+ * Los despertadores de las sesiones vivas, uno por sesion y a la hora exacta.
+ *
+ * Viven en memoria, asi que un reinicio del backend se los lleva. Esto los
+ * vuelve a poner. Las que vencieron mientras el proceso estaba caido disparan
+ * enseguida --- no esperan al barrido ---, que es lo que hace que reiniciar el
+ * panel no le regale tiempo a nadie.
+ */
+sesiones.rearmarCortes()
+  .then((n) => { if (n) console.log(`[sesion] ${n} sesion(es) viva(s) con su corte programado`) })
+  .catch((err) => console.error(`[sesion] no se pudieron rearmar los cortes: ${err.message}`))
+
 async function purgarEnfriamientoDeIps () {
   try {
     const borradas = await privateIpAllocator.purgarEnfriamiento()

@@ -44,10 +44,150 @@ const { ApiError } = require('../utils/errors')
  * `vence_at` decide, y se calcula UNA vez al entregar. No se recalcula en cada
  * lectura a partir de los minutos, porque entonces el reloj dependeria de cuando
  * alguien mira. Extender mueve `vence_at`; nada mas lo toca.
+ *
+ * ------------------------------------------------------------------------
+ * Y CUANDO LLEGA A CERO, SE CORTA AHI. NO EN LA PROXIMA PASADA.
+ * ------------------------------------------------------------------------
+ *
+ * El barrido de `server.js` pasa cada sesenta segundos, y durante mucho tiempo
+ * fue lo unico que vencia sesiones. Eso significa que una sesion de quince
+ * minutos duraba entre quince y dieciseis, y cual de los dos era cuestion de
+ * suerte. En un ciber ese minuto extra es gratis para el que lo recibe y se lo
+ * saca al que espera en la cola.
+ *
+ * Ahora cada sesion viva lleva su propio despertador puesto a la hora exacta de
+ * su `vence_at` (`programarCorte`). El barrido sigue existiendo y no sobra: es
+ * la red que agarra lo que el despertador no puede: un reinicio del backend, una
+ * fila que cambio por afuera, o una sesion abandonada --- que no vence por reloj
+ * sino por falta de latido ---. Pero en el caso normal, el que corta es el
+ * despertador, y corta al segundo.
  */
 
 /** Estados en los que la sesion todavia le importa a alguien. */
 const VIVAS = ['en_cola', 'preparando', 'activa']
+
+/**
+ * Un despertador por sesion viva, puesto a la hora exacta de su vencimiento.
+ *
+ * Vive en memoria del proceso a proposito, y no en una tabla: es una CACHE de
+ * algo que ya esta escrito en `vence_at`. Si el proceso se reinicia se pierden
+ * todos, y no pasa nada --- `rearmarCortes()` los vuelve a poner al arrancar, y
+ * mientras tanto el barrido de cada minuto cubre el hueco ---.
+ */
+const despertadores = new Map()
+
+/**
+ * `setTimeout` no acepta cualquier numero: por encima de 2^31-1 ms el motor lo
+ * desborda a un entero de 32 bits y el temporizador dispara EN EL ACTO. Ninguna
+ * sesion dura veinticuatro dias, pero una fecha corrupta en la base si podria
+ * pedirlo, y el sintoma seria una sesion que se corta sola apenas se entrega.
+ */
+const TOPE_DE_ESPERA_MS = 2 ** 31 - 1
+
+function olvidarCorte (sesionId) {
+  const t = despertadores.get(Number(sesionId))
+  if (t) { clearTimeout(t); despertadores.delete(Number(sesionId)) }
+}
+
+/**
+ * Pone (o repone) el despertador de una sesion.
+ *
+ * Idempotente: llamarlo dos veces deja UN solo temporizador. Lo llaman los tres
+ * lugares que pueden mover el vencimiento --- entregar, extender y quitar el
+ * «sin cargo» --- y `rearmarCortes` al arrancar.
+ */
+function programarCorte (sesion) {
+  if (!sesion || !sesion.id) return
+  const id = Number(sesion.id)
+  olvidarCorte(id)
+
+  const espera = esperaHastaElCorte(sesion)
+  if (espera === null) return
+
+  const t = setTimeout(() => { dispararCorte(id) }, espera)
+  // Sin `unref`: mientras haya una sesion corriendo, este temporizador es una
+  // razon legitima para que el proceso siga vivo.
+  despertadores.set(id, t)
+}
+
+/**
+ * Cuantos milisegundos hay que esperar para cortar esta sesion, o `null` si no
+ * hay corte que programar.
+ *
+ * Esta aparte, pura y exportada, porque es la unica parte de todo esto que se
+ * puede probar sin destruir una maquina de verdad: `programarCorte` arma un
+ * temporizador y `dispararCorte` llama a `terminar`, que borra discos.
+ *
+ * Casos que devuelven `null`, y ninguno es un error:
+ *   - `en_cola`      todavia no tiene maquina; el reloj arranca al entregarla.
+ *   - `terminada`    ya paso.
+ *   - `sin_cargo`    un administrador decidio que esta no vence.
+ *   - sin `vence_at` no hay de donde sacar la hora.
+ *   - fecha ilegible una fila corrupta no puede convertirse en un `setTimeout`
+ *                    con `NaN`, que dispara EN EL ACTO.
+ *
+ * Un vencimiento ya pasado devuelve 0, no `null`: hay que cortar, y ya.
+ */
+function esperaHastaElCorte (sesion, ahora = Date.now()) {
+  if (!sesion) return null
+  if (sesion.sin_cargo) return null
+  if (!['activa', 'preparando'].includes(sesion.estado)) return null
+  if (!sesion.vence_at) return null
+
+  const faltan = new Date(sesion.vence_at).getTime() - ahora
+  if (!Number.isFinite(faltan)) return null
+
+  return Math.min(Math.max(faltan, 0), TOPE_DE_ESPERA_MS)
+}
+
+/**
+ * Lo que hace el despertador al sonar.
+ *
+ * Vuelve a LEER la fila antes de cortar y no confia en lo que sabia al armarse:
+ * entre que se puso y que sono pudieron extenderla, regalarsela, o terminarla
+ * desde el boton. Cortar por lo que era verdad hace quince minutos seria
+ * destruir la maquina de alguien que acaba de pagar mas tiempo.
+ */
+async function dispararCorte (sesionId) {
+  despertadores.delete(Number(sesionId))
+  try {
+    const sesion = await db('sesiones').where({ id: sesionId }).first()
+    if (!sesion) return
+    if (!['activa', 'preparando'].includes(sesion.estado)) return
+    if (sesion.sin_cargo) return
+    if (!sesion.vence_at) return
+
+    // Todavia le queda: alguien la extendio despues de que se armo esto. Se
+    // reprograma para la fecha nueva en vez de cortar.
+    if (new Date(sesion.vence_at).getTime() > Date.now()) return programarCorte(sesion)
+
+    await terminar(sesion.id, { motivo: 'sin_tiempo', devolver: false })
+    console.log(`[sesion ${sesionId}] se acabo el tiempo: maquina destruida`)
+  } catch (err) {
+    // No se relanza: esto corre suelto, sin nadie que lo espere. Y no se
+    // reprograma tampoco, porque si fallo por algo de fondo --- libvirt caido ---
+    // reintentar cada cero milisegundos seria peor. El barrido del minuto lo
+    // vuelve a intentar.
+    console.error(`[sesion ${sesionId}] no se pudo cortar al vencer: ${err.message}`)
+  }
+}
+
+/**
+ * Vuelve a poner todos los despertadores. Lo llama `server.js` al arrancar.
+ *
+ * Las que ya vencieron mientras el proceso estaba caido disparan con 0 ms, o
+ * sea en el siguiente turno del bucle de eventos: no hay que esperar al barrido.
+ */
+async function rearmarCortes () {
+  const vivas = await db('sesiones')
+    .whereIn('estado', ['activa', 'preparando'])
+    .where('sin_cargo', false)
+    .whereNotNull('vence_at')
+    .select('id', 'estado', 'vence_at', 'sin_cargo')
+
+  for (const sesion of vivas) programarCorte(sesion)
+  return vivas.length
+}
 
 /**
  * Cuanto se espera antes de destruir la maquina de alguien que se desconecto.
@@ -234,7 +374,9 @@ async function entregar (sesion) {
       vence_at: vence,
       updated_at: db.fn.now()
     })
-    return db('sesiones').where({ id: sesion.id }).first()
+    const entregada = await db('sesiones').where({ id: sesion.id }).first()
+    programarCorte(entregada)
+    return entregada
   } catch (err) {
     console.error(`[sesion ${sesion.id}] no se pudo entregar la maquina: ${err.message}`)
 
@@ -328,7 +470,7 @@ async function imagenParaLaClase (clave, templateId, trx = db) {
   // dice QUE imagenes se ofrecen; esta, cuales de esas se pueden entregar.
   if (clase) {
     q.where('min_disk_gb', '<=', clase.disco_gb)
-     .where('min_memory_mb', '<=', clase.memoria_mb)
+      .where('min_memory_mb', '<=', clase.memoria_mb)
   }
 
   return q.orderBy('id').first()
@@ -342,6 +484,10 @@ async function imagenParaLaClase (clave, templateId, trx = db) {
  * `devolver`, la clase manda: en gratis no se acredita nada nunca.
  */
 async function terminar (sesionId, { motivo = 'terminada', devolver = false } = {}) {
+  // Lo primero, y antes de cualquier `await`: un despertador que suene sobre una
+  // sesion que se esta terminando no rompe nada --- `dispararCorte` relee y se va
+  // --- pero deja un temporizador colgado por sesion terminada.
+  olvidarCorte(sesionId)
   const sesion = await db('sesiones').where({ id: sesionId }).first()
   if (!sesion || sesion.estado === 'terminada') return null
   const clase = await claseDe(sesion)
@@ -423,7 +569,13 @@ async function extender (sesionId, minutos) {
       vence_at: trx.raw('DATE_ADD(vence_at, INTERVAL ? SECOND)', [Math.round(minutos * 60)]),
       updated_at: trx.fn.now()
     })
-    return trx('sesiones').where({ id: sesion.id }).first()
+    const extendida = await trx('sesiones').where({ id: sesion.id }).first()
+    // El despertador se corre a la fecha nueva. Sin esto, el que ya estaba
+    // puesto sonaria a la hora VIEJA; no destruiria nada --- `dispararCorte`
+    // relee la fila y ve que todavia le queda --- pero la sesion se quedaria sin
+    // despertador para la fecha nueva y volveria a depender del barrido.
+    programarCorte(extendida)
+    return extendida
   })
 }
 
@@ -464,6 +616,11 @@ async function ponerSinCargo (sesionId, { activo, actorId, motivo = null }) {
   if (!activo && yaVencida) {
     await terminar(sesionId, { motivo: 'sin_tiempo', devolver: false })
     terminada = true
+  } else {
+    // Prendido, `programarCorte` ve `sin_cargo` y lo unico que hace es SACAR el
+    // despertador: una maquina regalada no vence. Apagado y con fecha futura,
+    // lo vuelve a poner. Las dos ramas son la misma llamada.
+    programarCorte(fresca)
   }
 
   return {
@@ -538,6 +695,9 @@ module.exports = {
   pedir,
   entregar,
   entregarSiguiente,
+  programarCorte,
+  esperaHastaElCorte,
+  rearmarCortes,
   terminar,
   extender,
   tocar,

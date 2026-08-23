@@ -263,13 +263,31 @@ function estaActivo (estado) {
  * Por eso ademas se COMPRUEBA que haya quedado borrado: `undefine` no lo dice, y
  * un fantasma con el disco abierto es una falla que no se nota hasta que alguien
  * mira `virsh list`.
+ *
+ * ------------------------------------------------------------------------
+ * `duro`: TIRAR DEL CABLE, SIN PEDIR PERMISO
+ * ------------------------------------------------------------------------
+ *
+ * Por defecto esto pide un apagado ACPI y espera `waitMs` a que el huesped
+ * obedezca. Eso esta bien cuando adentro hay algo que conviene que se cierre
+ * solo.
+ *
+ * No esta bien cuando el disco se va a borrar dos lineas despues. Ahi la espera
+ * no protege nada --- el sistema de archivos que se cierra prolijo se borra
+ * igual --- y lo unico que hace es alargar el corte: Windows tarda bastante mas
+ * que los diez segundos de gracia en atender un ACPI, asi que la secuencia real
+ * era "esperar diez segundos, rendirse, destruir". Diez segundos en los que la
+ * pantalla sigue viva y, como reporto el usuario, la musica sigue sonando.
+ *
+ * Con `duro: true` se va directo a `destroy`, que es el equivalente de sacarle
+ * la ficha: QEMU se muere y el dominio queda inactivo en el acto.
  */
-async function removeDomain (name, { waitMs = 10_000 } = {}) {
+async function removeDomain (name, { waitMs = 10_000, duro = false } = {}) {
   const accion = accionParaDesactivar(await hostInventory.domainState(name))
-  if (accion === 'apagar') {
+  if (accion === 'apagar' && !duro) {
     const { stopped } = await shutdownDomain(name, { waitMs })
     if (!stopped) await destroyDomain(name)
-  } else if (accion === 'forzar') {
+  } else if (accion !== 'nada') {
     await destroyDomain(name).catch(() => {})
   }
 

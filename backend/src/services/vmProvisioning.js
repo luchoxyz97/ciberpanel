@@ -733,7 +733,12 @@ async function deleteVm (vm) {
   //
   // El disco se borra DESPUES y solo si el dominio ya no esta: es la unica
   // secuencia en la que un fallo deja la VM entera en vez de partida al medio.
-  const { removed, estado } = await libvirtDomain.removeDomain(vm.name, { waitMs: 10000 })
+  //
+  // `duro: true`: se tira del cable, no se pide un apagado ordenado. El disco se
+  // borra tres lineas mas abajo, asi que la espera de cortesia no protege nada y
+  // solo alarga el corte --- diez segundos de pantalla viva y de musica sonando
+  // despues de que se acabo el tiempo ---. El porque completo, en `removeDomain`.
+  const { removed, estado } = await libvirtDomain.removeDomain(vm.name, { duro: true })
   if (!removed) {
     // La marca `deleting` se devuelve al estado anterior antes de salir: si
     // quedara puesta, `assertSinOperacionEnCurso` bloquearia la VM para siempre
