@@ -629,6 +629,24 @@ update-grub >/dev/null 2>&1 || true
 # de la consola y que el portapapeles cruce. El paquete deja su `.desktop` de
 # autoarranque en `/etc/xdg/autostart`, asi que arranca solo con cualquier
 # sesion; esto es la comprobacion de que ahi esta.
+# EL AGENTE NO ALCANZA, Y ESTE ES EL OTRO MEDIO ARREGLO.
+#
+# El porque esta escrito entero adentro del script. Resumen: en un huesped Linux
+# el pedido de resolucion del cliente lo atiende el dispositivo QXL de QEMU y NO
+# el agente --- se comprobo con  y el agente de sesion en
+# depuracion: ninguno de los dos ve jamas una configuracion de monitores, y sin
+# embargo el modo PREFERIDO del conector pasa a ser exactamente el pedido ---.
+# En Windows el driver de QXL lo aplica solo; en Linux aplicarlo es tarea del
+# escritorio, y XFCE no escucha ese evento. El modo queda ofrecido y nadie lo
+# toma.
+paso 'La pantalla sigue el tamano de la ventana de la consola'
+cat >/usr/local/bin/cibercp-seguir-pantalla <<'SEGUIR'
+SEGUIR
+chmod 755 /usr/local/bin/cibercp-seguir-pantalla
+
+cat >/etc/xdg/autostart/cibercp-seguir-pantalla.desktop <<'SEGUIRD'
+SEGUIRD
+
 paso 'Comprobando el agente de escritorio de SPICE'
 ls -l /etc/xdg/autostart/spice-vdagent.desktop >/dev/null 2>&1 || \
     echo '    ADVERTENCIA: no esta el autoarranque de spice-vdagent'

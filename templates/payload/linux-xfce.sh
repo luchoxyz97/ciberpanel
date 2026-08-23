@@ -906,6 +906,25 @@ for a in light-locker xscreensaver xfce4-screensaver \
 done
 
 # ---------------------------------------------------------------------------
+# 6 bis 2. QUE LA PANTALLA SIGA EL TAMANO DE LA VENTANA
+# ---------------------------------------------------------------------------
+#
+# El agente de SPICE no alcanza, y el porque esta escrito entero adentro del
+# script. Resumen: en un huesped Linux el pedido del cliente lo atiende el
+# dispositivo QXL de QEMU y NO el agente --- se comprobo con el demonio y el
+# agente en modo depuracion: ninguno de los dos ve nunca una configuracion de
+# monitores, y sin embargo el modo preferido del conector pasa a ser el pedido
+# ---. En Windows el driver de QXL aplica ese modo solo; en Linux hay que
+# aplicarlo, y XFCE no lo hace.
+paso 'La pantalla sigue el tamano de la ventana de la consola'
+cat >/usr/local/bin/cibercp-seguir-pantalla <<'SEGUIR'
+SEGUIR
+chmod 755 /usr/local/bin/cibercp-seguir-pantalla
+
+cat >/etc/xdg/autostart/cibercp-seguir-pantalla.desktop <<'SEGUIRD'
+SEGUIRD
+
+# ---------------------------------------------------------------------------
 # 6 ter. LA RUTA QUE CLOUD-INIT NO PUEDE ESCRIBIR
 # ---------------------------------------------------------------------------
 #
