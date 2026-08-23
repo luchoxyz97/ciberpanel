@@ -61,7 +61,9 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
   gratisHabilitada: boolean
   imagenes: Array<{
     id: number, nombre: string, familia: string, logo?: string | null,
-    en_gratis: boolean, en_paga: boolean
+    en_gratis: boolean, en_paga: boolean,
+    tamanio_gratis: { vcpus: number, memoria_mb: number, disco_gb: number },
+    tamanio_paga: { vcpus: number, memoria_mb: number, disco_gb: number }
   }>
   pidiendo: boolean
   onPedir: (clase: 'gratis' | 'paga', templateId?: number) => void
@@ -70,7 +72,6 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
   const [error, setError] = useState<string | null>(null)
 
   const bloques = useQuery({ queryKey: ['ciber', 'bloques'], queryFn: ciberApi.bloques })
-  const vidriera = useQuery({ queryKey: ['vidriera'], queryFn: ciberApi.vidriera, staleTime: 5 * 60_000, retry: 1 })
 
   /* ---- Qué sistema ------------------------------------------------------ */
   //
@@ -180,7 +181,16 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
     if (typeof plan === 'number') return pagar.mutate(plan)
   }
 
-  const tamano = vidriera.data?.paga ?? vidriera.data?.gratis ?? null
+  /*
+    EL TAMAÑO ES EL DE ESTA IMAGEN EN ESTE PLAN, no uno solo para todo.
+
+    Salía de la vidriera —el de la clase paga, o el de la gratis— y era el mismo
+    número debajo de los cinco sistemas. Desde que cada plantilla puede tener su
+    plan (un Windows 11 con 2 GB no arranca; un XFCE con 8 GB es hierro
+    regalado), ese número decía lo que iba a pasar solamente por casualidad.
+  */
+  const tamanoDe = (img: typeof imagenes[number]) =>
+    plan === 'gratis' ? img.tamanio_gratis : img.tamanio_paga
   const trabajando = pidiendo || pagar.isPending
   const listo = Boolean(sistema) && plan !== null && imagenes.length > 0
 
@@ -211,13 +221,11 @@ export function ElegirYPrender ({ minutos, minutosGratis, gratisHabilitada, imag
                     letra={String.fromCharCode(65 + i)}
                     img={img}
                     elegido={sistema === img.id}
-                    especificaciones={tamano
-                      ? t('ciber.pick.specs', {
-                          vcpus: tamano.vcpus,
-                          ram: Math.round(tamano.memoria_mb / 1024),
-                          disco: tamano.disco_gb
-                        })
-                      : ''}
+                    especificaciones={t('ciber.pick.specs', {
+                      vcpus: tamanoDe(img).vcpus,
+                      ram: Math.round(tamanoDe(img).memoria_mb / 1024),
+                      disco: tamanoDe(img).disco_gb
+                    })}
                     soloConSaldo={!img.en_gratis}
                     onElegir={() => setSistema(img.id)}
                   />

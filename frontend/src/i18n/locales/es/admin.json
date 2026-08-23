@@ -240,5 +240,10 @@
   "admin.budget.vmSize": "Tamaño de cada máquina de esta clase",
   "admin.budget.vmVcpus": "Núcleos",
   "admin.budget.vmRamMb": "Memoria (MB)",
-  "admin.budget.vmDiskGb": "Disco (GB)"
+  "admin.budget.vmDiskGb": "Disco (GB)",
+  "templates.plans.title": "Máquina que entrega en cada plan",
+  "templates.plans.fromClass": "de la clase",
+  "templates.plans.usingClass": "Sin plan propio: usa el tamaño de la clase.",
+  "templates.plans.reset": "Volver a la clase",
+  "templates.plans.resetHint": "Saca el plan propio: esta imagen vuelve a usar el tamaño de la clase, y lo sigue si alguien lo cambia."
 }

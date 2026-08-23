@@ -350,7 +350,20 @@ quien la puso se queda creyendo que la máquina vence.
 | ✅ | `GET /templates/:id` | `templates.read` |
 | ✅ | `POST /templates` | `templates.write` |
 | ✅ | `PATCH /templates/:id` | `templates.write` |
+| ✅ | `PUT /templates/:id/planes/:clave` | `templates.write` |
+| ✅ | `DELETE /templates/:id/planes/:clave` | `templates.write` |
 | ✅ | `DELETE /templates/:id` | `templates.write` |
+
+**El plan de una plantilla** es cuánta máquina le toca *en una clase*: `vcpus`,
+`memoria_mb` y `disco_gb`. Es una tabla de dos entradas y no un campo de la
+plantilla ni de la clase, porque la respuesta correcta depende de las dos —un
+Windows 11 con 2 GB no arranca, un XFCE sobre Debian con 8 GB es hierro
+regalado, y el mismo Windows tiene que dar menos en la sesión gratis que en la
+paga—. Sin plan cargado manda el tamaño de la clase; `DELETE` es «volvé a eso».
+
+`GET /templates` devuelve `planes: { gratis, paga }`, con `null` en la clase que
+no tiene plan propio. `null` y el tamaño de la clase **no** son lo mismo: `null`
+sigue cambiando si la clase cambia.
 
 ### 3.11 Pagos — `/payments`
 

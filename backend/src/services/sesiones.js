@@ -401,7 +401,11 @@ async function entregar (sesion) {
   })
   if (!reservada) return null
 
-  const tamanio = presupuesto.tamanioDe(clase)
+  // El tamaño sale del PLAN de esta plantilla en esta clase, y solo cae al de
+  // la clase cuando no hay plan cargado. Un Windows 11 y un XFCE sobre Debian
+  // no necesitan lo mismo, y meterlos en el mismo molde deja a uno sin arrancar
+  // o al otro con hierro del host de sobra.
+  const tamanio = await presupuesto.tamanioPara(clase, sesion.template_id)
 
   try {
     const { row, initial_password: password, initial_user: usuario } = await vmProvisioning.createVm({
@@ -576,14 +580,34 @@ async function catalogoOfrecido (trx = db) {
   ])
   const porClave = new Map(clases.map((c) => [c.clave, c]))
 
-  const cabe = (img, clase) => Boolean(clase) && Boolean(clase.enabled) &&
-    img.min_disk_gb <= clase.disco_gb && img.min_memory_mb <= clase.memoria_mb
+  // El tamaño de cada imagen en cada clase: el plan si esta cargado, y si no el
+  // de la clase. Es lo mismo que decide `imagenParaLaClase` al entregar, y
+  // tiene que serlo --- si la pantalla anuncia un tamaño y la entrega usa otro,
+  // uno de los dos miente ---.
+  const planes = {}
+  for (const clave of ['gratis', 'paga']) {
+    const clase = porClave.get(clave)
+    planes[clave] = {
+      base: presupuesto.tamanioDe(clase),
+      porPlantilla: clase ? await presupuesto.planesDeLaClase(clase.id, trx) : new Map()
+    }
+  }
+  const tamanioDe = (img, clave) => planes[clave].porPlantilla.get(img.id) || planes[clave].base
+
+  const cabe = (img, clave) => {
+    const clase = porClave.get(clave)
+    if (!clase || !clase.enabled) return false
+    const t = tamanioDe(img, clave)
+    return img.min_disk_gb <= t.disco_gb && img.min_memory_mb <= t.memoria_mb
+  }
 
   return imagenes
     .map((img) => ({
       ...img,
-      en_gratis_ok: Boolean(img.en_gratis) && cabe(img, porClave.get('gratis')),
-      en_paga_ok: Boolean(img.en_paga) && cabe(img, porClave.get('paga'))
+      en_gratis_ok: Boolean(img.en_gratis) && cabe(img, 'gratis'),
+      en_paga_ok: Boolean(img.en_paga) && cabe(img, 'paga'),
+      tamanio_gratis: tamanioDe(img, 'gratis'),
+      tamanio_paga: tamanioDe(img, 'paga')
     }))
     // Una imagen que no entra en ninguna de las dos no se ofrece: mostrarla
     // seria mostrar algo que ningun boton puede prender.
@@ -610,12 +634,20 @@ async function imagenParaLaClase (clave, templateId, trx = db) {
   // Es el mismo argumento que ya esta escrito unas lineas mas arriba para las
   // marcas `en_gratis`/`en_paga`, aplicado a la otra mitad de la pregunta. Aquel
   // dice QUE imagenes se ofrecen; esta, cuales de esas se pueden entregar.
-  if (clase) {
-    q.where('min_disk_gb', '<=', clase.disco_gb)
-      .where('min_memory_mb', '<=', clase.memoria_mb)
-  }
+  //
+  // Y el tamaño con el que se compara es el del PLAN de cada plantilla, no el
+  // de la clase: con planes cargados, «entra» se pregunta imagen por imagen. Se
+  // filtra en JS y no en SQL porque el tamaño de cada fila depende de otra
+  // tabla; son un puñado de plantillas y la consulta ya esta hecha.
+  const candidatas = await q.orderBy('id')
+  if (!clase) return candidatas[0] || null
 
-  return q.orderBy('id').first()
+  const planes = await presupuesto.planesDeLaClase(clase.id, trx)
+  const base = presupuesto.tamanioDe(clase)
+  return candidatas.find((img) => {
+    const t = planes.get(img.id) || base
+    return img.min_disk_gb <= t.disco_gb && img.min_memory_mb <= t.memoria_mb
+  }) || null
 }
 
 /**

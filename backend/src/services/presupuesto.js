@@ -96,6 +96,48 @@ function tamanioDe (clase) {
   }
 }
 
+/**
+ * El tamano con el que atiende una clase PARA UNA IMAGEN CONCRETA.
+ *
+ * Es una tabla de dos entradas y no de una, porque la respuesta correcta
+ * depende de las dos cosas: un Windows 11 con 2 GB no arranca, un XFCE sobre
+ * Debian con 8 GB es hierro regalado, y el mismo Windows tiene que dar menos en
+ * la sesion gratis que en la paga. Ver la migracion `cada_plantilla_su_plan`.
+ *
+ * Sin fila, manda la clase. O sea: no configurar nada deja el comportamiento
+ * que habia antes de que esta tabla existiera, que es como tiene que ser --- un
+ * catalogo entero sin planes cargados no puede quedar sin tamano ---.
+ */
+async function tamanioPara (clase, templateId, trx = db) {
+  const base = tamanioDe(clase)
+  if (!clase?.id || !templateId) return base
+  const plan = await trx('planes_de_plantilla')
+    .where({ clase_id: clase.id, template_id: templateId }).first()
+  if (!plan) return base
+  return {
+    vcpus: Number(plan.vcpus) || base.vcpus,
+    memoria_mb: Number(plan.memoria_mb) || base.memoria_mb,
+    disco_gb: Number(plan.disco_gb) || base.disco_gb
+  }
+}
+
+/**
+ * Los planes de una clase, indexados por plantilla.
+ *
+ * Una sola consulta para todo el catalogo: la pantalla de eleccion muestra el
+ * tamano de CADA sistema, y preguntarlo de a uno serian tantas consultas como
+ * plantillas cada vez que alguien abre la pantalla.
+ */
+async function planesDeLaClase (claseId, trx = db) {
+  if (!claseId) return new Map()
+  const filas = await trx('planes_de_plantilla').where({ clase_id: claseId })
+  return new Map(filas.map((p) => [p.template_id, {
+    vcpus: Number(p.vcpus),
+    memoria_mb: Number(p.memoria_mb),
+    disco_gb: Number(p.disco_gb)
+  }]))
+}
+
 /** Respaldo para cuando todavia no hay clase a mano. */
 const TAMANIO_NOMINAL = { vcpus: 2, memoria_mb: 2048, disco_gb: 20 }
 
@@ -154,6 +196,8 @@ async function estado (trx = db) {
 module.exports = {
   clases,
   tamanioDe,
+  tamanioPara,
+  planesDeLaClase,
   clasePorClave,
   ocupado,
   evaluar,

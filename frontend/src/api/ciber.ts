@@ -71,7 +71,11 @@ export interface MiEstado {
   // desaparecio de la pantalla» ---.
   imagenes?: Array<{
     id: number, nombre: string, familia: string, logo: string | null,
-    en_gratis: boolean, en_paga: boolean
+    en_gratis: boolean, en_paga: boolean,
+    // Cuánta máquina entrega ESTA imagen en cada plan. Sale del plan de la
+    // plantilla, y del tamaño de la clase cuando la plantilla no tiene uno.
+    tamanio_gratis: { vcpus: number, memoria_mb: number, disco_gb: number },
+    tamanio_paga: { vcpus: number, memoria_mb: number, disco_gb: number }
   }>
   clases?: ClaseEstado[]
 }

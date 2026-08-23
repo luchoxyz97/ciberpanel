@@ -114,6 +114,41 @@ async function withFileStatus (row) {
   return { ...row, image_exists: exists, image_size_bytes: sizeBytes }
 }
 
+/**
+ * Le cuelga a cada plantilla sus planes, indexados por clave de clase.
+ *
+ * Una consulta para todo el listado y no una por fila: la pantalla de
+ * plantillas muestra los dos planes de cada una, y de a una serian tantas
+ * consultas como plantillas cada vez que se abre.
+ *
+ * Lo que se devuelve para una clase SIN plan es `null` y no el tamaño de la
+ * clase. La diferencia importa en la pantalla: `null` es «usa lo que diga la
+ * clase» --- y sigue cambiando si la clase cambia ---, mientras que un numero
+ * es una decision tomada para esta imagen. Rellenarlo aca borraria esa
+ * distincion y dejaria a quien administra sin saber que fijo y que no.
+ */
+async function conPlanes (filas) {
+  if (!filas.length) return filas
+  const clases = await db('clases_de_servicio').select('id', 'clave')
+  const porId = new Map(clases.map((c) => [c.id, c.clave]))
+  const planes = await db('planes_de_plantilla').whereIn('template_id', filas.map((f) => f.id))
+
+  const porPlantilla = new Map()
+  for (const p of planes) {
+    const clave = porId.get(p.clase_id)
+    if (!clave) continue
+    if (!porPlantilla.has(p.template_id)) porPlantilla.set(p.template_id, {})
+    porPlantilla.get(p.template_id)[clave] = {
+      vcpus: p.vcpus, memoria_mb: p.memoria_mb, disco_gb: p.disco_gb
+    }
+  }
+
+  return filas.map((f) => ({
+    ...f,
+    planes: { gratis: null, paga: null, ...(porPlantilla.get(f.id) || {}) }
+  }))
+}
+
 // Windows no corre cloud-init; su equivalente es Cloudbase-Init.
 function defaultProvisioner (osFamily) {
   return osFamily === 'windows' ? 'cloudbase-init' : 'cloud-init'
@@ -208,13 +243,90 @@ router.get('/', authorize('templates.read'), validate(listQuerySchema, 'query'),
   const [{ total }] = await filtered().count({ total: 'id' })
   const rows = await filtered().select('*').orderBy('name').limit(page.limit).offset(page.offset)
 
-  return ok(res, await Promise.all(rows.map(withFileStatus)), pageMeta(page, Number(total)))
+  return ok(res, await conPlanes(await Promise.all(rows.map(withFileStatus))), pageMeta(page, Number(total)))
 }))
 
 router.get('/:id', authorize('templates.read'), asyncHandler(async (req, res) => {
   const row = await db('os_templates').where({ id: Number(req.params.id) }).first()
   if (!row) throw ApiError.notFound(`No existe la plantilla ${req.params.id}`)
-  return ok(res, await withFileStatus(row))
+  const [conPlan] = await conPlanes([await withFileStatus(row)])
+  return ok(res, conPlan)
+}))
+
+/**
+ * El plan de una plantilla en una clase: cuanta maquina le toca.
+ *
+ * ------------------------------------------------------------------------
+ * POR QUE NO ES UN CAMPO DE LA PLANTILLA NI UNO DE LA CLASE
+ * ------------------------------------------------------------------------
+ *
+ * Porque la respuesta correcta depende de LAS DOS. Un Windows 11 con 2 GB no
+ * arranca; un XFCE sobre Debian con 8 GB es hierro del host regalado. Y el
+ * mismo Windows tiene que dar menos en la sesion gratis que en la paga, si es
+ * que se ofrece gratis. Eso es una tabla de dos entradas.
+ *
+ * Sin plan cargado manda el tamaño de la clase, que es lo que hacia el panel
+ * antes de que esto existiera: no configurar nada no rompe nada.
+ *
+ * `DELETE` es «volve al tamaño de la clase», y por eso existe: sin el, una vez
+ * puesto un plan no habria forma de sacarlo, solo de cambiarlo.
+ */
+const planSchema = z.object({
+  // Los pisos son los mismos que exige el alta de una VM (`routes/vms.js`):
+  // por debajo, la sesion se crea y falla al aprovisionar, que es el peor lugar
+  // donde fallar.
+  vcpus: z.coerce.number().int().min(1).max(128),
+  memoria_mb: z.coerce.number().int().min(256).max(1024 * 1024),
+  disco_gb: z.coerce.number().int().min(1).max(4096)
+})
+
+router.put('/:id/planes/:clave', authorize('templates.write'), validate(planSchema),
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id)
+    const plantilla = await db('os_templates').where({ id }).first()
+    if (!plantilla) throw ApiError.notFound(`No existe la plantilla ${id}`)
+    const clase = await db('clases_de_servicio').where({ clave: req.params.clave }).first()
+    if (!clase) throw ApiError.notFound(`No existe la clase "${req.params.clave}"`)
+
+    // EL PISO DEL DISCO NO ES NEGOCIABLE. Un clon se crea con la imagen como
+    // backing file, asi que nunca puede ser mas chico que ella: pedirlo hace
+    // fallar el alta con «disk_gb debe ser >= N», y ese error aparece cuando el
+    // cliente ya esta esperando su maquina. Se rechaza aca, que es donde
+    // todavia se puede corregir.
+    if (req.body.disco_gb < plantilla.min_disk_gb) {
+      throw ApiError.badRequest(`«${plantilla.name}» necesita al menos ${plantilla.min_disk_gb} GB de disco: un clon no puede ser mas chico que su imagen.`)
+    }
+    if (req.body.memoria_mb < plantilla.min_memory_mb) {
+      throw ApiError.badRequest(`«${plantilla.name}» necesita al menos ${plantilla.min_memory_mb} MB de memoria.`)
+    }
+
+    const existente = await db('planes_de_plantilla').where({ template_id: id, clase_id: clase.id }).first()
+    if (existente) {
+      await db('planes_de_plantilla').where({ id: existente.id })
+        .update({ ...req.body, updated_at: db.fn.now() })
+    } else {
+      await db('planes_de_plantilla').insert({ template_id: id, clase_id: clase.id, ...req.body })
+    }
+
+    await audit.record(req, {
+      action: 'template.plan',
+      targetType: 'template',
+      targetId: id,
+      details: { clase: clase.clave, ...req.body }
+    })
+    const [conPlan] = await conPlanes([await withFileStatus(await db('os_templates').where({ id }).first())])
+    return ok(res, conPlan)
+  }))
+
+router.delete('/:id/planes/:clave', authorize('templates.write'), asyncHandler(async (req, res) => {
+  const id = Number(req.params.id)
+  const clase = await db('clases_de_servicio').where({ clave: req.params.clave }).first()
+  if (!clase) throw ApiError.notFound(`No existe la clase "${req.params.clave}"`)
+  await db('planes_de_plantilla').where({ template_id: id, clase_id: clase.id }).del()
+  await audit.record(req, {
+    action: 'template.plan.borrar', targetType: 'template', targetId: id, details: { clase: clase.clave }
+  })
+  return noContent(res)
 }))
 
 router.post('/', authorize('templates.write'), validate(createSchema), asyncHandler(async (req, res) => {

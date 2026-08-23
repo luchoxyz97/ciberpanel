@@ -467,6 +467,23 @@ export interface OsTemplate {
   windows_branch: 'client' | 'server' | null
   enabled: boolean
   image_exists?: boolean
+  /**
+   * Cuánta máquina le toca a esta imagen EN CADA CLASE.
+   *
+   * `null` en una clase quiere decir «usa el tamaño de la clase», y NO es lo
+   * mismo que repetir acá esos números: `null` sigue el valor de la clase si
+   * alguien la cambia, un número es una decisión tomada para esta imagen.
+   */
+  planes?: {
+    gratis: PlanDePlantilla | null
+    paga: PlanDePlantilla | null
+  }
+}
+
+export interface PlanDePlantilla {
+  vcpus: number
+  memoria_mb: number
+  disco_gb: number
 }
 
 /**
@@ -545,7 +562,13 @@ export const templatesApi = {
   build: (id: number) => apiRequest<TemplateBuild>(`/templates/builds/${id}`),
   create: (body: Record<string, unknown>) => apiRequest<OsTemplate>('/templates', { method: 'POST', body }),
   update: (id: number, body: Record<string, unknown>) => apiRequest<OsTemplate>(`/templates/${id}`, { method: 'PATCH', body }),
-  remove: (id: number) => apiRequest<void>(`/templates/${id}`, { method: 'DELETE' })
+  remove: (id: number) => apiRequest<void>(`/templates/${id}`, { method: 'DELETE' }),
+  /** Fija el tamaño de máquina de esta imagen en una clase. */
+  ponerPlan: (id: number, clave: string, body: PlanDePlantilla) =>
+    apiRequest<OsTemplate>(`/templates/${id}/planes/${clave}`, { method: 'PUT', body: body as unknown as Record<string, unknown> }),
+  /** Lo saca: la imagen vuelve a usar el tamaño de la clase. */
+  sacarPlan: (id: number, clave: string) =>
+    apiRequest<void>(`/templates/${id}/planes/${clave}`, { method: 'DELETE' })
 }
 
 // --- IP pool ------------------------------------------------------------

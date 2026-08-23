@@ -14,6 +14,7 @@ import LinearProgress from '@mui/material/LinearProgress'
 import { useAuthStore } from '../../../auth/store'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
 import { BuildWindowsDialog } from './BuildWindowsDialog'
+import { PlanesDeLaPlantilla } from './PlanesDeLaPlantilla'
 import { openConsoleWindow } from '../../vms/consoleWindow'
 import { CATALOGO_STALE_MS } from '../../../app/queryClient'
 import { errorMessage } from '../../../shared/errorMessage'
@@ -259,6 +260,16 @@ export function TemplatesPage () {
                       label={tr('templates.offeredNowhere')} />
                   )}
                 </Box>
+
+                {/* Y cuánta máquina entrega en cada plan. Va acá, debajo de
+                    «dónde se ofrece», porque son la misma decisión mirada dos
+                    veces: primero si se ofrece, y después con qué. */}
+                <PlanesDeLaPlantilla
+                  plantilla={t}
+                  disabled={!canWrite}
+                  onCambio={invalidate}
+                  onError={setError}
+                />
 
                 <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
                   <Chip size="small" variant="outlined" label={tr('templates.minDisk', { gb: t.min_disk_gb })} />

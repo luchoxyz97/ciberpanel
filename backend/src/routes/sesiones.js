@@ -118,7 +118,13 @@ router.get('/mia', asyncHandler(async (req, res) => {
         familia: t.os_family,
         logo: t.logo_url,
         en_gratis: t.en_gratis_ok,
-        en_paga: t.en_paga_ok
+        en_paga: t.en_paga_ok,
+        // Cuanta maquina entrega ESTA imagen en cada plan. Sale del plan de la
+        // plantilla, y de la clase cuando no hay plan. Va por imagen y no una
+        // sola vez para todas porque justamente eso es lo que la tabla de
+        // planes permite: que un Windows y un XFCE no den lo mismo.
+        tamanio_gratis: t.tamanio_gratis,
+        tamanio_paga: t.tamanio_paga
       })),
       clases: await presupuesto.estado()
     })
